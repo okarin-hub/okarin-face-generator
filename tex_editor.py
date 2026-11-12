@@ -1,0 +1,210 @@
+"""2D texture editor canvas for face_bsm_alp (Photoshop-style brushes on an edit layer).
+
+Left drag paints with the current tool; Alt+click sets the clone source (Stamp) or picks a
+color (Kuas warna); right/middle drag pans; wheel zooms around the cursor; Ctrl+Z / Ctrl+Y.
+Edits go to a texedit layer (see texedit.py), so they survive regeneration.
+"""
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import QWidget
+import texedit
+
+TOOLS = {'clone': 'Stamp / clone', 'smooth': 'Haluskan', 'color': 'Kuas warna',
+         'base': 'Kulit base (hapus foto)', 'restore': 'Kembalikan (hapus editan)'}
+
+
+class TexCanvas(QWidget):
+    edited = Signal()        # a stroke finished (layer changed)
+    color_picked = Signal(tuple)
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(480, 480)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.raw = self.base = self.layer = self.vis = None
+        self.qimg = None
+        self.tool, self.radius, self.hardness, self.opacity = 'clone', 18, 0.5, 0.8
+        self.color = (180, 140, 120)
+        self.scale, self.pan = 1.0, QPointF(0, 0)
+        self.src = None            # clone source (texels)
+        self.offset = None         # clone offset for the current stroke
+        self.cursor = None
+        self.last = None
+        self.drag = None
+        self.undo, self.redo = [], []
+        self.dirty = False
+
+    # ---- data ---------------------------------------------------------------------------
+    def set_textures(self, raw_rgba, base_rgba, layer=None):
+        self.raw, self.base = raw_rgba, base_rgba
+        self.layer = layer or texedit.new_layer(raw_rgba.shape[0])
+        self.undo, self.redo, self.dirty, self.src = [], [], False, None
+        self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
+        self._refresh()
+        self.fit()
+
+    def composite_rgba(self):
+        return texedit.composite(self.raw, self.layer)
+
+    def has_edits(self):
+        return self.layer is not None and bool(self.layer['mask'].any())
+
+    def clear_edits(self):
+        if self.layer is None:
+            return
+        self._push_undo()
+        self.layer = texedit.new_layer(self.raw.shape[0])
+        self.vis = self.raw[:, :, :3].copy()
+        self.dirty = True
+        self._refresh()
+        self.edited.emit()
+
+    # ---- view ---------------------------------------------------------------------------
+    def fit(self):
+        if self.vis is None:
+            return
+        n = self.vis.shape[0]
+        self.scale = min(self.width(), self.height()) / n
+        self.pan = QPointF((self.width() - n * self.scale) / 2, (self.height() - n * self.scale) / 2)
+        self.update()
+
+    def to_tex(self, p):
+        return (p.x() - self.pan.x()) / self.scale, (p.y() - self.pan.y()) / self.scale
+
+    def _refresh(self, box=None):
+        if box is not None:
+            x0, y0, x1, y1 = box
+            raw, m = self.raw[y0:y1, x0:x1, :3].astype(np.float32), self.layer['mask'][y0:y1, x0:x1, None] / 255
+            self.vis[y0:y1, x0:x1] = np.clip(raw * (1 - m) + self.layer['rgb'][y0:y1, x0:x1] * m + 0.5, 0, 255)
+        v = np.ascontiguousarray(self.vis)
+        self.qimg = QImage(v.data, v.shape[1], v.shape[0], 3 * v.shape[1], QImage.Format_RGB888).copy()
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(24, 25, 28))
+        if self.qimg is None:
+            p.setPen(QColor(150, 150, 150))
+            p.drawText(self.rect(), Qt.AlignCenter, 'Belum ada tekstur. Jalankan Generate dulu.')
+            return
+        n = self.vis.shape[0]
+        p.setRenderHint(QPainter.SmoothPixmapTransform, self.scale < 1)
+        p.drawImage(QRectF(self.pan.x(), self.pan.y(), n * self.scale, n * self.scale), self.qimg)
+        if self.cursor is not None:
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor(230, 60, 156), 1.5))
+            p.drawEllipse(self.cursor, self.radius * self.scale, self.radius * self.scale)
+        if self.tool == 'clone' and self.src is not None:
+            sx = self.pan.x() + self.src[0] * self.scale
+            sy = self.pan.y() + self.src[1] * self.scale
+            if self.offset is not None and self.cursor is not None:  # source follows the brush
+                sx = self.cursor.x() + self.offset[0] * self.scale
+                sy = self.cursor.y() + self.offset[1] * self.scale
+            p.setPen(QPen(QColor(80, 200, 255), 1.5))
+            p.drawLine(QPointF(sx - 8, sy), QPointF(sx + 8, sy))
+            p.drawLine(QPointF(sx, sy - 8), QPointF(sx, sy + 8))
+
+    # ---- painting -----------------------------------------------------------------------
+    def _push_undo(self):
+        self.undo.append({'rgb': self.layer['rgb'].copy(), 'mask': self.layer['mask'].copy()})
+        self.undo = self.undo[-20:]
+        self.redo.clear()
+
+    def _restore(self, src, dst):
+        if not src:
+            return
+        dst.append({'rgb': self.layer['rgb'].copy(), 'mask': self.layer['mask'].copy()})
+        self.layer = src.pop()
+        self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
+        self.dirty = True
+        self._refresh()
+        self.edited.emit()
+
+    def do_undo(self):
+        self._restore(self.undo, self.redo)
+
+    def do_redo(self):
+        self._restore(self.redo, self.undo)
+
+    def _dab(self, x, y):
+        box = texedit.dab(self.layer, self.vis, self.tool, x, y, self.radius, self.hardness, self.opacity,
+                          color=self.color, offset=self.offset, base=self.base)
+        if box:
+            self._refresh(box)
+
+    def _stroke_to(self, x, y):
+        lx, ly = self.last
+        dist = np.hypot(x - lx, y - ly)
+        step = max(1.0, self.radius * 0.25)
+        for t in np.arange(step, dist + 1e-6, step) / max(dist, 1e-6):
+            self._dab(lx + (x - lx) * t, ly + (y - ly) * t)
+        self.last = (x, y) if dist >= step else self.last
+
+    def mousePressEvent(self, e):
+        if self.vis is None:
+            return
+        x, y = self.to_tex(e.position())
+        if e.button() in (Qt.RightButton, Qt.MiddleButton):
+            self.drag = e.position()
+            return
+        alt = bool(e.modifiers() & Qt.AltModifier)
+        if alt and self.tool == 'clone':
+            self.src, self.offset = (int(x), int(y)), None  # new source; offset set by next stroke
+            self.update()
+            return
+        if alt and self.tool == 'color':
+            xi, yi = int(np.clip(x, 0, self.vis.shape[1] - 1)), int(np.clip(y, 0, self.vis.shape[0] - 1))
+            self.color = tuple(int(c) for c in self.vis[yi, xi])
+            self.color_picked.emit(self.color)
+            return
+        if self.tool == 'clone':
+            if self.src is None:
+                return  # needs Alt+click first
+            if self.offset is None:  # aligned, like Photoshop: offset kept until the next Alt+click
+                self.offset = (int(self.src[0] - x), int(self.src[1] - y))
+        self._push_undo()
+        self.last = (x, y)
+        self._dab(x, y)
+
+    def mouseMoveEvent(self, e):
+        self.cursor = e.position()
+        if self.drag is not None:
+            self.pan += e.position() - self.drag
+            self.drag = e.position()
+        elif self.last is not None:
+            self._stroke_to(*self.to_tex(e.position()))
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self.drag is not None:
+            self.drag = None
+            return
+        if self.last is not None:
+            self.last = None
+            self.dirty = True
+            self.edited.emit()
+
+    def leaveEvent(self, e):
+        self.cursor = None
+        self.update()
+
+    def wheelEvent(self, e):
+        f = 1.15 if e.angleDelta().y() > 0 else 1 / 1.15
+        c = e.position()
+        self.pan = c - (c - self.pan) * f
+        self.scale *= f
+        self.update()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Z and e.modifiers() & Qt.ControlModifier:
+            self.do_undo()
+        elif e.key() == Qt.Key_Y and e.modifiers() & Qt.ControlModifier:
+            self.do_redo()
+        elif e.key() == Qt.Key_BracketRight:
+            self.radius = min(self.radius + 2, 200); self.update()
+        elif e.key() == Qt.Key_BracketLeft:
+            self.radius = max(self.radius - 2, 2); self.update()
+        else:
+            super().keyPressEvent(e)

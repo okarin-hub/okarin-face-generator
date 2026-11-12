@@ -1,0 +1,259 @@
+"""Pick a hair donor for a photo: compare hair silhouettes and colors in a face-aligned frame.
+
+Photo: MediaPipe multiclass segmenter gives a hair mask. Base: its hair meshes (everything in
+hair_high.fmdl except the scalp skin) are projected with the same framing the library render
+used, so the stored landmarks line up. Both masks are warped into one canonical frame (eyes
+level, fixed eye spacing) and compared by IoU; hair color is compared in Lab.
+
+index: python hairmatch.py index <library dir> [workers]     (needs library.py index first)
+flag:  python hairmatch.py flag <library dir> <template face dir> [workers]
+rank:  python hairmatch.py rank <library dir> <photo> [top]
+"""
+import base64
+import json
+import sys
+from multiprocessing import Pool
+from pathlib import Path
+import cv2
+import numpy as np
+
+MODEL = Path(__file__).with_name('models') / 'selfie_multiclass_256x256.tflite'
+# skin UVs of a Konami template face (from samples/00000): the reference for flag_templates
+TEMPLATE_UV = Path(__file__).with_name('models') / 'template_uv.npy'
+HAIR_CLASS = 1
+W, H = 96, 128                 # canonical frame
+EYE_MID, EYE_GAP = (0.5 * W, 0.42 * H), 0.24 * W
+RENDER = 768                   # library.py renders bases at this size with raster.render framing
+# shortcut: lit photo hair reads a little brighter than unlit strand textures; fixed offset
+# (OpenCV Lab 0-255) from two photos vs look-alike bases (L 52 strands already render black in
+# game). Re-estimate if light/dark picks drift. Lightness is the main hair-color cue, so it
+# keeps full weight.
+PHOTO_HAIR_L_BIAS = 5.0
+_seg = None
+
+
+def eye_centers(lm):
+    return lm[[33, 133]].mean(0)[:2], lm[[263, 362]].mean(0)[:2]
+
+
+def to_canonical(lm):
+    """2x3 affine: image pixels -> canonical frame, from the eye centers."""
+    a, b = eye_centers(lm)
+    d = b - a
+    s = EYE_GAP / np.linalg.norm(d)
+    ang = np.arctan2(d[1], d[0])
+    c, si = np.cos(-ang) * s, np.sin(-ang) * s
+    R = np.array([[c, -si], [si, c]])
+    t = np.array(EYE_MID) - R @ ((a + b) / 2)
+    return np.hstack([R, t[:, None]])
+
+
+def segment_hair(rgb):
+    return segment(rgb, HAIR_CLASS)
+
+
+def segment(rgb, cls):
+    """Confidence mask (H, W) float32 of one selfie_multiclass class."""
+    global _seg
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions, vision
+    if _seg is None:
+        _seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+            base_options=BaseOptions(model_asset_path=str(MODEL)), output_confidence_masks=True))
+    res = _seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb[:, :, :3])))
+    return res.confidence_masks[cls].numpy_view().reshape(rgb.shape[:2]).astype(np.float32)
+
+
+def lab_median(pixels):
+    lab = cv2.cvtColor(np.asarray(pixels, np.uint8)[None], cv2.COLOR_RGB2LAB)[0].astype(float)
+    return np.median(lab, axis=0)
+
+
+def photo_features(rgb, lm):
+    hair = segment_hair(rgb)
+    A = to_canonical(lm)
+    mask = cv2.warpAffine(hair, A, (W, H), flags=cv2.INTER_LINEAR)
+    valid = cv2.warpAffine(np.ones(hair.shape, np.float32), A, (W, H), flags=cv2.INTER_NEAREST)
+    sel = hair > 0.7
+    color = lab_median(rgb[sel]) if sel.sum() > 200 else None
+    return mask, valid, color
+
+
+def base_features(rec):
+    """Canonical hair silhouette + hair color for one indexed base."""
+    import base
+    import fpk
+    import raster
+    from fmdl import Fmdl
+    face_dir = Path(rec['path'])
+    lm = np.frombuffer(base64.b64decode(rec['lm']), np.float16).reshape(468, 3).astype(float)
+    b = base.load(face_dir)
+    v = b['verts']
+    lo, hi = v[:, :2].min(0), v[:, :2].max(0)
+    scale = RENDER * (1 - 2 * 0.08) / (hi - lo).max()   # same framing as raster.render
+    center = (lo + hi) / 2
+    hair = Fmdl(fpk.files((face_dir / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+    A = to_canonical(lm)
+    S = 4                                                # supersampling, averaged down at the end
+
+    def canon(p):
+        px = np.stack([(p[:, 0] - center[0]) * scale + RENDER / 2,
+                       RENDER / 2 - (p[:, 1] - center[1]) * scale], 1)
+        return (px @ A[:, :2].T + A[:, 2]) * S
+
+    # depth of the head skin seen from the front: hair behind it is hidden, like in a photo
+    sk = canon(v)
+    tri_id, bary = raster.rasterize(sk[:, 0], sk[:, 1], v[:, 2], b['tris'], H * S)
+    skin_z = np.full(tri_id.shape, -np.inf)
+    ys, xs = np.nonzero(tri_id >= 0)
+    skin_z[ys, xs] = (bary[ys, xs] * v[b['tris'][tri_id[ys, xs]], 2]).sum(1)
+
+    mask = np.zeros((H * S, H * S), np.uint8)
+    for m in hair.meshes:
+        # scalp skin and head shells wrap the whole head (some even the face): not hair
+        if m['material'].startswith(('fox_skin_mat', 'fox_head_shell')):
+            continue
+        p = np.array(hair.positions(m))
+        c = canon(p)
+        ci = np.round(c * 16).astype(np.int32)
+        for t in hair.faces(m):  # one by one: a multi-polygon fill cancels overlapping cards
+            t = list(t)
+            x, y = c[t].mean(0).astype(int)
+            hidden = 0 <= x < H * S and 0 <= y < H * S and p[t, 2].mean() < skin_z[y, x] - 0.002
+            if not hidden:
+                cv2.fillConvexPoly(mask, ci[t], 1, shift=4)
+    mask = mask[:H * S, :W * S]
+    mask = cv2.resize(mask.astype(np.float32), (W, H), interpolation=cv2.INTER_AREA)
+    return mask, hair_color(face_dir, hair, b['tex'])
+
+
+def hair_color(face_dir, hair_fmdl, face_rgba):
+    """Median Lab of hair strands from the hair texture (strand texels = high alpha); falls back
+    to the hair-masked scalp paint of face_bsm_alp."""
+    import ftex
+    import hair as hair_mod
+    for name, data in hair_mod.donor_textures(face_dir, hair_fmdl).items():
+        if 'bsm' not in name:
+            continue
+        try:
+            rgba = np.asarray(ftex.to_image(data).convert('RGBA'))
+        except ValueError:
+            continue
+        sel = rgba[:, :, 3] > 128
+        if sel.sum() > 1000:
+            return lab_median(rgba[:, :, :3][sel][::7])
+    sel = face_rgba[:, :, 3] > 160
+    return lab_median(face_rgba[:, :, :3][sel]) if sel.sum() > 500 else None
+
+
+def _index_one(rec):
+    try:
+        mask, color = base_features(rec)
+        return {'id': rec['id'], 'path': rec['path'], 'mask': base64.b64encode(np.packbits(mask > 0.5)).decode(),
+                'color_lab': None if color is None else color.round(1).tolist()}
+    except Exception as e:
+        return {'id': rec['id'], 'path': rec['path'], 'skip': f'{type(e).__name__}: {e}'[:120]}
+
+
+def index(lib, workers=8):
+    import library
+    out = Path(lib) / 'hair_index.jsonl'
+    done = {library.norm(r['path']) for r in library._read(out)}
+    todo = [r for r in library.load(lib, everything=True) if library.norm(r['path']) not in done]
+    print(f'{len(todo)} bases to go', flush=True)
+    with Pool(workers) as pool, out.open('a') as f:
+        for i, rec in enumerate(pool.imap_unordered(_index_one, todo, chunksize=8), 1):
+            f.write(json.dumps(rec) + '\n')
+            if i % 200 == 0:
+                f.flush()
+                print(f'{i}/{len(todo)}', flush=True)
+
+
+def skin_uvs(face_dir):
+    """UVs of face_high's skin meshes, straight from the FMDL (no texture decoding)."""
+    import fpk
+    from fmdl import Fmdl
+    fm = Fmdl(fpk.files((Path(face_dir) / '#Win' / 'face.fpk').read_bytes())['face_high.fmdl'])
+    return np.array([uv for m in fm.meshes if m['material'] == 'fox_skin_mat' for uv in fm.uvs(m)])
+
+
+def is_template(uvs, ref):
+    """Same UV layout as the Konami template, in both directions (hair transfer needs it)."""
+    if len(uvs) < 0.9 * len(ref) or len(uvs) > 1.1 * len(ref):
+        return False
+    d = np.linalg.norm(uvs[:, None] - ref[None], axis=-1)
+    return bool(np.percentile(d.min(1), 95) < 1e-3 and np.percentile(d.min(0), 95) < 1e-3)
+
+
+def _flag_one(args):
+    import library
+    rec, ref = args
+    try:
+        return library.norm(rec['path']), is_template(skin_uvs(rec['path']), ref)
+    except Exception:
+        return library.norm(rec['path']), False
+
+
+def flag_templates(lib, ref=TEMPLATE_UV, workers=8):
+    """Update <lib>/uv_template.json {normalized face folder: bool} for folders not flagged yet;
+    ref is a known template face folder or a saved template_uv.npy."""
+    import library
+    f = Path(lib) / 'uv_template.json'
+    flags = json.loads(f.read_text()) if f.exists() else {}
+    ref = np.load(ref) if str(ref).endswith('.npy') else skin_uvs(ref)
+    np.save(Path(lib) / 'template_uv.npy', ref)
+    recs = [r for r in library.load(lib, everything=True) if library.norm(r['path']) not in flags]
+    with Pool(workers) as pool:
+        flags.update(pool.imap_unordered(_flag_one, [(r, ref) for r in recs], chunksize=32))
+    f.write_text(json.dumps(flags))
+    return flags
+
+
+def template_paths(lib):
+    """Normalized folders of template-UV bases (only they can donate hair), None if unflagged."""
+    f = Path(lib) / 'uv_template.json'
+    return {p for p, ok in json.loads(f.read_text()).items() if ok} if f.exists() else None
+
+
+def rank(lib, rgb, lm, top=10, color_weight=1.0, exclude=()):
+    import library
+    ok = template_paths(lib)  # only template-UV heads can donate hair (see hair.py)
+    paths = {library.norm(r['path']): r for r in library.load(lib)
+             if r['id'] not in exclude and (ok is None or library.norm(r['path']) in ok)}
+    mask, valid, color = photo_features(rgb, lm)
+    pm = mask > 0.5
+    rows = []
+    for line in (Path(lib) / 'hair_index.jsonl').open():
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        key = library.norm(r['path'])
+        if 'mask' not in r or key not in paths:
+            continue
+        bm = np.unpackbits(np.frombuffer(base64.b64decode(r['mask']), np.uint8))[:W * H].reshape(H, W).astype(bool)
+        v = valid > 0.5  # ignore canonical pixels outside the photo (cropped hair)
+        iou = (pm & bm & v).sum() / max(((pm | bm) & v).sum(), 1)
+        cd = 0.0
+        if color is not None and r['color_lab']:
+            d = np.array(r['color_lab']) - (color - [PHOTO_HAIR_L_BIAS, 0, 0])
+            cd = float(np.linalg.norm(d) / 100)
+        rows.append((iou - color_weight * cd, iou, cd, key))
+    rows.sort(reverse=True)
+    return [{'id': paths[k]['id'], 'path': paths[k]['path'], 'iou': round(float(iou), 3),
+             'color_dist': round(cd * 100, 1)} for _, iou, cd, k in rows[:top]], mask
+
+
+if __name__ == '__main__':
+    if sys.argv[1] == 'index':
+        index(sys.argv[2], *(int(a) for a in sys.argv[3:4]))
+    elif sys.argv[1] == 'flag':  # hairmatch.py flag <library dir> [template face dir | .npy] [workers]
+        f = flag_templates(sys.argv[2], *sys.argv[3:4], *(int(a) for a in sys.argv[4:5]))
+        print(f'{sum(f.values())} of {len(f)} bases use the template UV layout')
+    else:
+        from PIL import Image
+        import landmarks
+        rgb = np.asarray(Image.open(sys.argv[3]).convert('RGB'))
+        rows, _ = rank(sys.argv[2], rgb, landmarks.detect(rgb), int(sys.argv[4]) if len(sys.argv) > 4 else 10)
+        for i, r in enumerate(rows, 1):
+            print(i, r)

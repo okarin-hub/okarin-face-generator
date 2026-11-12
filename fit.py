@@ -1,0 +1,350 @@
+"""Photo -> reshaped PES face on one manually chosen base.
+
+1. Render the base face (textured, front) and run MediaPipe on it and on the photo.
+2. Trace each base landmark back to its exact spot on the mesh (triangle + barycentrics).
+3. Align both MediaPipe landmark sets to those mesh points (similarity transform) and take
+   the difference: MediaPipe's own bias cancels out, only the shape difference remains.
+4. Spread that displacement over every vertex with an RBF field; neck bottom and back of the
+   head are pinned so the head still meets the body in game. Hair gets the same field.
+5. Strip the base's beard (beard.py), then project the photo onto face_bsm_alp of the
+   reshaped mesh (texproj.py) and re-encode both textures.
+
+usage: python fit.py <base face dir | auto> <photo> <out root> <player id> [library dir] [hair donor dir]
+                     [--sliders <json {shape.py key: mm}>] [--tex <json {texproj.DEFAULTS key: value}>]
+                     [--texedit <layer npz from texedit.py>] [--extra <3/4 or side photo>]...
+       ("auto" ranks the bases indexed by library.py and uses the best usable one;
+        a hair donor dir transplants that base's hair onto the result, see hair.py;
+        hair "auto" picks the donor by silhouette + color, see hairmatch.py)
+"""
+import sys
+from pathlib import Path
+import numpy as np
+from PIL import Image
+import base
+import beard
+import facediff
+import fpk
+import ftex
+import hair
+import hairshape
+import shape
+from fmdl import Fmdl
+import texedit
+import raster
+import landmarks
+import texproj
+from make_test import build
+
+# Trust in MediaPipe's depth (z) along a photo's own viewing axis. A ground-truth test (library
+# face rendered front + 3/4, fitted onto another base) showed that depth adds nothing (0.5 was
+# slightly worse than 0); depth comes from photos that see it in their image plane (3/4 views).
+DEPTH = 0.0
+CHIN, EAR_L, EAR_R = 152, 234, 454
+
+
+def to_3d(lm):
+    """MediaPipe pixels (x right, y down, z away) -> right-handed y-up, z toward camera."""
+    return lm * np.array([1.0, -1.0, -1.0])
+
+
+def similarity(src, dst):
+    """Umeyama: s, R, t with dst ~ s * R @ src + t."""
+    ms, md = src.mean(0), dst.mean(0)
+    a, b = src - ms, dst - md
+    u, sig, vt = np.linalg.svd(b.T @ a / len(src))
+    d = np.sign(np.linalg.det(u @ vt))
+    S = np.diag([1, 1, d])
+    R = u @ S @ vt
+    s = (sig * np.diag(S)).sum() / (a ** 2).sum(1).mean()
+    return s, R, md - s * R @ ms
+
+
+def apply(T, p):
+    s, R, t = T
+    return s * p @ R.T + t
+
+
+def back_project(r, lm_px, verts, tris):
+    """Landmark pixels on the base render -> 3D points on the mesh (NaN where it hit nothing)."""
+    out = np.full((len(lm_px), 3), np.nan)
+    for i, (x, y) in enumerate(lm_px[:, :2]):
+        xi, yi = int(x), int(y)
+        if 0 <= xi < r['size'] and 0 <= yi < r['size'] and r['tri_id'][yi, xi] >= 0:
+            out[i] = r['bary'][yi, xi] @ verts[tris[r['tri_id'][yi, xi]]]
+    return out
+
+
+def view_of_base(b, P, ok, R):
+    """Base landmarks as MediaPipe sees the base from a turned photo's viewpoint (rotation R maps
+    the photo frame into the model frame). Returns (landmarks, visible mask): a landmark counts
+    as visible when it lands within 6 mm of where the frontal pass put it (hidden ones are guesses)."""
+    c = P[ok].mean(0)
+    v_cam = (b['verts'] - c) @ R            # model -> photo-aligned frame
+    r = raster.render(v_cam, b['uvs'], b['tris'], b['tex'])
+    lm = landmarks.detect(r['img'])
+    Pm = back_project(r, lm, v_cam, b['tris']) @ R.T + c
+    vis = ok & ~np.isnan(Pm[:, 0])
+    vis[vis] = np.linalg.norm(Pm[vis] - P[vis], axis=1) < 0.006
+    return lm, vis
+
+
+def photo_displacements(b, P, ok, lm_base, photos):
+    """Per-landmark displacement combined over several photos (first = frontal).
+
+    Each photo gives a full 3D estimate (photo landmarks minus base landmarks seen from the same
+    view, both aligned onto the mesh), reliable within its image plane but weak along its own
+    depth axis. Axis weights 1 - (1 - DEPTH) * n^2 (n = that photo's depth axis in model space)
+    blend them, and the result is scaled by min(1, total weight): one frontal photo reproduces the
+    old behaviour (x, y full, z * DEPTH); a 3/4 photo supplies the depth the frontal one lacks."""
+    num, den = np.zeros((468, 3)), np.zeros((468, 3))
+    used = []
+    for i, lm in enumerate(photos):
+        T = similarity(to_3d(lm)[ok], P[ok])
+        R = T[1]
+        if i == 0:
+            n, lm_b, vis = np.array([0.0, 0.0, 1.0]), lm_base, ok.copy()  # primary photo: frontal
+        else:
+            n = R @ np.array([0.0, 0.0, 1.0])
+            lm_b, vis = view_of_base(b, P, ok, R)
+        yaw = float(np.degrees(np.arctan2(n[0], n[2])))
+        if vis.sum() < 150:
+            print(f'photo {i + 1}: only {int(vis.sum())} usable landmarks, skipped')
+            used.append({'vis': np.zeros(468, bool), 'yaw': yaw})
+            continue
+        A_p = apply(similarity(to_3d(lm)[vis], P[vis]), to_3d(lm))
+        A_b = apply(similarity(to_3d(lm_b)[vis], P[vis]), to_3d(lm_b))
+        w = vis[:, None] * (1 - (1 - DEPTH) * n ** 2)[None]
+        num += w * (A_p - A_b)
+        den += w
+        used.append({'vis': vis, 'yaw': yaw})
+        print(f'photo {i + 1}: yaw {yaw:+.0f} deg, {int(vis.sum())} landmarks')
+    D = np.where(den > 0, num / np.maximum(den, 1e-9), 0) * np.minimum(den, 1)
+    return D[ok], used
+
+
+def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
+    """sliders: {shape.py key: mm} added on top of the photo fit. extra_rgbs: more photos of the
+    same person (3/4 or side views) that refine depth and feed the texture."""
+    r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'])
+    lm_base = landmarks.detect(r['img'])
+    lms, rgbs = [landmarks.detect(photo_rgb)], [photo_rgb]
+    for i, rgb in enumerate(extra_rgbs, 2):
+        try:
+            lms.append(landmarks.detect(rgb))
+            rgbs.append(rgb)
+        except ValueError:
+            print(f'photo {i}: no face found, skipped')
+    lm_photo = lms[0]
+    P = back_project(r, lm_base, b['verts'], b['tris'])
+    ok = ~np.isnan(P[:, 0])
+    assert ok.sum() > 300, f'only {ok.sum()} landmarks landed on the mesh'
+
+    D, views = photo_displacements(b, P, ok, lm_base, lms)
+
+    # pins: lower neck (2 cm under the chin) and the back of the skull (behind the ears)
+    v = b['verts']
+    pin = (v[:, 1] < P[CHIN, 1] - 0.02) | (v[:, 2] < min(P[EAR_L, 2], P[EAR_R, 2]) - 0.01)
+    pins = np.unique(np.round(v[pin], 5), axis=0)
+    # everything the shape sliders need, so the GUI can re-solve live without MediaPipe
+    cache = {'P': P, 'ok': ok, 'D_photo': D, 'pins': pins, 'top_y': float(v[:, 1].max())}
+    field, D = shape.build_field(cache, sliders)
+
+    stats = {'landmarks_on_mesh': int(ok.sum()), 'pins': len(pins),
+             'mean_shift_mm': float(np.linalg.norm(D, axis=1).mean() * 1000),
+             'max_shift_mm': float(np.linalg.norm(D, axis=1).max() * 1000)}
+    # every usable photo, with the reshaped mesh points of its visible landmarks (texture cameras)
+    photos = [{'rgb': rgb, 'lm': lm, 'vis': v['vis'], 'points': P[v['vis']] + field(P[v['vis']])}
+              for rgb, lm, v in zip(rgbs, lms, views) if v['vis'].any()]
+    return {'field': field, 'stats': stats, 'render': r, 'lm_base': lm_base, 'cache': cache,
+            'lm_photo': lm_photo, 'ok': ok, 'P': P, 'points': P[ok] + field(P[ok]), 'photos': photos}
+
+
+def save_debug(d, fit, photo, b, new_verts, new_tex, weight):
+    d = Path(d)
+    d.mkdir(parents=True, exist_ok=True)
+    after = raster.render(new_verts, b['uvs'], b['tris'], new_tex)
+    row = [landmarks.draw(fit['render']['img'], fit['lm_base']), landmarks.draw(photo, fit['lm_photo']),
+           Image.fromarray(fit['render']['img']), Image.fromarray(after['img']),
+           Image.fromarray((weight * 255).astype(np.uint8))]
+    sheet = Image.new('RGB', (512 * len(row), 512), 'white')
+    for i, im in enumerate(row):
+        im = im.copy()
+        im.thumbnail((512, 512))
+        sheet.paste(im, (512 * i, 0))
+    sheet.save(d / 'fit_debug.jpg', quality=90)
+
+
+def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sliders=None, tex_opts=None,
+         tex_edit=None, extra=()):
+    rgb = np.asarray(Image.open(photo).convert('RGB'))
+    extra_rgbs = [np.asarray(Image.open(p).convert('RGB')) for p in extra]
+    if base_dir != 'auto':
+        return make(base_dir, rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo, extra_rgbs)
+    import library
+    # the target player's own folder may already hold a face we generated: never use it as a base
+    cands = library.rank(lib, rgb, top=5, exclude={player_id})
+    for i, c in enumerate(cands, 1):
+        print(f"#{i} base {c['id']}  bentuk {c['shape_score']}  selisih kulit {c['skin_dist']}")
+    for c in cands:
+        try:
+            return make(c['path'], rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo,
+                        extra_rgbs)
+        except (AssertionError, ValueError) as e:  # landmarks off the mesh, odd texture, ...
+            print(f"base {c['id']} skipped: {e}")
+    raise SystemExit('no usable base among the top candidates')
+
+
+def pick_hair(rgb, lib, player_id):
+    """Best hair donor for the photo (silhouette + color); the base itself is a valid answer."""
+    import hairmatch
+    import landmarks
+    rows, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=5, exclude={player_id})
+    for i, r in enumerate(rows, 1):
+        print(f"rambut #{i} base {r['id']}  siluet IoU {r['iou']}  selisih warna {r['color_dist']}")
+    return rows[0]['path'] if rows else None
+
+
+def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', sliders=None, tex_opts=None,
+         tex_edit=None, photo=None, extra_rgbs=()):
+    print('base', Path(base_dir).name)
+    if sliders:
+        print('slider mm', {k: v for k, v in sliders.items() if v})
+    b = base.load(base_dir)
+    fit = solve(b, rgb, sliders, extra_rgbs)
+    print(fit['stats'])
+    field = fit['field']
+    new_verts = b['verts'] + field(b['verts'])
+
+    # beard off the base first, so nothing of it survives outside the photo's reach
+    nrm_raw = (Path(base_dir) / 'sourceimages' / '#windx11' / 'face_nrm.ftex').read_bytes()
+    nrm = np.asarray(ftex.to_image(nrm_raw).convert('RGBA'))
+    P, size = fit['P'], b['tex'].shape[0]
+    needed = beard.LIPS_OUTER + list(beard.CHEEK_SAMPLE) + list(beard.EYE_OUTER) + [
+        beard.NOSE_BOTTOM, beard.CHIN, beard.EAR_L, beard.EAR_R]
+    assert not np.isnan(P[needed]).any(), 'beard landmarks missed the base mesh'
+    zone = beard.zone(b['verts'], b['uvs'], b['tris'], P, size)
+    skin = beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, b['tex'][:, :, :3], size)
+    base_tex, nrm = beard.remove(b['tex'], nrm, zone, skin)
+
+    tex, weight = texproj.project(new_verts, b['uvs'], b['tris'], base_tex, fit['photos'], tex_opts)
+
+    fpk_files, extra_tex = {}, {}
+    if hair_dir == 'auto':
+        hair_dir = pick_hair(rgb, lib, player_id)
+    if hair_dir:  # donor hair: its hair_high.fmdl, hair textures and scalp paint
+        print('hair from', Path(hair_dir).name)
+        try:
+            hair_bytes, extra_tex, tex, nrm = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex, nrm)
+            fpk_files['hair_high.fmdl'] = hair_bytes
+        except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
+            print(f'hair transplant skipped ({e}); keeping the base hair')
+    Path(out_root).mkdir(parents=True, exist_ok=True)
+    Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png')  # GUI recolors this live
+    Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png')  # "kulit base" brush
+    tex = texedit.composite(tex, texedit.load_layer(tex_edit))  # Photoshop-style edits (GUI)
+    tex = texproj.adjust(tex, tex_opts)
+    save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
+
+    def edit(name, fm):
+        for m in fm.meshes:
+            pts = np.array(fm.positions(m))
+            fm.set_positions(m, [tuple(p) for p in pts + field(pts)])
+
+    # game-drawn eyeballs follow the reshaped eyelids
+    diff = fpk.files((Path(base_dir) / '#Win' / 'face.fpk').read_bytes()).get('face_diff.bin')
+    if diff and diff[:4] == b'FACE' and len(diff) == 960:
+        d_r, d_l = facediff.eye_deltas(fit['P'], field)
+        fpk_files['face_diff.bin'] = facediff.move_eyes(diff, d_r, d_l)
+        print('eyeball shift mm  R', (d_r * 1000).round(2), ' L', (d_l * 1000).round(2))
+    else:
+        print('face_diff.bin missing or unknown version: eyeballs left as they are')
+
+    out = build(base_dir, out_root, player_id, edit, fpk_files=fpk_files,
+                textures=extra_tex | {'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex)),
+                                      'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm))})
+    post_hair(out, sliders, tex_opts, out_root, player_id)
+    import json
+    cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
+    # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
+    # photo's own camera (Bandingkan foto); tex_opts tells it which hair color is baked in
+    np.savez(Path(out_root) / f'fitcache_{player_id}.npz', sliders=json.dumps(sliders or {}),
+             tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
+             **fit['cache'])
+    print('written', out)
+
+
+def post_hair(out, sliders, tex_opts, out_root, player_id):
+    """Hair sliders on the built folder: reshape the hair meshes of hair_high.fmdl (hairshape.py)
+    and recolor the strand textures. The unrecolored strand textures are kept as
+    hairraw_<id>_<name>.png so the GUI viewport can preview colors live."""
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    raw = fpk_path.read_bytes()
+    files = fpk.files(raw)
+    face, hair_m = Fmdl(files['face_high.fmdl']), Fmdl(files['hair_high.fmdl'])
+    skin = np.array([v for fm in (face, hair_m) for m in fm.meshes if m['material'].startswith('fox_skin_mat')
+                     for v in fm.positions(m)])
+    keys = {k: v for k, v in (sliders or {}).items() if k in hairshape.SLIDERS and v}
+    if keys:
+        p = hairshape.head_params(skin)
+        for m in hair_m.meshes:
+            pts = np.array(hair_m.positions(m))
+            d = hairshape.displacement(pts, m['material'], keys, p)
+            if d.any():
+                hair_m.set_positions(m, [tuple(q) for q in pts + d])
+        fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
+        print('hair shape', keys)
+    texdir = Path(out) / 'sourceimages' / '#windx11'
+    names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
+             if hairshape.is_hair(m['material'])} - {'', 'face_bsm_alp'}
+    recolor = any(texproj.options(tex_opts)[k] for k in texproj.HAIR)
+    for name in sorted(names):
+        f = texdir / f'{name}.ftex'
+        if not f.exists():
+            continue
+        try:
+            img = np.asarray(ftex.to_image(f.read_bytes()).convert('RGBA'))
+        except ValueError as e:  # undecodable format: leave as is
+            print(f'hair texture {name} skipped: {e}')
+            continue
+        Image.fromarray(img).save(Path(out_root) / f'hairraw_{player_id}_{name}.png')
+        if recolor:
+            f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(texproj.recolor_hair_texture(img, tex_opts)),
+                                          convert=True))
+            print('hair color', name)
+
+
+def rank_json(photo, player_id, lib='library', top=5):
+    """Candidate bases and hair donors for the GUI, printed as one 'RANK_JSON {...}' line."""
+    import json
+    import hairmatch
+    import landmarks
+    import library
+    rgb = np.asarray(Image.open(photo).convert('RGB'))
+    bases = library.rank(lib, rgb, top=top, exclude={player_id})
+    hairs, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=top, exclude={player_id})
+    print('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs}), flush=True)
+
+
+if __name__ == '__main__':
+    import json
+    args = sys.argv[1:]
+    opt = {}
+    tex_edit = None
+    if '--texedit' in args:  # --texedit <layer npz> from the GUI texture editor (texedit.py)
+        i = args.index('--texedit')
+        tex_edit = args[i + 1]
+        args = args[:i] + args[i + 2:]
+    extra = []
+    while '--extra' in args:  # --extra <photo>, repeatable: 3/4 or side views of the same person
+        i = args.index('--extra')
+        extra.append(args[i + 1])
+        args = args[:i] + args[i + 2:]
+    for flag in ('--sliders', '--tex'):  # <json file>: shape.py keys in mm / texproj.DEFAULTS keys
+        if flag in args:
+            i = args.index(flag)
+            opt[flag] = json.loads(Path(args[i + 1]).read_text(encoding='utf-8'))
+            args = args[:i] + args[i + 2:]
+    if args[0] == 'rank':  # fit.py rank <photo> <player id> [library dir]
+        rank_json(*args[1:4])
+    else:
+        main(*args[:6], sliders=opt.get('--sliders'), tex_opts=opt.get('--tex'), tex_edit=tex_edit, extra=extra)

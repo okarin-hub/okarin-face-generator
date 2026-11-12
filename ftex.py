@@ -1,0 +1,98 @@
+"""Read PES FTEX textures (top mip only) into a Pillow image.
+
+Layout mirrors the writer in FL26_Kit_Builder.py (ftex_pack): 64-byte header, 16-byte mip
+entries, each mip split into chunks with (compSize u16, size u16, offset u32) headers;
+a chunk is zlib-compressed unless compSize == size.
+"""
+import io
+import struct
+import sys
+import zlib
+from PIL import Image
+
+FOURCC = {0: None, 2: b'DXT1', 3: b'DXT3', 4: b'DXT5'}  # 0 = uncompressed BGRA8
+DX10 = {9: 83, 11: 98}  # FTEX format -> DXGI: 9 = BC5 (normal maps), 11 = BC7 (decoding verified on hair)
+
+
+def read_mip0(data: bytes):
+    magic, _, fmt, w, h, _, mips = struct.unpack_from('<4sfHHHHB', data, 0)
+    if magic != b'FTEX':
+        raise ValueError('not an FTEX file')
+    off, size, _, _, _, nchunks = struct.unpack_from('<IIIBBH', data, 64)
+    out = bytearray()
+    for c in range(nchunks):
+        csize, usize, coff = struct.unpack_from('<HHI', data, off + c * 8)
+        coff &= 0x7FFFFFFF  # top bit marks "not compressed" in some files
+        chunk = data[off + coff:off + coff + csize]
+        out += chunk if csize == usize else zlib.decompress(chunk)
+    assert len(out) == size, (len(out), size)
+    return fmt, w, h, bytes(out)
+
+
+def to_image(data: bytes) -> Image.Image:
+    fmt, w, h, pix = read_mip0(data)
+    if fmt == 0:
+        return Image.frombytes('RGBA', (w, h), pix, 'raw', 'BGRA')
+    if fmt in DX10:  # BC5 / BC7 need the DX10 extended header
+        fourcc, ext = b'DX10', struct.pack('<IIIII', DX10[fmt], 3, 0, 1, 0)
+    elif fmt in FOURCC:
+        fourcc, ext = FOURCC[fmt], b''
+    else:
+        raise ValueError(f'FTEX pixel format {fmt} not supported yet')
+    # minimal DDS header around the top mip so Pillow's block decoders can read it
+    hdr = struct.pack('<4sIIIIIII44xII4sIIIII5I', b'DDS ', 124, 0x81007, h, w, len(pix), 0, 1,
+                      32, 4, fourcc, 0, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0)
+    return Image.open(io.BytesIO(hdr + ext + pix))
+
+
+def write_like(template: bytes, im: Image.Image, convert=False) -> bytes:
+    """Encode `im` as DXT5 with the template's size and mip count; header copied from template
+    with the trailing 16-byte hash zeroed (same as FL26_Kit_Builder's in-game-proven writer)."""
+    fmt, w, h, _ = read_mip0(template)
+    if fmt != 4:
+        if not convert:
+            raise ValueError(f'template is FTEX format {fmt}; pass convert=True to write DXT5')
+        # no BC7/BC5 encoder here: write DXT5 instead (same size and mip count, format field 4),
+        # the format many patch faces already use for hair textures
+        template = template[:8] + struct.pack('<H', 4) + template[10:]
+    mips = template[16]
+    # Resize RGB and alpha separately: Pillow premultiplies RGBA when resampling, which blackens
+    # every texel whose alpha is low; face_bsm_alp uses alpha as a mask (mostly ~0), so mips
+    # came out black with red/yellow blotches in game.
+    im = im.convert('RGBA')
+    rgb, alpha = im.convert('RGB'), im.getchannel('A')
+    frames = []
+    for i in range(mips):
+        mw, mh = max(1, w >> i), max(1, h >> i)
+        mip = Image.merge('RGBA', (*rgb.resize((mw, mh), Image.LANCZOS).split(),
+                                   alpha.resize((mw, mh), Image.LANCZOS)))
+        buf = io.BytesIO()
+        mip.save(buf, 'DDS', pixel_format='DXT5')
+        frames.append(buf.getvalue()[128:])  # strip DDS header
+    packed = []
+    for frame in frames:
+        chunks = [frame[k:k + 16384] for k in range(0, len(frame), 16384)]
+        heads, comp = bytearray(), bytearray()
+        for ch in chunks:
+            z = zlib.compress(ch, 6)
+            heads += struct.pack('<HHI', len(z), len(ch), len(chunks) * 8 + len(comp))
+            comp += z
+        packed.append((bytes(heads + comp), len(chunks)))
+    # smallest mip first, mip 0 last: the layout of every in-game-working face FTEX; mip-0-first
+    # files load as scrambled texture in PES 2021.
+    offsets, body = {}, bytearray()
+    for i in reversed(range(mips)):
+        offsets[i] = 64 + mips * 16 + len(body)
+        body += packed[i][0]
+    table = b''.join(struct.pack('<IIIBBH', offsets[i], len(frames[i]), len(packed[i][0]), i, 0, packed[i][1])
+                     for i in range(mips))
+    return template[:48] + bytes(16) + table + bytes(body)
+
+
+if __name__ == '__main__':
+    for p in sys.argv[1:]:
+        raw = open(p, 'rb').read()
+        fmt, w, h, _ = read_mip0(raw)
+        im = to_image(raw)
+        im.load()
+        print(f'{p}: fmt {fmt} {w}x{h} -> {im.mode} {im.size}')

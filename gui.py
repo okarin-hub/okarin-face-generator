@@ -1,0 +1,1071 @@
+"""Face Builder GUI: photo -> PES 2021 face, in four steps (Foto, Generate, Preview, Pasang).
+
+Runs in any Python with PySide6. The heavy work (MediaPipe ranking, fitting, rendering,
+export) runs as subprocesses of the pipeline Python set in Pengaturan, so the window stays
+responsive and the two environments don't need the same packages.
+"""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from PySide6.QtCore import QProcess, Qt
+from PySide6.QtGui import QIntValidator, QPixmap
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
+                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+                               QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider,
+                               QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+import hairshape
+import lang
+import shape  # slider definitions + live re-solve (numpy); MediaPipe work runs in the pipeline Python
+import texproj  # option defaults only (imports cv2, present in both environments)
+import viewport
+from version import VERSION
+
+# packaged (PyInstaller): user data next to the exe, pipeline steps run by FaceBuilderWorker.exe
+FROZEN = getattr(sys, 'frozen', False)
+APP = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
+WORKER = APP / 'FaceBuilderWorker.exe'
+SETTINGS = APP / 'gui_settings.json'
+WORK = APP / 'work'
+NOISE = re.compile(r'W0000|I0000|InitGoogle|absl::|inference_feedback|TensorFlow|XNNPACK|^\s*$')
+STYLE = """
+QWidget { background: #17181b; color: #e6e6e6; font-size: 10pt; }
+QMainWindow, QTabWidget::pane { background: #17181b; }
+QTabWidget::pane { border: 1px solid #2c2e34; border-radius: 6px; top: -1px; }
+QPushButton { background: #2a2c31; border: 1px solid #3a3d44; padding: 7px 14px; border-radius: 6px; }
+QPushButton:hover { border-color: #e63c9c; background: #30323a; }
+QPushButton:pressed { background: #24252a; }
+QPushButton:focus { border-color: #e63c9c; }
+QPushButton:disabled { color: #6b6e75; border-color: #2c2e34; }
+QPushButton#primary { background: #e63c9c; color: #17181b; font-weight: bold; border: none; }
+QPushButton#primary:hover { background: #ee5fae; }
+QPushButton#primary:disabled { background: #5c2a46; color: #8f8a8e; }
+QPushButton:checked { background: #e63c9c; color: #17181b; font-weight: bold; border-color: #e63c9c; }
+QToolButton { background: #2a2c31; border: 1px solid #3a3d44; border-radius: 6px; padding: 0px; font-size: 13pt; }
+QToolButton:hover, QToolButton:focus { border-color: #e63c9c; }
+QToolButton:checked { background: #e63c9c; color: #17181b; }
+QLineEdit, QComboBox, QPlainTextEdit, QListWidget, QSpinBox { background: #0f1012; border: 1px solid #3a3d44;
+    padding: 5px; border-radius: 6px; selection-background-color: #e63c9c; selection-color: #17181b; }
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QListWidget:focus { border-color: #e63c9c; }
+QComboBox QAbstractItemView { background: #0f1012; border: 1px solid #3a3d44;
+    selection-background-color: #e63c9c; selection-color: #17181b; }
+QListWidget::item { padding: 3px; border-radius: 4px; }
+QListWidget::item:selected { background: #e63c9c; color: #17181b; }
+QListWidget::item:hover:!selected { background: #26282d; }
+QTabBar::tab { background: #1f2024; padding: 8px 18px; color: #9a9da4; border-top-left-radius: 6px;
+    border-top-right-radius: 6px; margin-right: 2px; }
+QTabBar::tab:hover:!selected { color: #e6e6e6; }
+QTabBar::tab:selected { color: #17181b; background: #e63c9c; font-weight: bold; }
+QGroupBox { border: 1px solid #2c2e34; border-radius: 6px; margin-top: 14px; padding: 10px 6px 6px 6px; }
+QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #e63c9c; font-weight: bold; }
+QSlider::groove:horizontal { height: 4px; background: #3a3d44; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #e63c9c; border-radius: 2px; }
+QSlider::handle:horizontal { background: #e6e6e6; width: 14px; margin: -6px 0; border-radius: 7px; }
+QSlider::handle:horizontal:hover { background: #ffffff; border: 2px solid #e63c9c; }
+QCheckBox::indicator, QRadioButton::indicator { width: 15px; height: 15px; border: 1px solid #5a5d65;
+    background: #0f1012; border-radius: 3px; }
+QRadioButton::indicator { border-radius: 8px; }
+QCheckBox::indicator:checked, QRadioButton::indicator:checked { background: #e63c9c; border-color: #e63c9c; }
+QScrollBar:vertical { background: #17181b; width: 10px; margin: 0; }
+QScrollBar::handle:vertical { background: #3a3d44; border-radius: 5px; min-height: 24px; }
+QScrollBar::handle:vertical:hover { background: #e63c9c; }
+QScrollBar:horizontal { background: #17181b; height: 10px; margin: 0; }
+QScrollBar::handle:horizontal { background: #3a3d44; border-radius: 5px; min-width: 24px; }
+QScrollBar::handle:horizontal:hover { background: #e63c9c; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollArea { border: none; }
+QSplitter::handle { background: #2c2e34; }
+QSplitter::handle:hover { background: #e63c9c; }
+QToolTip { background: #0f1012; color: #e6e6e6; border: 1px solid #e63c9c; padding: 4px; }
+QLabel#drop { border: 2px dashed #3a3d44; border-radius: 8px; color: #9a9da4; }
+QLabel#hint { color: #9a9da4; }
+"""
+
+
+def load_settings():
+    s = {'python': sys.executable, 'library': str(APP / 'library'), 'out_root': str(APP / 'HASIL'),
+         'cpk_root': ''}
+    if SETTINGS.exists():
+        s.update(json.loads(SETTINGS.read_text(encoding='utf-8')))
+    return s
+
+
+class FitLabel(QLabel):
+    """Shows a pixmap scaled to the label's current size, rescaling whenever it resizes."""
+
+    def __init__(self, text=''):
+        super().__init__(text)
+        self.setAlignment(Qt.AlignCenter)
+        # without this the label asks for its current pixmap's size: every resize grows the window
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.setMinimumSize(1, 1)
+        self.src = None
+
+    def set_image(self, path):
+        self.src = QPixmap(str(path))
+        self._fit()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self):
+        if self.src and not self.src.isNull():
+            self.setPixmap(self.src.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+
+class DropLabel(FitLabel):
+    """Photo drop zone; calls on_files([paths]) for dropped images (one or several)."""
+
+    def __init__(self, on_files):
+        super().__init__('Tarik & lepas foto wajah di sini (boleh beberapa sekaligus)\n'
+                         'foto depan + foto ¾ kiri/kanan · jpg / png / webp')
+        self.setObjectName('drop')
+        self.setMinimumSize(320, 360)
+        self.setAcceptDrops(True)
+        self.on_files = on_files
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        paths = [u.toLocalFile() for u in e.mimeData().urls()]
+        paths = [p for p in paths if p.lower().endswith(('.jpg', '.jpeg', '.png', '.webp'))]
+        if paths:
+            self.on_files(paths)
+
+
+class Main(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(f'Face Builder {VERSION} — foto ke face PES 2021')
+        self.resize(1280, 820)
+        self.s = load_settings()
+        self.photo, self.extra_photos = None, []
+        self.ranks = {'bases': [], 'hairs': []}
+        self.proc = None
+        self.queue = []
+
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._tab_photo(), '01  FOTO')
+        self.gen_tab = self._tab_generate()
+        self.tabs.addTab(self.gen_tab, '02  GENERATE')
+        self.tabs.addTab(self._tab_shape(), '03  BENTUK && TEKSTUR')  # && = literal & in Qt labels
+        self.tabs.addTab(self._tab_editor(), '04  EDIT TEKSTUR')
+        self.preview_tab = self._tab_preview()
+        self.tabs.addTab(self.preview_tab, '05  PREVIEW')
+        self.tabs.addTab(self._tab_install(), '06  PASANG KE GAME')
+        self.tabs.addTab(self._tab_settings(), '07  PENGATURAN')
+        self.log = QPlainTextEdit(readOnly=True)
+        self.log.setMaximumBlockCount(2000)
+        split = QSplitter(Qt.Vertical)
+        split.addWidget(self.tabs)
+        split.addWidget(self.log)
+        split.setSizes([620, 180])
+        self.setCentralWidget(split)
+        self.statusBar().showMessage('Siap. Tambahkan foto depan untuk memulai.')
+
+    # ---- tabs -------------------------------------------------------------------------
+    def _tab_photo(self):
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QListWidget
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        self.drop = DropLabel(self.add_photos)
+        lay.addWidget(self.drop, 2)
+        side = QVBoxLayout()
+        pick = QPushButton('Tambah foto…')
+        pick.clicked.connect(self.pick_photo)
+        self.photo_list = QListWidget()
+        self.photo_list.setIconSize(QSize(72, 72))
+        self.photo_list.setMaximumHeight(260)
+        self.photo_list.currentRowChanged.connect(
+            lambda r: self.drop.set_image(self.photo_list.item(r).data(Qt.UserRole)) if r >= 0 else None)
+        row = QHBoxLayout()
+        main_btn = QPushButton('Jadikan utama')
+        main_btn.clicked.connect(self.make_main_photo)
+        rm = QPushButton('Hapus foto')
+        rm.clicked.connect(self.remove_photo)
+        row.addWidget(main_btn)
+        row.addWidget(rm)
+        photos_note = QLabel('Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk '
+                             'Bandingkan. Foto tambahan sebaiknya ¾ (±30–60°) kiri/kanan: menambah '
+                             'kedalaman bentuk (hidung, dahi, dagu) dan tekstur sisi wajah.')
+        photos_note.setWordWrap(True)
+        self.name = QLineEdit(placeholderText='Nama pemain')
+        self.pid = QLineEdit(placeholderText='Face ID / Player ID, contoh 100117')
+        self.pid.setValidator(QIntValidator(1, 999999999))
+        nxt = QPushButton('Lanjut ke Generate →', objectName='primary')
+        nxt.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
+        form = QFormLayout()
+        form.addRow('Nama', self.name)
+        form.addRow('ID', self.pid)
+        side.addWidget(pick)
+        side.addWidget(self.photo_list)
+        side.addLayout(row)
+        side.addWidget(photos_note)
+        side.addLayout(form)
+        side.addWidget(QLabel('ID = pemain di PES 2021 yang wajahnya akan diganti.'))
+        side.addStretch()
+        side.addWidget(nxt)
+        lay.addLayout(side, 1)
+        return w
+
+    def _tab_generate(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        info = QLabel('Satu klik: memilih base dan rambut paling mirip dari library, membentuk mesh '
+                      'mengikuti 468 titik wajah, memproyeksikan foto ke tekstur, menghapus berewok '
+                      'base, menggeser bola mata, lalu merender preview.')
+        info.setWordWrap(True)
+        self.btn_auto = QPushButton('⚡  BUAT FACE OTOMATIS', objectName='primary')
+        self.btn_auto.clicked.connect(self.auto)
+        self.base_box = QComboBox()
+        self.hair_box = QComboBox()
+        self.btn_regen = QPushButton('Generate ulang dengan pilihan ini')
+        self.btn_regen.clicked.connect(self.generate)
+        self.btn_next = QPushButton('NEXT ›  base berikutnya')
+        self.btn_next.clicked.connect(self.next_base)
+        form = QFormLayout()
+        for label, box, kind in (('Base face', self.base_box, 'base'), ('Rambut', self.hair_box, 'hair')):
+            pick = QPushButton('Pilih manual…')
+            pick.clicked.connect(lambda _c=False, kind=kind: self.pick_manual(kind))
+            r = QHBoxLayout()
+            r.addWidget(box, 1)
+            r.addWidget(pick)
+            form.addRow(label, r)
+        row = QHBoxLayout()
+        row.addWidget(self.btn_regen)
+        row.addWidget(self.btn_next)
+        note = QLabel('Otomatis: 5 kandidat terbaik dari library. Manual: cari ID di seluruh library '
+                      '(dengan pratinjau) atau ambil folder face mana pun, lalu Generate ulang.')
+        note.setWordWrap(True)
+        lay.addWidget(info)
+        lay.addWidget(self.btn_auto)
+        lay.addLayout(form)
+        lay.addLayout(row)
+        lay.addWidget(note)
+        lay.addStretch()
+        return w
+
+    def pick_manual(self, kind):
+        import library
+        import hairmatch
+        import picker
+        recs = [{'id': r['id'], 'path': r['path']} for r in library.load(self.lib.text())]
+        if kind == 'hair':  # only template-UV heads can donate hair
+            ok = hairmatch.template_paths(self.lib.text())
+            recs = [r for r in recs if ok is None or library.norm(r['path']) in ok]
+        title = 'Pilih base face' if kind == 'base' else 'Pilih rambut (donor)'
+        dlg = picker.Picker(self, title, sorted(recs, key=lambda r: r['id']), Path(self.lib.text()) / 'thumbs')
+        if dlg.exec() and dlg.path:
+            if self.hair_box.count() == 0:
+                self.hair_box.addItem('Bawaan base (tidak dipindah)', '')
+            box, at = (self.base_box, 0) if kind == 'base' else (self.hair_box, 1)  # hair: after "bawaan base"
+            box.insertItem(at, f'manual  ·  {Path(dlg.path).name}', dlg.path)
+            box.setCurrentIndex(at)
+            self.statusBar().showMessage(f'{title}: {Path(dlg.path).name}. Klik "Generate ulang dengan pilihan ini".')
+
+    def _tab_shape(self):
+        """Bentuk (one slider per shape.py key, 0.5 mm steps) and Tekstur (texproj options) side
+        by side with the live 3D viewport; Terapkan regenerates with --sliders / --tex."""
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        info = QLabel('Bentuk & warna kulit langsung terlihat di 3D. Pengaturan "Penempelan foto" dan '
+                      'file final dibuat ulang saat TERAPKAN (base & rambut yang sedang dipilih).')
+        info.setWordWrap(True)
+        outer.addWidget(info)
+        area = QScrollArea(widgetResizable=True)
+        inner = QWidget()
+        col = QVBoxLayout(inner)
+        self.sliders = {}
+        groups = {}
+        for key, (group, label) in [(k, v[:2]) for k, v in shape.SLIDERS.items()] + list(shape.HEAD.items()):
+            if group not in groups:
+                box = QGroupBox(group.replace('&', '&&'))  # a lone & is a Qt mnemonic marker
+                col.addWidget(box)
+                groups[group] = QFormLayout(box)
+            s = QSlider(Qt.Horizontal, minimum=-2 * shape.RANGE_MM, maximum=2 * shape.RANGE_MM)
+            s.setMinimumWidth(150)
+            val = QLabel('+0.0')
+            val.setFixedWidth(42)
+            s.valueChanged.connect(lambda x, val=val: val.setText(f'{x / 2:+.1f}'))
+            s.valueChanged.connect(lambda _x: [v.set_sliders(self.slider_values()) for v in self.views()])  # live 3D
+            row = QHBoxLayout()
+            row.addWidget(s)
+            row.addWidget(val)
+            row.addWidget(self._reset_btn(s, 0))
+            groups[group].addRow(label, row)
+            self.sliders[key] = s
+        col.addStretch()
+        area.setWidget(inner)
+        side = QTabWidget()
+        side.setMinimumWidth(460)
+        side.addTab(area, 'Bentuk')
+        side.addTab(self._tex_panel(), 'Tekstur')
+        side.addTab(self._hair_panel(), 'Rambut')
+        self.view = viewport.Viewport()
+        hint = QLabel('Seret = putar · roda mouse = zoom · klik ganda = tampak depan.')
+        hint.setWordWrap(True)
+        right = QVBoxLayout()
+        right.addLayout(self._compare_bar(self.view))
+        right.addWidget(self.view, 1)
+        right.addWidget(hint)
+        body = QHBoxLayout()
+        body.addWidget(side)
+        body.addLayout(right, 1)
+        outer.addLayout(body, 1)
+        row = QHBoxLayout()
+        self.btn_apply = QPushButton('TERAPKAN', objectName='primary')
+        self.btn_apply.clicked.connect(self.generate)
+        reset = QPushButton('Reset bentuk')
+        reset.clicked.connect(lambda: [s.setValue(0) for s in self.sliders.values()])
+        reset_tex = QPushButton('Reset tekstur')
+        reset_tex.clicked.connect(lambda: [s.setValue(texproj.DEFAULTS[k]) for k, s in self.tex.items()
+                                           if k not in texproj.HAIR])
+        row.addWidget(self.btn_apply, 2)
+        row.addWidget(reset, 1)
+        row.addWidget(reset_tex, 1)
+        outer.addLayout(row)
+        return w
+
+    def _compare_bar(self, view):
+        """Tampilan: free 3D | photo overlay (with model/photo transparency) | side by side."""
+        mode = QComboBox()
+        for label, key in (('3D bebas', 'free'), ('Bandingkan: tumpuk foto', 'overlay'),
+                           ('Bandingkan: berdampingan', 'side')):
+            mode.addItem(label, key)
+        alpha = QSlider(Qt.Horizontal, minimum=0, maximum=100, value=50)
+        alpha.setToolTip('Transparansi foto di atas model')
+        alpha.setMaximumWidth(160)
+
+        def apply(*_):
+            if mode.currentData() != 'free' and not view.can_compare():
+                self.statusBar().showMessage('Bandingkan butuh hasil Generate terbaru (kamera foto belum ada).')
+            alpha.setEnabled(mode.currentData() == 'overlay')
+            view.set_compare(mode.currentData(), alpha.value() / 100)
+        mode.currentIndexChanged.connect(apply)
+        alpha.valueChanged.connect(apply)
+        alpha.setEnabled(False)
+        row = QHBoxLayout()
+        row.addWidget(QLabel('Tampilan'))
+        row.addWidget(mode, 1)
+        row.addWidget(QLabel('Foto'))
+        row.addWidget(alpha)
+        return row
+
+    def views(self):
+        return [v for v in (getattr(self, 'view', None), getattr(self, 'edit_view', None)) if v is not None]
+
+    def _tab_editor(self):
+        """Photoshop-style texture editing on an edit layer (tex_editor.TexCanvas)."""
+        from PySide6.QtWidgets import QButtonGroup, QColorDialog
+        import tex_editor
+        w = QWidget()
+        outer = QHBoxLayout(w)
+        tools = QVBoxLayout()
+        self.canvas = tex_editor.TexCanvas()
+        group = QButtonGroup(w)
+        box = QGroupBox('Alat')
+        bl = QVBoxLayout(box)
+        for i, (key, label) in enumerate(tex_editor.TOOLS.items()):
+            b = QPushButton(label, checkable=True)
+            b.setChecked(i == 0)
+            b.clicked.connect(lambda _c=False, key=key: setattr(self.canvas, 'tool', key))
+            group.addButton(b)
+            bl.addWidget(b)
+        tools.addWidget(box)
+        brush = QGroupBox('Kuas')
+        fl = QFormLayout(brush)
+        for label, attr, lo, hi, val, scale in (('Ukuran', 'radius', 2, 150, 18, 1), ('Kekerasan', 'hardness', 0, 100, 50, 100),
+                                                ('Opacity', 'opacity', 5, 100, 80, 100)):
+            s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi, value=val)
+            s.valueChanged.connect(lambda x, attr=attr, scale=scale: setattr(self.canvas, attr, x / scale if scale > 1 else x))
+            fl.addRow(label, s)
+        self.swatch = QPushButton('Warna kuas')
+        self.swatch.setStyleSheet('background: rgb(180,140,120); color: #17181b;')
+
+        def pick_color():
+            c = QColorDialog.getColor(parent=self)
+            if c.isValid():
+                self._set_swatch((c.red(), c.green(), c.blue()))
+        self.swatch.clicked.connect(pick_color)
+        self.canvas.color_picked.connect(self._set_swatch)
+        fl.addRow(self.swatch)
+        tools.addWidget(brush)
+        undo = QHBoxLayout()
+        for label, fn in (('Undo', self.canvas.do_undo), ('Redo', self.canvas.do_redo)):
+            b = QPushButton(label)
+            b.clicked.connect(fn)
+            undo.addWidget(b)
+        tools.addLayout(undo)
+        clear = QPushButton('Hapus semua editan')
+        clear.clicked.connect(self.canvas.clear_edits)
+        fit = QPushButton('Tampilkan seluruh tekstur')
+        fit.clicked.connect(self.canvas.fit)
+        self.btn_save_edit = QPushButton('SIMPAN EDITAN', objectName='primary')
+        self.btn_save_edit.clicked.connect(self.save_edits)
+        help_ = QLabel('Stamp: Alt+klik titik sumber, lalu sapukan di area yang cacat. Kuas warna: '
+                       'Alt+klik = pipet. Kulit base: hapus foto di area itu. Kembalikan: hapus '
+                       'editan. Klik kanan/tengah + seret = geser, roda = zoom, [ ] = ukuran kuas, '
+                       'Ctrl+Z / Ctrl+Y. Editan ikut dipakai saat TERAPKAN bentuk.')
+        help_.setWordWrap(True)
+        for wdg in (clear, fit, self.btn_save_edit, help_):
+            tools.addWidget(wdg)
+        tools.addStretch()
+        inner = QWidget()
+        inner.setLayout(tools)
+        for b in inner.findChildren(QPushButton):
+            b.setMinimumHeight(32)  # keep labels readable on short windows; the panel scrolls instead
+        panel = QScrollArea(widgetResizable=True)
+        panel.setWidget(inner)
+        panel.setFixedWidth(310)
+        self.edit_view = viewport.Viewport()
+        self.edit_view.setMinimumSize(320, 320)
+        self.canvas.edited.connect(self._edited)
+        right = QVBoxLayout()
+        right.addLayout(self._compare_bar(self.edit_view))
+        right.addWidget(self.edit_view, 1)
+        outer.addWidget(panel)
+        outer.addWidget(self.canvas, 3)
+        outer.addLayout(right, 2)
+        return w
+
+    def _set_swatch(self, rgb):
+        self.canvas.color = tuple(rgb)
+        self.swatch.setStyleSheet(f'background: rgb{tuple(rgb)}; color: #17181b;')
+
+    def _edited(self):
+        rgba = self.canvas.composite_rgba()
+        for v in self.views():
+            v.set_skin_texture(rgba)
+        self.statusBar().showMessage('Editan belum disimpan: klik SIMPAN EDITAN (atau TERAPKAN / EXPORT).')
+
+    def _load_editor(self, pid):
+        """Feed the texture editor with this build's raw + base textures and any saved layer."""
+        from PIL import Image as PImage
+        import numpy as np
+        import texedit
+        raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
+        if not (raw.exists() and base.exists()):
+            return
+        layer = texedit.load_layer(WORK / f'texedit_{pid}.npz')
+        self.canvas.set_textures(np.asarray(PImage.open(raw).convert('RGBA')),
+                                 np.asarray(PImage.open(base).convert('RGBA')), layer)
+        if layer is not None:
+            for v in self.views():
+                v.set_skin_texture(self.canvas.composite_rgba())
+
+    def _save_layer_steps(self):
+        """Save the edit layer (if any) and return the pipeline steps that bake it into the build."""
+        import texedit
+        pid = self.pid.text()
+        lfile = WORK / f'texedit_{pid}.npz'
+        if self.canvas.layer is None:
+            return []
+        texedit.save_layer(lfile, self.canvas.layer)
+        self.canvas.dirty = False
+        tfile = WORK / f'tex_{pid}.json'
+        # hair color is baked into the strand textures at build time: keep the scalp paint in step
+        opts = self.tex_values()
+        built = texproj.options(self.built_tex_opts(pid))
+        opts.update({k: built[k] for k in texproj.HAIR})
+        tfile.write_text(json.dumps(opts), encoding='utf-8')
+        return [('Menyimpan editan tekstur', ['texedit.py', 'bake', WORK / pid, WORK / f'texraw_{pid}.png', lfile, tfile], None),
+                ('Merender preview', ['portrait.py', WORK / pid, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png'],
+                 lambda _o: self._show_preview(pid, reload_3d=False))]
+
+    def save_edits(self):
+        if not self.pid.text() or not (WORK / self.pid.text() / '#Win' / 'face.fpk').exists():
+            QMessageBox.warning(self, 'Edit tekstur', 'Belum ada face untuk ID ini. Jalankan Generate dulu.')
+            return
+        self.run(self._save_layer_steps())
+
+    # key: (group, label, min, max) — values and defaults as in texproj.DEFAULTS
+    TEX_CONTROLS = {
+        'delight':    ('Penempelan foto (diterapkan saat TERAPKAN)', 'Hapus bayangan foto (%)', 0, 100),
+        'skin_match': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Warna kulit ikut base (%)', 0, 100),
+        'feather':    ('Penempelan foto (diterapkan saat TERAPKAN)', 'Kehalusan sambungan', 0, 12),
+        'shrink':     ('Penempelan foto (diterapkan saat TERAPKAN)', 'Perkecil area foto', 0, 15),
+        'forehead':   ('Penempelan foto (diterapkan saat TERAPKAN)', 'Batas dahi (tinggi)', 0, 40),
+        'side_limit': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Batas sisi wajah', 0, 60),
+        'seam':       ('Penempelan foto (diterapkan saat TERAPKAN)', 'Sambungan halus otomatis (%)', 0, 100),
+        'brightness': ('Warna kulit keseluruhan (langsung)', 'Kecerahan', -40, 40),
+        'contrast':   ('Warna kulit keseluruhan (langsung)', 'Kontras (%)', -50, 50),
+        'saturation': ('Warna kulit keseluruhan (langsung)', 'Saturasi (%)', -60, 60),
+        'warmth':     ('Warna kulit keseluruhan (langsung)', 'Hangat / dingin', -30, 30),
+    }
+
+    def _tex_panel(self):
+        area = QScrollArea(widgetResizable=True)
+        inner = QWidget()
+        col = QVBoxLayout(inner)
+        self.tex, groups = {}, {}
+        for key, (group, label, lo, hi) in self.TEX_CONTROLS.items():
+            if group not in groups:
+                box = QGroupBox(group)
+                col.addWidget(box)
+                groups[group] = QFormLayout(box)
+            s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi)
+            s.setValue(texproj.DEFAULTS[key])
+            s.setMinimumWidth(150)
+            val = QLabel(str(s.value()))
+            val.setFixedWidth(36)
+            s.valueChanged.connect(lambda x, val=val: val.setText(str(x)))
+            if key in texproj.POST:
+                s.valueChanged.connect(lambda _x: [v.set_color(self.tex_values()) for v in self.views()])  # live 3D
+            row = QHBoxLayout()
+            row.addWidget(s)
+            row.addWidget(val)
+            row.addWidget(self._reset_btn(s, texproj.DEFAULTS[key]))
+            groups[group].addRow(label, row)
+            self.tex[key] = s
+        note = QLabel('Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). '
+                      'Hapus bayangan meratakan gelap-terang dari lampu foto; naikkan bila wajah tampak '
+                      'belang dengan leher. Kehalusan sambungan melebarkan gradasi tepi foto.')
+        note.setWordWrap(True)
+        col.addWidget(note)
+        col.addStretch()
+        area.setWidget(inner)
+        return area
+
+    HAIR_COLOR = {'hair_bright': ('Kecerahan rambut', -60, 100), 'hair_sat': ('Saturasi rambut', -90, 80),
+                  'hair_hue': ('Hue / geser warna', -180, 180), 'hair_contrast': ('Kontras rambut', -50, 80),
+                  'hair_grey': ('Uban / abu-abu', 0, 100)}
+
+    def _hair_panel(self):
+        """Hair shape (hairshape.py, live) and hair color (texproj hair_*, live); TERAPKAN bakes them."""
+        area = QScrollArea(widgetResizable=True)
+        inner = QWidget()
+        col = QVBoxLayout(inner)
+        self.hair = {}
+        for title, items, store, live in (
+                ('Bentuk rambut (mm / %)', {k: v for k, v in hairshape.SLIDERS.items()}, self.hair,
+                 lambda: [v.set_sliders(self.slider_values()) for v in self.views()]),
+                ('Warna rambut (termasuk alis)', self.HAIR_COLOR, self.tex,
+                 lambda: [v.set_color(self.tex_values()) for v in self.views()])):
+            box = QGroupBox(title)
+            form = QFormLayout(box)
+            for key, (label, lo, hi) in items.items():
+                s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi, value=0)
+                s.setMinimumWidth(150)
+                val = QLabel('0')
+                val.setFixedWidth(36)
+                s.valueChanged.connect(lambda x, val=val: val.setText(f'{x:+d}' if x else '0'))
+                s.valueChanged.connect(lambda _x, live=live: live())
+                row = QHBoxLayout()
+                row.addWidget(s)
+                row.addWidget(val)
+                row.addWidget(self._reset_btn(s, 0))
+                form.addRow(label, row)
+                store[key] = s
+            col.addWidget(box)
+        reset = QPushButton('Reset rambut')
+        reset.clicked.connect(lambda: [s.setValue(0) for k, s in list(self.hair.items()) +
+                                       [(k, self.tex[k]) for k in texproj.HAIR]])
+        note = QLabel('Bentuk & warna langsung terlihat di 3D; file final dibuat saat TERAPKAN. '
+                      'Akar rambut di kulit kepala tetap; ujung/bagian luar yang paling bergerak. '
+                      'Tekstur rambut yang diwarnai disimpan sebagai DXT5.')
+        note.setWordWrap(True)
+        col.addWidget(reset)
+        col.addWidget(note)
+        col.addStretch()
+        area.setWidget(inner)
+        return area
+
+    def built_tex_opts(self, pid):
+        """Texture options the current build was made with (hair color is baked into strands)."""
+        import numpy as np
+        f = WORK / f'fitcache_{pid}.npz'
+        if f.exists():
+            z = np.load(f)
+            if 'tex_opts' in z:
+                return json.loads(str(z['tex_opts']))
+        return {}
+
+    @staticmethod
+    def _reset_btn(slider, default):
+        """Small ↺ button resetting one slider to its default."""
+        b = QToolButton(text='↺')
+        b.setToolTip('Reset slider ini')
+        b.setFixedWidth(26)
+        b.clicked.connect(lambda: slider.setValue(default))
+        return b
+
+    def slider_values(self):
+        out = {k: s.value() / 2 for k, s in self.sliders.items() if s.value()}
+        out.update({k: s.value() for k, s in getattr(self, 'hair', {}).items() if s.value()})
+        return out
+
+    def tex_values(self):
+        return {k: s.value() for k, s in self.tex.items()}
+
+    def _tab_preview(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        self.preview = FitLabel('Belum ada face. Jalankan Generate dulu.')
+        self.preview.setMinimumHeight(300)
+        from PySide6.QtWidgets import QButtonGroup, QRadioButton
+        row = QHBoxLayout()
+        box = QVBoxLayout()
+        head = QLabel('Miniface (menu)')
+        head.setStyleSheet('color: #e63c9c; font-weight: bold;')
+        box.addWidget(head)
+        self.mini_src = QButtonGroup(self)
+        self.mini, self.mini_photo = QLabel(), QLabel('Belum ada.\nDibuat saat Generate.')
+        for i, (lab, title) in enumerate(((self.mini, 'Render sistem (3D)'),
+                                          (self.mini_photo, 'Potongan foto asli (latar dihapus)'))):
+            lab.setFixedSize(180, 180)
+            lab.setAlignment(Qt.AlignCenter)
+            lab.setStyleSheet('background: #2a2c31; border-radius: 6px;')
+            rb = QRadioButton(title)
+            self.mini_src.addButton(rb, i)
+            box.addWidget(rb)
+            box.addWidget(lab)
+        self.mini_src.button(1 if self.s.get('mini_source') == 'photo' else 0).setChecked(True)
+        self.mini_src.idToggled.connect(lambda i, on: on and self._save('mini_source', 'photo' if i else 'render'))
+        note = QLabel('Pilihan ini dipakai saat EXPORT.')
+        note.setObjectName('hint')
+        box.addWidget(note)
+        box.addStretch()
+        row.addWidget(self.preview, 1)
+        row.addLayout(box)
+        lay.addLayout(row)
+        return w
+
+    def _tab_install(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        self.out_root = self._path_row(lay, 'Folder hasil (export)', 'out_root')
+        self.cpk_root = self._path_row(lay, 'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces', 'cpk_root')
+        self.do_install = QCheckBox('Install langsung ke game (face lama disimpan sebagai <ID>.bak)')
+        self.do_install.setChecked(True)
+        lay.addWidget(self.do_install)
+        row = QHBoxLayout()
+        self.btn_export = QPushButton('EXPORT', objectName='primary')
+        self.btn_export.clicked.connect(self.export)
+        self.btn_restore = QPushButton('Kembalikan backup')
+        self.btn_restore.clicked.connect(self.restore)
+        opn = QPushButton('Buka folder hasil')
+        opn.clicked.connect(lambda: os.startfile(self.out_root.text()) if Path(self.out_root.text()).exists() else None)
+        for b in (self.btn_export, self.btn_restore, opn):
+            row.addWidget(b)
+        lay.addLayout(row)
+        note = QLabel('Python, library, sumber base dan bahasa ada di tab 07 PENGATURAN.')
+        note.setObjectName('hint')
+        lay.addWidget(note)
+        lay.addStretch()
+        return w
+
+    def _tab_settings(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        cfg = QGroupBox('Pengaturan')
+        cl = QVBoxLayout(cfg)
+        if FROZEN:  # the worker exe runs the pipeline
+            self.py = QLineEdit(str(WORKER))
+        else:
+            self.py = self._path_row(cl, 'Python pipeline (venv dengan MediaPipe)', 'python', file=True)
+        self.lib = self._path_row(cl, 'Folder library (index.jsonl, hair_index.jsonl)', 'library')
+        cl.addWidget(QLabel('Bahasa / Language'))
+        self.lang_box = QComboBox()
+        for code, name in lang.NAMES.items():
+            self.lang_box.addItem(name, code)
+        self.lang_box.setCurrentIndex(max(0, self.lang_box.findData(self.s.get('lang', 'id'))))
+        self.lang_box.currentIndexChanged.connect(self._set_lang)
+        cl.addWidget(self.lang_box)
+        lay.addWidget(cfg)
+        lay.addWidget(self._sources_box())
+        lay.addStretch()
+        area = QScrollArea(widgetResizable=True)
+        area.setWidget(w)
+        return area
+
+    # ---- base sources -----------------------------------------------------------------
+    def _sources_box(self):
+        """Folders the bases are read from (library.sources.json): tick = used, order = priority
+        when an ID exists in several; new folders need "Bangun / perbarui library" once."""
+        from PySide6.QtWidgets import QListWidget
+        box = QGroupBox('Sumber base (face yang dipakai sebagai dasar)')
+        col = QVBoxLayout(box)
+        hint = QLabel('Centang folder yang dipakai. Urutan atas = prioritas bila ID sama ada di beberapa folder. '
+                      'Boleh folder face\\real atau folder cpk (berisi Asset\\…). '
+                      'Folder baru harus diindeks sekali lewat "Bangun / perbarui library".')
+        hint.setObjectName('hint')
+        hint.setWordWrap(True)
+        col.addWidget(hint)
+        self.src_list = QListWidget()
+        self.src_list.setMinimumHeight(90)
+        self.src_list.setMaximumHeight(260)
+        self.src_list.itemChanged.connect(lambda *_: self._save_sources())
+        col.addWidget(self.src_list)
+        row = QHBoxLayout()
+        buttons = [('Tambah folder…', self._add_source), ('Hapus', self._remove_source),
+                   ('▲', lambda: self._move_source(-1)), ('▼', lambda: self._move_source(1))]
+        for text, fn in buttons:
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        row.addStretch()
+        self.btn_index = QPushButton('Bangun / perbarui library')
+        self.btn_index.clicked.connect(self.build_library)
+        row.addWidget(self.btn_index)
+        col.addLayout(row)
+        self.lib.editingFinished.connect(self._load_sources)
+        self._load_sources()
+        return box
+
+    def _load_sources(self):
+        import library
+        from PySide6.QtWidgets import QListWidgetItem
+        counts = {}
+        for r in library.load(self.lib.text(), everything=True) if Path(self.lib.text()).exists() else []:
+            k = library.norm(Path(r['path']).parent)
+            counts[k] = counts.get(k, 0) + 1
+        self.src_list.blockSignals(True)
+        self.src_list.clear()
+        for src in library.sources(self.lib.text()):
+            n = counts.get(library.norm(library.face_root(src['path'])), 0)
+            item = QListWidgetItem(lang.T(f"{src['path']}    ({n} base terindeks)" if n else
+                                          f"{src['path']}    (belum diindeks)"))
+            item.setData(Qt.UserRole, src['path'])
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if src.get('enabled', True) else Qt.Unchecked)
+            self.src_list.addItem(item)
+        self.src_list.blockSignals(False)
+
+    def _save_sources(self):
+        import library
+        library.save_sources(self.lib.text(), [
+            {'path': self.src_list.item(i).data(Qt.UserRole),
+             'enabled': self.src_list.item(i).checkState() == Qt.Checked}
+            for i in range(self.src_list.count())])
+
+    def _add_source(self):
+        import library
+        d = QFileDialog.getExistingDirectory(self, 'Folder sumber base (face\\real atau folder cpk)',
+                                             self.cpk_root.text())
+        if not d:
+            return
+        root = library.face_root(d)
+        if not any((x / '#Win' / 'face.fpk').exists() for x in root.iterdir() if x.is_dir() and x.name.isdigit()):
+            QMessageBox.warning(self, 'Sumber base', f'Tidak ada folder face (<ID>\\#Win\\face.fpk) di\n{root}')
+            return
+        if any(library.norm(library.face_root(self.src_list.item(i).data(Qt.UserRole))) == library.norm(root)
+               for i in range(self.src_list.count())):
+            return
+        self._save_sources()
+        library.save_sources(self.lib.text(), library.sources(self.lib.text()) + [{'path': str(root), 'enabled': True}])
+        self._load_sources()
+        if QMessageBox.question(self, 'Sumber base', 'Folder ditambahkan. Indeks sekarang? '
+                                '(bisa lama untuk ribuan face; bisa dilanjutkan bila terputus)') == QMessageBox.Yes:
+            self.build_library()
+
+    def _remove_source(self):
+        row = self.src_list.currentRow()
+        if row >= 0:
+            self.src_list.takeItem(row)
+            self._save_sources()  # its index records stay, so adding it back needs no re-index
+
+    def _move_source(self, step):
+        row = self.src_list.currentRow()
+        if 0 <= row + step < self.src_list.count() and row >= 0:
+            item = self.src_list.takeItem(row)
+            self.src_list.insertItem(row + step, item)
+            self.src_list.setCurrentRow(row + step)
+            self._save_sources()
+
+    def build_library(self):
+        """Index new folders of the enabled sources (resumable), then hair silhouettes and UV flags."""
+        self._save_sources()
+        lib = self.lib.text()
+        srcs = [self.src_list.item(i).data(Qt.UserRole) for i in range(self.src_list.count())
+                if self.src_list.item(i).checkState() == Qt.Checked]
+        if not srcs:
+            QMessageBox.warning(self, 'Library', 'Centang minimal satu sumber base.')
+            return
+        steps = [(f'Mengindeks base: {src}', ['library.py', 'index', src, lib, 4], None) for src in srcs]
+        steps += [('Mengindeks siluet rambut', ['hairmatch.py', 'index', lib, 8], None),
+                  ('Menandai base template UV', ['hairmatch.py', 'flag', lib],
+                   lambda _o: self._load_sources())]
+        self.run(steps)
+
+    def _set_lang(self):
+        self._save('lang', self.lang_box.currentData())
+        # unsaved texture edits would be lost by a restart: then it applies on the next start
+        if not self.canvas.dirty and QMessageBox.question(
+                self, 'Bahasa / Language', 'Bahasa diganti. Mulai ulang aplikasi sekarang?') == QMessageBox.Yes:
+            QProcess.startDetached(sys.executable, sys.argv)
+            self.close()
+
+    def _path_row(self, parent, label, key, file=False):
+        parent.addWidget(QLabel(label))
+        row = QHBoxLayout()
+        edit = QLineEdit(self.s.get(key, ''))
+        edit.editingFinished.connect(lambda: self._save(key, edit.text()))
+        btn = QPushButton('…')
+        btn.setFixedWidth(40)
+
+        def browse():
+            p = (QFileDialog.getOpenFileName(self, label, edit.text())[0] if file
+                 else QFileDialog.getExistingDirectory(self, label, edit.text()))
+            if p:
+                edit.setText(p)
+                self._save(key, p)
+        btn.clicked.connect(browse)
+        row.addWidget(edit)
+        row.addWidget(btn)
+        parent.addLayout(row)
+        return edit
+
+    def _save(self, key, value):
+        self.s[key] = value
+        SETTINGS.write_text(json.dumps(self.s, indent=2), encoding='utf-8')
+
+    # ---- photo ------------------------------------------------------------------------
+    def pick_photo(self):
+        paths = QFileDialog.getOpenFileNames(self, 'Tambah foto', '', 'Foto (*.jpg *.jpeg *.png *.webp)')[0]
+        if paths:
+            self.add_photos(paths)
+
+    def photos(self):
+        return [self.photo_list.item(i).data(Qt.UserRole) for i in range(self.photo_list.count())]
+
+    def add_photos(self, paths):
+        """Add photos; the first photo ever added becomes the main (frontal) one."""
+        from PySide6.QtGui import QIcon
+        from PySide6.QtWidgets import QListWidgetItem
+        have = set(self.photos())
+        for p in paths:
+            if p in have:
+                continue
+            item = QListWidgetItem(QIcon(QPixmap(p).scaled(72, 72, Qt.KeepAspectRatio, Qt.SmoothTransformation)), '')
+            item.setData(Qt.UserRole, p)
+            self.photo_list.addItem(item)
+        self._sync_photos()
+        self.photo_list.setCurrentRow(self.photo_list.count() - 1)
+
+    def set_photo(self, path):
+        """Make `path` the main photo (adding it if needed)."""
+        self.add_photos([path])
+        row = self.photos().index(path)
+        self.photo_list.insertItem(0, self.photo_list.takeItem(row))
+        self._sync_photos()
+        self.photo_list.setCurrentRow(0)
+
+    def make_main_photo(self):
+        row = self.photo_list.currentRow()
+        if row > 0:
+            self.set_photo(self.photos()[row])
+
+    def remove_photo(self):
+        row = self.photo_list.currentRow()
+        if row >= 0:
+            self.photo_list.takeItem(row)
+            self._sync_photos()
+
+    def _sync_photos(self):
+        paths = self.photos()
+        self.photo = paths[0] if paths else None
+        self.extra_photos = paths[1:]
+        for i in range(self.photo_list.count()):
+            item = self.photo_list.item(i)
+            name = Path(item.data(Qt.UserRole)).name
+            item.setText(f'★ utama · {name}' if i == 0 else f'tambahan · {name}')
+        # the name follows the main photo until the user types their own
+        if self.photo and (not self.name.text() or self.name.text() == getattr(self, '_auto_name', None)):
+            self._auto_name = Path(self.photo).stem
+            self.name.setText(self._auto_name)
+        if not paths:
+            self.drop.src = None
+            self.drop.setPixmap(QPixmap())
+        self.statusBar().showMessage(f'{len(paths)} foto · utama: {Path(self.photo).name}' if paths else 'Belum ada foto.')
+
+    def _ready(self):
+        if not self.photo:
+            QMessageBox.warning(self, 'Foto', 'Tambahkan foto depan dulu (tab Foto).')
+            return False
+        if not self.pid.text():
+            QMessageBox.warning(self, 'ID', 'Isi Face ID / Player ID dulu (tab Foto).')
+            return False
+        return True
+
+    # ---- subprocess queue -------------------------------------------------------------
+    def run(self, steps):
+        """steps: [(label, [script, args...], on_done(output) or None)], run one after another."""
+        self.queue = list(steps)
+        self._busy(True)
+        self._next()
+
+    def _next(self):
+        if not self.queue:
+            self._busy(False)
+            return
+        label, args, on_done = self.queue.pop(0)
+        self.statusBar().showMessage(label + '…')
+        self.log.appendPlainText(f'── {label}')
+        self.out = []
+        self.proc = QProcess(self)
+        self.proc.setWorkingDirectory(str(APP))
+        self.proc.setProcessChannelMode(QProcess.MergedChannels)
+        self.proc.readyReadStandardOutput.connect(self._read)
+        self.proc.finished.connect(lambda code, _s: self._done(code, label, on_done))
+        if FROZEN:
+            self.proc.start(str(WORKER), ['--run'] + [str(a) for a in args])
+        else:
+            self.proc.start(self.py.text(), [str(a) for a in args])
+
+    def _read(self):
+        for line in bytes(self.proc.readAllStandardOutput()).decode('utf-8', 'replace').splitlines():
+            self.out.append(line)
+            if not NOISE.search(line) and not line.startswith('RANK_JSON'):
+                self.log.appendPlainText(line)
+
+    def _done(self, code, label, on_done):
+        if code != 0:
+            self.queue = []
+            self._busy(False)
+            self.statusBar().showMessage(f'{label} gagal (lihat log).')
+            QMessageBox.critical(self, 'Gagal', f'{label} gagal. Detail ada di log bawah.')
+            return
+        if on_done:
+            on_done('\n'.join(self.out))
+        self._next()
+
+    def _busy(self, busy):
+        for b in (self.btn_auto, self.btn_regen, self.btn_next, self.btn_export, self.btn_restore, self.btn_apply,
+                  self.btn_save_edit, self.btn_index):
+            b.setEnabled(not busy)
+        if not busy:
+            self.statusBar().showMessage('Selesai.')
+
+    # ---- actions ----------------------------------------------------------------------
+    def auto(self):
+        if not self._ready():
+            return
+        if not (Path(self.lib.text()) / 'index.jsonl').exists():
+            QMessageBox.warning(self, 'Library', 'Library base masih kosong. Buka tab 07 PENGATURAN, tambahkan folder '
+                                'face (mis. livecpk\\faces), lalu klik "Bangun / perbarui library".')
+            self.tabs.setCurrentIndex(self.tabs.count() - 1)
+            return
+        # a fresh automatic run starts a new face: texture edits of the previous one don't apply
+        (WORK / f'texedit_{self.pid.text()}.npz').unlink(missing_ok=True)
+        self.canvas.layer = None
+        self.run([('Memilih base & rambut dari library',
+                   ['fit.py', 'rank', self.photo, self.pid.text(), self.lib.text()], self._ranked)])
+
+    def _ranked(self, out):
+        line = next(l for l in out.splitlines() if l.startswith('RANK_JSON'))
+        self.ranks = json.loads(line[len('RANK_JSON '):])
+        self.base_box.clear()
+        for i, b in enumerate(self.ranks['bases'], 1):
+            self.base_box.addItem(f"#{i}  base {b['id']}  ·  bentuk {b['shape_score']}  ·  kulit {b['skin_dist']}", b['path'])
+        self.hair_box.clear()
+        self.hair_box.addItem('Bawaan base (tidak dipindah)', '')
+        for i, h in enumerate(self.ranks['hairs'], 1):
+            self.hair_box.addItem(f"#{i}  rambut {h['id']}  ·  siluet {h['iou']}  ·  warna {h['color_dist']}", h['path'])
+        self.hair_box.setCurrentIndex(1 if self.ranks['hairs'] else 0)
+        self.queue[:0] = self._generate_steps()
+
+    def _generate_steps(self):
+        pid = self.pid.text()
+        args = ['fit.py', self.base_box.currentData(), self.photo, WORK, pid, self.lib.text()]
+        if self.hair_box.currentData():
+            args.append(self.hair_box.currentData())
+        for p in self.extra_photos:  # 3/4 / side views: depth + side texture
+            args += ['--extra', p]
+        if self.slider_values():
+            sfile = WORK / f'sliders_{pid}.json'
+            sfile.write_text(json.dumps(self.slider_values()), encoding='utf-8')
+            args += ['--sliders', sfile]
+        if self.tex_values() != texproj.DEFAULTS:
+            tfile = WORK / f'tex_{pid}.json'
+            tfile.write_text(json.dumps(self.tex_values()), encoding='utf-8')
+            args += ['--tex', tfile]
+        lfile = WORK / f'texedit_{pid}.npz'
+        if self.canvas.layer is not None and self.canvas.has_edits():  # keep texture edits on regenerate
+            import texedit
+            texedit.save_layer(lfile, self.canvas.layer)
+            self.canvas.dirty = False
+        if lfile.exists():
+            args += ['--texedit', lfile]
+        face = WORK / pid
+        return [('Membuat face', args, None),
+                ('Merender preview', ['portrait.py', face, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png',
+                                      '--photo', self.photo, WORK / f'miniphoto_{pid}.png'],
+                 lambda _o: self._show_preview(pid))]
+
+    def generate(self):
+        if not self._ready() or self.base_box.count() == 0:
+            return
+        self.run(self._generate_steps())
+
+    def next_base(self):
+        if self.base_box.count() == 0:
+            return self.auto()
+        self.base_box.setCurrentIndex((self.base_box.currentIndex() + 1) % self.base_box.count())
+        self.generate()
+
+    def _show_preview(self, pid, reload_3d=True):
+        cache = WORK / f'fitcache_{pid}.npz'
+        if reload_3d and cache.exists():  # live 3D views of this build, shaped by the current sliders
+            for v in self.views():
+                v.load(WORK / pid, cache, WORK / f'texraw_{pid}.png', WORK / f'hairraw_{pid}_')
+                v.set_sliders(self.slider_values())
+                v.set_color(self.tex_values())
+            self._load_editor(pid)
+        self.preview.set_image(WORK / f'preview_{pid}.png')
+        self.mini.setPixmap(QPixmap(str(WORK / f'mini_{pid}.png')))
+        photo_mini = WORK / f'miniphoto_{pid}.png'
+        if photo_mini.exists():
+            self.mini_photo.setPixmap(QPixmap(str(photo_mini)))
+        else:
+            self.mini_photo.setText('Wajah tidak\nterdeteksi di foto')
+        if self.tabs.currentWidget() is self.gen_tab:  # stay where the user is shaping / editing
+            self.tabs.setCurrentWidget(self.preview_tab)
+
+    def export(self):
+        pid = self.pid.text()
+        if not (WORK / pid / '#Win' / 'face.fpk').exists():
+            QMessageBox.warning(self, 'Export', 'Belum ada face untuk ID ini. Jalankan Generate dulu.')
+            return
+        args = ['export.py', WORK / pid, self.name.text() or pid, pid, self.out_root.text()]
+        if self.do_install.isChecked():
+            if not self.cpk_root.text():
+                QMessageBox.warning(self, 'Install', 'Isi folder cpk Sider dulu.')
+                return
+            args += ['--install', self.cpk_root.text()]
+        if self.mini_src.checkedId() == 1:
+            photo_mini = WORK / f'miniphoto_{pid}.png'
+            if not photo_mini.exists():
+                QMessageBox.warning(self, 'Miniface', 'Potongan foto belum ada (Generate ulang dulu), '
+                                    'atau pilih "Render sistem".')
+                return
+            args += ['--mini', photo_mini]
+        steps = self._save_layer_steps() if self.canvas.dirty else []  # unsaved texture edits first
+        self.run(steps + [('Export' + (' + install' if self.do_install.isChecked() else ''), args, None)])
+
+    def restore(self):
+        if not self.pid.text() or not self.cpk_root.text():
+            QMessageBox.warning(self, 'Kembalikan', 'Isi ID dan folder cpk Sider dulu.')
+            return
+        if QMessageBox.question(self, 'Kembalikan backup',
+                                f'Kembalikan face & miniface asli untuk ID {self.pid.text()}?') == QMessageBox.Yes:
+            self.run([('Mengembalikan backup', ['export.py', '--restore', self.pid.text(), self.cpk_root.text()], None)])
+
+
+def main():
+    WORK.mkdir(exist_ok=True)
+    app = QApplication(sys.argv)
+    app.setStyleSheet(STYLE)
+    lang.install(load_settings().get('lang', 'id'))
+    win = Main()
+    lang.translate(win)
+    win.show()
+    sys.exit(app.exec())
+
+
+if __name__ == '__main__':
+    main()

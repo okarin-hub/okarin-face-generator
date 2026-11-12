@@ -1,0 +1,17 @@
+# environments & build output
+.venv/
+.venv-build/
+_build/
+released/
+__pycache__/
+# user data / generated (not code)
+work/
+HASIL/
+library/
+gui_settings.json
+fit_out/
+test_face/
+preview_*.png
+*.obj
+# Konami face used during development (game asset, not ours to version)
+samples/

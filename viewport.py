@@ -1,0 +1,361 @@
+"""Live 3D viewport (OpenGL via PySide6) for a built face folder, reshaped by sliders.
+
+Loads the same scene as portrait.py (skin opaque, hair/shells alpha), uploads it once, and on
+every slider change moves the vertices by LiveShaper's displacement relative to the sliders
+the folder was built with. Drag to orbit, wheel to zoom, double-click to reset the view.
+"""
+import json
+from pathlib import Path
+import numpy as np
+from PIL import Image
+from PySide6.QtGui import QImage, QMatrix4x4, QVector2D, QVector3D, QVector4D
+from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
+import hairshape
+import portrait
+import shape
+import texproj
+
+GL_TRIANGLES, GL_FLOAT = 0x0004, 0x1406
+GL_DEPTH_TEST, GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0B71, 0x0BE2, 0x0302, 0x0303
+GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
+
+VERT = """
+attribute vec3 pos; attribute vec3 nrm; attribute vec2 uv;
+uniform mat4 mvp; uniform mat4 mv;
+varying vec3 vn; varying vec2 vuv;
+void main() { gl_Position = mvp * vec4(pos, 1.0); vn = (mv * vec4(nrm, 0.0)).xyz; vuv = uv; }
+"""
+FRAG = """
+uniform sampler2D tex; uniform float pass_;   // 0 opaque, 1 hair alpha-test, 2 hair soft edges
+uniform float skinTex;                        // 1 = face_bsm_alp
+uniform sampler2D hairW;                      // face_bsm_alp hair weight (texproj.hair_weight) in .r
+uniform float hairTex;                        // 1 = hair strand texture: recolor everything
+uniform vec4 adj;                             // brightness, contrast, saturation, warmth (texproj.adjust)
+uniform vec3 hadj;                            // hair brightness, saturation, hue (texproj.hair_color)
+uniform vec2 hadj2;                           // hair contrast, grey
+varying vec3 vn; varying vec2 vuv;
+vec3 hairc(vec3 c) {
+    vec3 a = c * (1.0 + hadj.x / 100.0);
+    float t = radians(hadj.z), cs = cos(t), sn = sin(t), k = 0.57735027, th = (1.0 - cs) / 3.0;
+    a = mat3(cs + th, th + k * sn, th - k * sn,  th - k * sn, cs + th, th + k * sn,
+             th + k * sn, th - k * sn, cs + th) * a;
+    float luma = dot(a, vec3(0.299, 0.587, 0.114));
+    a = vec3(luma) + (a - vec3(luma)) * (1.0 + hadj.y / 100.0);
+    a = (a - 0.3) * (1.0 + hadj2.x / 100.0) + 0.3;
+    float l2 = dot(clamp(a, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
+    a = a + (vec3(0.45 + 0.6 * l2) - a) * (hadj2.y / 100.0);
+    return clamp(a, 0.0, 1.0);
+}
+void main() {
+    vec4 c = texture2D(tex, vuv);
+    if (skinTex > 0.5) {
+        vec3 a = c.rgb + adj.x / 255.0;
+        a = (a - 0.5) * (1.0 + adj.y / 100.0) + 0.5;
+        float luma = dot(a, vec3(0.299, 0.587, 0.114));
+        a = vec3(luma) + (a - vec3(luma)) * (1.0 + adj.z / 100.0);
+        a.r += adj.w / 255.0; a.b -= adj.w / 255.0;
+        float hw = texture2D(hairW, vuv).r;
+        c.rgb = c.rgb + (clamp(a, 0.0, 1.0) - c.rgb) * (1.0 - hw) + (hairc(c.rgb) - c.rgb) * hw;
+    } else if (hairTex > 0.5) {
+        c.rgb = hairc(c.rgb);
+    }
+    float d = abs(dot(normalize(vn), normalize(vec3(0.35, 0.45, 1.0))));
+    vec3 rgb = c.rgb * (0.55 + 0.6 * d);
+    if (pass_ < 0.5) { gl_FragColor = vec4(rgb, 1.0); return; }
+    if (pass_ < 1.5) { if (c.a < 0.5) discard; gl_FragColor = vec4(rgb, 1.0); return; }
+    if (c.a >= 0.5 || c.a < 0.04) discard;
+    gl_FragColor = vec4(rgb, c.a);
+}
+"""
+
+
+def normals(v, t):
+    n = np.zeros_like(v)
+    fn = np.cross(v[t[:, 2]] - v[t[:, 0]], v[t[:, 1]] - v[t[:, 0]])  # FMDL winds clockwise
+    for k in range(3):
+        np.add.at(n, t[:, k], fn)
+    return (n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-20)).astype(np.float32)
+
+
+class Viewport(QOpenGLWidget):
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(420, 420)
+        self.parts, self.gpu, self.shaper = [], [], None
+        self.yaw, self.pitch, self.dist = 0.0, 0.0, 0.62
+        self.center = QVector3D(0, 1.62, 0.05)
+        self.last = None
+        self.pending = None  # scene loaded before GL was ready
+        self.adj = (0.0, 0.0, 0.0, 0.0)
+        self.hadj = (0.0, 0.0, 0.0)
+        self.hadj2 = (0.0, 0.0)
+        self.hair_params = None
+        self.mode, self.photo_alpha = 'free', 0.5  # free 3D | overlay (photo on top) | side by side
+        self.photo, self.cam = None, None
+        self.new_skin = None  # texture waiting for upload (set_skin_texture before GL init)
+
+    # ---- scene ------------------------------------------------------------------------
+    def load(self, face_dir, cache_path, texraw=None, hairraw_prefix=None):
+        """Load a built face folder and its fitcache npz (from fit.py). texraw: face_bsm before
+        the color corrections; hairraw_prefix + <name>.png: strand textures before the hair
+        recolor; so set_color() can preview both live without applying them twice."""
+        parts = portrait.load_scene(face_dir)
+        raws = {}
+        if texraw and Path(texraw).exists():
+            raws['face_bsm_alp.ftex'] = texraw
+        for p in parts:
+            if hairraw_prefix and hairshape.is_hair(p['material']) and p['tex_name'] != 'face_bsm_alp.ftex':
+                f = Path(f'{hairraw_prefix}{Path(p["tex_name"]).stem}.png')
+                if f.exists():
+                    raws[p['tex_name']] = f
+        loaded = {name: np.asarray(Image.open(f).convert('RGBA')) for name, f in raws.items()}
+        for p in parts:
+            if p['tex_name'] in loaded:
+                p['tex'] = loaded[p['tex_name']]
+        skin = np.vstack([p['v'] for p in parts if p['material'].startswith('fox_skin_mat')])
+        self.hair_params = hairshape.head_params(skin)
+        cache = dict(np.load(cache_path))
+        self.built_with = json.loads(str(cache.pop('sliders')))
+        photo = str(cache.pop('photo', ''))
+        self.cam = (cache.pop('cam_M'), cache.pop('cam_dir')) if 'cam_M' in cache else None
+        self.photo = QImage(photo) if photo and Path(photo).exists() else None
+        pts = np.vstack([p['v'] for p in parts])
+        self.shaper = shape.LiveShaper(cache, pts)
+        self.base_disp = self.shaper.displacement(self.built_with)
+        self.parts = parts
+        skin = np.vstack([p['v'] for p in parts if p['opaque']])
+        c = (skin.min(0) + skin.max(0)) / 2
+        self.center = QVector3D(float(c[0]), float(skin[:, 1].max() - 0.12), float(c[2]))
+        if self.isValid():
+            self.makeCurrent()
+            self._upload()
+            self.doneCurrent()
+        else:
+            self.pending = True
+        self.update()
+
+    def set_compare(self, mode, photo_alpha=None):
+        """'free' (orbit), 'overlay' (photo over the model, both through the photo's camera) or
+        'side' (photo | model through the photo's camera)."""
+        self.mode = mode
+        if photo_alpha is not None:
+            self.photo_alpha = photo_alpha
+        self.update()
+
+    def can_compare(self):
+        return self.cam is not None and self.photo is not None and not self.photo.isNull()
+
+    def set_skin_texture(self, rgba):
+        """Replace face_bsm_alp on the GPU (texture editor strokes)."""
+        self.new_skin = np.ascontiguousarray(rgba)
+        if self.isValid() and self.gpu:
+            self.makeCurrent()
+            self._upload_skin()
+            self.doneCurrent()
+        self.update()
+
+    def _upload_hair_weight(self, rgba):
+        w = (texproj.hair_weight(rgba) * 255 + 0.5).astype(np.uint8)
+        self.hair_w_tex = self._make_texture(np.dstack([w, w, w, np.full_like(w, 255)]))
+
+    def _upload_skin(self):
+        # texture-editor strokes keep the hair weight of the loaded texture (recomputing it per
+        # stroke would lag; strokes rarely repaint hair)
+        if self.new_skin is None:
+            return
+        tex = self._make_texture(self.new_skin)
+        for g in self.gpu:
+            if g['skin']:
+                g['tex'] = tex
+        self.skin_tex = tex  # keep a reference
+        self.new_skin = None
+
+    @staticmethod
+    def _make_texture(rgba):
+        t = np.ascontiguousarray(rgba)
+        img = QImage(t.data, t.shape[1], t.shape[0], 4 * t.shape[1], QImage.Format_RGBA8888).copy()
+        tex = QOpenGLTexture(img)
+        tex.setMinificationFilter(QOpenGLTexture.LinearMipMapLinear)
+        tex.setMagnificationFilter(QOpenGLTexture.Linear)
+        tex.setWrapMode(QOpenGLTexture.Repeat)
+        return tex
+
+    def set_color(self, opts):
+        """Live skin color correction + hair recolor: same keys/math as texproj.adjust()."""
+        o = opts or {}
+        self.adj = tuple(float(o.get(k, 0)) for k in ('brightness', 'contrast', 'saturation', 'warmth'))
+        self.hadj = tuple(float(o.get(k, 0)) for k in ('hair_bright', 'hair_sat', 'hair_hue'))
+        self.hadj2 = tuple(float(o.get(k, 0)) for k in ('hair_contrast', 'hair_grey'))
+        self.update()
+
+    def set_sliders(self, sliders):
+        """Face sliders (shape.py, relative to the build) and hair sliders (hairshape.py)."""
+        if self.shaper is None:
+            return
+        delta = self.shaper.displacement(sliders) - self.base_disp
+        i = 0
+        self.makeCurrent()
+        for p, g in zip(self.parts, self.gpu):
+            n = len(p['v'])
+            v = p['v'] + delta[i:i + n]
+            if hairshape.is_hair(p['material']):
+                v = v + hairshape.displacement(p['v'], p['material'], sliders, self.hair_params) \
+                      - hairshape.displacement(p['v'], p['material'], self.built_with, self.hair_params)
+            v = v.astype(np.float32)
+            i += n
+            g['vbo'].bind()
+            g['vbo'].write(0, self._interleave(v, p).tobytes(), g['size'])
+            g['vbo'].release()
+        self.doneCurrent()
+        self.update()
+
+    @staticmethod
+    def _interleave(v, p):
+        """Un-indexed (3 vertices per triangle) pos/normal/uv: PySide6's glDrawElements rejects a
+        buffer offset, so everything is drawn with glDrawArrays."""
+        data = np.hstack([v, normals(v, p['t']), p['uv'].astype(np.float32)]).astype(np.float32)
+        return data[p['t'].ravel()]
+
+    def _upload(self):
+        textures = {}
+        self.gpu = []
+        self.hair_w_tex = None
+        for p in self.parts:
+            if self.hair_w_tex is None and p['tex_name'] == 'face_bsm_alp.ftex':
+                self._upload_hair_weight(p['tex'])
+            key = id(p['tex'])
+            if key not in textures:
+                textures[key] = self._make_texture(p['tex'])
+            data = self._interleave(p['v'].astype(np.float32), p).tobytes()
+            vbo = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+            vbo.create(); vbo.setUsagePattern(QOpenGLBuffer.DynamicDraw); vbo.bind(); vbo.allocate(data, len(data)); vbo.release()
+            self.gpu.append({'vbo': vbo, 'size': len(data), 'count': p['t'].size,
+                             'tex': textures[key], 'opaque': p['opaque'],
+                             'skin': p['tex_name'] == 'face_bsm_alp.ftex',
+                             'hair': hairshape.is_hair(p['material']) and p['tex_name'] != 'face_bsm_alp.ftex'})
+        self._upload_skin()
+
+    # ---- GL -----------------------------------------------------------------------------
+    def initializeGL(self):
+        self.f = self.context().functions()
+        self.prog = QOpenGLShaderProgram(self)
+        self.prog.addShaderFromSourceCode(QOpenGLShader.Vertex, VERT)
+        self.prog.addShaderFromSourceCode(QOpenGLShader.Fragment, FRAG)
+        self.prog.link()
+        self.f.glClearColor(0.27, 0.28, 0.31, 1.0)
+        if self.pending:
+            self._upload()
+            self.pending = None
+
+    def _photo_rects(self):
+        """(photo rect, model rect) in widget pixels, letterboxed to the photo's aspect."""
+        from PySide6.QtCore import QRectF
+        W, H = self.width(), self.height()
+        pw, ph = self.photo.width(), self.photo.height()
+
+        def fit(x, y, w, h):
+            s = min(w / pw, h / ph)
+            return QRectF(x + (w - pw * s) / 2, y + (h - ph * s) / 2, pw * s, ph * s)
+        if self.mode == 'side':
+            return fit(0, 0, W / 2, H), fit(W / 2, 0, W / 2, H)
+        r = fit(0, 0, W, H)
+        return r, r
+
+    def _photo_camera(self):
+        """World -> NDC through the photo's affine camera (pixel = M @ [X, 1]), depth along its axis."""
+        M, d = self.cam
+        pw, ph = self.photo.width(), self.photo.height()
+        c = np.array([self.center.x(), self.center.y(), self.center.z()])
+        span = 0.3
+        rows = [list(2 * M[0] / pw + [0, 0, 0, -1]), list(-2 * M[1] / ph + [0, 0, 0, 1]),
+                list(-d / span) + [float(d @ c) / span], [0, 0, 0, 1]]
+        return QMatrix4x4(*[float(v) for row in rows for v in row])
+
+    def paintGL(self):
+        f = self.f
+        f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        if not self.gpu:
+            return
+        f.glEnable(GL_DEPTH_TEST)
+        compare = self.mode != 'free' and self.can_compare()
+        mv = QMatrix4x4()
+        if compare:
+            photo_rect, model_rect = self._photo_rects()
+            dpr = self.devicePixelRatioF()
+            f.glViewport(int(model_rect.x() * dpr), int((self.height() - model_rect.bottom()) * dpr),
+                         int(model_rect.width() * dpr), int(model_rect.height() * dpr))
+            mvp = self._photo_camera()
+        else:
+            f.glViewport(0, 0, int(self.width() * self.devicePixelRatioF()), int(self.height() * self.devicePixelRatioF()))
+            proj = QMatrix4x4()
+            proj.perspective(28.0, self.width() / max(self.height(), 1), 0.05, 10.0)
+            mv.translate(0, 0, -self.dist)
+            mv.rotate(self.pitch, 1, 0, 0)
+            mv.rotate(self.yaw, 0, 1, 0)
+            mv.translate(-self.center)
+            mvp = proj * mv
+        self.prog.bind()
+        self.prog.setUniformValue('mvp', mvp)
+        self.prog.setUniformValue('mv', mv)
+        self.prog.setUniformValue1i(self.prog.uniformLocation('tex'), 0)
+        self.prog.setUniformValue1i(self.prog.uniformLocation('hairW'), 1)
+        self.prog.setUniformValue(self.prog.uniformLocation('adj'), QVector4D(*self.adj))
+        self.prog.setUniformValue(self.prog.uniformLocation('hadj'), QVector3D(*self.hadj))
+        self.prog.setUniformValue(self.prog.uniformLocation('hadj2'), QVector2D(*self.hadj2))
+        for pass_ in (0, 1, 2):
+            if pass_ == 2:
+                f.glEnable(GL_BLEND)
+                f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+                f.glDepthMask(False)
+            self.prog.setUniformValue1f(self.prog.uniformLocation('pass_'), float(pass_))
+            for g in self.gpu:
+                if g['opaque'] != (pass_ == 0):
+                    continue
+                g['tex'].bind(0)
+                if g['skin'] and self.hair_w_tex is not None:
+                    self.hair_w_tex.bind(1)
+                self.prog.setUniformValue1f(self.prog.uniformLocation('skinTex'), 1.0 if g['skin'] else 0.0)
+                self.prog.setUniformValue1f(self.prog.uniformLocation('hairTex'), 1.0 if g['hair'] else 0.0)
+                g['vbo'].bind()
+                for name, off, size in (('pos', 0, 3), ('nrm', 12, 3), ('uv', 24, 2)):
+                    loc = self.prog.attributeLocation(name)
+                    self.prog.enableAttributeArray(loc)
+                    self.prog.setAttributeBuffer(loc, GL_FLOAT, off, size, 32)
+                f.glDrawArrays(GL_TRIANGLES, 0, g['count'])
+                g['vbo'].release()
+        f.glDepthMask(True)
+        f.glDisable(GL_BLEND)
+        self.prog.release()
+        if compare:  # the photo itself, on top (overlay, with transparency) or on the left
+            from PySide6.QtGui import QPainter
+            p = QPainter(self)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.setOpacity(self.photo_alpha if self.mode == 'overlay' else 1.0)
+            p.drawImage(photo_rect, self.photo)
+            p.end()
+
+    # ---- mouse --------------------------------------------------------------------------
+    def mousePressEvent(self, e):
+        self.last = e.position()
+
+    def mouseMoveEvent(self, e):
+        if self.last is None:
+            return
+        d = e.position() - self.last
+        self.last = e.position()
+        self.yaw += d.x() * 0.5
+        self.pitch = max(-80.0, min(80.0, self.pitch + d.y() * 0.5))
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        self.last = None
+
+    def mouseDoubleClickEvent(self, e):
+        self.yaw = self.pitch = 0.0
+        self.dist = 0.62
+        self.update()
+
+    def wheelEvent(self, e):
+        self.dist = max(0.25, min(2.0, self.dist * (0.9 if e.angleDelta().y() > 0 else 1.1)))
+        self.update()

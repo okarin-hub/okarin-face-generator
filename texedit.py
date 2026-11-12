@@ -1,0 +1,134 @@
+"""Photoshop-style edits on face_bsm_alp, kept as a layer in UV space.
+
+The layer is an RGB image plus a coverage mask (0..255). The visible texture is
+    raw * (1 - mask) + layer * mask
+where raw is the freshly generated texture (texraw_<id>.png, before the skin color correction).
+Because every Konami-template face shares one UV layout, the same layer still lines up after the
+shape is changed and the face regenerated, so edits survive TERAPKAN.
+
+The brush functions work on numpy arrays (GUI editor); bake() writes the result into a built
+face folder.
+
+usage: python texedit.py bake <built face dir> <texraw png> [layer npz|-] [tex opts json|-]
+"""
+import json
+import sys
+from pathlib import Path
+import cv2
+import numpy as np
+from PIL import Image
+
+
+def new_layer(size):
+    return {'rgb': np.zeros((size, size, 3), np.uint8), 'mask': np.zeros((size, size), np.uint8)}
+
+
+def load_layer(path):
+    if not path or not Path(path).exists():
+        return None
+    z = np.load(path)
+    return {'rgb': z['rgb'], 'mask': z['mask']}
+
+
+def save_layer(path, layer):
+    np.savez_compressed(path, rgb=layer['rgb'], mask=layer['mask'])
+
+
+def composite(raw_rgba, layer):
+    """raw RGBA (any size) + layer -> RGBA; the alpha (hair mask) stays the raw one."""
+    if layer is None or not layer['mask'].any():
+        return raw_rgba
+    h = raw_rgba.shape[0]
+    rgb, m = layer['rgb'], layer['mask']
+    if rgb.shape[0] != h:
+        rgb = cv2.resize(rgb, (h, h), interpolation=cv2.INTER_AREA)
+        m = cv2.resize(m, (h, h), interpolation=cv2.INTER_AREA)
+    w = m[..., None].astype(np.float32) / 255
+    out = raw_rgba.copy()
+    out[:, :, :3] = np.clip(raw_rgba[:, :, :3] * (1 - w) + rgb * w + 0.5, 0, 255).astype(np.uint8)
+    return out
+
+
+# ---- brushes: all take the dab centre (x, y) in texels and return the touched box -------------
+
+def footprint(radius, hardness):
+    """Weights (2r+1)^2: 1 in the hard core, smooth falloff to the edge."""
+    r = max(int(radius), 1)
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    d = np.sqrt(xx ** 2 + yy ** 2) / r
+    core = np.clip(hardness, 0, 0.99)
+    t = np.clip((1 - d) / (1 - core), 0, 1)
+    return (t * t * (3 - 2 * t)).astype(np.float32)
+
+
+def _box(x, y, r, size):
+    x0, y0 = max(int(x) - r, 0), max(int(y) - r, 0)
+    x1, y1 = min(int(x) + r + 1, size), min(int(y) + r + 1, size)
+    return x0, y0, x1, y1
+
+
+def _apply(layer, box, src_rgb, w, x, y, r):
+    """Blend src_rgb (box-sized) into the layer with weights w (full footprint, cropped here)."""
+    x0, y0, x1, y1 = box
+    fw = w[y0 - (int(y) - r):y1 - (int(y) - r), x0 - (int(x) - r):x1 - (int(x) - r)]
+    lr = layer['rgb'][y0:y1, x0:x1].astype(np.float32)
+    lm = layer['mask'][y0:y1, x0:x1].astype(np.float32) / 255
+    # paint over what is visible: unpainted texels contribute the source fully
+    new_m = lm + (1 - lm) * fw
+    blend = np.where(new_m[..., None] > 1e-6,
+                     (lr * lm[..., None] * (1 - fw[..., None]) + src_rgb * fw[..., None]) / np.maximum(new_m, 1e-6)[..., None],
+                     lr)
+    layer['rgb'][y0:y1, x0:x1] = np.clip(blend + 0.5, 0, 255).astype(np.uint8)
+    layer['mask'][y0:y1, x0:x1] = np.clip(new_m * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offset=None, base=None):
+    """One brush dab. visible = current composited RGB (HxWx3 uint8). Returns the touched box."""
+    size = layer['mask'].shape[0]
+    r = max(int(radius), 1)
+    w = footprint(r, hardness) * opacity
+    box = _box(x, y, r, size)
+    x0, y0, x1, y1 = box
+    if x1 <= x0 or y1 <= y0:
+        return None
+    if tool == 'restore':  # erase edits -> back to the generated texture
+        fw = w[y0 - (int(y) - r):y1 - (int(y) - r), x0 - (int(x) - r):x1 - (int(x) - r)]
+        m = layer['mask'][y0:y1, x0:x1].astype(np.float32) * (1 - fw)
+        layer['mask'][y0:y1, x0:x1] = np.clip(m + 0.5, 0, 255).astype(np.uint8)
+        return box
+    if tool == 'clone':
+        dx, dy = offset
+        sx0, sy0 = x0 + dx, y0 + dy
+        if sx0 < 0 or sy0 < 0 or sx0 + (x1 - x0) > size or sy0 + (y1 - y0) > size:
+            return None
+        src = visible[sy0:sy0 + (y1 - y0), sx0:sx0 + (x1 - x0)].astype(np.float32)
+    elif tool == 'smooth':
+        pad = r
+        bx0, by0, bx1, by1 = _box(x, y, r + pad, size)
+        region = cv2.GaussianBlur(visible[by0:by1, bx0:bx1].astype(np.float32), (0, 0), max(r / 3, 1))
+        src = region[y0 - by0:y1 - by0, x0 - bx0:x1 - bx0]
+    elif tool == 'color':
+        src = np.broadcast_to(np.array(color, np.float32), (y1 - y0, x1 - x0, 3))
+    elif tool == 'base':  # skin of the base face (no photo) at the same texels
+        src = base[y0:y1, x0:x1, :3].astype(np.float32)
+    else:
+        raise ValueError(tool)
+    _apply(layer, box, src, w, x, y, r)
+    return box
+
+
+def bake(face_dir, raw_png, layer_path=None, tex_opts=None):
+    """Write raw (+ layer, + skin color correction) into <face_dir>/sourceimages face_bsm_alp.ftex."""
+    import ftex
+    import texproj
+    raw = np.asarray(Image.open(raw_png).convert('RGBA'))
+    tex = texproj.adjust(composite(raw, load_layer(layer_path)), tex_opts)
+    f = Path(face_dir) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+    f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex)))
+    return f
+
+
+if __name__ == '__main__' and sys.argv[1] == 'bake':
+    a = sys.argv[2:] + ['-', '-']
+    opts = json.loads(Path(a[3]).read_text(encoding='utf-8')) if a[3] != '-' else None
+    print('baked', bake(a[0], a[1], None if a[2] == '-' else a[2], opts))

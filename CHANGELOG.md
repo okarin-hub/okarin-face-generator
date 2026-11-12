@@ -1,0 +1,93 @@
+# Catatan perkembangan — Face Builder (foto → face PES 2021)
+
+Semua pekerjaan dicatat di sini, terbaru di atas. Setiap rilis punya folder sendiri di
+`released\FaceBuilder-v<versi>\`; folder pengembangan (kode, `.venv`, `work\`, `library\`) tidak ikut berubah.
+Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah ke nomor versi saat rilis.
+
+## Belum dirilis
+- (belum ada)
+
+## 0.0.1-beta — 2026-11-13 (rilis pertama)
+
+### Rilis & pengemasan
+- Exe Windows (PyInstaller, satu folder): `FaceBuilder.exe` (GUI) + `FaceBuilderWorker.exe` (langkah
+  pipeline, dijalankan otomatis oleh GUI). Tidak perlu Python di komputer pengguna.
+- Lingkungan build terpisah `.venv-build` (PySide6 6.12.0, mediapipe 1.2.3, PyInstaller 6.22.3); `.venv` dev tidak diubah.
+- Skrip rilis `packaging\build_release.py` + spec `packaging\facebuilder.spec`; hasil di `released\`, build sementara di `_build\`.
+- Data pengguna (`work\`, `library\`, `HASIL\`, `gui_settings.json`) dibuat di samping exe.
+- Referensi UV template disimpan sebagai `models\template_uv.npy` (hanya koordinat UV), jadi rilis tidak
+  membawa file face Konami (`samples\00000`).
+- Nomor versi di `version.py`, tampil di judul jendela.
+- Pesan jelas bila library base masih kosong (arahkan ke tab 07 Pengaturan).
+
+### Tahap 14 — Perbaikan bug, kualitas tekstur, bahasa, tab Pengaturan
+- Bug: jendela/preview memanjang sendiri tiap kali di-resize (label preview meminta ukuran gambarnya) — diperbaiki.
+- Bug: grid "Pilih manual" lambat — thumbnail dirender di beberapa proses paralel (±4× lebih cepat, UI tidak macet).
+- Tekstur: **sambungan halus otomatis** — selisih warna di tepi foto (dahi, rahang, sisi pipi) dikoreksi
+  secara lokal + multi-band blending (detail base tidak tembus). Slider "Sambungan halus otomatis (%)", default 100.
+  Dua percobaan awal (koreksi global) justru membuat alis/mata belang, tidak dipakai.
+- Bahasa **Indonesia / English** (`lang.py`), dipilih di tab 07; aplikasi menawarkan mulai ulang.
+- Tab baru **07 PENGATURAN**: Python, library, bahasa, sumber base (dulu tersembunyi di bawah tab 06).
+
+### Tahap 13 — Slider rambut tambahan, tema, picker grid, miniface foto, sumber base
+- 7 slider bentuk rambut baru: panjang poni, panjang belakang, panjang samping/cambang, belahan kiri-kanan,
+  sisir depan/belakang, belakang menonjol, berantakan. 2 slider warna: kontras rambut, uban.
+- Bug: warna rambut ikut mewarnai dahi/mata. Area rambut di tekstur wajah sekarang dihitung dari
+  alpha × "lebih gelap/abu-abu dari kulit pipi" (`texproj.hair_weight`), sama di pipeline dan viewport 3D.
+- Tema warna aksen **#e63c9c**, gaya UI dirapikan (slider, scrollbar, daftar, dropdown, tab).
+- Pilih manual: mode **List / Grid** dengan thumbnail.
+- Miniface bisa dari **render sistem** atau **potongan foto asli** (latar dihapus dengan segmentasi MediaPipe,
+  dibingkai seperti miniface PES); dipilih di tab Preview, dipakai saat Export (`export.py --mini`).
+- **Sumber base** bisa diatur: banyak folder, centang, urutan prioritas, tombol "Bangun / perbarui library".
+  Library sekarang dikunci per folder (bukan per ID), file lama dikonversi (cadangan `library\*.bak`).
+
+### Tahap 12 — Reset per slider, multi-foto
+- Tombol reset ↺ di setiap slider.
+- Beberapa foto sekaligus: foto utama (depan) + foto ¾ kiri/kanan menambah kedalaman bentuk dan tekstur sisi wajah.
+  Uji ground truth: error x/y turun jelas, z sekitar 6%.
+
+### Tahap 11 — Slider rambut & warna rambut
+- Slider bentuk rambut (panjang, volume, jambul, poni, samping, skala) dan warna rambut (kecerahan, saturasi, hue),
+  langsung terlihat di 3D; tekstur rambut yang diwarnai ditulis sebagai DXT5.
+
+### Tahap 10 — Editor tekstur, bandingkan foto, pilih base manual
+- Editor tekstur ala Photoshop: stamp/clone (Alt+klik), haluskan, kuas warna + pipet, kulit base, kembalikan;
+  undo/redo, zoom/geser. Disimpan sebagai layer dan ikut saat TERAPKAN.
+- Mode bandingkan foto (tumpuk / berdampingan) lewat kamera foto.
+- Pilih base / rambut manual dari seluruh library (cari ID, pratinjau) atau dari folder mana pun.
+
+### Tahap 9 — Slider bentuk + viewport 3D langsung
+- 39 slider bentuk wajah (mm) + kepala/telinga, re-solve cepat (`LiveShaper`), viewport OpenGL langsung
+  di samping slider. Slider tambahan sesuai permintaan (mis. pipi tebal ke depan).
+- Opsi tekstur: warna kulit ikut base, hapus bayangan, kehalusan sambungan, batas dahi/sisi, warna kulit keseluruhan.
+
+### Tahap 8 — GUI "Face Builder"
+- Aplikasi PySide6: Foto → Generate → Preview → Pasang. Pipeline berjalan sebagai subprocess (jendela tetap responsif).
+- Bug: "donor and target UV layouts differ" — donor rambut dibatasi ke base template UV, fallback rambut bawaan base.
+- Dipindah ke folder tetap `I:\File Editing\Aplikasi PES\Okarin Face Generator`.
+
+### Tahap 7 — Miniface, preview, export & install
+- Render miniface 180×180 DXT5 (latar transparan, framing seperti PES) dan preview 3 sudut.
+- Export ke struktur cpk Sider + ZIP; install langsung ke `livecpk\faces` dengan cadangan `<ID>.bak`; restore.
+
+### Tahap 6 — Rambut dari foto
+- Segmentasi rambut foto (MediaPipe selfie_multiclass), peringkat donor rambut (siluet + warna), transplantasi
+  mesh & tekstur rambut antar base dengan layout UV sama.
+
+### Tahap 5 — Posisi bola mata
+- Offset bola mata di `face_diff.bin` mengikuti bentuk baru (diuji arah sumbu di game).
+
+### Tahap 4 — Base otomatis dari library
+- Indeks ±12.700 face (landmark + warna kulit), peringkat base termirip foto; ID tujuan tidak dipakai sebagai base.
+
+### Tahap 3 — Hapus berewok base
+- Area janggut/kumis base diganti warna kulit pipi (tekstur + normal map).
+
+### Tahap 2 — Landmark & tekstur
+- MediaPipe FaceLandmarker (468 titik) di venv khusus; back-projection ke mesh, deformasi RBF dengan pin leher/tengkorak.
+- Proyeksi foto ke `face_bsm_alp` (kamera affine, z-buffer, masker oval wajah, penyesuaian warna kulit).
+- Bug: tekstur hitam/rusak di game — penyebabnya alpha premultiplied saat resize dan urutan mip; diperbaiki.
+
+### Tahap 1 — Format file PES 2021
+- Baca/tulis FMDL, FPK, FTEX (DXT1/DXT5/BC5/BC7); retarget ID path tekstur.
+- Bug: tekstur tidak muncul (path masih ke ID lama) — diperbaiki dengan retarget. Diuji di game.

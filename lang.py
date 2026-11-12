@@ -1,0 +1,257 @@
+"""GUI language (Indonesian source strings, English table). install('en') once before the
+window is built; translate(widget) after building a window or dialog. Text set later through
+setText / showMessage / message boxes / file dialogs / combo items is translated on the way in.
+Unknown strings (paths, numbers, pipeline log lines) pass through unchanged."""
+import re
+
+LANG = 'id'
+NAMES = {'id': 'Bahasa Indonesia', 'en': 'English'}
+
+EN = {
+    'Tarik & lepas foto wajah di sini (boleh beberapa sekaligus)\nfoto depan + foto ¾ kiri/kanan · jpg / png / webp':
+        'Drag & drop face photos here (several at once is fine)\nfront photo + ¾ left/right photos · jpg / png / webp',
+    'Face Builder — foto ke face PES 2021': 'Face Builder — photo to PES 2021 face',
+    '01  FOTO': '01  PHOTO', '02  GENERATE': '02  GENERATE', '03  BENTUK && TEKSTUR': '03  SHAPE && TEXTURE',
+    '04  EDIT TEKSTUR': '04  EDIT TEXTURE', '05  PREVIEW': '05  PREVIEW', '06  PASANG KE GAME': '06  INSTALL TO GAME', '07  PENGATURAN': '07  SETTINGS',
+    'Python, library, sumber base dan bahasa ada di tab 07 PENGATURAN.':
+        'Python, library, base sources and language are in tab 07 SETTINGS.',
+    'Siap. Tambahkan foto depan untuk memulai.': 'Ready. Add a front photo to start.',
+    'Tambah foto…': 'Add photos…', 'Jadikan utama': 'Make main', 'Hapus foto': 'Remove photo',
+    'Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk Bandingkan. Foto tambahan sebaiknya ¾ '
+    '(±30–60°) kiri/kanan: menambah kedalaman bentuk (hidung, dahi, dagu) dan tekstur sisi wajah.':
+        'The main photo (★, front) picks the base & hair and is used by Compare. Extra photos work best at ¾ '
+        '(±30–60°) left/right: they add shape depth (nose, forehead, chin) and side-of-face texture.',
+    'Lanjut ke Generate →': 'Continue to Generate →', 'Nama': 'Name', 'ID': 'ID',
+    'Satu klik: memilih base dan rambut paling mirip dari library, membentuk mesh mengikuti 468 titik wajah, '
+    'memproyeksikan foto ke tekstur, menghapus berewok base, menggeser bola mata, lalu merender preview.':
+        'One click: picks the most similar base and hair from the library, shapes the mesh to 468 face points, '
+        'projects the photo onto the texture, removes the base\'s beard, moves the eyeballs, then renders a preview.',
+    '⚡  BUAT FACE OTOMATIS': '⚡  CREATE FACE AUTOMATICALLY', 'Generate ulang dengan pilihan ini': 'Regenerate with this choice',
+    'NEXT ›  base berikutnya': 'NEXT ›  next base',
+    'Otomatis: 5 kandidat terbaik dari library. Manual: cari ID di seluruh library (dengan pratinjau) atau ambil '
+    'folder face mana pun, lalu Generate ulang.':
+        'Automatic: the 5 best candidates from the library. Manual: search any ID in the whole library (with '
+        'preview) or take any face folder, then regenerate.',
+    'Pilih base face': 'Choose base face', 'Pilih rambut (donor)': 'Choose hair (donor)',
+    'Bentuk & warna kulit langsung terlihat di 3D. Pengaturan "Penempelan foto" dan file final dibuat ulang saat '
+    'TERAPKAN (base & rambut yang sedang dipilih).':
+        'Shape & skin color show live in 3D. "Photo projection" settings and the final files are rebuilt on '
+        'APPLY (with the currently selected base & hair).',
+    'Bentuk': 'Shape', 'Tekstur': 'Texture', 'Rambut': 'Hair',
+    'Seret = putar · roda mouse = zoom · klik ganda = tampak depan.': 'Drag = rotate · mouse wheel = zoom · double-click = front view.',
+    'TERAPKAN': 'APPLY', 'Reset bentuk': 'Reset shape', 'Reset tekstur': 'Reset texture',
+    'Transparansi foto di atas model': 'Photo opacity over the model', 'Alat': 'Tool', 'Kuas': 'Brush',
+    'Warna kuas': 'Brush color', 'Hapus semua editan': 'Clear all edits', 'Tampilkan seluruh tekstur': 'Fit whole texture',
+    'SIMPAN EDITAN': 'SAVE EDITS',
+    'Stamp: Alt+klik titik sumber, lalu sapukan di area yang cacat. Kuas warna: Alt+klik = pipet. Kulit base: hapus '
+    'foto di area itu. Kembalikan: hapus editan. Klik kanan/tengah + seret = geser, roda = zoom, [ ] = ukuran kuas, '
+    'Ctrl+Z / Ctrl+Y. Editan ikut dipakai saat TERAPKAN bentuk.':
+        'Stamp: Alt+click the source point, then paint over the flawed area. Color brush: Alt+click = eyedropper. '
+        'Base skin: removes the photo there. Restore: removes edits. Right/middle-drag = pan, wheel = zoom, '
+        '[ ] = brush size, Ctrl+Z / Ctrl+Y. Edits are kept when you APPLY shape changes.',
+    'Editan belum disimpan: klik SIMPAN EDITAN (atau TERAPKAN / EXPORT).': 'Edits not saved yet: click SAVE EDITS (or APPLY / EXPORT).',
+    'Penempelan foto (diterapkan saat TERAPKAN)': 'Photo projection (applied on APPLY)',
+    'Hapus bayangan foto (%)': 'Remove photo shading (%)', 'Warna kulit ikut base (%)': 'Skin color follows base (%)',
+    'Kehalusan sambungan': 'Seam softness', 'Perkecil area foto': 'Shrink photo area', 'Batas dahi (tinggi)': 'Forehead limit (height)',
+    'Batas sisi wajah': 'Face side limit', 'Sambungan halus otomatis (%)': 'Automatic seam blending (%)',
+    'Warna kulit keseluruhan (langsung)': 'Overall skin color (live)', 'Kecerahan': 'Brightness', 'Kontras (%)': 'Contrast (%)',
+    'Saturasi (%)': 'Saturation (%)', 'Hangat / dingin': 'Warm / cool',
+    'Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). Hapus bayangan meratakan '
+    'gelap-terang dari lampu foto; naikkan bila wajah tampak belang dengan leher. Kehalusan sambungan melebarkan '
+    'gradasi tepi foto.':
+        'Skin color only changes skin (painted hair is left out). Remove shading flattens the light and dark from '
+        'the photo\'s lighting; raise it if the face looks patchy against the neck. Seam softness widens the photo '
+        'edge gradient.',
+    'Kecerahan rambut': 'Hair brightness', 'Saturasi rambut': 'Hair saturation', 'Hue / geser warna': 'Hue / color shift',
+    'Kontras rambut': 'Hair contrast', 'Uban / abu-abu': 'Grey hair', 'Reset rambut': 'Reset hair',
+    'Bentuk & warna langsung terlihat di 3D; file final dibuat saat TERAPKAN. Akar rambut di kulit kepala tetap; '
+    'ujung/bagian luar yang paling bergerak. Tekstur rambut yang diwarnai disimpan sebagai DXT5.':
+        'Shape & color show live in 3D; the final files are made on APPLY. Roots at the scalp stay put; tips and '
+        'outer parts move most. Recolored hair textures are saved as DXT5.',
+    'Reset slider ini': 'Reset this slider', 'Belum ada face. Jalankan Generate dulu.': 'No face yet. Run Generate first.',
+    'Miniface (menu)': 'Miniface (menu)', 'Pilihan ini dipakai saat EXPORT.': 'This choice is used on EXPORT.',
+    'Folder hasil (export)': 'Output folder (export)',
+    'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
+    'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
+    'EXPORT': 'EXPORT', 'Kembalikan backup': 'Restore backup', 'Buka folder hasil': 'Open output folder',
+    'Pengaturan': 'Settings', 'Python pipeline (venv dengan MediaPipe)': 'Pipeline Python (venv with MediaPipe)',
+    'Folder library (index.jsonl, hair_index.jsonl)': 'Library folder (index.jsonl, hair_index.jsonl)',
+    'Sumber base (face yang dipakai sebagai dasar)': 'Base sources (faces used as a starting point)',
+    'Centang folder yang dipakai. Urutan atas = prioritas bila ID sama ada di beberapa folder. Boleh folder '
+    'face\\real atau folder cpk (berisi Asset\\…). Folder baru harus diindeks sekali lewat "Bangun / perbarui library".':
+        'Tick the folders to use. Top = priority when the same ID exists in several folders. A face\\real folder or '
+        'a cpk folder (containing Asset\\…) both work. New folders must be indexed once with "Build / update library".',
+    'Bangun / perbarui library': 'Build / update library',
+    'Folder sumber base (face\\real atau folder cpk)': 'Base source folder (face\\real or cpk folder)',
+    'Bawaan base (tidak dipindah)': 'Base\'s own hair (no transfer)', 'Nama pemain': 'Player name',
+    'Face ID / Player ID, contoh 100117': 'Face ID / Player ID, e.g. 100117',
+    'ID = pemain di PES 2021 yang wajahnya akan diganti.': 'ID = the PES 2021 player whose face gets replaced.',
+    'Base face': 'Base face', 'Pilih manual…': 'Choose manually…', '3D bebas': 'Free 3D',
+    'Bandingkan: tumpuk foto': 'Compare: photo overlay', 'Bandingkan: berdampingan': 'Compare: side by side',
+    'Tampilan': 'View', 'Foto': 'Photo', 'Ukuran': 'Size', 'Kekerasan': 'Hardness', 'Opacity': 'Opacity',
+    'Undo': 'Undo', 'Redo': 'Redo', 'Menyimpan editan tekstur': 'Saving texture edits', 'Merender preview': 'Rendering preview',
+    'Edit tekstur': 'Edit texture', 'Belum ada face untuk ID ini. Jalankan Generate dulu.': 'No face for this ID yet. Run Generate first.',
+    'Bentuk rambut (mm / %)': 'Hair shape (mm / %)', 'Warna rambut (termasuk alis)': 'Hair color (brows included)',
+    'Belum ada.\nDibuat saat Generate.': 'None yet.\nMade by Generate.', 'Tambah folder…': 'Add folder…', 'Hapus': 'Remove',
+    'Sumber base': 'Base sources',
+    'Folder ditambahkan. Indeks sekarang? (bisa lama untuk ribuan face; bisa dilanjutkan bila terputus)':
+        'Folder added. Index it now? (can take long for thousands of faces; resumes if interrupted)',
+    'Library': 'Library', 'Centang minimal satu sumber base.': 'Tick at least one base source.',
+    'Mengindeks siluet rambut': 'Indexing hair silhouettes', 'Menandai base template UV': 'Flagging template-UV bases',
+    'Tambah foto': 'Add photos', 'Foto (*.jpg *.jpeg *.png *.webp)': 'Photos (*.jpg *.jpeg *.png *.webp)',
+    'Belum ada foto.': 'No photos yet.', 'Tambahkan foto depan dulu (tab Foto).': 'Add a front photo first (Photo tab).',
+    'Isi Face ID / Player ID dulu (tab Foto).': 'Enter the Face ID / Player ID first (Photo tab).',
+    'Gagal': 'Failed', 'Selesai.': 'Done.', 'Membuat face': 'Building face',
+    'Wajah tidak\nterdeteksi di foto': 'No face\nfound in the photo', 'Export': 'Export', 'Kembalikan': 'Restore',
+    'Isi ID dan folder cpk Sider dulu.': 'Enter the ID and the Sider cpk folder first.',
+    'Bandingkan butuh hasil Generate terbaru (kamera foto belum ada).': 'Compare needs a fresh Generate result (no photo camera yet).',
+    'Render sistem (3D)': 'System render (3D)', 'Potongan foto asli (latar dihapus)': 'Cut-out of the real photo (background removed)',
+    'Memilih base & rambut dari library': 'Choosing base & hair from the library', 'Install': 'Install',
+    'Isi folder cpk Sider dulu.': 'Enter the Sider cpk folder first.', 'Miniface': 'Miniface',
+    'Potongan foto belum ada (Generate ulang dulu), atau pilih "Render sistem".':
+        'No photo cut-out yet (regenerate first), or choose "System render".',
+    'Mengembalikan backup': 'Restoring backup',
+    'Pilih base untuk melihat pratinjau': 'Select a base to preview it', 'Pakai': 'Use', 'Dari folder…': 'From folder…',
+    'Batal': 'Cancel', 'Folder face (berisi #Win\\face.fpk)': 'Face folder (containing #Win\\face.fpk)', 'Folder': 'Folder',
+    'Folder ini tidak berisi #Win\\face.fpk.': 'This folder has no #Win\\face.fpk.',
+    'Stamp / clone': 'Stamp / clone', 'Haluskan': 'Smooth', 'Kuas warna': 'Color brush', 'Kulit base (hapus foto)': 'Base skin (remove photo)',
+    'Kembalikan (hapus editan)': 'Restore (remove edits)', 'Belum ada tekstur. Jalankan Generate dulu.': 'No texture yet. Run Generate first.',
+    'Bahasa / Language': 'Bahasa / Language',
+    'Library base masih kosong. Buka tab 07 PENGATURAN, tambahkan folder face (mis. livecpk\\faces), lalu klik '
+    '"Bangun / perbarui library".':
+        'The base library is empty. Open tab 07 SETTINGS, add a face folder (e.g. livecpk\\faces), then click '
+        '"Build / update library".',
+    'Bahasa diganti. Mulai ulang aplikasi sekarang?': 'Language changed. Restart the app now?',
+    # face shape sliders (shape.py)
+    'Dahi': 'Forehead', 'Lebar dahi': 'Forehead width', 'Dahi maju/mundur': 'Forehead forward/back', 'Alis': 'Brows',
+    'Tinggi alis': 'Brow height', 'Alis maju/mundur (tulang alis)': 'Brow ridge forward/back',
+    'Ujung luar alis naik/turun': 'Outer brow up/down', 'Mata': 'Eyes', 'Jarak mata': 'Eye spacing', 'Tinggi mata': 'Eye height',
+    'Mata maju/mundur': 'Eyes forward/back', 'Besar mata': 'Eye size', 'Bukaan mata (kelopak)': 'Eye opening (lids)',
+    'Sudut luar mata naik/turun': 'Outer eye corner up/down', 'Hidung': 'Nose', 'Lebar cuping hidung': 'Nostril width',
+    'Lebar batang hidung': 'Nose bridge width', 'Mancung hidung': 'Nose projection', 'Pangkal hidung maju/mundur': 'Nose root forward/back',
+    'Ujung hidung maju/mundur': 'Nose tip forward/back', 'Panjang hidung (ujung turun)': 'Nose length (tip down)', 'Pipi': 'Cheeks',
+    'Lebar tulang pipi': 'Cheekbone width', 'Tulang pipi naik/turun': 'Cheekbones up/down', 'Tulang pipi maju': 'Cheekbones forward',
+    'Pipi tembam (ke samping)': 'Full cheeks (sideways)', 'Pipi tebal ke depan': 'Full cheeks (forward)', 'Pipi naik/turun': 'Cheeks up/down',
+    'Mulut': 'Mouth', 'Lebar mulut': 'Mouth width', 'Posisi mulut naik/turun': 'Mouth up/down', 'Mulut maju/mundur': 'Mouth forward/back',
+    'Sudut bibir naik/turun': 'Mouth corners up/down', 'Tebal bibir atas': 'Upper lip thickness', 'Tebal bibir bawah': 'Lower lip thickness',
+    'Rahang & dagu': 'Jaw & chin', 'Lebar wajah': 'Face width', 'Lebar rahang': 'Jaw width', 'Sudut rahang naik/turun': 'Jaw angle up/down',
+    'Rahang maju/mundur': 'Jaw forward/back', 'Lebar dagu': 'Chin width', 'Panjang dagu': 'Chin length', 'Dagu maju/mundur': 'Chin forward/back',
+    'Kepala & telinga': 'Head & ears', 'Tinggi kepala atas': 'Upper head height', 'Lebar kepala atas': 'Upper head width',
+    'Telinga keluar/masuk': 'Ears out/in',
+    # hair shape sliders (hairshape.py)
+    'Panjang rambut': 'Hair length', 'Volume / tebal': 'Volume / thickness', 'Jambul (tinggi atas)': 'Quiff (top height)',
+    'Poni maju/mundur': 'Fringe forward/back', 'Lebar samping': 'Side width', 'Ukuran keseluruhan (%)': 'Overall size (%)',
+    'Panjang poni (turun)': 'Fringe length (down)', 'Panjang belakang': 'Back length', 'Panjang samping / cambang': 'Side / sideburn length',
+    'Belahan / condong kiri-kanan': 'Parting / lean left-right', 'Sisir ke depan / belakang': 'Comb forward / back',
+    'Belakang menonjol': 'Back fullness', 'Berantakan / acak': 'Messy / random',
+}
+
+# dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)
+PATTERNS = [
+    (r'(.+): (.+)\. Klik "Generate ulang dengan pilihan ini"\.', '{1}: {2}. Click "Regenerate with this choice".'),
+    (r'Tidak ada folder face \(<ID>\\#Win\\face\.fpk\) di\n(.+)', 'No face folders (<ID>\\#Win\\face.fpk) in\n{1}'),
+    (r'Mengindeks base: (.+)', 'Indexing bases: {1}'),
+    (r'(\d+) foto · utama: (.+)', '{1} photos · main: {2}'),
+    (r'(.+) gagal \(lihat log\)\.', '{1} failed (see log).'),
+    (r'(.+) gagal\. Detail ada di log bawah\.', '{1} failed. Details are in the log below.'),
+    (r'#(\d+)  base (\S+)  ·  bentuk (\S+)  ·  kulit (\S+)', '#{1}  base {2}  ·  shape {3}  ·  skin {4}'),
+    (r'#(\d+)  rambut (\S+)  ·  siluet (\S+)  ·  warna (\S+)', '#{1}  hair {2}  ·  silhouette {3}  ·  color {4}'),
+    (r'Kembalikan face & miniface asli untuk ID (.+)\?', 'Restore the original face & miniface for ID {1}?'),
+    (r'(.+)    \((\d+) base terindeks\)', '{1}    ({2} bases indexed)'),
+    (r'(.+)    \(belum diindeks\)', '{1}    (not indexed yet)'),
+    (r'★ utama · (.+)', '★ main · {1}'),
+    (r'tambahan · (.+)', 'extra · {1}'),
+    (r'cari ID… \((\d+) tersedia\)', 'search ID… ({1} available)'),
+    (r'(\S+)\nPratinjau gagal \(tekstur tidak terbaca\)', '{1}\nPreview failed (unreadable texture)'),
+    (r'(\S+)\nMerender pratinjau…', '{1}\nRendering preview…'),
+    (r'── (.+)', '── {1}'),
+    (r'(.+)…', '{1}…'),
+    (r'Face Builder (\S+) — foto ke face PES 2021', 'Face Builder {1} — photo to PES 2021 face'),
+    (r'(.+) \+ install', '{1} + install'),
+]
+_PATTERNS = [(re.compile(p, re.S), t) for p, t in PATTERNS]
+
+
+def T(s):
+    """English for an Indonesian UI string when the language is English; anything else as is."""
+    if LANG != 'en' or not isinstance(s, str) or not s:
+        return s
+    if s in EN:
+        return EN[s]
+    for rx, tmpl in _PATTERNS:
+        m = rx.fullmatch(s)
+        if m:
+            return tmpl.format(None, *[T(g) for g in m.groups()])
+    return s
+
+
+def translate(root):
+    """Translate the texts already set on root and all its child widgets."""
+    from PySide6.QtWidgets import (QAbstractButton, QComboBox, QGroupBox, QLabel, QLineEdit, QTabWidget,
+                                   QWidget)
+    for w in [root] + root.findChildren(QWidget):
+        if w.isWindow() and w.windowTitle():
+            w.setWindowTitle(T(w.windowTitle()))
+        if w.toolTip():
+            w.setToolTip(T(w.toolTip()))
+        if isinstance(w, (QLabel, QAbstractButton)):
+            w.setText(w.text())  # patched setText translates
+        elif isinstance(w, QGroupBox):
+            w.setTitle(T(w.title()))
+        elif isinstance(w, QLineEdit) and w.placeholderText():
+            w.setPlaceholderText(T(w.placeholderText()))
+        elif isinstance(w, QComboBox):
+            for i in range(w.count()):
+                w.setItemText(i, T(w.itemText(i)))
+        elif isinstance(w, QTabWidget):
+            for i in range(w.count()):
+                w.setTabText(i, T(w.tabText(i)))
+
+
+def install(lang):
+    """Set the language; for English, route Qt text setters through T()."""
+    global LANG
+    LANG = lang if lang in NAMES else 'id'
+    if LANG != 'en':
+        return
+    from PySide6.QtWidgets import (QAbstractButton, QComboBox, QFileDialog, QLabel, QListWidgetItem,
+                                   QMessageBox, QPlainTextEdit, QStatusBar)
+
+    def wrap_method(cls, name, arg=0):
+        orig = getattr(cls, name)
+
+        def f(self, *a, **k):
+            a = list(a)
+            if len(a) > arg and isinstance(a[arg], str):
+                a[arg] = T(a[arg])
+            return orig(self, *a, **k)
+        setattr(cls, name, f)
+
+    for cls, name, arg in ((QLabel, 'setText', 0), (QAbstractButton, 'setText', 0), (QStatusBar, 'showMessage', 0),
+                           (QListWidgetItem, 'setText', 0), (QComboBox, 'addItem', 0), (QComboBox, 'insertItem', 1),
+                           (QPlainTextEdit, 'appendPlainText', 0)):
+        wrap_method(cls, name, arg)
+
+    def wrap_static(cls, name, idx):
+        orig = getattr(cls, name)
+
+        def f(*a, **k):
+            a = [T(x) if i in idx and isinstance(x, str) else x for i, x in enumerate(a)]
+            return orig(*a, **k)
+        setattr(cls, name, staticmethod(f))
+
+    for name in ('warning', 'critical', 'question', 'information'):
+        wrap_static(QMessageBox, name, (1, 2))
+    for name in ('getExistingDirectory', 'getOpenFileName', 'getOpenFileNames'):
+        wrap_static(QFileDialog, name, (1, 3))
+
+
+if __name__ == '__main__':  # self-check of the pattern table
+    LANG = 'en'
+    assert T('Membuat face gagal (lihat log).') == 'Building face failed (see log).'
+    assert T('── Merender preview') == '── Rendering preview'
+    assert T('#1  base 100117  ·  bentuk 71.2  ·  kulit 4.0') == '#1  base 100117  ·  shape 71.2  ·  skin 4.0'
+    assert T('Merender preview…') == 'Rendering preview…'
+    assert T('D:\\x\\real    (10380 base terindeks)') == 'D:\\x\\real    (10380 bases indexed)'
+    assert T('unknown text') == 'unknown text' and T('+1.5') == '+1.5'
+    print('ok')

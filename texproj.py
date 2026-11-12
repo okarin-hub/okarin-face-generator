@@ -1,0 +1,297 @@
+"""Project the photo onto the face texture (face_bsm_alp) of the reshaped mesh.
+
+Each texel is mapped (UV bake) to its spot on the deformed mesh, pushed through an affine
+camera fitted from the landmark correspondences, and colored from the photo. The photo only
+replaces the base where the surface faces the camera and lies inside the face oval; its skin
+tone is pulled toward the base so the face blends into the untouched neck, ears and scalp.
+
+Tunable through `opts` (GUI tab Tekstur, CLI fit.py --tex): see DEFAULTS. adjust() is the
+whole-skin color correction applied after projection; viewport.py mirrors it in its shader.
+"""
+import cv2
+import numpy as np
+import raster
+
+FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400,
+             377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
+BROWS, CHIN = (105, 334), 152
+# shortcut: forehead is cut by a fixed band instead of hair segmentation; fringes reaching
+# lower than the band still leak onto the forehead. Upgrade with a hair mask.
+DEFAULTS = {
+    'skin_match': 100,  # %, photo skin tone pulled to the base ("warna kulit ikut base")
+    'delight': 0,       # %, flatten the photo's low-frequency lighting (studio shading)
+    'feather': 3,       # seam softness, % of brow-to-chin height
+    'shrink': 6,        # face-oval erosion, % of brow-to-chin height
+    'forehead': 18,     # forehead kept above the brows, % of brow-to-chin height
+    'side_limit': 10,   # photo fades out where the surface turns this far from the camera (cos x100)
+    'seam': 100,        # %, seam blending: boundary color carried inward + multi-band blend (0 = plain feather)
+    'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
+    'hair_bright': 0, 'hair_sat': 0, 'hair_hue': 0, 'hair_contrast': 0, 'hair_grey': 0,  # hair color (strands + painted scalp hair/brows)
+}
+POST = ('brightness', 'contrast', 'saturation', 'warmth')
+HAIR = ('hair_bright', 'hair_sat', 'hair_hue', 'hair_contrast', 'hair_grey')
+
+
+def hair_color(rgb, o):
+    """Hair recolor on 0..1 RGB: brightness (multiplicative, keeps strand contrast), saturation
+    (luma mix), hue (rotation about the grey axis). Mirrored in viewport.py's shader."""
+    a = rgb * (1 + o['hair_bright'] / 100)
+    t = np.radians(o['hair_hue'])
+    c, s, k = np.cos(t), np.sin(t), np.sqrt(1 / 3)
+    third = (1 - c) / 3
+    R = np.array([[c + third, third - k * s, third + k * s],
+                  [third + k * s, c + third, third - k * s],
+                  [third - k * s, third + k * s, c + third]], np.float32)
+    a = a @ R.T
+    luma = a @ np.array([0.299, 0.587, 0.114], np.float32)
+    a = luma[..., None] + (a - luma[..., None]) * (1 + o['hair_sat'] / 100)
+    a = (a - 0.3) * (1 + o.get('hair_contrast', 0) / 100) + 0.3
+    g = o.get('hair_grey', 0) / 100
+    luma = np.clip(a, 0, 1) @ np.array([0.299, 0.587, 0.114], np.float32)
+    a = a + ((0.45 + 0.6 * luma)[..., None] - a) * g
+    return np.clip(a, 0, 1)
+
+
+def recolor_hair_texture(rgba, opts):
+    """Hair strand texture (alpha = coverage): recolor every texel."""
+    o = options(opts)
+    if not any(o[k] for k in HAIR):
+        return rgba
+    out = rgba.copy()
+    out[:, :, :3] = (hair_color(rgba[:, :, :3].astype(np.float32) / 255, o) * 255 + 0.5).astype(np.uint8)
+    return out
+
+
+def options(opts):
+    return {**DEFAULTS, **(opts or {})}
+
+
+def fit_camera(points3d, pixels):
+    """Affine camera: pixel = M @ [X, Y, Z, 1]. Returns M (2x4) and the toward-camera direction."""
+    X = np.hstack([points3d, np.ones((len(points3d), 1))])
+    M = np.linalg.lstsq(X, pixels[:, :2], rcond=None)[0].T
+    c = np.cross(M[0, :3], M[1, :3])
+    c /= np.linalg.norm(c)
+    return M, (c if c[2] > 0 else -c)
+
+
+def vertex_normals(v, tris):
+    n = np.zeros_like(v)
+    fn = raster.tri_normals(v, tris)
+    for k in range(3):
+        np.add.at(n, tris[:, k], fn)
+    return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-20)
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def photo_mask(shape, lm, o):
+    """Face oval minus hair: 1 inside, feathered edge, cut a bit above the brows."""
+    h, w = shape[:2]
+    m = np.zeros((h, w), np.float32)
+    cv2.fillPoly(m, [np.round(lm[FACE_OVAL, :2]).astype(np.int32)], 1.0)
+    face_h = lm[CHIN, 1] - lm[list(BROWS), 1].mean()
+    top = lm[list(BROWS), 1].mean() - o['forehead'] / 100 * face_h
+    ramp = smoothstep(top, top + 0.08 * face_h, np.arange(h, dtype=np.float32))[:, None]
+    k = int(face_h * o['shrink'] / 100) | 1
+    if k > 1:
+        m = cv2.erode(m, np.ones((k, k), np.uint8))
+    sigma = max(face_h * o['feather'] / 100, 0.5)
+    return cv2.GaussianBlur(m * ramp, (0, 0), sigma)
+
+
+def delight(photo, w, strength):
+    """Remove the photo's broad light falloff (in UV space, inside the photo area): L minus its
+    weighted large-scale blur, keeping fine detail and the overall level."""
+    if strength <= 0:
+        return photo
+    lab = cv2.cvtColor(np.clip(photo, 0, 255).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    L = lab[:, :, 0]
+    sig = photo.shape[0] / 25
+    low = cv2.GaussianBlur(L * w, (0, 0), sig) / (cv2.GaussianBlur(w, (0, 0), sig) + 1e-4)
+    level = L[w > 0.5].mean() if (w > 0.5).any() else L.mean()
+    lab[:, :, 0] = L - strength * (low - level)
+    return np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB) * 255, 0, 255)
+
+
+def match_tone(src, ref, w, amount):
+    """Shift src's Lab mean/std (over weight w) toward ref's by `amount` (0..1)."""
+    s = cv2.cvtColor(src.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    r = cv2.cvtColor(ref.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    sel = w > 0.5
+    ms, ss = s[sel].mean(0), s[sel].std(0) + 1e-6
+    mr, sr = r[sel].mean(0), r[sel].std(0) + 1e-6
+    out = (s - ms) * (1 + amount * (sr / ss - 1)) + ms + amount * (mr - ms)
+    return np.clip(cv2.cvtColor(out, cv2.COLOR_LAB2RGB) * 255, 0, 255)
+
+
+# face_bsm_alp's alpha is not a reliable hair mask (some bases are all white, ours is white over
+# the whole upper face), so painted hair = alpha AND clearly darker / greyer than the cheek skin.
+# shortcut: hair lighter than the skin (platinum, grey) isn't found; upgrade with the photo's hair
+# segmentation baked into UV space if such bases need recoloring.
+SKIN_BOX = (0.35, 0.65, 0.45, 0.70)  # UV box (u0, u1, v0, v1) that is cheek / nose skin on every layout
+
+
+def hair_weight(tex_rgba):
+    """(H, W) float32 0..1: how much each face_bsm_alp texel is painted hair (scalp, brows)."""
+    h, w = tex_rgba.shape[:2]
+    lab = cv2.cvtColor(np.ascontiguousarray(tex_rgba[:, :, :3]), cv2.COLOR_RGB2LAB).astype(np.float32)
+    u0, u1, v0, v1 = SKIN_BOX
+    skin = np.median(lab[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)].reshape(-1, 3), axis=0)
+    darker = (skin[0] - lab[:, :, 0]) * 100 / 255                      # L in 0..100 units
+    chroma = np.hypot(lab[:, :, 1] - 128, lab[:, :, 2] - 128)
+    skin_c = np.hypot(skin[1] - 128, skin[2] - 128)
+    redder = np.maximum(chroma - skin_c, 0)   # lips: darker but redder
+    greyer = np.maximum(skin_c - chroma, 0)   # black hair on dark skin: similar L, much less color
+    score = darker + 1.2 * greyer - 0.6 * redder
+    wgt = np.clip((score - 10) / 18, 0, 1)
+    wgt = cv2.GaussianBlur(wgt * wgt * (3 - 2 * wgt), (0, 0), max(1.0, w / 512))
+    return (wgt * tex_rgba[:, :, 3] / 255).astype(np.float32)
+
+
+def adjust(tex_rgba, opts):
+    """face_bsm_alp color correction (sRGB 0..1 math, mirrored in viewport.py's shader): skin
+    correction on the skin, hair recolor on painted hair (hair_weight)."""
+    o = options(opts)
+    if not any(o[k] for k in POST + HAIR):
+        return tex_rgba
+    c = tex_rgba[:, :, :3].astype(np.float32) / 255
+    a = c + o['brightness'] / 255
+    a = (a - 0.5) * (1 + o['contrast'] / 100) + 0.5
+    luma = a @ np.array([0.299, 0.587, 0.114], np.float32)
+    a = luma[..., None] + (a - luma[..., None]) * (1 + o['saturation'] / 100)
+    a[..., 0] += o['warmth'] / 255
+    a[..., 2] -= o['warmth'] / 255
+    hair = hair_weight(tex_rgba)[:, :, None]
+    mixed = c + (np.clip(a, 0, 1) - c) * (1 - hair)
+    if any(o[k] for k in HAIR):
+        mixed = mixed + (hair_color(c, o) - c) * hair
+    out = tex_rgba.copy()
+    out[:, :, :3] = np.clip(mixed * 255 + 0.5, 0, 255).astype(np.uint8)
+    return out
+
+
+def seam_correct(photo, base, cover, valid):
+    """Shift the photo layer by a smooth offset that makes it meet the base along the seam
+    (where the photo fades out) and blends that offset inward: removes the ring of different
+    lighting / skin tone at the forehead, jaw and sides."""
+    size = cover.shape[0]
+    # outer edge only: holes inside the face (eyes, nostrils, under the chin) would sample the
+    # base's own features; texels where the base is painted hair would darken the forehead
+    solid = (cover > 0.5).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(1 - solid, connectivity=4)
+    outside = np.isin(lab, [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > 0.02 * size * size])
+    solid = (~outside).astype(np.uint8)
+    k = np.ones((3, 3), np.uint8)
+    band = cv2.dilate(solid, k, iterations=max(2, size // 64)) & (1 - cv2.erode(solid, k, iterations=max(2, size // 64)))
+    base8 = np.clip(base, 0, 255).astype(np.uint8)
+    hair = hair_weight(np.dstack([base8, np.full(cover.shape, 255, np.uint8)]))
+    # base texels that are plain skin: not hair-ish and not in shadow (hairline, brows, ears)
+    L = cv2.cvtColor(base8, cv2.COLOR_RGB2LAB)[:, :, 0].astype(np.float32)
+    plain = (hair < 0.05) & (L > np.median(L[band.astype(bool)]) - 12) if band.any() else hair < 0.05
+    ring = (band.astype(bool) & (cover > 0.08) & valid & plain).astype(np.float32)
+    if ring.sum() < 50:
+        return photo
+    # local, not global: the offset is the seam's colour difference spread ~2 sigma inward and
+    # fading to 0, so the middle of the face (eyes, brows) keeps the photo's own colour
+    sig = size / 64
+    den = cv2.GaussianBlur(ring, (0, 0), sig)
+    off = cv2.GaussianBlur((base - photo) * ring[..., None], (0, 0), sig) / np.maximum(den, 1e-4)[..., None]
+    off = np.clip(off, -30, 30)  # a seam fix, not a recolour
+    reach = np.clip(den / 0.15, 0, 1) ** 1.5
+    return photo + off * reach[..., None]
+
+
+def multiband(a, b, mask, levels=5):
+    """Laplacian-pyramid blend of a over b (HxWx3 float) with mask (HxW, 1 = a): broad colour
+    mixes over a wide band, fine detail switches over a narrow one (no ghosted base features)."""
+    ga, gb, gm = [a], [b], [mask]
+    for _ in range(levels):
+        ga.append(cv2.pyrDown(ga[-1])); gb.append(cv2.pyrDown(gb[-1])); gm.append(cv2.pyrDown(gm[-1]))
+    out = ga[-1] * gm[-1][..., None] + gb[-1] * (1 - gm[-1][..., None])
+    for i in range(levels - 1, -1, -1):
+        sz = (ga[i].shape[1], ga[i].shape[0])
+        la = ga[i] - cv2.pyrUp(ga[i + 1], dstsize=sz)
+        lb = gb[i] - cv2.pyrUp(gb[i + 1], dstsize=sz)
+        m = gm[i][..., None]
+        out = cv2.pyrUp(out, dstsize=sz) + la * m + lb * (1 - m)
+    return out
+
+
+def visible(verts, tris, M, toward, pix, depth, shape_hw, tol=0.004):
+    """Self-occlusion test from the photo's camera: z-buffer the mesh at <=512 px and keep the
+    texels within `tol` metres of the nearest surface (a 3/4 photo's nose must not paint the far
+    cheek)."""
+    s = 512 / max(shape_hw)
+    size = int(max(shape_hw) * s) + 1
+    pv = np.hstack([verts, np.ones((len(verts), 1))]) @ M.T * s
+    vd = verts @ toward
+    tri_id, bary = raster.rasterize(pv[:, 0], pv[:, 1], vd, tris, size)
+    z = np.full(tri_id.shape, -np.inf)
+    yy, xx = np.nonzero(tri_id >= 0)
+    z[yy, xx] = (bary[yy, xx] * vd[tris[tri_id[yy, xx]]]).sum(1)
+    px = np.clip((pix * s).astype(int), 0, size - 1)
+    return depth >= z[px[:, 1], px[:, 0]] - tol
+
+
+def project(verts, uvs, tris, base_tex_rgba, photos, opts=None):
+    """photos: [{'rgb', 'lm' (all 468), 'vis' (bool 468), 'points' (mesh points of lm[vis])}],
+    the first being the main frontal photo. Each photo is projected through its own affine
+    camera, kept where the surface faces it, lies inside its face oval and is not hidden; where
+    several photos see a texel they are blended, favouring the one looking at it most directly.
+    base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW)."""
+    o = options(opts)
+    size = base_tex_rgba.shape[0]
+    tri_id, bary = raster.uv_bake(uvs, tris, size)
+    ys, xs = np.nonzero(tri_id >= 0)
+    t = tri_id[ys, xs]
+    W = bary[ys, xs][:, :, None]
+    pos = (W * verts[tris[t]]).sum(1)
+    nrm = (W * vertex_normals(verts, tris)[tris[t]]).sum(1)
+    nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-20
+    base = base_tex_rgba[:, :, :3].astype(np.float32)
+    lo = o['side_limit'] / 100
+    num = np.zeros_like(base)
+    den = np.zeros((size, size), np.float32)
+    uncovered = np.ones((size, size), np.float32)
+    for ph in photos:
+        rgb, lm = ph['rgb'], ph['lm']
+        M, toward = fit_camera(ph['points'], lm[ph['vis']])
+        facing = nrm @ toward
+        pix = np.hstack([pos, np.ones((len(pos), 1))]) @ M.T
+        seen = visible(verts, tris, M, toward, pix, pos @ toward, rgb.shape[:2])
+        mx = np.full((size, size), -1, np.float32)
+        my = np.full((size, size), -1, np.float32)
+        mx[ys, xs], my[ys, xs] = pix[:, 0], pix[:, 1]
+        photo = cv2.remap(rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        mask = cv2.remap(photo_mask(rgb.shape, lm, o), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        w = np.zeros((size, size), np.float32)
+        w[ys, xs] = smoothstep(lo, lo + 0.3, facing) * seen
+        w = cv2.GaussianBlur(w, (0, 0), 1.5) * mask  # soften the occlusion edge
+        if not (w > 0.5).any():
+            continue
+        photo = delight(photo, w, o['delight'] / 100)
+        photo = match_tone(photo, base, w, o['skin_match'] / 100)
+        f = np.zeros((size, size), np.float32)
+        f[ys, xs] = np.clip(facing, 0, 1) ** 3
+        bw = w * (f + 1e-3)
+        num += photo * bw[..., None]
+        den += bw
+        uncovered *= 1 - w
+    cover = 1 - uncovered
+    valid = den > 1e-6
+    blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
+    plain = base * (1 - cover[..., None]) + blended * cover[..., None]
+    amt = o['seam'] / 100
+    if amt > 0:
+        fixed = np.where(valid[..., None], seam_correct(blended, base, cover, valid), base)
+        # pyramid mask: a firmer version of the coverage (the pyramid adds the softness per band)
+        mb = multiband(fixed, base, smoothstep(0.15, 0.65, cover).astype(np.float32))
+        mb = np.where(cover[..., None] > 0.01, mb, base)  # outside the photo: base untouched
+        plain = plain + (mb - plain) * amt
+    out = base_tex_rgba.copy()
+    out[:, :, :3] = np.clip(plain, 0, 255).astype(np.uint8)
+    return out, cover

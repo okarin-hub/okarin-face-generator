@@ -1,0 +1,89 @@
+"""Hair shape sliders (mm / %): direct fields on the hair meshes of hair_high.fmdl.
+
+Head measurements come from the built skin meshes (same function in the pipeline and the GUI
+viewport, so both agree). Roots near the scalp barely move; tips / outer parts move most.
+Cards = fox_hair_mat* (strands); the % scale also moves fox_hair_transfer / fox_head_shell.
+"""
+import numpy as np
+
+# key: (label, min, max); length/volume/etc in mm, scale in %
+SLIDERS = {
+    'hair_length': ('Panjang rambut', -40, 60),
+    'hair_volume': ('Volume / tebal', -10, 20),
+    'hair_top':    ('Jambul (tinggi atas)', -10, 25),
+    'hair_front':  ('Poni maju/mundur', -15, 20),
+    'hair_sides':  ('Lebar samping', -10, 20),
+    'hair_scale':  ('Ukuran keseluruhan (%)', -10, 15),
+    'hair_fringe': ('Panjang poni (turun)', -20, 40),
+    'hair_back_len': ('Panjang belakang', -30, 60),
+    'hair_side_len': ('Panjang samping / cambang', -20, 40),
+    'hair_part':   ('Belahan / condong kiri-kanan', -20, 20),
+    'hair_sweep':  ('Sisir ke depan / belakang', -20, 20),
+    'hair_back':   ('Belakang menonjol', -10, 20),
+    'hair_messy':  ('Berantakan / acak', 0, 15),
+}
+
+
+def is_card(material):
+    return material.startswith('fox_hair_mat')
+
+
+def is_hair(material):
+    return material.startswith(('fox_hair', 'fox_head_shell'))
+
+
+def head_params(skin):
+    """Measurements from skin vertices (face_high + hair_high skin), metres."""
+    top = skin[:, 1].max()
+    upper = skin[skin[:, 1] > top - 0.25]
+    c = (upper.min(0) + upper.max(0)) / 2
+    band = skin[np.abs(skin[:, 1] - (top - 0.12)) < 0.02]
+    half = (band[:, 0].max() - band[:, 0].min()) / 2 if len(band) else 0.075
+    front = skin[skin[:, 1] > top - 0.08][:, 2].max()
+    scalp = upper[upper[:, 1] > top - 0.12]
+    r0 = float(np.median(np.linalg.norm(scalp - c, axis=1)))
+    return {'top': float(top), 'c': c, 'half': float(half), 'front': float(front), 'r0': r0}
+
+
+def _smooth(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def displacement(pts, material, sliders, p):
+    """Offsets (N,3) in metres for one hair mesh's vertices."""
+    s = {k: float(np.clip((sliders or {}).get(k, 0), *SLIDERS[k][1:])) for k in SLIDERS}
+    d = np.zeros_like(pts, dtype=np.float64)
+    if not is_hair(material) or not any(s.values()):
+        return d
+    rel = pts - p['c']
+    r = np.linalg.norm(rel, axis=1, keepdims=True)
+    out = rel / np.maximum(r, 1e-6)
+    d += rel * s['hair_scale'] / 100
+    if not is_card(material):
+        return d
+    tip = _smooth(p['r0'], p['r0'] + 0.015, r[:, 0])[:, None]  # 0 at the scalp, 1 away from it
+    x, y, z = pts.T
+    d += out * s['hair_volume'] / 1000 * tip
+    hang = np.clip((p['top'] - y) / 0.18, 0, 1)                    # lower parts hang further
+    d[:, 1] -= s['hair_length'] / 1000 * hang
+    d[:, 1] += s['hair_top'] / 1000 * _smooth(p['top'] - 0.06, p['top'], y) * tip[:, 0]
+    d[:, 2] += s['hair_front'] / 1000 * _smooth(p['front'] - 0.05, p['front'], z)
+    side = _smooth(p['half'] - 0.03, p['half'] + 0.01, np.abs(x - p['c'][0]))
+    d[:, 0] += np.sign(x - p['c'][0]) * s['hair_sides'] / 1000 * side
+    front = _smooth(p['front'] - 0.06, p['front'] - 0.01, z)       # fringe zone
+    back = _smooth(p['c'][2] - 0.01, p['c'][2] - 0.05, z)           # behind the head centre
+    crown = _smooth(p['top'] - 0.10, p['top'] - 0.03, y) * tip[:, 0]
+    d[:, 1] -= s['hair_fringe'] / 1000 * hang * front
+    d[:, 1] -= s['hair_back_len'] / 1000 * hang * back
+    d[:, 1] -= s['hair_side_len'] / 1000 * hang * side * (1 - front) * (1 - back)
+    d[:, 0] += s['hair_part'] / 1000 * crown
+    d[:, 2] += s['hair_sweep'] / 1000 * crown
+    d[:, 2] -= s['hair_back'] / 1000 * back * tip[:, 0]
+    if s['hair_messy']:
+        # smooth ~1 cm noise from the rest position, so strands of one card move together and the
+        # pipeline and the viewport (both feed the original vertices) get the same result
+        n = (np.sin(x * 90 + 1.3) * np.sin(y * 70 + 2.1) * np.sin(z * 80 + 0.7) +
+             0.5 * np.sin(x * 210 + y * 160 + 0.4))
+        d += out * (s['hair_messy'] / 1000 * n * tip[:, 0])[:, None]
+    return d

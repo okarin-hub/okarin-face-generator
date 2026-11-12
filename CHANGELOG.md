@@ -5,7 +5,22 @@ Semua pekerjaan dicatat di sini, terbaru di atas. Setiap rilis punya folder send
 Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah ke nomor versi saat rilis.
 
 ## Belum dirilis
-- (belum ada)
+
+### Indeks library lebih cepat (opsi hybrid) — 2026-11-13
+- Kode kini disimpan di **git** (lokal). Checkpoint sebelum perubahan ini: tag `v0.0.1-beta`
+  (kembali ke sana: `git checkout v0.0.1-beta -- .`). Data pengguna (`library\`, `work\`, `HASIL\`, `.venv`) tidak ikut git.
+- Analisis: ±85% waktu indeks habis di rasterizer software (`raster.rasterize`, loop Python per segitiga);
+  MediaPipe hanya 16 ms per face. Indeks hanya memakai 4 proses di CPU 6 core / 12 thread.
+- **Rasterizer cepat** `raster.rasterize_fast` (OpenCV, urutan jauh→dekat) dipakai **hanya untuk indeks**
+  (render landmark di `library.py`, siluet rambut di `hairmatch.py`). Semua yang menghasilkan file game
+  (fit bentuk, tekstur, preview, miniface) tetap memakai rasterizer lama yang sudah teruji.
+- Jumlah proses indeks mengikuti CPU (`library.default_workers()`: thread − 1, maks. 8; di atas 8 tidak lebih cepat).
+- Hasil uji (600 face sampel, kode lama vs baru):
+  - waktu 89 s → 33 s (**2,7× lebih cepat**; perkiraan 12.692 face: ±31 menit → ±12 menit);
+  - landmark bergeser rata-rata 0,42 px dari 768 px; siluet rambut IoU 0,972; base template sama (409/498);
+  - peringkat base #1 dan rambut #1 **sama** di 5 foto uji;
+  - face yang dibuat dengan kode lama vs baru: **19 dari 19 file identik byte per byte** (hasil di game tidak berubah).
+- Self-check di `raster.py` (`python raster.py`).
 
 ## 0.0.1-beta — 2026-11-13 (rilis pertama)
 

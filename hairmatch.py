@@ -6,7 +6,7 @@ used, so the stored landmarks line up. Both masks are warped into one canonical 
 level, fixed eye spacing) and compared by IoU; hair color is compared in Lab.
 
 index: python hairmatch.py index <library dir> [workers]     (needs library.py index first)
-flag:  python hairmatch.py flag <library dir> <template face dir> [workers]
+flag:  python hairmatch.py flag <library dir> [template face dir | template_uv.npy] [workers]
 rank:  python hairmatch.py rank <library dir> <photo> [top]
 """
 import base64
@@ -103,7 +103,7 @@ def base_features(rec):
 
     # depth of the head skin seen from the front: hair behind it is hidden, like in a photo
     sk = canon(v)
-    tri_id, bary = raster.rasterize(sk[:, 0], sk[:, 1], v[:, 2], b['tris'], H * S)
+    tri_id, bary = raster.rasterize_fast(sk[:, 0], sk[:, 1], v[:, 2], b['tris'], H * S)
     skin_z = np.full(tri_id.shape, -np.inf)
     ys, xs = np.nonzero(tri_id >= 0)
     skin_z[ys, xs] = (bary[ys, xs] * v[b['tris'][tri_id[ys, xs]], 2]).sum(1)
@@ -155,13 +155,13 @@ def _index_one(rec):
         return {'id': rec['id'], 'path': rec['path'], 'skip': f'{type(e).__name__}: {e}'[:120]}
 
 
-def index(lib, workers=8):
+def index(lib, workers=None):
     import library
     out = Path(lib) / 'hair_index.jsonl'
     done = {library.norm(r['path']) for r in library._read(out)}
     todo = [r for r in library.load(lib, everything=True) if library.norm(r['path']) not in done]
     print(f'{len(todo)} bases to go', flush=True)
-    with Pool(workers) as pool, out.open('a') as f:
+    with Pool(workers or library.default_workers()) as pool, out.open('a') as f:
         for i, rec in enumerate(pool.imap_unordered(_index_one, todo, chunksize=8), 1):
             f.write(json.dumps(rec) + '\n')
             if i % 200 == 0:
@@ -194,7 +194,7 @@ def _flag_one(args):
         return library.norm(rec['path']), False
 
 
-def flag_templates(lib, ref=TEMPLATE_UV, workers=8):
+def flag_templates(lib, ref=TEMPLATE_UV, workers=None):
     """Update <lib>/uv_template.json {normalized face folder: bool} for folders not flagged yet;
     ref is a known template face folder or a saved template_uv.npy."""
     import library
@@ -203,7 +203,7 @@ def flag_templates(lib, ref=TEMPLATE_UV, workers=8):
     ref = np.load(ref) if str(ref).endswith('.npy') else skin_uvs(ref)
     np.save(Path(lib) / 'template_uv.npy', ref)
     recs = [r for r in library.load(lib, everything=True) if library.norm(r['path']) not in flags]
-    with Pool(workers) as pool:
+    with Pool(workers or library.default_workers()) as pool:
         flags.update(pool.imap_unordered(_flag_one, [(r, ref) for r in recs], chunksize=32))
     f.write_text(json.dumps(flags))
     return flags

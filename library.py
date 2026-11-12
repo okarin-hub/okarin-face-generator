@@ -57,7 +57,7 @@ def index_one(face_dir):
         if reason:
             return rec | {'skip': reason}
         b = base.load(face_dir)
-        r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'], size=768)
+        r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'], size=768, fast=True)
         lm = landmarks.detect(r['img'])
         P = back_project(r, lm, b['verts'], b['tris'])
         if np.isnan(P).any(axis=1).sum() > 20:
@@ -83,7 +83,12 @@ def norm(path):
     return os.path.normcase(os.path.abspath(str(path)))
 
 
-def index(root, lib, workers=4, limit=None):
+def default_workers():
+    # measured on 6 cores / 12 threads: 4 -> 8 processes is 1.3x faster, more than 8 adds nothing
+    return max(1, min(8, (os.cpu_count() or 2) - 1))
+
+
+def index(root, lib, workers=None, limit=None):
     lib = Path(lib)
     lib.mkdir(parents=True, exist_ok=True)
     out = lib / 'index.jsonl'
@@ -93,7 +98,7 @@ def index(root, lib, workers=4, limit=None):
                   if d.is_dir() and d.name.isdigit() and (d / '#Win' / 'face.fpk').exists())
     todo = [d for d in dirs if norm(d) not in done][:limit]
     print(f'{len(dirs)} bases, {len(done)} already indexed, {len(todo)} to go', flush=True)
-    with Pool(workers) as pool, out.open('a') as f:
+    with Pool(workers or default_workers()) as pool, out.open('a') as f:
         for i, rec in enumerate(pool.imap_unordered(index_one, todo, chunksize=4), 1):
             f.write(json.dumps(rec) + '\n')
             if i % 50 == 0:

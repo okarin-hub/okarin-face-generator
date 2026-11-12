@@ -786,8 +786,8 @@ class Main(QMainWindow):
         if not srcs:
             QMessageBox.warning(self, 'Library', 'Centang minimal satu sumber base.')
             return
-        steps = [(f'Mengindeks base: {src}', ['library.py', 'index', src, lib, 4], None) for src in srcs]
-        steps += [('Mengindeks siluet rambut', ['hairmatch.py', 'index', lib, 8], None),
+        steps = [(f'Mengindeks base: {src}', ['library.py', 'index', src, lib], None) for src in srcs]
+        steps += [('Mengindeks siluet rambut', ['hairmatch.py', 'index', lib], None),
                   ('Menandai base template UV', ['hairmatch.py', 'flag', lib],
                    lambda _o: self._load_sources())]
         self.run(steps)

@@ -6,6 +6,21 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Lembar foto & foto utama otomatis — 2026-11-13
+- Laporan pengguna: hasil Ronaldo "jauh dari memuaskan", generate memakai foto menyamping. Penyebab: yang
+  dimasukkan **satu gambar lembar 6 sudut**; MediaPipe membaca satu wajah saja (45° kanan) dan itu jadi foto utama,
+  sehingga multi-foto & siluet tidak terpakai.
+- Baru langkah **`fit.py prep`** (jalan otomatis saat foto ditambahkan di GUI, ±4 detik):
+  - lembar foto (beberapa kepala dalam satu gambar) dipotong jadi satu foto per kepala (`silhouette.split_sheet`,
+    potongan disimpan di `work\photos\`);
+  - tiap foto diberi label di daftar: depan / ¾ kiri / ¾ kanan / samping kiri / samping kanan / belakang (diabaikan);
+  - foto yang paling lurus menghadap kamera otomatis jadi **★ utama** (kecuali pengguna memilih sendiri lewat "Jadikan utama").
+- Uji GUI dengan lembar Ronaldo (1 file): terpotong 6, foto depan jadi utama, semua sudut terpakai,
+  selisih garis luar 3,5 → 0,8 mm, miniface foto memakai foto depan.
+- Catatan analisis 0.0.1 vs 0.0.2 (laporan "hasil 0.0.2 lebih jelek"): foto yang dibandingkan berbeda; dengan foto
+  sama, kode 0.0.2 + library 0.0.1 memilih base yang sama dengan 0.0.1. Library yang diindeks 0.0.2 bisa membalik
+  urutan base yang skornya hampir seri (contoh: 125081 vs 135079, selisih skor 1%). Belum diubah — menunggu keputusan.
+
 ### Fit siluet multi-sudut — 2026-11-13
 - Sampel uji: 6 foto Ronaldo (depan, 45° kiri/kanan, 90° kiri/kanan, belakang) di `dev\samples\ronaldo\`
   (tidak masuk git). Alat ukur di `dev\`: `outline_eval.py` (selisih garis luar per foto, mm + gambar),

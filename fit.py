@@ -10,6 +10,7 @@
    reshaped mesh (texproj.py) and re-encode both textures.
 
 usage: python fit.py <base face dir | auto> <photo> <out root> <player id> [library dir] [hair donor dir]
+       python fit.py prep <out dir> <photo>...    (split contact sheets, classify photos; for the GUI)
                      [--sliders <json {shape.py key: mm}>] [--tex <json {texproj.DEFAULTS key: value}>]
                      [--texedit <layer npz from texedit.py>] [--extra <3/4 or side photo>]...
        ("auto" ranks the bases indexed by library.py and uses the best usable one;
@@ -374,6 +375,29 @@ def post_hair(out, sliders, tex_opts, out_root, player_id):
             print('hair color', name)
 
 
+def prep(out_dir, paths):
+    """GUI photo intake: split contact sheets into one photo per head (saved in out_dir) and say
+    what each photo is (front / turned / profile / back, and how frontal), as one 'PREP_JSON' line."""
+    import json
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for p in paths:
+        rgb = np.asarray(Image.open(p).convert('RGB'))
+        crops = silhouette.split_sheet(rgb)
+        files = [p]
+        if len(crops) > 1:
+            files = [str(out_dir / f'{Path(p).stem}_{k + 1}.png') for k in range(len(crops))]
+            for f, c in zip(files, crops):
+                Image.fromarray(c).save(f)
+            print(f'{Path(p).name}: {len(crops)} photos in one image, split')
+        for f, c in zip(files, crops):
+            kind, lm, side = silhouette.classify(c)
+            rows.append({'path': str(f), 'source': str(p), 'kind': kind, 'side': side,
+                         'off_front': None if lm is None else abs(silhouette.frontal(lm) - 0.5)})
+    print('PREP_JSON ' + json.dumps(rows), flush=True)
+
+
 def rank_json(photo, player_id, lib='library', top=5):
     """Candidate bases and hair donors for the GUI, printed as one 'RANK_JSON {...}' line."""
     import json
@@ -407,5 +431,7 @@ if __name__ == '__main__':
             args = args[:i] + args[i + 2:]
     if args[0] == 'rank':  # fit.py rank <photo> <player id> [library dir]
         rank_json(*args[1:4])
+    elif args[0] == 'prep':  # fit.py prep <out dir> <photo>...
+        prep(args[1], args[2:])
     else:
         main(*args[:6], sliders=opt.get('--sliders'), tex_opts=opt.get('--tex'), tex_edit=tex_edit, extra=extra)

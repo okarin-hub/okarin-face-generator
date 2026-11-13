@@ -119,6 +119,8 @@ EN = {
     'Stamp / clone': 'Stamp / clone', 'Haluskan': 'Smooth', 'Kuas warna': 'Color brush', 'Kulit base (hapus foto)': 'Base skin (remove photo)',
     'Kembalikan (hapus editan)': 'Restore (remove edits)', 'Belum ada tekstur. Jalankan Generate dulu.': 'No texture yet. Run Generate first.',
     'Bahasa / Language': 'Bahasa / Language',
+    'Membaca foto': 'Reading photos', 'depan': 'front', '¾ kiri': '¾ left', '¾ kanan': '¾ right',
+    'samping kiri': 'side left', 'samping kanan': 'side right', 'belakang (diabaikan)': 'back (ignored)',
     'Library base masih kosong. Buka tab 07 PENGATURAN, tambahkan folder face (mis. livecpk\\faces), lalu klik '
     '"Bangun / perbarui library".':
         'The base library is empty. Open tab 07 SETTINGS, add a face folder (e.g. livecpk\\faces), then click '
@@ -161,6 +163,7 @@ PATTERNS = [
     (r'Kembalikan face & miniface asli untuk ID (.+)\?', 'Restore the original face & miniface for ID {1}?'),
     (r'(.+)    \((\d+) base terindeks\)', '{1}    ({2} bases indexed)'),
     (r'(.+)    \(belum diindeks\)', '{1}    (not indexed yet)'),
+    (r'(depan|¾ kiri|¾ kanan|samping kiri|samping kanan|belakang \(diabaikan\)) · (.+)', '{1} · {2}'),
     (r'★ utama · (.+)', '★ main · {1}'),
     (r'tambahan · (.+)', 'extra · {1}'),
     (r'cari ID… \((\d+) tersedia\)', 'search ID… ({1} available)'),
@@ -254,6 +257,7 @@ if __name__ == '__main__':  # self-check of the pattern table
     assert T('── Merender preview') == '── Rendering preview'
     assert T('#1  base 100117  ·  bentuk 71.2  ·  kulit 4.0') == '#1  base 100117  ·  shape 71.2  ·  skin 4.0'
     assert T('Merender preview…') == 'Rendering preview…'
+    assert T('★ utama · samping kiri · a_4.png') == '★ main · side left · a_4.png'
     assert T('D:\\x\\real    (10380 base terindeks)') == 'D:\\x\\real    (10380 bases indexed)'
     assert T('unknown text') == 'unknown text' and T('+1.5') == '+1.5'
     print('ok')

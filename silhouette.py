@@ -35,7 +35,7 @@ def classify(rgb):
     person, skin = segment(rgb)
     try:
         lm = landmarks.detect(rgb)
-        t = (lm[1, 0] - lm[234, 0]) / (lm[454, 0] - lm[234, 0] + 1e-9)  # nose between the cheeks
+        t = frontal(lm)
         if -0.1 < t < 1.1:
             return ('front' if 0.35 < t < 0.65 else 'turned'), lm, (-1 if t < 0.5 else 1)
     except ValueError:
@@ -51,6 +51,34 @@ def classify(rgb):
     if abs(off) < 0.08:                                    # skin on both sides (ears), no face: back view
         return 'back', None, 0
     return 'profile', None, (-1 if off < 0 else 1)
+
+
+def frontal(lm):
+    """Nose position between the cheeks: 0.5 = looking straight at the camera."""
+    return float((lm[1, 0] - lm[234, 0]) / (lm[454, 0] - lm[234, 0] + 1e-9))
+
+
+def split_sheet(rgb):
+    """A contact sheet (several shots of one person in one image) -> one crop per head, in reading
+    order; a normal photo -> [rgb]. Heads = connected hair + face-skin regions of the segmentation.
+    shortcut: a photo with two people side by side is split too; fine for face photos of one player."""
+    import cv2
+    import hairmatch
+    head = ((hairmatch.segment(rgb, HAIR) + hairmatch.segment(rgb, FACE_SKIN)) > 0.5).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(head, connectivity=8)
+    boxes = [st[i, :4] for i in range(1, n) if st[i, cv2.CC_STAT_AREA] > 0.01 * head.size]
+    if len(boxes) < 2:
+        return [rgb]
+    h_img, w_img = head.shape
+    rows = sorted(boxes, key=lambda b: (b[1] + b[3] / 2))
+    line_h = np.median([b[3] for b in boxes])
+    order = sorted(rows, key=lambda b: (round((b[1] + b[3] / 2) / line_h), b[0]))  # rows, then left to right
+    crops = []
+    for x, y, w, h in order:
+        x0, x1 = max(0, int(x - 0.35 * w)), min(w_img, int(x + 1.35 * w))
+        y0, y1 = max(0, int(y - 0.15 * h)), min(h_img, int(y + 1.9 * h))   # head + neck and shoulders
+        crops.append(np.ascontiguousarray(rgb[y0:y1, x0:x1]))
+    return crops
 
 
 def photo_edges(person, skin, side, rows):

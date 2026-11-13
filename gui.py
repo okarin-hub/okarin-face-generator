@@ -144,6 +144,7 @@ class Main(QMainWindow):
         self.resize(1280, 820)
         self.s = load_settings()
         self.photo, self.extra_photos = None, []
+        self._main_manual = False  # the user picked the main photo: don't auto-pick the most frontal one
         self.ranks = {'bases': [], 'hairs': []}
         self.proc = None
         self.queue = []
@@ -834,19 +835,62 @@ class Main(QMainWindow):
     def photos(self):
         return [self.photo_list.item(i).data(Qt.UserRole) for i in range(self.photo_list.count())]
 
-    def add_photos(self, paths):
-        """Add photos; the first photo ever added becomes the main (frontal) one."""
+    KIND = Qt.UserRole + 1      # what the pipeline saw in the photo ('depan', '¾ kiri', ...)
+    OFF_FRONT = Qt.UserRole + 2  # how far from looking straight at the camera (0 = frontal)
+
+    @staticmethod
+    def _photo_item(p):
         from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QListWidgetItem
+        item = QListWidgetItem(QIcon(QPixmap(p).scaled(72, 72, Qt.KeepAspectRatio, Qt.SmoothTransformation)), '')
+        item.setData(Qt.UserRole, p)
+        return item
+
+    def add_photos(self, paths):
+        """Add photos, then let the pipeline split contact sheets, label each photo and pick the
+        most frontal one as the main photo (fit.py prep)."""
         have = set(self.photos())
-        for p in paths:
-            if p in have:
-                continue
-            item = QListWidgetItem(QIcon(QPixmap(p).scaled(72, 72, Qt.KeepAspectRatio, Qt.SmoothTransformation)), '')
-            item.setData(Qt.UserRole, p)
-            self.photo_list.addItem(item)
+        new = [p for p in dict.fromkeys(paths) if p not in have]
+        for p in new:
+            self.photo_list.addItem(self._photo_item(p))
         self._sync_photos()
         self.photo_list.setCurrentRow(self.photo_list.count() - 1)
+        if new:
+            step = ('Membaca foto', ['fit.py', 'prep', WORK / 'photos', *new], self._prepped)
+            if self.queue or (self.proc and self.proc.state() != QProcess.NotRunning):
+                self.queue.append(step)
+            else:
+                self.run([step])
+
+    def _prepped(self, out):
+        line = next((l for l in out.splitlines() if l.startswith('PREP_JSON')), None)
+        if not line:
+            return
+        rows = json.loads(line[len('PREP_JSON '):])
+        names = {'front': 'depan', 'back': 'belakang (diabaikan)'}
+        for src in dict.fromkeys(r['source'] for r in rows):
+            group = [r for r in rows if r['source'] == src]
+            paths = self.photos()
+            if src not in paths:
+                continue  # removed while it was being read
+            at = paths.index(src)
+            if [r['path'] for r in group] != [src]:  # a contact sheet: one entry per head
+                self.photo_list.takeItem(at)
+                for k, r in enumerate(group):
+                    self.photo_list.insertItem(at + k, self._photo_item(r['path']))
+            for r in group:
+                item = self.photo_list.item(self.photos().index(r['path']))
+                side = 'kiri' if r['side'] < 0 else 'kanan'
+                item.setData(self.KIND, names.get(r['kind']) or
+                             (f'¾ {side}' if r['kind'] == 'turned' else f'samping {side}'))
+                item.setData(self.OFF_FRONT, r['off_front'])
+        if not self._main_manual:  # the photo looking most straight at the camera leads
+            cands = [(self.photo_list.item(i).data(self.OFF_FRONT), i) for i in range(self.photo_list.count())
+                     if self.photo_list.item(i).data(self.OFF_FRONT) is not None]
+            if cands and min(cands)[1] != 0:
+                self.photo_list.insertItem(0, self.photo_list.takeItem(min(cands)[1]))
+        self._sync_photos()
+        self.photo_list.setCurrentRow(0)
 
     def set_photo(self, path):
         """Make `path` the main photo (adding it if needed)."""
@@ -859,6 +903,7 @@ class Main(QMainWindow):
     def make_main_photo(self):
         row = self.photo_list.currentRow()
         if row > 0:
+            self._main_manual = True
             self.set_photo(self.photos()[row])
 
     def remove_photo(self):
@@ -874,12 +919,15 @@ class Main(QMainWindow):
         for i in range(self.photo_list.count()):
             item = self.photo_list.item(i)
             name = Path(item.data(Qt.UserRole)).name
+            if item.data(self.KIND):
+                name = f'{item.data(self.KIND)} · {name}'
             item.setText(f'★ utama · {name}' if i == 0 else f'tambahan · {name}')
         # the name follows the main photo until the user types their own
         if self.photo and (not self.name.text() or self.name.text() == getattr(self, '_auto_name', None)):
             self._auto_name = Path(self.photo).stem
             self.name.setText(self._auto_name)
         if not paths:
+            self._main_manual = False
             self.drop.src = None
             self.drop.setPixmap(QPixmap())
         self.statusBar().showMessage(f'{len(paths)} foto · utama: {Path(self.photo).name}' if paths else 'Belum ada foto.')

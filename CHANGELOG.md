@@ -6,6 +6,25 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### 20 slider bentuk rinci — 2026-11-13
+- Permintaan pengguna: bentuk wajah disetel lewat slider yang lebih rinci (mis. bibir atas dan bawah terpisah).
+- Baru (total 56 slider wajah + 3 kepala): bibir atas/bawah naik-turun & maju-mundur, puncak bibir atas (cupid's bow),
+  garis pertemuan bibir; kelopak atas/bawah, sudut dalam mata naik-turun & ke luar-tengah, sudut luar mata melebar;
+  ujung dalam alis, lengkung alis, jarak antar alis; cuping hidung naik-turun; cekungan bawah tulang pipi;
+  lebar sudut rahang, garis rahang bawah naik-turun; tinggi dahi, kemiringan dahi atas. Label EN ikut.
+- **Rentang per slider** (`shape.LIMIT_MM`, `shape.limit`): fitur kecil ±3–8 mm (±10 mm membuat mulut terbuka /
+  mata tertutup saat diuji); slider lama tetap ±10 mm. GUI dan pipeline memakai batas yang sama.
+- Diuji: tiap slider baru dirender pada −batas / 0 / +batas (depan atau samping) — semua bergerak halus.
+
+### Donor rambut dari face BC7 — 2026-11-13
+- Temuan: ±1.900 face (15% library) dibuang karena tekstur wajahnya BC7 — termasuk wajah Ronaldo asli (4522).
+- Face itu kini diindeks sebagai **donor rambut saja** (`no_base`; `library.load(..., donors=True)`): base tetap
+  hanya DXT5 karena tekstur base ditulis ulang. Indeks ulang hanya memproses face yang dulu terbuang (±4 menit):
+  1.655 face masuk, 777 di antaranya UV template (bisa donor). Pilih rambut manual ikut menampilkannya.
+- Transplantasi rambut dari donor BC7 diuji (rambut 4522 pada wajah Ronaldo: jauh lebih mirip).
+- Temuan berikutnya: rambut Ronaldo asli hanya ber-IoU 0,53 (kandidat teratas 0,64) — penilaian rambut dari siluet
+  depan saja tidak cukup; perlu siluet samping / volume atas / tekstur fade.
+
 ### Dikembalikan: kamera samping dikunci hidung+telinga & geser telinga — 2026-11-13
 - Laporan pengguna: hasil "tambah aneh". Perbandingan 3 varian dengan foto yang sama (A: sebelum rahang/telinga,
   B: kemiringan bebas + garis bawah rahang, C: dikunci hidung+telinga) menunjukkan C meratakan tulang alis & dahi

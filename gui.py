@@ -256,7 +256,7 @@ class Main(QMainWindow):
         import library
         import hairmatch
         import picker
-        recs = [{'id': r['id'], 'path': r['path']} for r in library.load(self.lib.text())]
+        recs = [{'id': r['id'], 'path': r['path']} for r in library.load(self.lib.text(), donors=kind == 'hair')]
         if kind == 'hair':  # only template-UV heads can donate hair
             ok = hairmatch.template_paths(self.lib.text())
             recs = [r for r in recs if ok is None or library.norm(r['path']) in ok]
@@ -289,7 +289,7 @@ class Main(QMainWindow):
                 box = QGroupBox(group.replace('&', '&&'))  # a lone & is a Qt mnemonic marker
                 col.addWidget(box)
                 groups[group] = QFormLayout(box)
-            s = QSlider(Qt.Horizontal, minimum=-2 * shape.RANGE_MM, maximum=2 * shape.RANGE_MM)
+            s = QSlider(Qt.Horizontal, minimum=-2 * shape.limit(key), maximum=2 * shape.limit(key))
             s.setMinimumWidth(150)
             val = QLabel('+0.0')
             val.setFixedWidth(42)

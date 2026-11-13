@@ -37,6 +37,16 @@ LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0
         78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191]
 UPPER_LIP_TOP = [0, 37, 39, 40, 185, 267, 269, 270, 409]
 LOWER_LIP_BOTTOM = [17, 84, 181, 91, 146, 314, 405, 321, 375]
+# finer groups (whole upper / lower lip without the corners, the line where the lips meet, ...)
+UPPER_LIP = UPPER_LIP_TOP + [191, 80, 81, 82, 13, 312, 311, 310, 415]
+LOWER_LIP = LOWER_LIP_BOTTOM + [95, 88, 178, 87, 14, 317, 402, 318, 324]
+LIP_SEAM = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 95, 88, 178, 87, 14, 317, 402, 318, 324]
+LIP_PEAKS = [37, 267, 39, 269]
+EYE_INNER = [133, 173, 155, 362, 398, 382]
+BROW_INNER = [107, 55, 66, 65, 336, 285, 296, 295]
+BROW_ARCH = [105, 52, 334, 282]
+CHEEK_HOLLOW = [207, 187, 147, 213, 427, 411, 376, 433]
+FOREHEAD_TOP = [10, 109, 338, 67, 297, 151, 108, 337]
 
 
 def _cx(P):
@@ -78,9 +88,14 @@ def _axis(idx, kind, scale=1.0):
 SLIDERS = {
     'forehead_width':    ('Dahi', 'Lebar dahi', _axis(FOREHEAD_SIDES, W)),
     'forehead_forward':  ('Dahi', 'Dahi maju/mundur', _axis(FOREHEAD, D)),
+    'forehead_height':   ('Dahi', 'Tinggi dahi', _axis(FOREHEAD_TOP, H)),
+    'forehead_slope':    ('Dahi', 'Dahi atas maju/mundur (kemiringan)', _axis(FOREHEAD_TOP, D)),
     'brow_height':       ('Alis', 'Tinggi alis', _axis(BROWS, H)),
     'brow_forward':      ('Alis', 'Alis maju/mundur (tulang alis)', _axis(BROWS, D)),
     'brow_tilt':         ('Alis', 'Ujung luar alis naik/turun', _axis(BROW_OUTER, H)),
+    'brow_inner':        ('Alis', 'Ujung dalam alis naik/turun', _axis(BROW_INNER, H)),
+    'brow_arch':         ('Alis', 'Lengkung (puncak) alis', _axis(BROW_ARCH, H)),
+    'brow_distance':     ('Alis', 'Jarak antar alis', _axis(BROW_INNER, W)),
     'eye_distance':      ('Mata', 'Jarak mata', _axis(EYE_R + EYE_L, W)),
     'eye_height':        ('Mata', 'Tinggi mata', _axis(EYE_R + EYE_L, H)),
     'eye_depth':         ('Mata', 'Mata maju/mundur', _axis(EYE_R + EYE_L, D)),
@@ -88,27 +103,42 @@ SLIDERS = {
     'eye_open':          ('Mata', 'Bukaan mata (kelopak)',
                           lambda P, v: _shift(UPPER_LIDS, v / 2, 1) + _shift(LOWER_LIDS, -v / 2, 1)),
     'eye_tilt':          ('Mata', 'Sudut luar mata naik/turun', _axis(EYE_OUTER, H)),
+    'upper_lid':         ('Mata', 'Kelopak atas naik/turun', _axis(UPPER_LIDS, H)),
+    'lower_lid':         ('Mata', 'Kelopak bawah naik/turun', _axis(LOWER_LIDS, H)),
+    'eye_inner_height':  ('Mata', 'Sudut dalam mata naik/turun', _axis(EYE_INNER, H)),
+    'eye_inner_width':   ('Mata', 'Sudut dalam mata ke luar/tengah', _axis(EYE_INNER, W)),
+    'eye_outer_width':   ('Mata', 'Sudut luar mata melebar', _axis(EYE_OUTER, W)),
     'nose_width':        ('Hidung', 'Lebar cuping hidung', _axis(NOSE_WINGS, W)),
     'nose_bridge_width': ('Hidung', 'Lebar batang hidung', _axis(NOSE_BRIDGE_SIDES, W)),
     'nose_height':       ('Hidung', 'Mancung hidung', _axis(NOSE_BRIDGE, D)),
     'nose_bridge':       ('Hidung', 'Pangkal hidung maju/mundur', _axis(NOSE_BRIDGE_TOP, D)),
     'nose_tip_forward':  ('Hidung', 'Ujung hidung maju/mundur', _axis(NOSE_TIP, D)),
     'nose_length':       ('Hidung', 'Panjang hidung (ujung turun)', lambda P, v: _shift(NOSE_TIP, -v, 1)),
+    'nostril_height':    ('Hidung', 'Cuping hidung naik/turun', _axis(NOSE_WINGS, H)),
     'cheekbone_width':   ('Pipi', 'Lebar tulang pipi', _axis(CHEEKBONES, W)),
     'cheekbone_height':  ('Pipi', 'Tulang pipi naik/turun', _axis(CHEEKBONES, H)),
     'cheekbone_forward': ('Pipi', 'Tulang pipi maju', _axis(CHEEKBONES, D)),
     'cheeks':            ('Pipi', 'Pipi tembam (ke samping)', _axis(CHEEKS, W)),
     'cheek_forward':     ('Pipi', 'Pipi tebal ke depan', _axis(CHEEKS, D)),
     'cheek_height':      ('Pipi', 'Pipi naik/turun', _axis(CHEEKS, H)),
+    'cheek_hollow':      ('Pipi', 'Cekungan bawah tulang pipi', lambda P, v: _shift(CHEEK_HOLLOW, -v, 2)),
     'mouth_width':       ('Mulut', 'Lebar mulut', _axis(MOUTH_SIDES, W)),
     'mouth_height':      ('Mulut', 'Posisi mulut naik/turun', _axis(LIPS, H)),
     'mouth_forward':     ('Mulut', 'Mulut maju/mundur', _axis(LIPS, D)),
     'mouth_corners':     ('Mulut', 'Sudut bibir naik/turun', _axis(MOUTH_CORNERS, H)),
     'upper_lip':         ('Mulut', 'Tebal bibir atas', _axis(UPPER_LIP_TOP, H)),
     'lower_lip':         ('Mulut', 'Tebal bibir bawah', lambda P, v: _shift(LOWER_LIP_BOTTOM, -v, 1)),
+    'upper_lip_height':  ('Mulut', 'Bibir atas naik/turun', _axis(UPPER_LIP, H)),
+    'lower_lip_height':  ('Mulut', 'Bibir bawah naik/turun', _axis(LOWER_LIP, H)),
+    'upper_lip_forward': ('Mulut', 'Bibir atas maju/mundur', _axis(UPPER_LIP, D)),
+    'lower_lip_forward': ('Mulut', 'Bibir bawah maju/mundur', _axis(LOWER_LIP, D)),
+    'lip_peaks':         ('Mulut', 'Puncak bibir atas (cupid\'s bow)', _axis(LIP_PEAKS, H)),
+    'lip_seam':          ('Mulut', 'Garis pertemuan bibir naik/turun', _axis(LIP_SEAM, H)),
     'face_width':        ('Rahang & dagu', 'Lebar wajah', _axis(FACE_SIDES, W)),
     'jaw_width':         ('Rahang & dagu', 'Lebar rahang', _axis(JAW, W)),
     'jaw_angle_height':  ('Rahang & dagu', 'Sudut rahang naik/turun', _axis(JAW_ANGLE, H)),
+    'jaw_angle_width':   ('Rahang & dagu', 'Lebar sudut rahang', _axis(JAW_ANGLE, W)),
+    'jaw_line_height':   ('Rahang & dagu', 'Garis rahang bawah naik/turun', _axis(JAW, H)),
     'jaw_forward':       ('Rahang & dagu', 'Rahang maju/mundur', _axis(JAW, D)),
     'chin_width':        ('Rahang & dagu', 'Lebar dagu', _axis(CHIN_SIDES, W)),
     'chin_length':       ('Rahang & dagu', 'Panjang dagu', lambda P, v: _shift(CHIN_PTS, -v, 1)),
@@ -119,6 +149,16 @@ HEAD = {'head_height': ('Kepala & telinga', 'Tinggi kepala atas'),
         'head_width': ('Kepala & telinga', 'Lebar kepala atas'),
         'ear_out': ('Kepala & telinga', 'Telinga keluar/masuk')}
 RANGE_MM = 10
+# small features need a small range: +-10 mm opens the mouth or shuts the eyes
+LIMIT_MM = {'upper_lip_height': 4, 'lower_lip_height': 4, 'upper_lip_forward': 5, 'lower_lip_forward': 5,
+            'lip_peaks': 3, 'lip_seam': 3, 'upper_lid': 3, 'lower_lid': 3, 'eye_inner_height': 4,
+            'eye_inner_width': 4, 'eye_outer_width': 6, 'brow_inner': 6, 'brow_arch': 6, 'brow_distance': 8,
+            'nostril_height': 4, 'cheek_hollow': 8, 'jaw_line_height': 8}
+
+
+def limit(key):
+    """Slider range (+- mm) of a shape slider."""
+    return LIMIT_MM.get(key, RANGE_MM)
 
 
 def landmark_offsets(P, sliders):
@@ -127,7 +167,7 @@ def landmark_offsets(P, sliders):
     out = np.zeros((468, 3))
     for k, v in (sliders or {}).items():
         if k in SLIDERS and v:
-            out += SLIDERS[k][2](P, float(np.clip(v, -RANGE_MM, RANGE_MM)))
+            out += SLIDERS[k][2](P, float(np.clip(v, -limit(k), limit(k))))
     return out
 
 

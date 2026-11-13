@@ -218,7 +218,7 @@ def template_paths(lib):
 def rank(lib, rgb, lm, top=10, color_weight=1.0, exclude=()):
     import library
     ok = template_paths(lib)  # only template-UV heads can donate hair (see hair.py)
-    paths = {library.norm(r['path']): r for r in library.load(lib)
+    paths = {library.norm(r['path']): r for r in library.load(lib, donors=True)
              if r['id'] not in exclude and (ok is None or library.norm(r['path']) in ok)}
     mask, valid, color = photo_features(rgb, lm)
     pm = mask > 0.5

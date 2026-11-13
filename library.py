@@ -20,6 +20,9 @@ import cv2
 import numpy as np
 
 CHEEKS = (50, 280, 101, 330)
+# faces whose own textures aren't DXT5 (mostly BC7 patch faces, often the best ones) can't be bases:
+# the base's face textures are rewritten in the base's format. They still donate hair (only read).
+HAIR_ONLY = ('face_bsm_alp.ftex not DXT5', 'face_nrm.ftex not DXT5')
 
 
 def check(face_dir):
@@ -54,7 +57,9 @@ def index_one(face_dir):
     rec = {'id': face_dir.name, 'path': str(face_dir)}
     try:
         reason = check(face_dir)
-        if reason:
+        if reason in HAIR_ONLY:
+            rec['no_base'] = reason
+        elif reason:
             return rec | {'skip': reason}
         b = base.load(face_dir)
         # exact rasterizer: the landmarks drive base ranking; the fast one shifted them ~0.4 px, enough
@@ -94,7 +99,7 @@ def index(root, lib, workers=None, limit=None):
     lib = Path(lib)
     lib.mkdir(parents=True, exist_ok=True)
     out = lib / 'index.jsonl'
-    done = {norm(r['path']) for r in _read(out)}
+    done = {norm(r['path']) for r in _read(out) if r.get('skip') not in HAIR_ONLY}  # older runs skipped those
     root = face_root(root)
     dirs = sorted(d for d in root.iterdir()
                   if d.is_dir() and d.name.isdigit() and (d / '#Win' / 'face.fpk').exists())
@@ -151,12 +156,15 @@ def save_sources(lib, srcs):
     (Path(lib) / 'sources.json').write_text(json.dumps(srcs, indent=2), encoding='utf-8')
 
 
-def load(lib, everything=False):
-    """Usable bases of the enabled sources (first source wins on equal IDs); everything=True:
-    all indexed records of every source (for the index builders)."""
+def load(lib, everything=False, donors=False):
+    """Usable bases of the enabled sources (first source wins on equal IDs); donors=True: also the
+    faces that can only donate hair; everything=True: all indexed records of every source (for the
+    index builders)."""
     recs = [r for r in _read(Path(lib) / 'index.jsonl') if 'lm' in r]
     if everything:
         return recs
+    if not donors:
+        recs = [r for r in recs if 'no_base' not in r]
     order = {norm(face_root(s['path'])): i for i, s in enumerate(sources(lib)) if s.get('enabled', True)}
     best = {}
     for r in recs:

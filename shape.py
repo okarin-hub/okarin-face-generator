@@ -151,8 +151,8 @@ def ear_weight(P, pts):
 def head_field(P, top_y, sliders, ear_shift=None):
     """Direct field for the landmark-free sliders: skull top (fades in from the brows to the
     crown) and ears (vertices beyond the tragus, between nose bottom and brow level).
-    ear_shift (2x3 m, rows: ear at negative x, ear at positive x): ear position measured in side
-    photos (silhouette.ear_offset); moves the ears directly, past the skull pins."""
+    ear_shift (2x3 m, rows: ear at negative x, ear at positive x): only in fit caches of builds made
+    while the ears were moved from side photos (removed again); kept so those builds still preview right."""
     get = lambda k: float(np.clip((sliders or {}).get(k, 0), -RANGE_MM, RANGE_MM)) / 1000  # noqa: E731
     h, w, ear = get('head_height'), get('head_width'), get('ear_out')
     if ear_shift is not None and not np.any(ear_shift):

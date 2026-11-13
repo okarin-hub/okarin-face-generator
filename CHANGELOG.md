@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Dikembalikan: kamera samping dikunci hidung+telinga & geser telinga — 2026-11-13
+- Laporan pengguna: hasil "tambah aneh". Perbandingan 3 varian dengan foto yang sama (A: sebelum rahang/telinga,
+  B: kemiringan bebas + garis bawah rahang, C: dikunci hidung+telinga) menunjukkan C meratakan tulang alis & dahi
+  dan membuat area mata 45° "meleleh": profil dipaksa dikoreksi sampai ±15 mm dan koreksinya tidak tuntas
+  (selisih akhir 2,2 mm vs 0,8 mm). Angka ukur membaik, tampilan memburuk.
+- Dipakai **varian B**: kemiringan kepala foto samping kembali dicari bebas dari profil; garis bawah rahang
+  (`silhouette.underjaw_corrections`) tetap; geser telinga dan `anchored_profile_camera` / `ear_offset` dihapus.
+  Hasil uji identik dengan varian B (15/15 file). `shape.head_field` tetap membaca `ear_shift` lama supaya
+  build yang sempat dibuat versi C tetap tampil benar di viewport.
+- Pelajaran: penilaian visual tetap penentu; alat ukur `dev\` hanya pendukung.
+- Analisis bersama pengguna: kemiripan dibatasi base (bagian tanpa "pegangan" foto tetap milik base: tengkorak,
+  telinga, rongga mata), kedalaman MediaPipe adalah tebakan statistik, dan faktor kemiripan terbesar yang belum
+  bagus adalah rambut, mata, dan pemilihan base. Rekonstruksi 3D berbasis AI (FLAME/DECA) dicatat sebagai opsi besar.
+
 ### Perbaikan library: pilihan base sama lagi dengan 0.0.1 (opsi A) — 2026-11-13
 - Masalah 0.0.2: render landmark di indeks memakai rasterizer cepat → landmark bergeser ±0,4 px → base yang skornya
   hampir seri bisa bertukar urutan (contoh foto 302214028: 0.0.1 base 125081, 0.0.2 base 135079).

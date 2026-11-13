@@ -31,7 +31,7 @@ for path in sys.argv[5:]:
         M, _ = texproj.fit_camera(P[ok] + field(P[ok]), lm[ok])
         rows = np.arange(int(lm[[105, 334], 1].mean()), int(lm[152, 1]))
     elif kind == 'profile':
-        M, _, _ = silhouette.anchored_profile_camera(P, v, deformed, side, nose, rgb, s_front, person, skin)
+        M, _ = silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin)
         ends = np.hstack([P[[10, 152]] + field(P[[10, 152]]), np.ones((2, 1))]) @ M.T
         rows = np.arange(int(ends[:, 1].min()), int(ends[:, 1].max()))
     else:

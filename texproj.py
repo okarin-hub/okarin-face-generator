@@ -109,7 +109,8 @@ def photo_mask(rgb, lm, o, neck=False):
         # bringing the photo's neck shadow and stretched side-of-neck texels along
         chin_y = lm[CHIN, 1] if lm is not None else np.nonzero(m.any(1))[0].max()
         fade = 1 - smoothstep(chin_y + 0.1 * face_h, chin_y + 0.35 * face_h, np.arange(h, dtype=np.float32))
-        m = np.maximum(m, body * fade[:, None])
+        ke = max(3, int(face_h * 0.04)) | 1                           # off the collar edge
+        m = np.maximum(m, cv2.erode(body, np.ones((ke, ke), np.uint8)) * fade[:, None])
     kh = max(3, int(face_h * 0.02)) | 1                               # keep clear of hair edges
     m[cv2.dilate(hair, np.ones((kh, kh), np.uint8)) > 0] = 0
     k = int(face_h * o['shrink'] / 100) | 1
@@ -255,14 +256,26 @@ def visible(verts, tris, M, toward, pix, depth, shape_hw, tol=0.004):
     return depth >= z[px[:, 1], px[:, 0]] - tol
 
 
-def project(verts, uvs, tris, base_tex_rgba, photos, opts=None):
+BLEND_SHARPNESS = 12   # facing**k blend weight between photos (3 averaged them: double brows)
+FRONT_PRIORITY = 4     # weight factor of the main (frontal) photo
+
+
+# brows and eyes (MediaPipe ids): only the main photo paints near these. Two photos never line up
+# to the millimetre there, and a second brow shows up as a ghost brow.
+FEATURES = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 285, 295, 282, 283, 276,
+            33, 7, 163, 144, 145, 153, 154, 155, 133, 246, 161, 160, 159, 158, 157, 173,
+            263, 249, 390, 373, 374, 380, 381, 382, 362, 466, 388, 387, 386, 385, 384, 398]
+
+
+def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
     """photos: [{'rgb', 'lm' (all 468), 'vis' (bool 468), 'points' (mesh points of lm[vis])}] or,
     for side views, [{'rgb', 'lm': None, 'M' (2x4 camera), 'toward'}]; the first is the main frontal
     photo. Each photo is projected through its own camera, kept where the surface faces it, lies on
     the person's face skin and is not hidden; each later photo is first brought to the colours of
     the ones before it where they overlap (same skin, different exposure), then they are blended,
     favouring the one looking at each texel most directly; the result is pulled to the base skin
-    tone once. base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW)."""
+    tone once. features: 3D points (reshaped mesh) of the FEATURES landmarks: near them only the
+    main photo paints. base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW)."""
     o = options(opts)
     size = base_tex_rgba.shape[0]
     tri_id, bary = raster.uv_bake(uvs, tris, size)
@@ -274,6 +287,12 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None):
     nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-20
     base = base_tex_rgba[:, :, :3].astype(np.float32)
     lo = o['side_limit'] / 100
+    only_main = np.zeros((size, size), np.float32)
+    if features is not None and len(features):
+        d2 = np.full(len(pos), np.inf)
+        for q in np.asarray(features):
+            d2 = np.minimum(d2, ((pos - q) ** 2).sum(1))
+        only_main[ys, xs] = 1 - smoothstep(0.010, 0.024, np.sqrt(d2))
     num = np.zeros_like(base)
     den = np.zeros((size, size), np.float32)
     uncovered = np.ones((size, size), np.float32)
@@ -299,10 +318,21 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None):
         photo = delight(photo, w, o['delight'] / 100)
         both = (w > 0.5) & (den > 1e-6)
         if both.sum() > 500:  # same skin seen before: match this photo's colours to the earlier ones
-            photo = match_tone(photo, num / np.maximum(den, 1e-6)[..., None], both.astype(np.float32), 1.0)
+            acc = num / np.maximum(den, 1e-6)[..., None]
+            photo = match_tone(photo, acc, both.astype(np.float32), 1.0)
+            # then locally: light falls differently in each shot, a global match leaves patches where
+            # one photo takes over from another; carry the low-frequency difference over the overlap
+            sig = size / 40
+            bf = both.astype(np.float32)
+            g = cv2.GaussianBlur(bf, (0, 0), sig)
+            off = cv2.GaussianBlur((acc - photo) * bf[..., None], (0, 0), sig) / np.maximum(g, 1e-4)[..., None]
+            off = np.clip(off, -25, 25)  # a lighting match, not a recolour (bad overlap pixels: collars)
+            photo = photo + off * np.clip(g / 0.2, 0, 1)[..., None]
+        # nearly winner-take-all per texel: averaging two slightly misaligned photos doubles brows
+        # and eyelids; the main photo gets priority so the middle of the face comes from one photo
         f = np.zeros((size, size), np.float32)
-        f[ys, xs] = np.clip(facing, 0, 1) ** 3
-        bw = w * (f + 1e-3)
+        f[ys, xs] = np.clip(facing, 0, 1) ** BLEND_SHARPNESS * (FRONT_PRIORITY if i == 0 else 1)
+        bw = w * (f + 1e-4) * (1 if i == 0 else 1 - only_main)
         num += photo * bw[..., None]
         den += bw
         uncovered *= 1 - w

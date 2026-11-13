@@ -310,7 +310,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     skin = beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, b['tex'][:, :, :3], size)
     base_tex, nrm = beard.remove(b['tex'], nrm, zone, skin)
 
-    tex, weight = texproj.project(new_verts, b['uvs'], b['tris'], base_tex, fit['photos'], tex_opts)
+    feats = [i for i in texproj.FEATURES if fit['ok'][i]]
+    tex, weight = texproj.project(new_verts, b['uvs'], b['tris'], base_tex, fit['photos'], tex_opts,
+                                  features=fit['P'][feats] + field(fit['P'][feats]))
 
     fpk_files, extra_tex = {}, {}
     if hair_dir == 'auto':

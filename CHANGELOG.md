@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Alis ganda & belang antar foto — 2026-11-13
+- Laporan pengguna: alis jadi double, tekstur masih berantakan, tampak samping beda dengan foto.
+- Penyebab alis ganda: warna foto depan dan foto 45° **dirata-rata** di area alis/mata; posisi keduanya selisih
+  beberapa mm → dua alis. Perbaikan (`texproj.project`):
+  - bobot antar foto hampir "pemenang ambil semua" (facing^12, sebelumnya ^3) dan foto utama diprioritaskan (×4);
+  - dalam ±1–2,4 cm dari titik alis & mata **hanya foto utama** yang mengisi (`texproj.FEATURES`);
+  - warna tiap foto berikutnya disamakan **lokal** (perbedaan cahaya frekuensi rendah di area tumpang-tindih),
+    dibatasi ±25 supaya tepi kerah baju tidak membuat bercak; kulit leher dari segmentasi dikikis menjauhi kerah.
+- Tampak samping: dibandingkan lewat kamera foto yang sama, profil jidat–dagu selisih 1,2–2,8 mm. Perbedaan yang
+  terlihat di preview berasal dari: kepala di foto samping mendongak ~11° (preview tegak), telinga model ±1,5 cm
+  lebih ke depan (bentuk tengkorak base), garis bawah rahang → leher belum ikut dibentuk, dan garis rambut donor.
+- Catatan alat ukur: `texture_eval` membandingkan tiap sudut dengan fotonya sendiri, jadi penyamaan warna antar
+  foto (lebih rata) justru menaikkan angkanya (7,1 → 7,9); dinilai lewat render.
+
 ### Tekstur multi-foto lebih rapi — 2026-11-13
 - Laporan pengguna: tekstur Ronaldo (6 sudut) masih berantakan, pipi kiri/kanan tidak terpakai.
 - Penyebab: area foto dibatasi oval landmark + pita dahi tetap (pipi dekat telinga, cambang, rahang, leher tetap

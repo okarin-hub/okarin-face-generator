@@ -48,7 +48,9 @@ menempelkan tekstur foto, memindah rambut, lalu memasangnya ke game lewat Sider.
 Setelah install, jalankan game lewat Sider seperti biasa dan buka pemain dengan ID tersebut.
 
 **Tips foto**: wajah lurus ke kamera, netral (mulut tertutup), cahaya rata, resolusi wajah minimal ±400 px,
-tanpa kacamata/topi. Foto ¾ (sekitar 30–60°) membantu bentuk hidung, dahi dan dagu.
+tanpa kacamata/topi. Tambahkan foto ¾ (sekitar 30–60°) dan samping 90° kiri/kanan dari sesi foto yang sama:
+garis luar wajahnya dipakai untuk membentuk pipi, rahang dan profil jidat–dagu (latar polos paling bagus).
+Foto belakang kepala diabaikan.
 
 ---
 

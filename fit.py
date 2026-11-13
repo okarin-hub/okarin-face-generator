@@ -32,6 +32,7 @@ from fmdl import Fmdl
 import texedit
 import raster
 import landmarks
+import silhouette
 import texproj
 from make_test import build
 
@@ -127,13 +128,19 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
     same person (3/4 or side views) that refine depth and feed the texture."""
     r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'])
     lm_base = landmarks.detect(r['img'])
-    lms, rgbs = [landmarks.detect(photo_rgb)], [photo_rgb]
+    lms, rgbs, sides = [landmarks.detect(photo_rgb)], [photo_rgb], [0]
+    profiles = []  # (rgb, side): 90-degree views, outline only
     for i, rgb in enumerate(extra_rgbs, 2):
-        try:
-            lms.append(landmarks.detect(rgb))
+        kind, lm, side = silhouette.classify(rgb)
+        if kind in ('front', 'turned'):
+            lms.append(lm)
             rgbs.append(rgb)
-        except ValueError:
-            print(f'photo {i}: no face found, skipped')
+            sides.append(side)
+        elif kind == 'profile':
+            profiles.append((rgb, side))
+            print(f'photo {i}: side view ({"left" if side < 0 else "right"}), outline only')
+        else:
+            print(f'photo {i}: back of the head, not used for the face shape')
     lm_photo = lms[0]
     P = back_project(r, lm_base, b['verts'], b['tris'])
     ok = ~np.isnan(P[:, 0])
@@ -147,6 +154,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
     pins = np.unique(np.round(v[pin], 5), axis=0)
     # everything the shape sliders need, so the GUI can re-solve live without MediaPipe
     cache = {'P': P, 'ok': ok, 'D_photo': D, 'pins': pins, 'top_y': float(v[:, 1].max())}
+    fit_outlines(b, cache, lms, rgbs, sides, views, profiles)
     field, D = shape.build_field(cache, sliders)
 
     stats = {'landmarks_on_mesh': int(ok.sum()), 'pins': len(pins),
@@ -157,6 +165,59 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
               for rgb, lm, v in zip(rgbs, lms, views) if v['vis'].any()]
     return {'field': field, 'stats': stats, 'render': r, 'lm_base': lm_base, 'cache': cache,
             'lm_photo': lm_photo, 'ok': ok, 'P': P, 'points': P[ok] + field(P[ok]), 'photos': photos}
+
+
+def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
+    """Refine cache['D_photo'] so the face outline matches the turned photos (silhouette.py):
+    3/4 views through their landmark cameras, side views through a searched camera."""
+    turned = [j for j in range(1, len(lms)) if sides[j] and views[j]['vis'].sum() >= 150]
+    if not turned and not profiles:
+        return
+    P, ok, v = cache['P'], cache['ok'], b['verts']
+    front_z = min(P[EAR_L, 2], P[EAR_R, 2]) + 0.01         # outline points must lie in front of the ears
+    nose = np.argsort(np.linalg.norm(v - P[1], axis=1))[:6]
+    segs = [silhouette.segment(rgb) for rgb, _ in profiles]
+    # cameras once, before any outline correction, from landmarks the corrections don't move
+    # (eyes, nose, mouth; not the face contour): refitting them each pass let the jaw outline drag
+    # the camera sideways, narrowing one cheek and widening the other
+    field, _ = shape.build_field(cache, None)
+    inner = ok.copy()
+    inner[texproj.FACE_OVAL] = False
+    cams = {}
+    for j in turned:
+        use = views[j]['vis'] & inner
+        cams[j] = texproj.fit_camera(P[use] + field(P[use]), lms[j][use])[0]
+    M0, _ = texproj.fit_camera(P[inner] + field(P[inner]), lms[0][inner])
+    s_front = np.sqrt(abs(np.linalg.det(M0[:, :2])))
+    deformed0 = v + field(v)
+    pcams = [silhouette.profile_camera(deformed0, side, nose, rgb, s_front, person, skin)
+             for (rgb, side), (person, skin) in zip(profiles, segs)]
+    for it in range(iterations):
+        field, _ = shape.build_field(cache, None)
+        deformed = v + field(v)
+        pts, vecs = [], []
+        for j in turned:
+            lm = lms[j]
+            rows = np.arange(int(lm[[105, 334], 1].mean()), int(lm[CHIN, 1]))   # brows -> chin
+            p, d = silhouette.view_corrections(b, deformed, cams[j], rgbs[j], sides[j], rows, front_z)
+            pts.append(p); vecs.append(d)
+        for (rgb, side), cam in zip(profiles, pcams):
+            if cam is None:
+                continue
+            M, tilt = cam
+            ends = np.hstack([P[[10, CHIN]] + field(P[[10, CHIN]]), np.ones((2, 1))]) @ M.T
+            rows = np.arange(int(ends[:, 1].min()), int(ends[:, 1].max()))   # forehead -> chin
+            p, d = silhouette.view_corrections(b, deformed, M, rgb, side, rows, front_z)
+            pts.append(p); vecs.append(d)
+            if it == 0:
+                print(f'side view: head tilt {tilt:+.0f} deg')
+        pts = np.vstack(pts) if pts else np.zeros((0, 3))
+        vecs = np.vstack(vecs) if vecs else np.zeros((0, 3))
+        if not len(pts):
+            return
+        print(f'outline pass {it + 1}: {len(pts)} outline points, mean gap '
+              f'{np.linalg.norm(vecs, axis=1).mean() * 1000:.1f} mm')
+        cache['D_photo'] = cache['D_photo'] + silhouette.DAMP * silhouette.spread(P[ok], pts, vecs)
 
 
 def save_debug(d, fit, photo, b, new_verts, new_tex, weight):

@@ -5,7 +5,25 @@ Semua pekerjaan dicatat di sini, terbaru di atas. Setiap rilis punya folder send
 Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah ke nomor versi saat rilis.
 
 ## Belum dirilis
-- (belum ada)
+
+### Fit siluet multi-sudut — 2026-11-13
+- Sampel uji: 6 foto Ronaldo (depan, 45° kiri/kanan, 90° kiri/kanan, belakang) di `dev\samples\ronaldo\`
+  (tidak masuk git). Alat ukur di `dev\`: `outline_eval.py` (selisih garis luar per foto, mm + gambar),
+  `profile_eval.py` (profil jidat–dagu per daerah), `compare_views.py` (foto vs model di sudut yang sama).
+- Analisis awal: MediaPipe hanya membaca foto depan & 45°; 90° dan belakang tidak. Profil tengah sudah dekat
+  (±1,5 mm setelah koreksi kepala mendongak ~9°); selisih terbesar di garis pipi/rahang (terlalu lebar/bulat).
+- Baru `silhouette.py`: garis luar wajah di foto ¾ (pipi/rahang sisi jauh) dan foto samping 90° (profil
+  jidat → hidung → bibir → dagu) dibandingkan dengan model lewat kamera foto itu; selisihnya dibagikan ke
+  landmark terdekat (`fit.fit_outlines`, 3 putaran). Format fitcache, slider, viewport GUI tidak berubah.
+  - Foto tambahan dikenali otomatis: depan / ¾ / samping / belakang (belakang diabaikan untuk bentuk).
+  - Kamera foto samping dicari otomatis (kemiringan kepala, skala, posisi hidung).
+  - Kamera foto ¾ dihitung sekali dari landmark mata/hidung/mulut (bukan kontur): versi pertama menghitung
+    ulang tiap putaran sehingga pipi satu sisi menyempit dan sisi lain melebar — diperbaiki.
+- Hasil (base 113528, selisih garis luar rata-rata): **3,5 mm → 2,0 mm** dengan 6 foto
+  (45° kiri 2,7 → 1,5; 45° kanan 2,7 → 1,4; 90° kiri 4,2 → 2,5; 90° kanan 4,3 → 2,5).
+  Dengan foto depan + ¾ saja: garis ¾ 2,7 → 1,2 mm, profil tengah tidak berubah (1,5 mm).
+- Teks GUI, terjemahan EN, dan tips foto di README pengguna menyebut foto samping 90°.
+- Belum: foto samping belum dipakai untuk tekstur; kemiringan kepala di foto samping diasumsikan pose, bukan bentuk.
 
 ## 0.0.2-beta — 2026-11-13
 

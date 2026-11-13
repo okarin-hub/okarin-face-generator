@@ -15,3 +15,6 @@ preview_*.png
 *.obj
 # Konami face used during development (game asset, not ours to version)
 samples/
+
+# development photos of real people (not ours to version)
+dev/samples/

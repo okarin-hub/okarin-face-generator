@@ -120,7 +120,7 @@ class DropLabel(FitLabel):
 
     def __init__(self, on_files):
         super().__init__('Tarik & lepas foto wajah di sini (boleh beberapa sekaligus)\n'
-                         'foto depan + foto ¾ kiri/kanan · jpg / png / webp')
+                         'foto depan + foto ¾ / samping 90° · jpg / png / webp')
         self.setObjectName('drop')
         self.setMinimumSize(320, 360)
         self.setAcceptDrops(True)
@@ -191,8 +191,9 @@ class Main(QMainWindow):
         row.addWidget(main_btn)
         row.addWidget(rm)
         photos_note = QLabel('Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk '
-                             'Bandingkan. Foto tambahan sebaiknya ¾ (±30–60°) kiri/kanan: menambah '
-                             'kedalaman bentuk (hidung, dahi, dagu) dan tekstur sisi wajah.')
+                             'Bandingkan. Foto tambahan: ¾ (±30–60°) kiri/kanan dan samping 90° kiri/kanan. '
+                             'Garis luar wajahnya (pipi, rahang, profil jidat–dagu) dipakai untuk membentuk wajah; '
+                             'foto ¾ juga untuk tekstur sisi wajah. Foto belakang diabaikan.')
         photos_note.setWordWrap(True)
         self.name = QLineEdit(placeholderText='Nama pemain')
         self.pid = QLineEdit(placeholderText='Face ID / Player ID, contoh 100117')

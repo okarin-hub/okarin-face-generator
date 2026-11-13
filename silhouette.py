@@ -1,0 +1,166 @@
+"""Face outline (silhouette) constraints from turned photos: 3/4 views and 90-degree profiles.
+
+Landmarks tell where features are, not how far the face sticks out; the outline against the
+background does. For each turned photo the reshaped mesh is projected through that photo's camera,
+and on the side the face points to (far cheek / jaw at 3/4, forehead -> nose -> lips -> chin in
+profile) its outline is compared row by row with the person's outline in the photo (MediaPipe
+segmentation, rows whose edge is skin only). The horizontal gaps become small 3D corrections that
+are handed to the nearby landmarks, so the rest of the pipeline (RBF field, sliders, GUI live
+re-solve, fit cache) is unchanged. fit.solve() repeats this a few times.
+
+Cameras: 3/4 photos use the affine camera fitted from their landmarks; profiles (MediaPipe can't
+read them) get one by search: side view, head tilt, scale and position, with the nose tip as anchor.
+"""
+import numpy as np
+import raster
+
+BACKGROUND, HAIR, BODY_SKIN, FACE_SKIN = 0, 1, 2, 3
+SIGMA = 0.008      # m, how far a silhouette gap spreads to landmarks
+DAMP = 0.8         # per iteration, avoids overshoot
+MAX_STEP = 0.006   # m, largest correction per landmark per iteration
+
+
+def segment(rgb):
+    """(person, skin) bool masks of a photo."""
+    import hairmatch
+    person = 1 - hairmatch.segment(rgb, BACKGROUND) > 0.5
+    skin = (hairmatch.segment(rgb, FACE_SKIN) + hairmatch.segment(rgb, BODY_SKIN)) > 0.5
+    return person, skin
+
+
+def classify(rgb):
+    """'front' / 'turned' (MediaPipe usable), 'profile' (side view: outline only) or 'back'.
+    Returns (kind, landmarks or None, side) with side -1 = face points to image left, +1 right."""
+    import landmarks
+    person, skin = segment(rgb)
+    try:
+        lm = landmarks.detect(rgb)
+        t = (lm[1, 0] - lm[234, 0]) / (lm[454, 0] - lm[234, 0] + 1e-9)  # nose between the cheeks
+        if -0.1 < t < 1.1:
+            return ('front' if 0.35 < t < 0.65 else 'turned'), lm, (-1 if t < 0.5 else 1)
+    except ValueError:
+        pass
+    import hairmatch
+    top = int(person.shape[0] * 0.6)                       # head, above the shoulders
+    face = hairmatch.segment(rgb, FACE_SKIN)[:top] > 0.5   # face skin only (not neck / ears' body skin)
+    head_x = np.nonzero(person[:top])[1]
+    fx = np.nonzero(face)[1]
+    if not len(head_x) or len(fx) < 0.01 * face.size:
+        return 'back', None, 0
+    off = (fx.mean() - head_x.mean()) / (np.ptp(head_x) + 1e-9)
+    if abs(off) < 0.08:                                    # skin on both sides (ears), no face: back view
+        return 'back', None, 0
+    return 'profile', None, (-1 if off < 0 else 1)
+
+
+def photo_edges(person, skin, side, rows):
+    """Outline x of the photo per row (NaN where the edge is not skin, e.g. hair or clothes)."""
+    w = person.shape[1]
+    out = np.full(len(rows), np.nan)
+    for i, r in enumerate(rows):
+        if not 0 <= r < person.shape[0]:
+            continue
+        cols = np.nonzero(person[r])[0]
+        if not len(cols):
+            continue
+        x = cols.min() if side < 0 else cols.max()
+        inner = min(max(x - 2 * side, 0), w - 1)
+        if skin[r, inner]:
+            out[i] = x
+    return out
+
+
+def model_edges(pix, depth, tris, base_verts, side, rows, size):
+    """Outline x of the projected mesh per row, and the base-mesh surface point at that outline."""
+    tid, bary = raster.rasterize_fast(pix[:, 0], pix[:, 1], depth, tris, size)
+    xs = np.full(len(rows), np.nan)
+    pts = np.full((len(rows), 3), np.nan)
+    for i, r in enumerate(rows):
+        if not 0 <= r < size:
+            continue
+        cols = np.nonzero(tid[r] >= 0)[0]
+        if not len(cols):
+            continue
+        x = cols.min() if side < 0 else cols.max()
+        xs[i] = x
+        pts[i] = bary[r, x] @ base_verts[tris[tid[r, x]]]
+    return xs, pts
+
+
+def view_corrections(b, deformed, M, rgb, side, rows, front_z):
+    """3/4 view with affine camera M (2x4): base-mesh points + 3D correction vectors (m)."""
+    person, skin = segment(rgb)
+    pix = np.hstack([deformed, np.ones((len(deformed), 1))]) @ M.T
+    toward = np.cross(M[0, :3], M[1, :3])
+    size = int(max(*rgb.shape[:2], pix[:, 0].max() + 2, pix[:, 1].max() + 2))
+    xm, pts = model_edges(pix, deformed @ toward, b['tris'], b['verts'], side, rows, size)
+    xp = photo_edges(person, skin, side, rows)
+    use = ~np.isnan(xm) & ~np.isnan(xp) & (pts[:, 2] > front_z)   # skip ears / back of the head
+    gap = (xp - xm)[use]                                              # px, + = photo further right
+    step = np.linalg.pinv(M[:, :3]) @ np.array([1.0, 0.0])            # model vector for +1 px in x
+    return pts[use], gap[:, None] * step[None]
+
+
+def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin):
+    """Side-view camera for a profile photo by search: head tilt (in-plane), scale (around the
+    front photo's), nose tip on the photo's most protruding point. -> (M 2x4, rows used) or None."""
+    h = rgb.shape[0]
+    rows = np.arange(int(h * 0.15), int(h * 0.7))
+    xp = photo_edges(person, skin, side, rows)
+    if np.isnan(xp).mean() > 0.8:
+        return None
+    pr = np.nanargmin(-side * xp)                                    # photo nose tip row
+    best = None
+    u, v = side * deformed[:, 2], -deformed[:, 1]                    # side view, metres
+    for deg in np.arange(-20, 20.5, 1.0):
+        t = np.radians(deg)
+        uu = u * np.cos(t) - v * np.sin(t)
+        vv = u * np.sin(t) + v * np.cos(t)
+        n_u, n_v = uu[nose_idx].mean(), vv[nose_idx].mean()
+        for k in np.arange(0.8, 1.26, 0.025):
+            s = s_front * k
+            px = (uu - n_u) * s + xp[pr]
+            py = (vv - n_v) * s + rows[pr]
+            # quick outline of the projected vertices (dense mesh: vertices are enough to score)
+            ri = np.round(py).astype(int)
+            sel = (ri >= rows[0]) & (ri <= rows[-1])
+            edge = np.full(len(rows), np.nan)
+            order = np.argsort(-side * px[sel])
+            r_sel, x_sel = ri[sel][order], px[sel][order]
+            first = np.unique(r_sel, return_index=True)[1]
+            edge[r_sel[first] - rows[0]] = x_sel[first]
+            e = np.abs(edge - xp)
+            score = np.nanmean(e) if np.isfinite(e).sum() > 30 else np.inf
+            if best is None or score < best[0]:
+                best = (score, deg, s, n_u, n_v)
+    if best is None or not np.isfinite(best[0]):
+        return None
+    _, deg, s, n_u, n_v = best
+    t = np.radians(deg)
+    # pixel = s * R(t) @ (side*z, -y) + offset, as a 2x4 affine camera on model coordinates
+    R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+    A = s * R @ np.array([[0, 0, side], [0, -1, 0]], float)
+    off = np.array([xp[pr], rows[pr]]) - s * np.array([n_u, n_v])
+    return np.hstack([A, off[:, None]]), deg
+
+
+def spread(P_ok, pts, vecs):
+    """Silhouette corrections at outline points -> per-landmark corrections (Gaussian average,
+    strength fading with distance, so landmarks far from any outline get nothing)."""
+    if not len(pts):
+        return np.zeros_like(P_ok)
+    d2 = ((P_ok[:, None] - pts[None]) ** 2).sum(-1)
+    w = np.exp(-d2 / (2 * SIGMA ** 2))
+    tot = w.sum(1, keepdims=True)
+    corr = (w @ vecs) / np.maximum(tot, 1e-9) * np.clip(tot / 3, 0, 1)
+    n = np.linalg.norm(corr, axis=1, keepdims=True)
+    return corr * np.minimum(1, MAX_STEP / np.maximum(n, 1e-12))
+
+
+if __name__ == '__main__':  # self-check of spread(): near landmarks follow, far ones stay
+    P = np.array([[0, 0, 0], [0.002, 0, 0], [0.05, 0, 0]], float)
+    pts = np.stack([np.zeros(15), np.linspace(-0.007, 0.007, 15), np.zeros(15)], 1)  # an outline, ~1 mm apart
+    vecs = np.tile([0, 0, 0.002], (15, 1))
+    c = spread(P, pts, vecs)
+    assert abs(c[0, 2] - 0.002) < 1e-4 and c[2, 2] < 1e-6, c
+    print('silhouette self-check ok')

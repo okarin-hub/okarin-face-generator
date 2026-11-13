@@ -8,8 +8,8 @@ LANG = 'id'
 NAMES = {'id': 'Bahasa Indonesia', 'en': 'English'}
 
 EN = {
-    'Tarik & lepas foto wajah di sini (boleh beberapa sekaligus)\nfoto depan + foto ¾ kiri/kanan · jpg / png / webp':
-        'Drag & drop face photos here (several at once is fine)\nfront photo + ¾ left/right photos · jpg / png / webp',
+    'Tarik & lepas foto wajah di sini (boleh beberapa sekaligus)\nfoto depan + foto ¾ / samping 90° · jpg / png / webp':
+        'Drag & drop face photos here (several at once is fine)\nfront photo + ¾ / 90° side photos · jpg / png / webp',
     'Face Builder — foto ke face PES 2021': 'Face Builder — photo to PES 2021 face',
     '01  FOTO': '01  PHOTO', '02  GENERATE': '02  GENERATE', '03  BENTUK && TEKSTUR': '03  SHAPE && TEXTURE',
     '04  EDIT TEKSTUR': '04  EDIT TEXTURE', '05  PREVIEW': '05  PREVIEW', '06  PASANG KE GAME': '06  INSTALL TO GAME', '07  PENGATURAN': '07  SETTINGS',
@@ -17,10 +17,12 @@ EN = {
         'Python, library, base sources and language are in tab 07 SETTINGS.',
     'Siap. Tambahkan foto depan untuk memulai.': 'Ready. Add a front photo to start.',
     'Tambah foto…': 'Add photos…', 'Jadikan utama': 'Make main', 'Hapus foto': 'Remove photo',
-    'Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk Bandingkan. Foto tambahan sebaiknya ¾ '
-    '(±30–60°) kiri/kanan: menambah kedalaman bentuk (hidung, dahi, dagu) dan tekstur sisi wajah.':
-        'The main photo (★, front) picks the base & hair and is used by Compare. Extra photos work best at ¾ '
-        '(±30–60°) left/right: they add shape depth (nose, forehead, chin) and side-of-face texture.',
+    'Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk Bandingkan. Foto tambahan: ¾ (±30–60°) '
+    'kiri/kanan dan samping 90° kiri/kanan. Garis luar wajahnya (pipi, rahang, profil jidat–dagu) dipakai untuk '
+    'membentuk wajah; foto ¾ juga untuk tekstur sisi wajah. Foto belakang diabaikan.':
+        'The main photo (★, front) picks the base & hair and is used by Compare. Extra photos: ¾ (±30–60°) '
+        'left/right and 90° side views. Their face outline (cheeks, jaw, forehead-to-chin profile) shapes the face; '
+        '¾ photos also texture the sides. Back views are ignored.',
     'Lanjut ke Generate →': 'Continue to Generate →', 'Nama': 'Name', 'ID': 'ID',
     'Satu klik: memilih base dan rambut paling mirip dari library, membentuk mesh mengikuti 468 titik wajah, '
     'memproyeksikan foto ke tekstur, menghapus berewok base, menggeser bola mata, lalu merender preview.':

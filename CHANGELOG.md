@@ -1,12 +1,34 @@
-# Catatan perkembangan — Face Builder (foto → face PES 2021)
+# Catatan perkembangan — Okarin Face Generator (foto → face PES 2021)
 
 Semua pekerjaan dicatat di sini, terbaru di atas. Setiap rilis punya folder sendiri di
-`released\FaceBuilder-v<versi>\`; folder pengembangan (kode, `.venv`, `work\`, `library\`) tidak ikut berubah.
+`released\OkarinFaceGenerator-v<versi>\`; folder pengembangan (kode, `.venv`, `work\`, `library\`) tidak ikut berubah.
 Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah ke nomor versi saat rilis.
 
 ## Belum dirilis
+- (belum ada)
 
-### Penghapus berewok baru: batas foto–base tidak lagi kelihatan — 2026-11-13
+## 0.0.3-beta — 2026-11-13 (public beta pertama)
+
+### Ringkasan untuk pengguna
+- **Nama baru: Okarin Face Generator** (sebelumnya "Face Builder"); exe `OkarinFaceGenerator.exe`.
+- **Banyak foto & lembar foto**: foto depan, ¾ kiri/kanan, samping 90° (boleh satu gambar lembar berisi beberapa
+  sudut — dipotong otomatis). Foto paling lurus otomatis jadi foto utama; tiap foto diberi label jenisnya.
+- **Bentuk dari garis luar wajah** di foto ¾ dan samping (pipi, rahang, profil jidat–dagu, garis bawah rahang).
+- **Tekstur lebih rapi**: area foto mengikuti kulit wajah asli (pipi sampai telinga, dahi sampai garis rambut),
+  foto samping ikut mengisi tekstur, alis tidak ganda, warna antar foto disamakan, penghapus berewok base baru
+  (batas foto–base tidak lagi kelihatan).
+- **56 slider bentuk wajah** (20 baru, mis. bibir atas/bawah terpisah, kelopak, alis dalam, cekungan pipi),
+  rentang per slider.
+- **±1.900 face BC7 bisa jadi donor rambut** (sebelumnya terbuang dari library).
+- Library: pilihan base sama dengan 0.0.1 lagi (perbaikan dari 0.0.2), indeks ±1,4× lebih cepat dari 0.0.1.
+- Pemberitahuan lisensi pihak ketiga (`THIRD_PARTY_NOTICES.txt`) disertakan.
+
+### Untuk pengguna versi sebelumnya
+- Library dari **0.0.1** bisa langsung dipakai (salin `library\`). Library yang dibuat **0.0.2** sebaiknya dibuat
+  ulang (pilihan base bisa beda). Setelah itu klik "Bangun / perbarui library" sekali untuk menambah face BC7
+  sebagai donor rambut (hanya face itu yang diproses).
+
+### Penghapus berewok baru: batas foto–base tidak lagi kelihatan
 - Laporan pengguna: batas antara foto dan tekstur base terlihat jelas (foto 302214028, base 125081).
 - Penyebab: base berjenggot lebat; penghapus lama menarik warna jenggot ke warna pipi → kulit **berbintil kemerahan
   dengan garis terang di tepi bekas jenggot**. Bagian tengah tertutup foto, pipi samping & bawah rahang tidak → batas.
@@ -18,7 +40,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Diuji: 4 base (jenggot lebat, tanpa jenggot, berewok tipis, bersih) + foto pengguna (pipi samping/rahang halus,
   tanpa bintil) + Ronaldo 6 foto (tanpa regresi). Kuas "Kulit base" di editor ikut mendapat base yang lebih bersih.
 
-### 20 slider bentuk rinci — 2026-11-13
+### 20 slider bentuk rinci
 - Permintaan pengguna: bentuk wajah disetel lewat slider yang lebih rinci (mis. bibir atas dan bawah terpisah).
 - Baru (total 56 slider wajah + 3 kepala): bibir atas/bawah naik-turun & maju-mundur, puncak bibir atas (cupid's bow),
   garis pertemuan bibir; kelopak atas/bawah, sudut dalam mata naik-turun & ke luar-tengah, sudut luar mata melebar;
@@ -28,7 +50,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   mata tertutup saat diuji); slider lama tetap ±10 mm. GUI dan pipeline memakai batas yang sama.
 - Diuji: tiap slider baru dirender pada −batas / 0 / +batas (depan atau samping) — semua bergerak halus.
 
-### Donor rambut dari face BC7 — 2026-11-13
+### Donor rambut dari face BC7
 - Temuan: ±1.900 face (15% library) dibuang karena tekstur wajahnya BC7 — termasuk wajah Ronaldo asli (4522).
 - Face itu kini diindeks sebagai **donor rambut saja** (`no_base`; `library.load(..., donors=True)`): base tetap
   hanya DXT5 karena tekstur base ditulis ulang. Indeks ulang hanya memproses face yang dulu terbuang (±4 menit):
@@ -37,7 +59,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Temuan berikutnya: rambut Ronaldo asli hanya ber-IoU 0,53 (kandidat teratas 0,64) — penilaian rambut dari siluet
   depan saja tidak cukup; perlu siluet samping / volume atas / tekstur fade.
 
-### Dikembalikan: kamera samping dikunci hidung+telinga & geser telinga — 2026-11-13
+### Dikembalikan: kamera samping dikunci hidung+telinga & geser telinga
 - Laporan pengguna: hasil "tambah aneh". Perbandingan 3 varian dengan foto yang sama (A: sebelum rahang/telinga,
   B: kemiringan bebas + garis bawah rahang, C: dikunci hidung+telinga) menunjukkan C meratakan tulang alis & dahi
   dan membuat area mata 45° "meleleh": profil dipaksa dikoreksi sampai ±15 mm dan koreksinya tidak tuntas
@@ -51,7 +73,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   telinga, rongga mata), kedalaman MediaPipe adalah tebakan statistik, dan faktor kemiripan terbesar yang belum
   bagus adalah rambut, mata, dan pemilihan base. Rekonstruksi 3D berbasis AI (FLAME/DECA) dicatat sebagai opsi besar.
 
-### Perbaikan library: pilihan base sama lagi dengan 0.0.1 (opsi A) — 2026-11-13
+### Perbaikan library: pilihan base sama lagi dengan 0.0.1 (opsi A)
 - Masalah 0.0.2: render landmark di indeks memakai rasterizer cepat → landmark bergeser ±0,4 px → base yang skornya
   hampir seri bisa bertukar urutan (contoh foto 302214028: 0.0.1 base 125081, 0.0.2 base 135079).
 - Perbaikan: render landmark di `library.py` kembali ke rasterizer lama (persis). Siluet rambut tetap cepat, jumlah
@@ -62,7 +84,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Catatan: indeks rambut (siluet) masih versi cepat — urutan donor rambut bisa sedikit berbeda dari 0.0.1
   (IoU siluet 0,97). Library yang dibuat exe 0.0.2 perlu dibuat ulang, atau salin library 0.0.1.
 
-### Rahang–leher, telinga, dan kemiringan kepala foto samping — 2026-11-13
+### Rahang–leher, telinga, dan kemiringan kepala foto samping
 - Temuan penting: kemiringan kepala foto samping (±11°) yang dicari dari garis profil **bukan pose** — dengan
   kemiringan 0° tinggi telinga pas (selisih ~1 mm), dengan 11° meleset 22 mm. Pencarian kemiringan dari profil
   menyembunyikan bentuk asli (dahi lebih miring ke belakang, dagu lebih maju).
@@ -79,7 +101,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   3,2/12,9 → **1,8/1,5 mm**; telinga 20/38 → **8,8/4,8 mm**; garis 45° tetap ±1,5 mm.
 - Belum: pita gelap cambang di pipi dekat telinga (tekstur foto samping).
 
-### Alis ganda & belang antar foto — 2026-11-13
+### Alis ganda & belang antar foto
 - Laporan pengguna: alis jadi double, tekstur masih berantakan, tampak samping beda dengan foto.
 - Penyebab alis ganda: warna foto depan dan foto 45° **dirata-rata** di area alis/mata; posisi keduanya selisih
   beberapa mm → dua alis. Perbaikan (`texproj.project`):
@@ -93,7 +115,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Catatan alat ukur: `texture_eval` membandingkan tiap sudut dengan fotonya sendiri, jadi penyamaan warna antar
   foto (lebih rata) justru menaikkan angkanya (7,1 → 7,9); dinilai lewat render.
 
-### Tekstur multi-foto lebih rapi — 2026-11-13
+### Tekstur multi-foto lebih rapi
 - Laporan pengguna: tekstur Ronaldo (6 sudut) masih berantakan, pipi kiri/kanan tidak terpakai.
 - Penyebab: area foto dibatasi oval landmark + pita dahi tetap (pipi dekat telinga, cambang, rahang, leher tetap
   kulit base → garis gelap melengkung di pipi); foto samping 90° tidak dipakai untuk tekstur; warna tiap foto
@@ -109,7 +131,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Hasil Ronaldo 6 foto: ΔE rata-rata **8,1 → 5,7** (depan 6,5 → 5,0; samping kiri 9,7 → 5,1; samping kanan 11,1 → 6,7).
   Satu foto (stock): 12,7 → 10,1.
 
-### Lembar foto & foto utama otomatis — 2026-11-13
+### Lembar foto & foto utama otomatis
 - Laporan pengguna: hasil Ronaldo "jauh dari memuaskan", generate memakai foto menyamping. Penyebab: yang
   dimasukkan **satu gambar lembar 6 sudut**; MediaPipe membaca satu wajah saja (45° kanan) dan itu jadi foto utama,
   sehingga multi-foto & siluet tidak terpakai.
@@ -124,7 +146,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   sama, kode 0.0.2 + library 0.0.1 memilih base yang sama dengan 0.0.1. Library yang diindeks 0.0.2 bisa membalik
   urutan base yang skornya hampir seri (contoh: 125081 vs 135079, selisih skor 1%). Belum diubah — menunggu keputusan.
 
-### Fit siluet multi-sudut — 2026-11-13
+### Fit siluet multi-sudut
 - Sampel uji: 6 foto Ronaldo (depan, 45° kiri/kanan, 90° kiri/kanan, belakang) di `dev\samples\ronaldo\`
   (tidak masuk git). Alat ukur di `dev\`: `outline_eval.py` (selisih garis luar per foto, mm + gambar),
   `profile_eval.py` (profil jidat–dagu per daerah), `compare_views.py` (foto vs model di sudut yang sama).

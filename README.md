@@ -1,4 +1,4 @@
-# Face Builder (foto → face PES 2021)
+# Okarin Face Generator (foto → face PES 2021)
 
 Dobel-klik `run_gui.bat`. Alur: Foto → Generate → Preview → Pasang ke Game.
 
@@ -8,10 +8,10 @@ Riwayat pekerjaan: `CHANGELOG.md` (catat setiap perubahan di bagian **Belum diri
 ```
 .venv-build\Scripts\python.exe packaging\build_release.py
 ```
-- Versi di `version.py`; hasil di `released\FaceBuilder-v<versi>\` + ZIP; build sementara di `_build\`.
+- Versi di `version.py`; hasil di `released\OkarinFaceGenerator-v<versi>\` + ZIP; build sementara di `_build\`.
 - `.venv-build` = lingkungan build terpisah (PySide6 + mediapipe + PyInstaller); `.venv` dev tidak disentuh.
 - Panduan pengguna rilis: `packaging\README_RELEASE.md` (disalin sebagai README.md ke folder rilis).
-- Exe: `FaceBuilder.exe` (GUI) menjalankan langkah pipeline lewat `FaceBuilderWorker.exe --run <script>.py` (`facebuilder.py`).
+- Exe: `OkarinFaceGenerator.exe` (GUI) menjalankan langkah pipeline lewat `OkarinFaceGeneratorWorker.exe --run <script>.py` (`facebuilder.py`).
 
 ## Lingkungan
 - **GUI**: Python global dengan PySide6.

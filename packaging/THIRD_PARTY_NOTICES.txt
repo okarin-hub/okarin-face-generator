@@ -1,0 +1,28 @@
+Okarin Face Generator - third-party components
+===============================================
+
+Okarin Face Generator is an unofficial fan tool. It is not affiliated with, endorsed by or
+connected to KONAMI. "PES", "eFootball" and related names are trademarks of KONAMI. The tool
+reads and writes files of a PES 2021 installation the user already owns; it ships no game assets.
+
+This program bundles the components below (Windows build made with PyInstaller). Their full
+license texts are in the "licenses" folder next to this file.
+
+Component                 License                         Source
+------------------------  ------------------------------  -------------------------------------------
+Qt 6 / PySide6, Shiboken  LGPL-3.0 (used under the LGPL)  https://www.qt.io/  https://code.qt.io/
+MediaPipe                 Apache-2.0                      https://github.com/google-ai-edge/mediapipe
+  models in "models": face_landmarker.task, selfie_multiclass_256x256.tflite (Google, Apache-2.0)
+OpenCV                    Apache-2.0                      https://opencv.org/
+NumPy                     BSD-3-Clause (and others)       https://numpy.org/
+Pillow                    MIT-CMU (HPND)                  https://python-pillow.org/
+Matplotlib                Matplotlib license (PSF-based)  https://matplotlib.org/
+FlatBuffers, absl-py      Apache-2.0                      https://github.com/google/flatbuffers
+Python                    PSF License                     https://www.python.org/
+PyInstaller bootloader    GPL-2.0 with bootloader         https://pyinstaller.org/
+                          exception (allows distribution
+                          of the bundled program)
+
+About Qt / PySide6 (LGPL-3.0): the Qt and PySide6 libraries are included as separate, unmodified
+DLL / .pyd files in the "_internal" folder and can be replaced with other compatible builds. Their
+source code is available from the Qt Project at the addresses above.

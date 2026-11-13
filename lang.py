@@ -10,7 +10,7 @@ NAMES = {'id': 'Bahasa Indonesia', 'en': 'English'}
 EN = {
     'Tarik & lepas foto wajah di sini (boleh beberapa sekaligus)\nfoto depan + foto ¾ / samping 90° · jpg / png / webp':
         'Drag & drop face photos here (several at once is fine)\nfront photo + ¾ / 90° side photos · jpg / png / webp',
-    'Face Builder — foto ke face PES 2021': 'Face Builder — photo to PES 2021 face',
+    'Okarin Face Generator — foto ke face PES 2021': 'Okarin Face Generator — photo to PES 2021 face',
     '01  FOTO': '01  PHOTO', '02  GENERATE': '02  GENERATE', '03  BENTUK && TEKSTUR': '03  SHAPE && TEXTURE',
     '04  EDIT TEKSTUR': '04  EDIT TEXTURE', '05  PREVIEW': '05  PREVIEW', '06  PASANG KE GAME': '06  INSTALL TO GAME', '07  PENGATURAN': '07  SETTINGS',
     'Python, library, sumber base dan bahasa ada di tab 07 PENGATURAN.':
@@ -182,7 +182,7 @@ PATTERNS = [
     (r'(\S+)\nMerender pratinjau…', '{1}\nRendering preview…'),
     (r'── (.+)', '── {1}'),
     (r'(.+)…', '{1}…'),
-    (r'Face Builder (\S+) — foto ke face PES 2021', 'Face Builder {1} — photo to PES 2021 face'),
+    (r'Okarin Face Generator (\S+) — foto ke face PES 2021', 'Okarin Face Generator {1} — photo to PES 2021 face'),
     (r'(.+) \+ install', '{1} + install'),
 ]
 _PATTERNS = [(re.compile(p, re.S), t) for p, t in PATTERNS]

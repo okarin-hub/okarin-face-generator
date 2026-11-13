@@ -1,4 +1,4 @@
-"""Build a release: released/FaceBuilder-v<version>/ (exe folder + README + CHANGELOG) and a zip.
+"""Build a release: released/OkarinFaceGenerator-v<version>/ (exe folder + README + CHANGELOG) and a zip.
 
     .venv-build\\Scripts\\python.exe packaging\\build_release.py
 
@@ -17,7 +17,35 @@ sys.path.insert(0, str(ROOT))
 from version import VERSION  # noqa: E402
 
 BUILD = ROOT / '_build'
-OUT = ROOT / 'released' / f'FaceBuilder-v{VERSION}'
+OUT = ROOT / 'released' / f'OkarinFaceGenerator-v{VERSION}'
+
+
+BUNDLED = ('PySide6', 'shiboken6', 'mediapipe', 'numpy', 'opencv-contrib-python', 'opencv-python', 'pillow',
+           'matplotlib', 'flatbuffers', 'absl-py', 'pyinstaller')
+
+
+def copy_licenses(dest):
+    """License files of the bundled packages (from this build environment's package metadata),
+    plus Python's own: LGPL / Apache / BSD texts must travel with the binaries."""
+    import importlib.metadata as md
+    for name in BUNDLED:
+        try:
+            dist = md.distribution(name)
+        except md.PackageNotFoundError:
+            continue
+        files = [f for f in (dist.files or []) if any(k in f.name.upper() for k in ('LICENSE', 'COPYING', 'NOTICE'))]
+        for f in files:
+            src = Path(dist.locate_file(f))
+            if src.is_file():
+                (dest / name).mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dest / name / f.name)
+    # the Qt / PySide6 wheels ship no LGPL text; the official LGPL-3.0 text is kept in packaging/
+    (dest / 'PySide6').mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / 'packaging' / 'LGPL-3.0.txt', dest / 'PySide6' / 'LGPL-3.0.txt')
+    py_license = Path(sys.base_prefix) / 'LICENSE.txt'
+    if py_license.exists():
+        (dest / 'python').mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(py_license, dest / 'python' / 'LICENSE.txt')
 
 
 def main():
@@ -26,9 +54,11 @@ def main():
                     str(ROOT / 'packaging' / 'facebuilder.spec')], check=True, cwd=ROOT)
     if OUT.exists():
         shutil.rmtree(OUT)
-    shutil.copytree(BUILD / 'dist' / 'FaceBuilder', OUT)
+    shutil.copytree(BUILD / 'dist' / 'OkarinFaceGenerator', OUT)
     shutil.copyfile(ROOT / 'packaging' / 'README_RELEASE.md', OUT / 'README.md')
     shutil.copyfile(ROOT / 'CHANGELOG.md', OUT / 'CHANGELOG.md')
+    shutil.copyfile(ROOT / 'packaging' / 'THIRD_PARTY_NOTICES.txt', OUT / 'THIRD_PARTY_NOTICES.txt')
+    copy_licenses(OUT / 'licenses')
     z = OUT.parent / (OUT.name + '.zip')  # not with_suffix: '.1-beta' would count as the suffix
     with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as f:
         for p in sorted(OUT.rglob('*')):

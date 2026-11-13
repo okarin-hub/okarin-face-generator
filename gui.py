@@ -1,4 +1,4 @@
-"""Face Builder GUI: photo -> PES 2021 face, in four steps (Foto, Generate, Preview, Pasang).
+"""Okarin Face Generator GUI: photo -> PES 2021 face, in four steps (Foto, Generate, Preview, Pasang).
 
 Runs in any Python with PySide6. The heavy work (MediaPipe ranking, fitting, rendering,
 export) runs as subprocesses of the pipeline Python set in Pengaturan, so the window stays
@@ -22,10 +22,10 @@ import texproj  # option defaults only (imports cv2, present in both environment
 import viewport
 from version import VERSION
 
-# packaged (PyInstaller): user data next to the exe, pipeline steps run by FaceBuilderWorker.exe
+# packaged (PyInstaller): user data next to the exe, pipeline steps run by OkarinFaceGeneratorWorker.exe
 FROZEN = getattr(sys, 'frozen', False)
 APP = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
-WORKER = APP / 'FaceBuilderWorker.exe'
+WORKER = APP / 'OkarinFaceGeneratorWorker.exe'
 SETTINGS = APP / 'gui_settings.json'
 WORK = APP / 'work'
 NOISE = re.compile(r'W0000|I0000|InitGoogle|absl::|inference_feedback|TensorFlow|XNNPACK|^\s*$')
@@ -140,7 +140,7 @@ class DropLabel(FitLabel):
 class Main(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f'Face Builder {VERSION} — foto ke face PES 2021')
+        self.setWindowTitle(f'Okarin Face Generator {VERSION} — foto ke face PES 2021')
         self.resize(1280, 820)
         self.s = load_settings()
         self.photo, self.extra_photos = None, []

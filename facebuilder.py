@@ -1,7 +1,7 @@
 """Entry point of the packaged app (PyInstaller, see packaging/).
 
-FaceBuilder.exe          -> the GUI
-FaceBuilderWorker.exe --run <script.py> [args]
+OkarinFaceGenerator.exe          -> the GUI
+OkarinFaceGeneratorWorker.exe --run <script.py> [args]
                          -> one pipeline step (fit.py, portrait.py, export.py, library.py, ...),
                             run as that module's __main__; the GUI starts it with QProcess.
 In the dev tree run_gui.bat / gui.py are used instead and steps run as plain scripts.

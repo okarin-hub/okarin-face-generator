@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Penghapus berewok baru: batas foto–base tidak lagi kelihatan — 2026-11-13
+- Laporan pengguna: batas antara foto dan tekstur base terlihat jelas (foto 302214028, base 125081).
+- Penyebab: base berjenggot lebat; penghapus lama menarik warna jenggot ke warna pipi → kulit **berbintil kemerahan
+  dengan garis terang di tepi bekas jenggot**. Bagian tengah tertutup foto, pipi samping & bawah rahang tidak → batas.
+- `beard.remove` baru: jenggot dideteksi dari **warna saja** (lebih gelap/abu-abu dari pipi, bukan lebih merah —
+  alpha tidak dipakai karena putih penuh di sebagian base), lalu **diisi ulang dari kulit bersih di sekitarnya**
+  (`beard.push_pull`, isian halus yang menyambung tepat di batas) + 25% detail halus asli. Sumber isian hanya kulit
+  bersih (rambut, alis, bibir, mulut dikecualikan) — versi pertama tanpa ini membuat kotak coklat pada base ber-alpha putih.
+- Base tanpa jenggot kini dibiarkan seperti aslinya (penghapus lama ikut meratakan & memucatkan area itu).
+- Diuji: 4 base (jenggot lebat, tanpa jenggot, berewok tipis, bersih) + foto pengguna (pipi samping/rahang halus,
+  tanpa bintil) + Ronaldo 6 foto (tanpa regresi). Kuas "Kulit base" di editor ikut mendapat base yang lebih bersih.
+
 ### 20 slider bentuk rinci — 2026-11-13
 - Permintaan pengguna: bentuk wajah disetel lewat slider yang lebih rinci (mis. bibir atas dan bawah terpisah).
 - Baru (total 56 slider wajah + 3 kepala): bibir atas/bawah naik-turun & maju-mundur, puncak bibir atas (cupid's bow),

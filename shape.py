@@ -136,17 +136,32 @@ def _smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def head_field(P, top_y, sliders):
-    """Direct field for the landmark-free sliders: skull top (fades in from the brows to the
-    crown) and ears (vertices beyond the tragus, between nose bottom and brow level)."""
-    get = lambda k: float(np.clip((sliders or {}).get(k, 0), -RANGE_MM, RANGE_MM)) / 1000  # noqa: E731
-    h, w, ear = get('head_height'), get('head_width'), get('ear_out')
-    if not (h or w or ear):
-        return None
+def ear_weight(P, pts):
+    """0..1 per point: the ears (outside the tragus, between nose bottom and brow level, fading
+    in over 1 cm), and which side (-1 / +1 = negative / positive x)."""
     brow_y = np.nanmean(P[BROWS, 1]) + 0.01
     cx = _cx(np.nan_to_num(P))
     half = abs(P[EAR_L, 0] - P[EAR_R, 0]) / 2
     ear_lo, ear_hi = P[NOSE_BOTTOM, 1] - 0.015, brow_y - 0.005
+    x = pts[:, 0] - cx
+    band = _smooth(ear_lo - 0.01, ear_lo, pts[:, 1]) * (1 - _smooth(ear_hi, ear_hi + 0.01, pts[:, 1]))
+    return _smooth(half - 0.002, half + 0.01, np.abs(x)) * band, np.sign(x)
+
+
+def head_field(P, top_y, sliders, ear_shift=None):
+    """Direct field for the landmark-free sliders: skull top (fades in from the brows to the
+    crown) and ears (vertices beyond the tragus, between nose bottom and brow level).
+    ear_shift (2x3 m, rows: ear at negative x, ear at positive x): ear position measured in side
+    photos (silhouette.ear_offset); moves the ears directly, past the skull pins."""
+    get = lambda k: float(np.clip((sliders or {}).get(k, 0), -RANGE_MM, RANGE_MM)) / 1000  # noqa: E731
+    h, w, ear = get('head_height'), get('head_width'), get('ear_out')
+    if ear_shift is not None and not np.any(ear_shift):
+        ear_shift = None
+    if not (h or w or ear or ear_shift is not None):
+        return None
+    brow_y = np.nanmean(P[BROWS, 1]) + 0.01
+    cx = _cx(np.nan_to_num(P))
+    half = abs(P[EAR_L, 0] - P[EAR_R, 0]) / 2
 
     def f(pts):
         x = pts[:, 0] - cx
@@ -154,9 +169,11 @@ def head_field(P, top_y, sliders):
         d = np.zeros_like(pts)
         d[:, 1] = h * t
         d[:, 0] = x / half * (w / 2) * t
-        if ear:  # ears sit outside the tragus; fade in over 1 cm and inside the ear's height band
-            band = _smooth(ear_lo - 0.01, ear_lo, pts[:, 1]) * (1 - _smooth(ear_hi, ear_hi + 0.01, pts[:, 1]))
-            d[:, 0] += np.sign(x) * ear * _smooth(half - 0.002, half + 0.01, np.abs(x)) * band
+        if ear or ear_shift is not None:
+            ew, side = ear_weight(P, pts)
+            d[:, 0] += side * ear * ew
+            if ear_shift is not None:
+                d += ew[:, None] * np.where(side[:, None] > 0, ear_shift[1], ear_shift[0])
         return d
     return f
 
@@ -201,7 +218,7 @@ class LiveShaper:
         rhs = np.zeros((self.n + 4, 3))
         rhs[:self.n_lm] = c['D_photo'] + landmark_offsets(c['P'], sliders)[c['ok']]
         d = self.Kp @ (self.inv @ rhs)
-        head = head_field(c['P'], float(c['top_y']), sliders)
+        head = head_field(c['P'], float(c['top_y']), sliders, c.get('ear_shift'))
         return d if head is None else d + head(self.pts)
 
 
@@ -211,7 +228,7 @@ def build_field(cache, sliders):
     P, ok, pins = cache['P'], cache['ok'], cache['pins']
     D = cache['D_photo'] + landmark_offsets(P, sliders)[ok]
     field = rbf_field(np.vstack([P[ok], pins]), np.vstack([D, np.zeros_like(pins)]))
-    head = head_field(P, float(cache['top_y']), sliders)
+    head = head_field(P, float(cache['top_y']), sliders, cache.get('ear_shift'))
     if head is None:
         return field, D
     return (lambda pts: field(pts) + head(pts)), D

@@ -184,7 +184,7 @@ def side_views(b, field, P, ok, lm_front, profiles):
     out = []
     for rgb, side in profiles:
         person, skin = silhouette.segment(rgb)
-        cam = silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin)
+        cam = silhouette.anchored_profile_camera(P, v, deformed, side, nose, rgb, s_front, person, skin)
         if cam is not None:
             out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0]})
     return out
@@ -213,7 +213,7 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
     M0, _ = texproj.fit_camera(P[inner] + field(P[inner]), lms[0][inner])
     s_front = np.sqrt(abs(np.linalg.det(M0[:, :2])))
     deformed0 = v + field(v)
-    pcams = [silhouette.profile_camera(deformed0, side, nose, rgb, s_front, person, skin)
+    pcams = [silhouette.anchored_profile_camera(P, v, deformed0, side, nose, rgb, s_front, person, skin)
              for (rgb, side), (person, skin) in zip(profiles, segs)]
     for it in range(iterations):
         field, _ = shape.build_field(cache, None)
@@ -227,13 +227,17 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
         for (rgb, side), cam in zip(profiles, pcams):
             if cam is None:
                 continue
-            M, tilt = cam
+            M, tilt, _ = cam
             ends = np.hstack([P[[10, CHIN]] + field(P[[10, CHIN]]), np.ones((2, 1))]) @ M.T
             rows = np.arange(int(ends[:, 1].min()), int(ends[:, 1].max()))   # forehead -> chin
             p, d = silhouette.view_corrections(b, deformed, M, rgb, side, rows, front_z)
             pts.append(p); vecs.append(d)
+            chin = np.hstack([P[CHIN] + field(P[CHIN][None])[0], 1.0]) @ M.T
+            face_px = 0.12 * np.linalg.norm(M[1, :3])                         # ~face height in px
+            p, d = silhouette.underjaw_corrections(b, deformed, M, rgb, side, chin, face_px, front_z - 0.03)
+            pts.append(p); vecs.append(d)
             if it == 0:
-                print(f'side view: head tilt {tilt:+.0f} deg')
+                print(f'side view: head tilt {tilt:+.0f} deg, {len(p)} under-jaw columns')
         pts = np.vstack(pts) if pts else np.zeros((0, 3))
         vecs = np.vstack(vecs) if vecs else np.zeros((0, 3))
         if not len(pts):
@@ -241,6 +245,24 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
         print(f'outline pass {it + 1}: {len(pts)} outline points, mean gap '
               f'{np.linalg.norm(vecs, axis=1).mean() * 1000:.1f} mm')
         cache['D_photo'] = cache['D_photo'] + silhouette.DAMP * silhouette.spread(P[ok], pts, vecs)
+    # ears: measured once on the final shape, applied directly (shape.head_field)
+    field, _ = shape.build_field(cache, None)
+    deformed = v + field(v)
+    shift = np.zeros((2, 3))
+    for (rgb, side), cam in zip(profiles, pcams):
+        if cam is None:
+            continue
+        r = silhouette.ear_offset(P, v, deformed, cam[0], rgb, side, 0.12 * np.linalg.norm(cam[0][1, :3]))
+        if r is not None:
+            n = np.linalg.norm(r[1])
+            # shortcut: capped at 12 mm; larger measured shifts (seen: 20-30 mm) may be partly camera
+            # scale and would stretch the skin at the ear root. Upgrade with a skull-length fit.
+            shift[r[0]] = r[1] * min(1.0, 0.012 / max(n, 1e-9))
+            r = (r[0], shift[r[0]])
+            print(f'ear ({"left" if r[0] else "right"} of the model): '
+                  f'{-r[1][2] * 1000:+.1f} mm back, {r[1][1] * 1000:+.1f} mm up')
+    if shift.any():
+        cache['ear_shift'] = shift
 
 
 def save_debug(d, fit, photo, b, new_verts, new_tex, weight):

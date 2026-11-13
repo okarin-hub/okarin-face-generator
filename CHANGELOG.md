@@ -6,6 +6,23 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Rahang–leher, telinga, dan kemiringan kepala foto samping — 2026-11-13
+- Temuan penting: kemiringan kepala foto samping (±11°) yang dicari dari garis profil **bukan pose** — dengan
+  kemiringan 0° tinggi telinga pas (selisih ~1 mm), dengan 11° meleset 22 mm. Pencarian kemiringan dari profil
+  menyembunyikan bentuk asli (dahi lebih miring ke belakang, dagu lebih maju).
+- Kamera foto samping kini **dikunci hidung + telinga** (`silhouette.anchored_profile_camera`): kemiringan dari arah
+  hidung→telinga, skala ±10% dari foto depan (anggapan: sesi foto sama). Telinga tak terdeteksi → kepala lurus.
+  Dipakai juga untuk tekstur dan semua alat ukur `dev\`.
+- **Garis bawah rahang** (dagu → leher) dari foto samping: per kolom, batas bawah kulit sebelum celah di bawah rahang
+  (`silhouette.underjaw_corrections`).
+- **Posisi telinga**: tepi belakang telinga di foto (tonjolan kulit ke arah rambut) vs telinga model; geseran
+  maju/mundur & naik/turun langsung pada telinga (`shape.ear_weight`, `cache['ear_shift']`, ikut slider & viewport).
+  Dibatasi 12 mm (terukur 20–30 mm; sebagian mungkin skala kamera, dan geseran besar menarik kulit pangkal telinga).
+- Alat ukur baru `dev\side_eval.py` (celah bawah rahang & error telinga).
+- Hasil Ronaldo (diukur dengan kamera terkunci): profil samping 8,5/10,1 → **4,4/4,1 mm**; bawah rahang
+  3,2/12,9 → **1,8/1,5 mm**; telinga 20/38 → **8,8/4,8 mm**; garis 45° tetap ±1,5 mm.
+- Belum: pita gelap cambang di pipi dekat telinga (tekstur foto samping).
+
 ### Alis ganda & belang antar foto — 2026-11-13
 - Laporan pengguna: alis jadi double, tekstur masih berantakan, tampak samping beda dengan foto.
 - Penyebab alis ganda: warna foto depan dan foto 45° **dirata-rata** di area alis/mata; posisi keduanya selisih

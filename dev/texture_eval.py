@@ -33,7 +33,7 @@ for path in paths:
         M, toward = texproj.fit_camera(P[ok] + field(P[ok]), lm[ok])
     elif kind == 'profile':
         person, skin = silhouette.segment(rgb)
-        M, _ = silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin)
+        M, _, _ = silhouette.anchored_profile_camera(P, v, deformed, side, nose, rgb, s_front, person, skin)
         toward = np.array([-side, 0.0, 0.0])
     else:
         continue

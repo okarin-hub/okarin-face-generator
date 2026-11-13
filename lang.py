@@ -10,7 +10,6 @@ NAMES = {'id': 'Bahasa Indonesia', 'en': 'English'}
 EN = {
     'Tarik & lepas foto wajah di sini (boleh beberapa sekaligus)\nfoto depan + foto ¾ / samping 90° · jpg / png / webp':
         'Drag & drop face photos here (several at once is fine)\nfront photo + ¾ / 90° side photos · jpg / png / webp',
-    'Okarin Face Generator — foto ke face PES 2021': 'Okarin Face Generator — photo to PES 2021 face',
     '01  FOTO': '01  PHOTO', '02  GENERATE': '02  GENERATE', '03  BENTUK && TEKSTUR': '03  SHAPE && TEXTURE',
     '04  EDIT TEKSTUR': '04  EDIT TEXTURE', '05  PREVIEW': '05  PREVIEW', '06  PASANG KE GAME': '06  INSTALL TO GAME', '07  PENGATURAN': '07  SETTINGS',
     'Python, library, sumber base dan bahasa ada di tab 07 PENGATURAN.':

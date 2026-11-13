@@ -7,7 +7,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 ## Belum dirilis
 - (belum ada)
 
-## 0.0.3-beta — 2026-11-13 (public beta pertama)
+## 0.0.3-beta — 2026-11-14 (public beta pertama)
 
 ### Ringkasan untuk pengguna
 - **Nama baru: Okarin Face Generator** (sebelumnya "Face Builder"); exe `OkarinFaceGenerator.exe`.
@@ -24,9 +24,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Pemberitahuan lisensi pihak ketiga (`THIRD_PARTY_NOTICES.txt`) disertakan.
 
 ### Untuk pengguna versi sebelumnya
-- Library dari **0.0.1** bisa langsung dipakai (salin `library\`). Library yang dibuat **0.0.2** sebaiknya dibuat
-  ulang (pilihan base bisa beda). Setelah itu klik "Bangun / perbarui library" sekali untuk menambah face BC7
-  sebagai donor rambut (hanya face itu yang diproses).
+- Salin **`library\` dan `work\` saja** dari versi lama, **bukan `gui_settings.json`**: isinya berisi path lengkap
+  ke folder versi lama, sehingga versi baru diam-diam tetap memakai library & folder hasil versi lama.
+  (README 0.0.1/0.0.2 menyarankan menyalinnya — itu keliru.)
+- Library dari **0.0.1** bisa langsung dipakai. Library yang dibuat **0.0.2** sebaiknya dibuat ulang (pilihan base
+  bisa beda). Setelah itu klik "Bangun / perbarui library" sekali untuk menambah face BC7 sebagai donor rambut
+  (hanya face itu yang diproses).
+
+### Rilis & pengemasan
+- Rebranding ke **Okarin Face Generator**: judul jendela, `OkarinFaceGenerator.exe` /
+  `OkarinFaceGeneratorWorker.exe`, folder rilis `released\OkarinFaceGenerator-v<versi>\`.
+- README publik baru (fitur 0.0.3, cara update yang benar, batasan, disclaimer: tool fan tak resmi, bukan dari KONAMI).
+- `THIRD_PARTY_NOTICES.txt` + folder `licenses\` (teks lisensi paket yang dibundel, termasuk LGPL-3.0 untuk Qt/PySide6
+  yang tidak disertakan wheel-nya).
+- Skrip build memastikan kedua exe ada dengan nama yang dipanggil GUI (nama beda = semua langkah gagal di exe).
 
 ### Penghapus berewok baru: batas foto–base tidak lagi kelihatan
 - Laporan pengguna: batas antara foto dan tekstur base terlihat jelas (foto 302214028, base 125081).

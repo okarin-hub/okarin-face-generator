@@ -20,8 +20,8 @@ BUILD = ROOT / '_build'
 OUT = ROOT / 'released' / f'OkarinFaceGenerator-v{VERSION}'
 
 
-BUNDLED = ('PySide6', 'shiboken6', 'mediapipe', 'numpy', 'opencv-contrib-python', 'opencv-python', 'pillow',
-           'matplotlib', 'flatbuffers', 'absl-py', 'pyinstaller')
+BUNDLED = ('PySide6', 'shiboken6', 'mediapipe', 'numpy', 'opencv-contrib-python', 'pillow', 'matplotlib',
+           'flatbuffers', 'absl-py', 'pyinstaller')
 
 
 def copy_licenses(dest):
@@ -55,6 +55,9 @@ def main():
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(BUILD / 'dist' / 'OkarinFaceGenerator', OUT)
+    # gui.WORKER calls the worker by name: a mismatch with the spec makes every step fail in the exe
+    for exe in ('OkarinFaceGenerator.exe', 'OkarinFaceGeneratorWorker.exe'):
+        assert (OUT / exe).is_file(), f'{exe} missing from the build (spec name vs gui.WORKER)'
     shutil.copyfile(ROOT / 'packaging' / 'README_RELEASE.md', OUT / 'README.md')
     shutil.copyfile(ROOT / 'CHANGELOG.md', OUT / 'CHANGELOG.md')
     shutil.copyfile(ROOT / 'packaging' / 'THIRD_PARTY_NOTICES.txt', OUT / 'THIRD_PARTY_NOTICES.txt')

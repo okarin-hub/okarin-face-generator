@@ -6,6 +6,22 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Tekstur multi-foto lebih rapi — 2026-11-13
+- Laporan pengguna: tekstur Ronaldo (6 sudut) masih berantakan, pipi kiri/kanan tidak terpakai.
+- Penyebab: area foto dibatasi oval landmark + pita dahi tetap (pipi dekat telinga, cambang, rahang, leher tetap
+  kulit base → garis gelap melengkung di pipi); foto samping 90° tidak dipakai untuk tekstur; warna tiap foto
+  disamakan ke base sendiri-sendiri (belang antar foto).
+- Perbaikan (`texproj.py`, `fit.side_views`):
+  - area foto = **segmentasi kulit wajah** (pipi sampai telinga, dahi sampai garis rambut asli) ∪ oval landmark
+    (berewok tetap ikut), dikurangi rambut; default "Batas dahi" jadi 40 (batas atas saja);
+  - foto ¾ dan samping juga mengisi **leher bagian atas** (memudar di bawah rahang) → garis di rahang hilang;
+  - **foto samping 90° ikut mengisi tekstur** lewat kamera yang ditemukan untuk siluet;
+  - warna tiap foto berikutnya **disamakan dulu ke foto sebelumnya** di area yang sama, lalu hasil gabungan
+    disamakan ke kulit base sekali.
+- Alat ukur baru `dev\texture_eval.py`: model bertekstur dilihat dari kamera tiap foto, selisih warna (ΔE) di kulit wajah.
+- Hasil Ronaldo 6 foto: ΔE rata-rata **8,1 → 5,7** (depan 6,5 → 5,0; samping kiri 9,7 → 5,1; samping kanan 11,1 → 6,7).
+  Satu foto (stock): 12,7 → 10,1.
+
 ### Lembar foto & foto utama otomatis — 2026-11-13
 - Laporan pengguna: hasil Ronaldo "jauh dari memuaskan", generate memakai foto menyamping. Penyebab: yang
   dimasukkan **satu gambar lembar 6 sudut**; MediaPipe membaca satu wajah saja (45° kanan) dan itu jadi foto utama,

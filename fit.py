@@ -164,8 +164,30 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
     # every usable photo, with the reshaped mesh points of its visible landmarks (texture cameras)
     photos = [{'rgb': rgb, 'lm': lm, 'vis': v['vis'], 'points': P[v['vis']] + field(P[v['vis']])}
               for rgb, lm, v in zip(rgbs, lms, views) if v['vis'].any()]
+    photos += side_views(b, field, P, ok, lms[0], profiles)
     return {'field': field, 'stats': stats, 'render': r, 'lm_base': lm_base, 'cache': cache,
             'lm_photo': lm_photo, 'ok': ok, 'P': P, 'points': P[ok] + field(P[ok]), 'photos': photos}
+
+
+def side_views(b, field, P, ok, lm_front, profiles):
+    """Side photos as texture sources: their camera found on the final mesh (silhouette.profile_camera);
+    the camera looks along model x, at the cheek the face is turned away from."""
+    if not profiles:
+        return []
+    v = b['verts']
+    deformed = v + field(v)
+    inner = ok.copy()
+    inner[texproj.FACE_OVAL] = False
+    M0, _ = texproj.fit_camera(P[inner] + field(P[inner]), lm_front[inner])
+    s_front = np.sqrt(abs(np.linalg.det(M0[:, :2])))
+    nose = np.argsort(np.linalg.norm(v - P[1], axis=1))[:6]
+    out = []
+    for rgb, side in profiles:
+        person, skin = silhouette.segment(rgb)
+        cam = silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin)
+        if cam is not None:
+            out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0]})
+    return out
 
 
 def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):

@@ -15,14 +15,12 @@ import raster
 FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400,
              377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 BROWS, CHIN = (105, 334), 152
-# shortcut: forehead is cut by a fixed band instead of hair segmentation; fringes reaching
-# lower than the band still leak onto the forehead. Upgrade with a hair mask.
 DEFAULTS = {
     'skin_match': 100,  # %, photo skin tone pulled to the base ("warna kulit ikut base")
     'delight': 0,       # %, flatten the photo's low-frequency lighting (studio shading)
     'feather': 3,       # seam softness, % of brow-to-chin height
     'shrink': 6,        # face-oval erosion, % of brow-to-chin height
-    'forehead': 18,     # forehead kept above the brows, % of brow-to-chin height
+    'forehead': 40,     # upper limit of the forehead above the brows, % of brow-to-chin height (hair is cut by segmentation)
     'side_limit': 10,   # photo fades out where the surface turns this far from the camera (cos x100)
     'seam': 100,        # %, seam blending: boundary color carried inward + multi-band blend (0 = plain feather)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
@@ -88,14 +86,32 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def photo_mask(shape, lm, o):
-    """Face oval minus hair: 1 inside, feathered edge, cut a bit above the brows."""
-    h, w = shape[:2]
-    m = np.zeros((h, w), np.float32)
-    cv2.fillPoly(m, [np.round(lm[FACE_OVAL, :2]).astype(np.int32)], 1.0)
-    face_h = lm[CHIN, 1] - lm[list(BROWS), 1].mean()
-    top = lm[list(BROWS), 1].mean() - o['forehead'] / 100 * face_h
-    ramp = smoothstep(top, top + 0.08 * face_h, np.arange(h, dtype=np.float32))[:, None]
+def photo_mask(rgb, lm, o, neck=False):
+    """Where the photo may paint the face: the person's face skin (MediaPipe segmentation: cheeks
+    out to the ears, forehead up to the real hairline), plus the landmark face oval when there are
+    landmarks (keeps a beard), minus hair; shrunk and feathered. lm None = side view (outline only).
+    neck=True also takes body skin (the neck; turned / side views, where it is lit like the face)."""
+    import hairmatch
+    h, w = rgb.shape[:2]
+    m = (hairmatch.segment(rgb, 3) > 0.5).astype(np.float32)          # face skin
+    body = (hairmatch.segment(rgb, 2) > 0.5).astype(np.float32) if neck else None
+    hair = (hairmatch.segment(rgb, 1) > 0.5).astype(np.uint8)
+    ramp = 1.0
+    if lm is not None:
+        cv2.fillPoly(m, [np.round(lm[FACE_OVAL, :2]).astype(np.int32)], 1.0)
+        face_h = lm[CHIN, 1] - lm[list(BROWS), 1].mean()
+        top = lm[list(BROWS), 1].mean() - o['forehead'] / 100 * face_h
+        ramp = smoothstep(top, top + 0.08 * face_h, np.arange(h, dtype=np.float32))[:, None]
+    else:
+        face_h = 0.6 * np.sqrt(m.sum())
+    if body is not None and m.any():
+        # only the upper neck, fading out below the jaw: moves the seam off the jaw line without
+        # bringing the photo's neck shadow and stretched side-of-neck texels along
+        chin_y = lm[CHIN, 1] if lm is not None else np.nonzero(m.any(1))[0].max()
+        fade = 1 - smoothstep(chin_y + 0.1 * face_h, chin_y + 0.35 * face_h, np.arange(h, dtype=np.float32))
+        m = np.maximum(m, body * fade[:, None])
+    kh = max(3, int(face_h * 0.02)) | 1                               # keep clear of hair edges
+    m[cv2.dilate(hair, np.ones((kh, kh), np.uint8)) > 0] = 0
     k = int(face_h * o['shrink'] / 100) | 1
     if k > 1:
         m = cv2.erode(m, np.ones((k, k), np.uint8))
@@ -122,6 +138,8 @@ def match_tone(src, ref, w, amount):
     s = cv2.cvtColor(src.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     r = cv2.cvtColor(ref.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     sel = w > 0.5
+    if sel.sum() < 50:
+        return src
     ms, ss = s[sel].mean(0), s[sel].std(0) + 1e-6
     mr, sr = r[sel].mean(0), r[sel].std(0) + 1e-6
     out = (s - ms) * (1 + amount * (sr / ss - 1)) + ms + amount * (mr - ms)
@@ -238,11 +256,13 @@ def visible(verts, tris, M, toward, pix, depth, shape_hw, tol=0.004):
 
 
 def project(verts, uvs, tris, base_tex_rgba, photos, opts=None):
-    """photos: [{'rgb', 'lm' (all 468), 'vis' (bool 468), 'points' (mesh points of lm[vis])}],
-    the first being the main frontal photo. Each photo is projected through its own affine
-    camera, kept where the surface faces it, lies inside its face oval and is not hidden; where
-    several photos see a texel they are blended, favouring the one looking at it most directly.
-    base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW)."""
+    """photos: [{'rgb', 'lm' (all 468), 'vis' (bool 468), 'points' (mesh points of lm[vis])}] or,
+    for side views, [{'rgb', 'lm': None, 'M' (2x4 camera), 'toward'}]; the first is the main frontal
+    photo. Each photo is projected through its own camera, kept where the surface faces it, lies on
+    the person's face skin and is not hidden; each later photo is first brought to the colours of
+    the ones before it where they overlap (same skin, different exposure), then they are blended,
+    favouring the one looking at each texel most directly; the result is pulled to the base skin
+    tone once. base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW)."""
     o = options(opts)
     size = base_tex_rgba.shape[0]
     tri_id, bary = raster.uv_bake(uvs, tris, size)
@@ -257,9 +277,12 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None):
     num = np.zeros_like(base)
     den = np.zeros((size, size), np.float32)
     uncovered = np.ones((size, size), np.float32)
-    for ph in photos:
+    for i, ph in enumerate(photos):
         rgb, lm = ph['rgb'], ph['lm']
-        M, toward = fit_camera(ph['points'], lm[ph['vis']])
+        if 'M' in ph:
+            M, toward = ph['M'], np.asarray(ph['toward'], float)
+        else:
+            M, toward = fit_camera(ph['points'], lm[ph['vis']])
         facing = nrm @ toward
         pix = np.hstack([pos, np.ones((len(pos), 1))]) @ M.T
         seen = visible(verts, tris, M, toward, pix, pos @ toward, rgb.shape[:2])
@@ -267,14 +290,16 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None):
         my = np.full((size, size), -1, np.float32)
         mx[ys, xs], my[ys, xs] = pix[:, 0], pix[:, 1]
         photo = cv2.remap(rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
-        mask = cv2.remap(photo_mask(rgb.shape, lm, o), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        mask = cv2.remap(photo_mask(rgb, lm, o, neck=i > 0), mx, my, cv2.INTER_LINEAR, borderValue=0)
         w = np.zeros((size, size), np.float32)
         w[ys, xs] = smoothstep(lo, lo + 0.3, facing) * seen
         w = cv2.GaussianBlur(w, (0, 0), 1.5) * mask  # soften the occlusion edge
         if not (w > 0.5).any():
             continue
         photo = delight(photo, w, o['delight'] / 100)
-        photo = match_tone(photo, base, w, o['skin_match'] / 100)
+        both = (w > 0.5) & (den > 1e-6)
+        if both.sum() > 500:  # same skin seen before: match this photo's colours to the earlier ones
+            photo = match_tone(photo, num / np.maximum(den, 1e-6)[..., None], both.astype(np.float32), 1.0)
         f = np.zeros((size, size), np.float32)
         f[ys, xs] = np.clip(facing, 0, 1) ** 3
         bw = w * (f + 1e-3)
@@ -284,6 +309,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None):
     cover = 1 - uncovered
     valid = den > 1e-6
     blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
+    blended = match_tone(blended, base, cover, o['skin_match'] / 100)
     plain = base * (1 - cover[..., None]) + blended * cover[..., None]
     amt = o['seam'] / 100
     if amt > 0:

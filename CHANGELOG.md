@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Perbaikan library: pilihan base sama lagi dengan 0.0.1 (opsi A) — 2026-11-13
+- Masalah 0.0.2: render landmark di indeks memakai rasterizer cepat → landmark bergeser ±0,4 px → base yang skornya
+  hampir seri bisa bertukar urutan (contoh foto 302214028: 0.0.1 base 125081, 0.0.2 base 135079).
+- Perbaikan: render landmark di `library.py` kembali ke rasterizer lama (persis). Siluet rambut tetap cepat, jumlah
+  proses tetap mengikuti CPU.
+- Bukti (600 face sampel): **498/498 rekaman identik byte-per-byte** dengan library buatan exe 0.0.1 (landmark &
+  warna kulit) → peringkat base sama persis dengan 0.0.1. Library buatan 0.0.2: 0/498 identik.
+- Kecepatan 600 face: 0.0.1 89 s, 0.0.2 33 s, sekarang **63 s** (±1,4× lebih cepat dari 0.0.1; ±22 menit untuk 12.700 face).
+- Catatan: indeks rambut (siluet) masih versi cepat — urutan donor rambut bisa sedikit berbeda dari 0.0.1
+  (IoU siluet 0,97). Library yang dibuat exe 0.0.2 perlu dibuat ulang, atau salin library 0.0.1.
+
 ### Rahang–leher, telinga, dan kemiringan kepala foto samping — 2026-11-13
 - Temuan penting: kemiringan kepala foto samping (±11°) yang dicari dari garis profil **bukan pose** — dengan
   kemiringan 0° tinggi telinga pas (selisih ~1 mm), dengan 11° meleset 22 mm. Pencarian kemiringan dari profil

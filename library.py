@@ -57,7 +57,9 @@ def index_one(face_dir):
         if reason:
             return rec | {'skip': reason}
         b = base.load(face_dir)
-        r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'], size=768, fast=True)
+        # exact rasterizer: the landmarks drive base ranking; the fast one shifted them ~0.4 px, enough
+        # to swap bases whose scores nearly tie (0.0.2 picked other bases than 0.0.1)
+        r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'], size=768)
         lm = landmarks.detect(r['img'])
         P = back_project(r, lm, b['verts'], b['tris'])
         if np.isnan(P).any(axis=1).sum() > 20:

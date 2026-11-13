@@ -5,8 +5,11 @@ Semua pekerjaan dicatat di sini, terbaru di atas. Setiap rilis punya folder send
 Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah ke nomor versi saat rilis.
 
 ## Belum dirilis
+- (belum ada)
 
-### Indeks library lebih cepat (opsi hybrid) — 2026-11-13
+## 0.0.2-beta — 2026-11-13
+
+### Indeks library lebih cepat (opsi hybrid)
 - Kode kini disimpan di **git** (lokal). Checkpoint sebelum perubahan ini: tag `v0.0.1-beta`
   (kembali ke sana: `git checkout v0.0.1-beta -- .`). Data pengguna (`library\`, `work\`, `HASIL\`, `.venv`) tidak ikut git.
 - Analisis: ±85% waktu indeks habis di rasterizer software (`raster.rasterize`, loop Python per segitiga);

@@ -1,4 +1,4 @@
-# Face Builder 0.0.1-beta — foto → face PES 2021
+# Face Builder 0.0.2-beta — foto → face PES 2021
 
 Membuat face pemain PES 2021 dari foto: memilih base yang paling mirip, membentuk wajah mengikuti foto,
 menempelkan tekstur foto, memindah rambut, lalu memasangnya ke game lewat Sider.
@@ -27,7 +27,7 @@ menempelkan tekstur foto, memindah rambut, lalu memasangnya ke game lewat Sider.
      (atau langsung folder `...\face\real`).
    - Klik **Bangun / perbarui library**. Aplikasi mengindeks semua face di folder itu
      (landmark, warna kulit, siluet rambut).
-     **Ini lama**: ribuan face bisa beberapa jam. Bisa dihentikan (tutup aplikasi) dan dilanjutkan nanti —
+     **Butuh waktu**: ±12.000 face sekitar 10–15 menit di CPU 6 core (lebih lama di CPU yang lebih kecil). Bisa dihentikan (tutup aplikasi) dan dilanjutkan nanti —
      yang sudah selesai tidak diulang. Folder baru cukup diindeks sekali.
 4. Buka tab **06 PASANG KE GAME** dan isi **Folder cpk Sider** (folder yang berisi `Asset\...`, mis. `livecpk\faces`).
 
@@ -81,7 +81,7 @@ Untuk pindah komputer cukup salin seluruh folder. Untuk update versi: ekstrak ve
 
 1. Unzip to a writable folder and run **FaceBuilder.exe** (no Python needed).
 2. Tab **07 SETTINGS**: choose English, **Base sources → Add folder…** (your Sider `livecpk\faces`), then
-   **Build / update library** (takes hours for thousands of faces; resumable).
+   **Build / update library** (about 10–15 minutes for ~12,000 faces on a 6-core CPU; resumable).
 3. Tab **06**: set the **Sider cpk folder**.
 4. Tab **01**: drop a front photo, set name + player ID → tab **02**: **CREATE FACE AUTOMATICALLY** →
    tweak in **03/04** → **06 EXPORT** (optionally install; the old face is kept as `<ID>.bak`, **Restore backup** undoes it).

@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Cat di tekstur rambut tetap warnanya (tidak ikut warna rambut 3D) — 2026-11-14
+- Laporan: headband dicat pink di tab 04, di 3D tampil biru. Editan ditempel sebelum slider warna rambut 3D, sehingga
+  ikut digeser hue-nya. Kini warna rambut diterapkan dulu ke atlas, editan di atasnya (`texedit.final_hair`; build,
+  `bakehair`). Kanvas tab 04 menampilkan atlas yang sudah diwarnai (cat mendarat di warna yang terlihat) dan mengikuti
+  slider warna (tertunda 250 ms); preview 3D menerima tekstur akhir tanpa diwarnai ulang shader (`set_texture(final=True)`).
+- Diuji: cat pink + hue 150 → bagian dicat tetap (255, 20, 148), sisanya ikut hue; di GUI hue 150 → −60 cat tetap.
+
 ### Mulut terbuka di foto ditutup (senyum bergigi) — 2026-11-14
 - Foto dengan mulut terbuka (senyum memperlihatkan gigi) membuat mesh ikut terbuka (bolong) dan gigi tertempel di
   bibir. Kini, sebelum fitting, foto ditutup mulutnya (`mouth.py`): warp thin-plate spline 2D yang membawa tepi dalam

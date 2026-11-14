@@ -48,6 +48,12 @@ class TexCanvas(QWidget):
         self._refresh()
         self.fit()
 
+    def set_raw(self, raw_rgba):
+        """New texture under the same layer (hair colors changed), keeping undo and the view."""
+        self.raw = self.base = raw_rgba
+        self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
+        self._refresh()
+
     def composite_rgba(self):
         return texedit.composite(self.raw, self.layer)
 

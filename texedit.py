@@ -58,9 +58,20 @@ def hair_layer_path(out_root, player_id, name):
     return Path(out_root) / f'texedit_{player_id}_{name}.npz'
 
 
-def edited_hair(raw_rgba, layer_path):
-    """Strand texture + its edit layer (if it was painted on this texture)."""
-    return composite(raw_rgba, load_layer(layer_path, raw_rgba))
+def final_hair(raw_rgba, layer, tex_opts, name, split=False):
+    """A strand texture as it goes in game: recolored with the hair colors (texproj), then the tab 04
+    edits on top, so a painted color stays the color that was painted (painting before the recolor
+    turned a pink headband blue under a hair hue shift)."""
+    import texproj
+    return composite(texproj.recolor_hair_texture(raw_rgba, tex_opts, texproj.strand_part(name), split), layer)
+
+
+def split_atlases(fitcache):
+    """Strand atlases fit.split_atlas doubled for this build (fitcache beard_split)."""
+    try:
+        return set(np.load(fitcache)['beard_split'].tolist())
+    except (OSError, KeyError):
+        return set()
 
 
 def composite(raw_rgba, layer):
@@ -159,16 +170,13 @@ def bake(face_dir, raw_png, layer_path=None, tex_opts=None):
 
 
 def bake_hair(face_dir, raw_png, layer_path, tex_opts=None):
-    """Write a hair strand texture: raw + edit layer + hair recolor (texproj, its color set)."""
+    """Write a hair strand texture: raw recolored (texproj, its color set) + edit layer (final_hair)."""
     import ftex
     import texproj
     pid, name = Path(raw_png).stem.split('_', 2)[1:]  # hairraw_<id>_<name>
     raw = np.asarray(Image.open(raw_png).convert('RGBA'))
-    try:  # an atlas split by fit.split_atlas: right half = moustache / beard colors
-        split = name in set(np.load(Path(raw_png).with_name(f'fitcache_{pid}.npz'))['beard_split'].tolist())
-    except (OSError, KeyError):
-        split = False
-    tex = texproj.recolor_hair_texture(edited_hair(raw, layer_path), tex_opts, texproj.strand_part(name), split)
+    split = name in split_atlases(Path(raw_png).with_name(f'fitcache_{pid}.npz'))  # right half: beard colors
+    tex = final_hair(raw, load_layer(layer_path, raw), tex_opts, name, split)
     f = Path(face_dir) / 'sourceimages' / '#windx11' / f'{name}.ftex'
     f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex), convert=True, size=tex.shape[1::-1]))
     return f

@@ -461,12 +461,12 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             img = np.hstack([img, img])
             recolor = recolor or any(texproj.part_opts(texproj.options(tex_opts), 'beard').values())
         Image.fromarray(img).save(Path(out_root) / f'hairraw_{player_id}_{name}.png')
-        layer = texedit.hair_layer_path(out_root, player_id, name)
-        edited = texedit.edited_hair(img, layer)  # tab 04 edits of this strand texture (same donor only)
-        if recolor or edited is not img or name in split:
+        layer = texedit.load_layer(texedit.hair_layer_path(out_root, player_id, name), img)  # same donor only
+        edited = layer is not None and layer['mask'].any()  # tab 04 edits, on top of the hair colors
+        if recolor or edited or name in split:
             f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(
-                texproj.recolor_hair_texture(edited, tex_opts, part, name in split)), convert=True, size=img.shape[1::-1]))
-            print('hair texture', name, '(edited)' if edited is not img else '', '(color)' if recolor else '',
+                texedit.final_hair(img, layer, tex_opts, name, name in split)), convert=True, size=img.shape[1::-1]))
+            print('hair texture', name, '(edited)' if edited else '', '(color)' if recolor else '',
                   '(split for moustache / beard)' if name in split else '')
     return {**pack_beard(beard, hair_m), 'beard_split': np.array(sorted(split), dtype='U64')}
 

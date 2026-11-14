@@ -123,6 +123,7 @@ class Viewport(QOpenGLWidget):
         self.hair_params = hairshape.head_params(skin)
         cache = dict(np.load(cache_path))
         self.built_with = json.loads(str(cache.pop('sliders')))
+        self.final_tex = set()
         self.masks = {k: cache.pop(k) for k in texproj.MASKS if k in cache}  # texproj.load_masks
         self.split = {f'{n}.ftex' for n in cache.pop('beard_split', np.array([])).tolist()}
         bk = {k: cache.pop(k) for k in ('beard_kind', 'beard_out', 'beard_w', 'beard_off') if k in cache}
@@ -169,11 +170,13 @@ class Viewport(QOpenGLWidget):
             self.doneCurrent()
         self.update()
 
-    def set_texture(self, tex_name, rgba):
-        """Replace one texture on the GPU by its ftex name (texture editor: face or hair strands)."""
+    def set_texture(self, tex_name, rgba, final=False):
+        """Replace one texture on the GPU by its ftex name (texture editor: face or hair strands).
+        final: hair colors already applied (texedit.final_hair): the shader leaves it as it is."""
         if tex_name == 'face_bsm_alp.ftex':
             return self.set_skin_texture(rgba)
         self.new_tex[tex_name] = np.ascontiguousarray(rgba)
+        self.final_tex = getattr(self, 'final_tex', set()) - {tex_name} | ({tex_name} if final else set())
         if self.isValid() and self.gpu:
             self.makeCurrent()
             self._upload_textures()
@@ -356,7 +359,8 @@ class Viewport(QOpenGLWidget):
                 if g['skin'] and self.hair_w_tex is not None:
                     self.hair_w_tex.bind(1)
                 self.prog.setUniformValue1f(self.prog.uniformLocation('skinTex'), 1.0 if g['skin'] else 0.0)
-                self.prog.setUniformValue1f(self.prog.uniformLocation('hairTex'), 1.0 if g['hair'] else 0.0)
+                recolor = g['hair'] and g['name'] not in getattr(self, 'final_tex', set())
+                self.prog.setUniformValue1f(self.prog.uniformLocation('hairTex'), 1.0 if recolor else 0.0)
                 self.prog.setUniformValue1f(self.prog.uniformLocation('splitTex'), 1.0 if g['split'] else 0.0)
                 self.prog.setUniformValue(self.prog.uniformLocation('h0'), QVector3D(*self.cols[g['part']][0]))
                 self.prog.setUniformValue(self.prog.uniformLocation('h0b'), QVector2D(*self.cols[g['part']][1]))

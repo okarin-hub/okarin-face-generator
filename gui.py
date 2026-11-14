@@ -492,7 +492,7 @@ class Main(QMainWindow):
         rgba = self.canvas.composite_rgba()
         name = 'face_bsm_alp.ftex' if self.edit_target == 'face' else f'{self.edit_target}.ftex'
         for v in self.views():
-            v.set_texture(name, rgba)
+            v.set_texture(name, rgba, final=self.edit_target != 'face')
         self.statusBar().showMessage('Editan belum disimpan: klik SIMPAN EDITAN (atau TERAPKAN / EXPORT).')
 
     @staticmethod
@@ -517,11 +517,8 @@ class Main(QMainWindow):
         names = self._hair_names(pid)
         for n in names:
             raw = self._rgba(WORK / f'hairraw_{pid}_{n}.png')
-            layer = texedit.load_layer(texedit.hair_layer_path(WORK, pid, n), raw)  # None after a donor change
-            self.edit_layers[n] = layer
-            if layer is not None:
-                for v in self.views():
-                    v.set_texture(f'{n}.ftex', texedit.composite(raw, layer))
+            self.edit_layers[n] = texedit.load_layer(texedit.hair_layer_path(WORK, pid, n), raw)  # None: other donor
+        self._push_hair_edits(live=False)
         if self.edit_layers['face'] is not None:
             raw = self._rgba(WORK / f'texraw_{pid}.png')
             for v in self.views():
@@ -542,10 +539,44 @@ class Main(QMainWindow):
             raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
             if raw.exists() and base.exists():
                 self.canvas.set_textures(self._rgba(raw), self._rgba(base), self.edit_layers.get('face'))
-        else:
-            raw = self._rgba(WORK / f'hairraw_{pid}_{target}.png')
+        else:  # the atlas as it shows with the current hair colors: paint lands on what you see
+            raw = self._hair_colored(pid, target)
             self.canvas.set_textures(raw, raw, self.edit_layers.get(target), checker=True)
         self.edit_target = target
+
+    def _hair_colored(self, pid, name):
+        import texedit
+        split = name in texedit.split_atlases(WORK / f'fitcache_{pid}.npz')
+        return texproj.recolor_hair_texture(self._rgba(WORK / f'hairraw_{pid}_{name}.png'), self.tex_values(),
+                                            texproj.strand_part(name), split)
+
+    def _push_hair_edits(self, live=True):
+        """Edited strand textures to the 3D views as in game (colors first, edits on top). live: the
+        canvas holds the newest layer of its texture (not while a build is being loaded)."""
+        import texedit
+        pid = self.pid.text()
+        for n, layer in self.edit_layers.items():
+            if n == 'face' or layer is None or not (WORK / f'hairraw_{pid}_{n}.png').exists():
+                continue
+            if live and n == self.edit_target and self.canvas.raw is not None:
+                layer = self.canvas.layer
+            rgba = texedit.composite(self._hair_colored(pid, n), layer)
+            for v in self.views():
+                v.set_texture(f'{n}.ftex', rgba, final=True)
+
+    def _hair_color_changed(self):
+        """Hair colors moved: edited strand textures and the canvas follow (debounced, recolor is slow)."""
+        if not hasattr(self, '_hair_timer'):
+            from PySide6.QtCore import QTimer
+            self._hair_timer = QTimer(self, singleShot=True, interval=250)
+            self._hair_timer.timeout.connect(self._apply_hair_color)
+        self._hair_timer.start()
+
+    def _apply_hair_color(self):
+        pid = self.pid.text()
+        if self.edit_target != 'face' and self.canvas.raw is not None and (WORK / f'hairraw_{pid}_{self.edit_target}.png').exists():
+            self.canvas.set_raw(self._hair_colored(pid, self.edit_target))
+        self._push_hair_edits()
 
     def _stash_edit(self):
         """The canvas's layer and unsaved state into edit_layers / edit_dirty (per texture)."""
@@ -715,7 +746,10 @@ class Main(QMainWindow):
         inner = QWidget()
         col = QVBoxLayout(inner)
         self.hair = {}
-        color = lambda: [v.set_color(self.tex_values()) for v in self.views()]  # noqa: E731
+        def color():
+            for v in self.views():
+                v.set_color(self.tex_values())
+            self._hair_color_changed()
         for title, items, store, live in [
                 ('Bentuk rambut (mm / %)', {k: v for k, v in hairshape.SLIDERS.items()}, self.hair,
                  lambda: [v.set_sliders(self.slider_values()) for v in self.views()]),

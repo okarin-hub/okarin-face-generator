@@ -6,6 +6,29 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.0.5-beta — 2026-11-14
+
+### Ringkasan untuk pengguna
+- **Perbaikan "Building face failed" (`PermissionError` pada `face.fpk`)**: face base yang bertanda read-only (dari
+  sebagian patch) tidak lagi membuat Generate atau instal ke game gagal.
+- **Jenggot 3D donor tidak ikut terpasang**: rambut dari donor berjenggot kini hanya membawa rambut kepalanya;
+  rambut panjang / gimbal tetap utuh.
+- **Opsi baru "Hapus kumis & jenggot foto (%)"** di tab 03 → Tekstur (bawaan 0 = tetap).
+- **Kulit bekas jenggot base tidak lagi licin seperti plastik**: diberi pori sesuai pipi.
+- **Pemilihan rambut otomatis lebih tepat**: bentuk atas kepala dan samping dinilai terpisah; rambut berbahan kulit
+  ikut dikenali.
+- **Donor dengan tekstur ber-alpha putih** (mis. rambut hitam di kulit gelap) tidak lagi meninggalkan bercak kulit
+  di fade.
+
+### Untuk pengguna versi sebelumnya
+- Seperti biasa: salin **`library\` dan `work\` saja**, bukan `gui_settings.json`.
+- Klik **Bangun / perbarui library** sekali: indeks rambut dibangun ulang (versi 3). Bisa dihentikan dan
+  dilanjutkan.
+- Error `template is FTEX format 9` sudah diperbaiki sejak 0.0.4-beta; pengguna 0.0.3 cukup update.
+
+### Rilis & pengemasan
+- README publik diperbarui untuk 0.0.5 (opsi hapus kumis, cara update).
+
 ### Gagal generate karena file read-only / base BC7 — 2026-11-14
 Laporan dari 3 pengguna (face 105243 dan 35113 dibedah):
 - **`PermissionError` pada `work\<id>\#Win\face.fpk`** (base 153694): file base dari sebagian patch bertanda

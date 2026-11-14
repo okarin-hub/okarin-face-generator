@@ -54,6 +54,42 @@ def cheek_tone(verts, uvs, tris, P, tex_rgb, size):
     return np.median(tex_rgb[ys[near], xs[near]].astype(np.float32), axis=0)
 
 
+def cheek_centers(verts, uvs, tris, P, size):
+    """Texel (y, x) of each mid-cheek (landmarks 50 / 280): the pore donors for remove()."""
+    ys, xs, pos = texel_positions(verts, uvs, tris, size)
+    out = []
+    for i in CHEEK_SAMPLE[:2]:
+        near = np.linalg.norm(pos - P[i], axis=1) < 0.008
+        if near.any():
+            out.append((int(np.median(ys[near])), int(np.median(xs[near]))))
+    return out
+
+
+def pore_noise(h, w, scale):
+    """Pore-sized band-pass noise (std 1), the same for every run (pipeline and GUI agree)."""
+    n = np.random.default_rng(7).standard_normal((h, w)).astype(np.float32)
+    n = cv2.GaussianBlur(n, (0, 0), 0.7 * scale) - cv2.GaussianBlur(n, (0, 0), 2.0 * scale)
+    return n / (n.std() + 1e-6)
+
+
+def cheek_roughness(img, centers, hairy, sigma):
+    """Std per channel of the fine detail (high-pass at sigma) on the cleanest cheek patch, or None."""
+    h, w = img.shape[:2]
+    r = max(8, h // 32)
+    best = None
+    for cy, cx in centers:
+        if r <= cy < h - r and r <= cx < w - r:
+            bad = hairy[cy - r:cy + r, cx - r:cx + r].mean()
+            if best is None or bad < best[0]:
+                best = (bad, cy, cx)
+    if best is None:
+        return None
+    _, cy, cx = best
+    p = img[cy - 2 * r:cy + 2 * r, cx - 2 * r:cx + 2 * r].astype(np.float32)
+    hp = p - cv2.GaussianBlur(p, (0, 0), sigma)
+    return hp[r:-r, r:-r].reshape(-1, img.shape[2]).std(0)
+
+
 def push_pull(val, wt):
     """Fill val (HxWxC) everywhere from the texels where wt (0..1) is set: weighted pyramid down to
     a few texels, then back up, each level keeping its own data where it has weight. A smooth
@@ -70,12 +106,13 @@ def push_pull(val, wt):
     return val * k + coarse * (1 - k)
 
 
-def remove(tex_rgba, nrm_rgba, w, skin, strength=1.0):
+def remove(tex_rgba, nrm_rgba, w, skin, strength=1.0, pores=()):
     """Returns cleaned (bsm RGBA, nrm RGBA). w = zone weight, skin = reference RGB (cheek tone).
     Inside the zone, beard (darker than the cheek skin, or painted hair in the alpha mask) is
-    replaced by skin filled in from the clean skin around it (push_pull), plus a little of the
-    original fine detail so it doesn't look like plastic. Tinting the beard toward the cheek colour
-    left a lumpy pink patch with a bright rim around it."""
+    replaced by skin filled in from the clean skin around it (push_pull) plus pores: band-pass
+    noise as rough as a clean cheek (pores = cheek_centers), also as bumps in the flattened normal
+    map. Without them the filled jaw was smooth as plastic; tiling a cheek patch showed a pattern. Tinting the
+    beard toward the cheek colour left a lumpy pink patch with a bright rim around it."""
     w = np.clip(w * strength, 0, 1)
     rgb = tex_rgba[:, :, :3].astype(np.float32)
     # hair-ness from colour only (the alpha mask is unreliable: all white on some bases): darker or
@@ -90,8 +127,13 @@ def remove(tex_rgba, nrm_rgba, w, skin, strength=1.0):
     # skin samples: clean skin only (no hair, brows, lips or mouth anywhere), preferring the zone's rim
     known = (1 - cv2.dilate(darkish, np.ones((5, 5), np.uint8))) * (1 - beard)
     fill = cv2.GaussianBlur(push_pull(cv2.GaussianBlur(rgb, (0, 0), 2), known), (0, 0), 2)
-    detail = rgb - cv2.GaussianBlur(rgb, (0, 0), 1.5)
-    clean = rgb * (1 - beard[..., None]) + (fill + 0.25 * detail) * beard[..., None]
+    scale = rgb.shape[0] / 1024
+    rough = cheek_roughness(rgb, pores, darkish, 2.5 * scale)
+    if rough is not None:  # as rough as the cheek, one noise for all channels (pores are darker spots)
+        detail = pore_noise(*rgb.shape[:2], scale)[..., None] * np.maximum(rough, 1.0)
+    else:  # no cheek in reach: a little of the original detail
+        detail = 0.25 * (rgb - cv2.GaussianBlur(rgb, (0, 0), 1.5))
+    clean = rgb * (1 - beard[..., None]) + (fill + detail) * beard[..., None]
 
     out = tex_rgba.copy()
     out[:, :, :3] = np.clip(rgb * (1 - w[..., None]) + clean * w[..., None], 0, 255).astype(np.uint8)
@@ -99,7 +141,14 @@ def remove(tex_rgba, nrm_rgba, w, skin, strength=1.0):
     w = w[..., None]
 
     n = nrm_rgba.astype(np.float32)
-    flat = cv2.GaussianBlur(n, (0, 0), 4 * n.shape[0] / rgb.shape[0])
-    wn = cv2.resize(w[..., 0], n.shape[1::-1], interpolation=cv2.INTER_AREA)[..., None]  # nrm may be smaller
+    k = n.shape[0] / rgb.shape[0]  # nrm may be smaller
+    flat = cv2.GaussianBlur(n, (0, 0), 4 * k)
+    nrough = cheek_roughness(n[..., :2], [(int(y * k), int(x * k)) for y, x in pores],
+                             cv2.resize(darkish, n.shape[1::-1], interpolation=cv2.INTER_AREA), 2.5 * n.shape[0] / 1024)
+    if nrough is not None:  # the pores as bumps: slopes of the same noise in X / Y (B, A are constant)
+        hgt = cv2.resize(pore_noise(*rgb.shape[:2], scale), n.shape[1::-1], interpolation=cv2.INTER_AREA)
+        for c, g in enumerate((cv2.Sobel(hgt, cv2.CV_32F, 1, 0), -cv2.Sobel(hgt, cv2.CV_32F, 0, 1))):
+            flat[..., c] += g / (g.std() + 1e-6) * nrough[c]
+    wn = cv2.resize(w[..., 0], n.shape[1::-1], interpolation=cv2.INTER_AREA)[..., None]
     nrm = np.clip(n * (1 - wn) + flat * wn, 0, 255).astype(np.uint8)
     return out, nrm

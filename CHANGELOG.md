@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Kulit bekas jenggot base tidak lagi seperti plastik — 2026-11-14
+- Area jenggot base yang dihapus diisi warna halus (`push_pull`) + 25% detail aslinya (helai jenggot), sehingga rahang,
+  dagu dan bawah dagu rata tanpa pori. Normal map-nya juga diratakan (licin di game).
+- Sekarang diberi pori: noise berpita sempit (ukuran pori), kekuatannya disamakan dengan kekasaran pipi tengah
+  base yang paling bersih (`beard.cheek_roughness`, landmark 50 / 280). Normal map mendapat tonjolan dari gradien noise
+  yang sama. Noise ber-seed tetap, jadi hasil pipeline dan GUI sama.
+- Percobaan pertama (potongan pipi asli disusun berulang dengan pantulan) menampakkan pola wajik; diganti noise.
+- Diuji base 91143 (pipi berpori → rahang ikut berpori) dan 170167 (pipi halus → tetap halus).
+
 ### Pemilihan rambut otomatis lebih tepat — 2026-11-14
 - **Skor siluet per zona**: dulu satu IoU untuk seluruh bingkai, sehingga area atas kepala yang besar menentukan
   segalanya. Untuk foto pengguna (rambut sedang, turun di samping) yang terpilih buzz cut 60893; rambut samping

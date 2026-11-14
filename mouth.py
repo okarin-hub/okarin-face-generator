@@ -52,7 +52,25 @@ def smile(lm):
     return float((mid - lm[list(CORNERS), 1].mean()) / e), float(abs(lm[CORNERS[0], 0] - lm[CORNERS[1], 0]) / e)
 
 
+FOLDS = ([129, 203, 206, 216, 212], [358, 423, 426, 436, 432])  # nose wing -> past the mouth corner
 SMILE = 0.03        # corner lift above which the mouth counts as smiling
+
+
+def soften_folds(rgb, p, e):
+    """A smile's nasolabial folds (dark creases from the nose wings past the mouth corners) taken out of
+    the shading: along each fold the brightness at the fold's scale is replaced by a much smoother one;
+    the fine detail (pores, stubble) and the colour stay."""
+    h, w = rgb.shape[:2]
+    band = np.zeros((h, w), np.float32)
+    for fold in FOLDS:
+        cv2.polylines(band, [np.round(p[fold]).astype(np.int32)], False, 1.0, max(2, int(0.13 * e)), cv2.LINE_AA)
+    band = cv2.GaussianBlur(band, (0, 0), max(1.0, 0.03 * e))
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    L = lab[:, :, 0]
+    fine = cv2.GaussianBlur(L, (0, 0), max(0.8, 0.012 * e))     # below this: skin detail, kept
+    broad = cv2.GaussianBlur(L, (0, 0), max(2.0, 0.12 * e))     # the cheek's light without the crease
+    lab[:, :, 0] = L + (np.maximum(broad, fine) - fine) * band     # only lifts darks: the highlight above stays
+    return cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
 NEUTRAL_WIDTH = 0.62  # a smiling mouth is narrowed to at most this (eye distances)
 
 
@@ -68,6 +86,8 @@ def close(rgb, lm):
     h, w = rgb.shape[:2]
     p = lm[:, :2]
     e = np.linalg.norm(p[EYES[0]] - p[EYES[1]])
+    if smiling:
+        rgb = soften_folds(rgb, p, e)
     ux, gap = p[UPPER_INNER, 0], np.clip(p[LOWER_INNER, 1] - p[UPPER_INNER, 1], 0, None)
     cx = (p[CORNERS[0], 0] + p[CORNERS[1], 0]) / 2
     mouth_half = abs(p[CORNERS[0], 0] - p[CORNERS[1], 0]) / 2

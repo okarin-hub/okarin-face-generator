@@ -14,7 +14,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Senyum dikenali bila sudut bibir > 0,03 jarak mata di atas garis bibir (`mouth.smile`; foto netral −0,01, senyum
   lebar 0,10). Foto contoh: sudut 0,104 → −0,009, lebar 0,89 → 0,64; foto netral tidak berubah. Opsi diganti nama
   **Tutup mulut terbuka & netralkan senyum di foto** (bawaan aktif).
-- Batasan: lipatan senyum di pipi dan pipi yang terangkat tetap (tergambar di foto).
+- Lipatan senyum (nasolabial) dihaluskan (`mouth.soften_folds`): pita sepanjang landmark 129→203→206→216→212 (dan
+  sisi kanan 358→…→432), di dalamnya kecerahan skala lipatan diganti versi yang jauh lebih halus (hanya mengangkat yang
+  gelap); pori/bulu halus dan warna tetap. Hanya saat tersenyum.
+- Batasan: pipi yang terangkat dan sisa lipatan tipis tetap; kerut mata (crow's feet) tidak disentuh.
 
 ### Cat di tekstur rambut tetap warnanya (tidak ikut warna rambut 3D) — 2026-11-14
 - Laporan: headband dicat pink di tab 04, di 3D tampil biru. Editan ditempel sebelum slider warna rambut 3D, sehingga

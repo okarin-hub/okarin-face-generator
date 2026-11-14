@@ -1,4 +1,4 @@
-# Okarin Face Generator 0.0.3-beta — foto → face PES 2021
+# Okarin Face Generator 0.0.4-beta — foto → face PES 2021
 
 Membuat face pemain PES 2021 dari foto: memilih base yang paling mirip, membentuk wajah mengikuti foto
 (depan, ¾ dan samping), menempelkan tekstur foto, memindah rambut, lalu memasangnya ke game lewat Sider.
@@ -39,8 +39,8 @@ Membuat face pemain PES 2021 dari foto: memilih base yang paling mirip, membentu
 | Tab | Yang dilakukan |
 |---|---|
 | **01 FOTO** | Tarik foto wajah ke kotak (jpg/png/webp). Boleh beberapa foto sekaligus, atau **satu gambar lembar** berisi beberapa sudut (dipotong otomatis per kepala). Tiap foto diberi label: depan / ¾ kiri / ¾ kanan / samping / belakang. Foto yang paling lurus otomatis jadi foto utama ★. Isi **Nama pemain** dan **Face ID / Player ID** (pemain di PES yang wajahnya diganti). |
-| **02 GENERATE** | **⚡ BUAT FACE OTOMATIS**: memilih base & rambut termirip lalu membuat face. **NEXT** = coba base berikutnya. **Pilih manual…** = cari base / rambut sendiri (mode List / Grid). Donor rambut juga mencakup face berformat BC7 (sering face patch terbaik). |
-| **03 BENTUK & TEKSTUR** | 56 slider bentuk wajah (mis. bibir atas/bawah, kelopak, alis, cekungan pipi, rahang), opsi tekstur & warna kulit, slider bentuk & warna rambut — langsung terlihat di 3D. **TERAPKAN** untuk membuat file final. Mode *Bandingkan* menumpuk foto di atas model. |
+| **02 GENERATE** | **⚡ BUAT FACE OTOMATIS**: memilih base & rambut termirip lalu membuat face. **NEXT** = coba base berikutnya. **Pilih manual…** = cari base / rambut sendiri (mode List / Grid). Face berformat BC7 (sering face patch terbaik) bisa jadi base dan donor rambut. |
+| **03 BENTUK & TEKSTUR** | 58 slider bentuk wajah (mis. bibir atas/bawah, kelopak, alis, cekungan pipi, rahang, seluruh dagu), opsi tekstur & warna kulit, 17 slider bentuk rambut (termasuk geser rambut kiri-kanan / naik-turun / maju-mundur agar pas dengan garis rambut) & warna rambut — langsung terlihat di 3D. **TERAPKAN** untuk membuat file final. Mode *Bandingkan* menumpuk foto di atas model. |
 | **04 EDIT TEKSTUR** | Rapikan tekstur: stamp/clone (Alt+klik sumber), haluskan, kuas warna, kulit base, kembalikan. Ctrl+Z / Ctrl+Y. **SIMPAN EDITAN**. |
 | **05 PREVIEW** | Tampak depan / ¾ / samping. Pilih **miniface**: render sistem atau potongan foto asli (latar dihapus). |
 | **06 PASANG KE GAME** | **EXPORT** ke folder hasil (+ ZIP). Centang *Install langsung ke game* untuk memasang ke Sider; face lama disimpan sebagai `<ID>.bak`. **Kembalikan backup** untuk membatalkan. |
@@ -70,9 +70,10 @@ Setelah install, jalankan game lewat Sider seperti biasa dan buka pemain dengan 
 **Update dari versi lama**: ekstrak versi baru ke folder baru, lalu salin **`library\` dan `work\` saja**
 dari versi lama. **Jangan salin `gui_settings.json`** — isinya menunjuk ke folder versi lama, sehingga versi
 baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ulang tab 06/07 (sekali saja).
-- Library dari **0.0.1-beta**: langsung bisa dipakai. Klik **Bangun / perbarui library** sekali untuk menambah
-  face BC7 sebagai donor rambut (hanya face itu yang diproses, beberapa menit).
+- Library dari **0.0.3-beta** atau **0.0.1-beta**: klik **Bangun / perbarui library** sekali. Face BC7 diperiksa
+  ulang sebagai base dan indeks rambut dibangun ulang (bisa dihentikan dan dilanjutkan).
 - Library dari **0.0.2-beta**: sebaiknya **dibuat ulang** (pilihan base bisa berbeda dari seharusnya).
+- Face yang sudah ada di `work\` perlu di-**Generate** ulang agar perbaikan tekstur versi ini terpakai.
 
 ---
 
@@ -88,6 +89,7 @@ baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ula
 - Foto samping diasumsikan dari sesi yang sama dengan foto depan (skala mirip).
 - Satu foto berisi dua orang berdampingan ikut dipotong jadi dua; periksa daftar foto setelah menambah foto.
 - Rambut yang lebih terang dari kulit (pirang platina / abu-abu) belum dikenali sebagai rambut di tekstur wajah.
+- Kumis dan jenggot dagu dari foto selalu ikut (wajah orangnya sendiri); hapus dengan **Kulit base** di tab 04 bila perlu.
 
 ---
 
@@ -101,7 +103,8 @@ baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ula
    tab **02**: **CREATE FACE AUTOMATICALLY** → tweak in **03/04** → **06 EXPORT** (optionally install; the old
    face is kept as `<ID>.bak`, **Restore backup** undoes it).
 5. Updating: copy only `library\` and `work\` from the old version, **not** `gui_settings.json` (it points to
-   the old folder). Rebuild a library made by 0.0.2-beta.
+   the old folder), then click **Build / update library** once (BC7 faces become bases, the hair index is rebuilt).
+   Rebuild a library made by 0.0.2-beta.
 
 Unofficial fan tool, not affiliated with KONAMI. Third-party licenses: `THIRD_PARTY_NOTICES.txt` and `licenses\`.
 Changes per version: `CHANGELOG.md`.

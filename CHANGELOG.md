@@ -6,6 +6,32 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+(belum ada)
+
+## 0.0.4-beta — 2026-11-14
+
+### Ringkasan untuk pengguna
+- **Face BC7 kini bisa jadi base** (±1.400 face tambahan, sering face patch terbaik); tekstur wajahnya ditulis
+  sebagai DXT5 berheader Konami. Sudah dicek terbaca baik di game.
+- **Pemilihan rambut lebih pintar**: rambut yang dicat di kulit kepala (pendek / fade) ikut dinilai, bukan hanya
+  mesh helai rambut.
+- **Tidak ada lagi garis pemisah rambut–wajah**: kulit kepala kini memakai cat donor rambut sepenuhnya, dahi dari
+  foto tetap utuh sampai garis rambut.
+- **Cambang & jenggot donor tidak ikut terbawa** ke sisi wajah dan rahang.
+- **Kulit tidak belang** di dahi atas, rahang, bawah dagu dan leher: kulit di sekitar wajah disamakan dengan warna
+  kulit foto.
+- **Slider baru**: Seluruh dagu maju/mundur & naik/turun (slider dagu lama tetap untuk dagu belah); rambut
+  Geser kiri/kanan, naik/turun, maju/mundur dan Samping maju/mundur.
+
+### Untuk pengguna versi sebelumnya
+- Seperti biasa: salin **`library\` dan `work\` saja**, bukan `gui_settings.json`.
+- Klik **Bangun / perbarui library** sekali: face BC7 diperiksa ulang sebagai base dan indeks rambut dibangun ulang
+  (versi 2). Bisa dihentikan dan dilanjutkan. Face lama di `work\` perlu di-Generate ulang agar perbaikan
+  tekstur terpakai.
+
+### Rilis & pengemasan
+- README publik diperbarui untuk 0.0.4 (base BC7, slider baru, cara update).
+
 ### Belang kulit di dahi atas dan leher — 2026-11-14
 Hasil uji pengguna dengan dua base berbeda (91143, 170167) masih belang.
 - **Pita terang di dahi atas**: zona rambut mulai 2 cm di atas alis, dan di situ dahi dari foto ditimpa kulit donor

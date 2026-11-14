@@ -655,6 +655,10 @@ class Main(QMainWindow):
             if key in texproj.EYE:
                 s.valueChanged.connect(lambda _x: self._eye_preview())
         self._eye_panel(groups['Warna mata / iris (diterapkan saat TERAPKAN)'])
+        cm = CheckValue('Tutup mulut yang terbuka di foto (senyum bergigi, bicara)')
+        cm.setValue(texproj.DEFAULTS['close_mouth'])
+        groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(cm)
+        self.tex['close_mouth'] = cm
         note = QLabel('Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). '
                       'Hapus bayangan meratakan gelap-terang dari lampu foto; naikkan bila wajah tampak '
                       'belang dengan leher. Kehalusan sambungan melebarkan gradasi tepi foto.')

@@ -41,6 +41,7 @@ EN = {
     'Bentuk': 'Shape', 'Tekstur': 'Texture', 'Rambut': 'Hair',
     'Tekstur yang diedit': 'Texture to edit', 'Wajah (face_bsm_alp)': 'Face (face_bsm_alp)',
     'Warna mata / iris (diterapkan saat TERAPKAN)': 'Eye / iris color (applied on APPLY)',
+    'Tutup mulut yang terbuka di foto (senyum bergigi, bicara)': 'Close an open mouth in the photo (toothy smile, talking)',
     'Kekuatan warna iris (%)': 'Iris color strength (%)', 'Kecerahan iris (%)': 'Iris brightness (%)',
     'Pilih warna iris': 'Pick iris color', 'Warna iris': 'Iris color', 'Preset…': 'Preset…',
     'Coklat tua': 'Dark brown', 'Coklat': 'Brown', 'Hazel': 'Hazel', 'Hijau': 'Green', 'Biru': 'Blue',

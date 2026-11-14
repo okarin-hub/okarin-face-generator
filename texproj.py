@@ -26,6 +26,7 @@ DEFAULTS = {
     'photo_beard': 0,   # %, the photo's own moustache / beard / stubble taken off (beard.remove on the result)
     'donor_beard': 0,   # 1 = keep the 3D beard cards of the hair donor / base (fit.post_hair)
     'donor_moustache': 0,  # 1 = keep its 3D moustache cards
+    'close_mouth': 1,   # 1 = an open mouth in the photos (smile with teeth) is closed first (mouth.py)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
 }
 POST = ('brightness', 'contrast', 'saturation', 'warmth')

@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Mulut terbuka di foto ditutup (senyum bergigi) — 2026-11-14
+- Foto dengan mulut terbuka (senyum memperlihatkan gigi) membuat mesh ikut terbuka (bolong) dan gigi tertempel di
+  bibir. Kini, sebelum fitting, foto ditutup mulutnya (`mouth.py`): warp thin-plate spline 2D yang membawa tepi dalam
+  bibir bawah ke bibir atas, lalu bibir bawah, dagu dan rahang bawah naik setinggi celahnya (memudar ke sudut rahang);
+  bagian di atas mulut tetap. Sisa gigi ditambal dari warna bibir (inpaint pada area mulut terbuka yang ikut di-warp)
+  dan diberi garis pertemuan bibir yang tipis. Landmark lalu dideteksi pada foto yang sudah tertutup, sehingga bentuk
+  dan tekstur sepakat.
+- Hanya bila celah bibir dalam > 0,04 jarak mata (foto biasa ±0,001; senyum bergigi contoh 0,10). Berlaku untuk foto
+  utama dan foto tambahan. Opsi **Tutup mulut yang terbuka di foto** di tab 03 → Tekstur, grup Penempelan foto
+  (bawaan aktif). Senyum tipis (sudut bibir, pipi) tetap.
+- Diuji foto senyum bergigi dengan base 127703: dulu mulut mesh bolong, kini tertutup tanpa gigi.
+
 ### Warna mata / iris — 2026-11-14
 - Bola mata digambar game dari `eye_sclera_bsm.ftex` di folder face (tidak dirujuk `face_high`; ±25% base membawanya
   dan 233 dari 380 berbeda-beda, jadi pembuat patch memang mewarnai mata lewat file ini). Iris bawaannya abu-abu,

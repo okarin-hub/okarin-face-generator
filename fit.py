@@ -295,9 +295,25 @@ def pick_hair(rgb, lib, player_id):
     return rows[0]['path'] if rows else None
 
 
+def closed_mouth(rgb, i):
+    """The photo with an open mouth closed (mouth.close); as it is when closed or no face is found."""
+    import mouth
+    try:
+        lm = landmarks.detect(rgb)
+    except ValueError:
+        return rgb
+    out, done = mouth.close(rgb, lm)
+    if done:
+        print(f'photo {i}: open mouth closed (gap {mouth.openness(lm):.2f} eye distances)')
+    return out
+
+
 def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', sliders=None, tex_opts=None,
          tex_edit=None, photo=None, extra_rgbs=()):
     print('base', Path(base_dir).name)
+    if texproj.options(tex_opts)['close_mouth']:  # a face in game stands with its mouth shut
+        rgb = closed_mouth(rgb, 1)
+        extra_rgbs = [closed_mouth(r, i) for i, r in enumerate(extra_rgbs, 2)]
     if sliders:
         print('slider mm', {k: v for k, v in sliders.items() if v})
     b = base.load(base_dir)

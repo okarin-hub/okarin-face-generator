@@ -150,6 +150,21 @@ class Viewport(QOpenGLWidget):
             self.pending = True
         self.update()
 
+    def load_parts(self, parts, center, dist):
+        """Show given meshes instead of a face folder (arm / thigh preview): dicts with v, uv, t, tex,
+        tex_name. No sliders, colors or photo comparison."""
+        self.parts = [dict(p, material='fox_skin_mat', opaque=True) for p in parts]
+        self.shaper, self.cam, self.photo, self.masks, self.split, self.final_tex = None, None, None, {}, set(), set()
+        self.center, self.dist, self.yaw, self.pitch = QVector3D(*center), dist, 0.0, 0.0
+        self.home_dist = dist
+        if self.isValid():
+            self.makeCurrent()
+            self._upload()
+            self.doneCurrent()
+        else:
+            self.pending = True
+        self.update()
+
     def set_compare(self, mode, photo_alpha=None):
         """'free' (orbit), 'overlay' (photo over the model, both through the photo's camera) or
         'side' (photo | model through the photo's camera)."""
@@ -400,9 +415,10 @@ class Viewport(QOpenGLWidget):
 
     def mouseDoubleClickEvent(self, e):
         self.yaw = self.pitch = 0.0
-        self.dist = 0.62
+        self.dist = getattr(self, 'home_dist', 0.62)
         self.update()
 
     def wheelEvent(self, e):
-        self.dist = max(0.25, min(2.0, self.dist * (0.9 if e.angleDelta().y() > 0 else 1.1)))
+        home = getattr(self, 'home_dist', 0.62)
+        self.dist = max(0.4 * home, min(3.2 * home, self.dist * (0.9 if e.angleDelta().y() > 0 else 1.1)))
         self.update()

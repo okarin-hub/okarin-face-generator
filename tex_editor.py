@@ -39,12 +39,14 @@ class TexCanvas(QWidget):
         self.undo, self.redo = [], []
         self.dirty = False
         self.checker = False       # show alpha as transparency (hair strand textures)
+        self.clip = None           # 0..1 texels the model uses (arm / thigh): paint only there
         self.stamp_img, self.stamp_q = None, None   # tattoo picture (texedit.tattoo_image) + its preview
         self.stamp_size, self.stamp_angle = 256, 0.0
 
     # ---- data ---------------------------------------------------------------------------
-    def set_textures(self, raw_rgba, base_rgba, layer=None, checker=False):
+    def set_textures(self, raw_rgba, base_rgba, layer=None, checker=False, clip=None):
         self.raw, self.base, self.checker = raw_rgba, base_rgba, checker
+        self.clip = None if clip is None else clip.astype(np.float32) / 255
         self.layer = layer or texedit.new_layer(*raw_rgba.shape[:2])
         self.undo, self.redo, self.dirty, self.src = [], [], False, None
         self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
@@ -94,6 +96,8 @@ class TexCanvas(QWidget):
     def _shown(self, y0, y1, x0, x1):
         """What the screen shows of vis in a box: strands over a checkerboard where transparent."""
         v = self.vis[y0:y1, x0:x1]
+        if self.clip is not None:  # unused texels dimmed: they never show in game
+            return (v * (0.35 + 0.65 * self.clip[y0:y1, x0:x1, None]) + 0.5).astype(np.uint8)
         if not self.checker:
             return v
         return (v * self._a[y0:y1, x0:x1] + self._bg[y0:y1, x0:x1] + 0.5).astype(np.uint8)
@@ -174,7 +178,7 @@ class TexCanvas(QWidget):
 
     def _dab(self, x, y):
         box = texedit.dab(self.layer, self.vis, self.tool, x, y, self.radius, self.hardness, self.opacity,
-                          color=self.color, offset=self.offset, base=self.base)
+                          color=self.color, offset=self.offset, base=self.base, clip=self.clip)
         if box:
             self._refresh(box)
 
@@ -208,7 +212,7 @@ class TexCanvas(QWidget):
                 return
             self._push_undo()
             box = texedit.stamp(self.layer, self.vis, self.stamp_img, x, y, self.stamp_size, self.stamp_angle,
-                                self.opacity)
+                                self.opacity, self.clip)
             if box:
                 self._refresh(box)
                 self.dirty = True

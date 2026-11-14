@@ -76,7 +76,9 @@ EN = {
     'Gambar tato': 'Tattoo image', 'Gambar (*.png *.jpg *.jpeg *.webp *.bmp)': 'Images (*.png *.jpg *.jpeg *.webp *.bmp)',
     'PNG transparan, atau gambar hitam di latar putih (putih jadi transparan). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di pilihan tekstur di atas.':
         'Transparent PNG, or a black drawing on white (white turns transparent). Click to place; the brush Opacity applies. Arms & thighs are in the texture choice above.',
-    'Lengan (arm_bsm) - tato lengan': 'Arms (arm_bsm) - arm tattoos', 'Paha (thigh_bsm) - perlu Thighmod': 'Thighs (thigh_bsm) - needs Thighmod',
+    'Lengan (arm_bsm) - tato lengan': 'Arms (arm_bsm) - arm tattoos',
+    'Preview perkiraan: tiap panel dibungkus jadi tabung (model lengan / paha asli ada di data game yang terenkripsi). Seret = putar.':
+        "Approximate preview: each panel wrapped into a tube (the real arm / leg models are in the game's encrypted data). Drag = rotate.", 'Paha (thigh_bsm) - perlu Thighmod': 'Thighs (thigh_bsm) - needs Thighmod',
     'Warna kulit keseluruhan (langsung)': 'Overall skin color (live)', 'Kecerahan': 'Brightness', 'Kontras (%)': 'Contrast (%)',
     'Saturasi (%)': 'Saturation (%)', 'Hangat / dingin': 'Warm / cool',
     'Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). Hapus bayangan meratakan '

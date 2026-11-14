@@ -107,10 +107,12 @@ def _box(x, y, r, shape):
     return x0, y0, x1, y1
 
 
-def _apply(layer, box, src_rgb, w, x, y, r):
+def _apply(layer, box, src_rgb, w, x, y, r, clip=None):
     """Blend src_rgb (box-sized) into the layer with weights w (full footprint, cropped here)."""
     x0, y0, x1, y1 = box
     fw = w[y0 - (int(y) - r):y1 - (int(y) - r), x0 - (int(x) - r):x1 - (int(x) - r)]
+    if clip is not None:  # only texels the model uses (arm / thigh layouts)
+        fw = fw * clip[y0:y1, x0:x1]
     lr = layer['rgb'][y0:y1, x0:x1].astype(np.float32)
     lm = layer['mask'][y0:y1, x0:x1].astype(np.float32) / 255
     # paint over what is visible: unpainted texels contribute the source fully
@@ -132,7 +134,7 @@ def tattoo_image(img):
     return img
 
 
-def stamp(layer, visible, img, x, y, size, angle, opacity):
+def stamp(layer, visible, img, x, y, size, angle, opacity, clip=None):
     """Tattoo picture `img` (RGBA, tattoo_image) centred at (x, y), its longer side `size` texels, turned
     `angle` degrees counter-clockwise. Ink multiplies the skin under it (pores and shading show through,
     as real ink does). Returns the touched box or None."""
@@ -142,6 +144,8 @@ def stamp(layer, visible, img, x, y, size, angle, opacity):
     M[:, 2] += (x - iw / 2, y - ih / 2)
     warped = cv2.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0))
     a = warped[:, :, 3].astype(np.float32) / 255 * opacity
+    if clip is not None:  # cut off where the model has no surface
+        a = a * clip
     ys, xs = np.nonzero(a > 0.004)
     if not len(ys):
         return None
@@ -158,7 +162,7 @@ def stamp(layer, visible, img, x, y, size, angle, opacity):
     return int(x0), int(y0), int(x1), int(y1)
 
 
-def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offset=None, base=None):
+def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offset=None, base=None, clip=None):
     """One brush dab. visible = current composited RGB (HxWx3 uint8). Returns the touched box."""
     size = layer['mask'].shape
     r = max(int(radius), 1)
@@ -189,7 +193,7 @@ def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offse
         src = base[y0:y1, x0:x1, :3].astype(np.float32)
     else:
         raise ValueError(tool)
-    _apply(layer, box, src, w, x, y, r)
+    _apply(layer, box, src, w, x, y, r, clip)
     return box
 
 

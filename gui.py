@@ -14,7 +14,7 @@ from PySide6.QtGui import QIntValidator, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider,
-                               QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+                               QSplitter, QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 import hairshape
 import lang
 import shape  # slider definitions + live re-solve (numpy); MediaPipe work runs in the pipeline Python
@@ -502,7 +502,17 @@ class Main(QMainWindow):
         self.canvas.edited.connect(self._edited)
         right = QVBoxLayout()
         right.addLayout(self._compare_bar(self.edit_view))
-        right.addWidget(self.edit_view, 1)
+        # arm / thigh: an approximate preview (body.preview_mesh) in place of the face view
+        self.body_view = viewport.Viewport()
+        self.edit_stack = QStackedWidget()
+        self.edit_stack.addWidget(self.edit_view)
+        self.edit_stack.addWidget(self.body_view)
+        right.addWidget(self.edit_stack, 1)
+        self.body_note = QLabel('Preview perkiraan: tiap panel dibungkus jadi tabung (model lengan / paha asli '
+                                'ada di data game yang terenkripsi). Seret = putar.')
+        self.body_note.setWordWrap(True)
+        self.body_note.hide()
+        right.addWidget(self.body_note)
         outer.addWidget(panel)
         outer.addWidget(self.canvas, 3)
         outer.addLayout(right, 2)
@@ -513,7 +523,8 @@ class Main(QMainWindow):
         self.swatch.setStyleSheet(f'background: rgb{tuple(rgb)}; color: #17181b;')
 
     def _edited(self):
-        if self.edit_target in self.BODY:  # not in the 3D view (no arms there)
+        if self.edit_target in self.BODY:  # the approximate arm / thigh preview
+            self.body_view.set_texture(f'{self.edit_target}.ftex', self.canvas.composite_rgba())
             self.statusBar().showMessage('Editan belum disimpan: klik SIMPAN EDITAN (atau TERAPKAN / EXPORT).')
             return
         rgba = self.canvas.composite_rgba()
@@ -572,7 +583,10 @@ class Main(QMainWindow):
         pid = self.pid.text()
         if target in self.BODY:  # clean skin in the player's tone; written only once painted on
             raw = self._rgba(WORK / f'{target}raw_{pid}.png')
-            self.canvas.set_textures(raw, raw, self.edit_layers.get(target))
+            mfile = WORK / f'{target}mask_{pid}.png'
+            mask = self._rgba(mfile)[:, :, 0] if mfile.exists() else None
+            self.canvas.set_textures(raw, raw, self.edit_layers.get(target), clip=mask)
+            self._body_preview(target, mask)
         elif target == 'face':
             raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
             if raw.exists() and base.exists():
@@ -581,6 +595,9 @@ class Main(QMainWindow):
             raw = self._hair_colored(pid, target)
             self.canvas.set_textures(raw, raw, self.edit_layers.get(target), checker=True)
         self.edit_target = target
+        body_part = target in self.BODY
+        self.edit_stack.setCurrentWidget(self.body_view if body_part else self.edit_view)
+        self.body_note.setVisible(body_part)
 
     def _hair_colored(self, pid, name):
         import texedit
@@ -615,6 +632,23 @@ class Main(QMainWindow):
         if self.edit_target != 'face' and self.canvas.raw is not None and (WORK / f'hairraw_{pid}_{self.edit_target}.png').exists():
             self.canvas.set_raw(self._hair_colored(pid, self.edit_target))
         self._push_hair_edits()
+
+    def _body_preview(self, part, mask):
+        """Arm / thigh panels wrapped as tubes (body.preview_mesh) with the canvas texture."""
+        import numpy as np
+        import body
+        if mask is None:
+            return
+        meshes = body.preview_mesh(mask, part)
+        if not meshes:
+            return
+        k = 0.7 / mask.shape[0]  # texture pixels -> roughly metres
+        parts = [{'v': v * k, 'uv': uv, 't': t, 'tex': self.canvas.composite_rgba(), 'tex_name': f'{part}.ftex'}
+                 for v, uv, t in meshes]
+        allv = np.vstack([p['v'] for p in parts])
+        c = (allv.min(0) + allv.max(0)) / 2
+        span = float(np.ptp(allv, axis=0).max())
+        self.body_view.load_parts(parts, (float(c[0]), float(c[1]), float(c[2])), span * 2.2)
 
     def _stash_edit(self):
         """The canvas's layer and unsaved state into edit_layers / edit_dirty (per texture)."""

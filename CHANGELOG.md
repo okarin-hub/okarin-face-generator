@@ -21,6 +21,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   dicat (TERAPKAN / SIMPAN EDITAN: `texedit.py bakebody`); dikosongkan → dihapus lagi.
 - **Perbaikan**: `arm_bsm`/`arm`/`thigh_bsm` milik base tidak lagi ikut tersalin ke hasil (dulu tato lengan pemain
   base ikut terpasang).
+- **Lengan & paha hanya dicat di area yang dipakai model, plus preview 3D perkiraan**: model lengan/paha asli ada di
+  data game yang terenkripsi (CPK game dan patch), jadi area pakai dicari dari teksturnya: semua tekstur lengan
+  (paha) satu ukuran berbagi tata letak UV (panel kulit di atas latar polos), rata-rata "bukan latar" dari hingga 60
+  tekstur library per ukuran = mask tata letak (`library/body_masks/<part>_<w>x<h>.png`, dibuat bersama
+  `body_skin.json` v2). Kuas & tato dipotong ke mask (`clip`), latar di kanvas digelapkan. Panel 3D tab 04 berganti
+  ke preview tabung (`body.preview_mesh`: tiap panel dibungkus jadi tabung selebar panel di tiap ketinggian),
+  langsung ikut tiap sapuan. Diuji: tato di tepi panel terpotong; preview lengan & paha tampil.
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

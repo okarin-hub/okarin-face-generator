@@ -378,6 +378,18 @@ class Main(QMainWindow):
         outer = QHBoxLayout(w)
         tools = QVBoxLayout()
         self.canvas = tex_editor.TexCanvas()
+        self.edit_target, self.edit_layers, self.edit_dirty = 'face', {}, set()
+        pick = QGroupBox('Tekstur yang diedit')
+        pl = QVBoxLayout(pick)
+        self.edit_box = QComboBox()
+        self.edit_box.addItem('Wajah (face_bsm_alp)', 'face')
+        self.edit_box.currentIndexChanged.connect(self._switch_edit)
+        pl.addWidget(self.edit_box)
+        note = QLabel('Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua '
+                      'helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut).')
+        note.setWordWrap(True)
+        pl.addWidget(note)
+        tools.addWidget(pick)
         group = QButtonGroup(w)
         box = QGroupBox('Alat')
         bl = QVBoxLayout(box)
@@ -450,43 +462,114 @@ class Main(QMainWindow):
 
     def _edited(self):
         rgba = self.canvas.composite_rgba()
+        name = 'face_bsm_alp.ftex' if self.edit_target == 'face' else f'{self.edit_target}.ftex'
         for v in self.views():
-            v.set_skin_texture(rgba)
+            v.set_texture(name, rgba)
         self.statusBar().showMessage('Editan belum disimpan: klik SIMPAN EDITAN (atau TERAPKAN / EXPORT).')
 
-    def _load_editor(self, pid):
-        """Feed the texture editor with this build's raw + base textures and any saved layer."""
+    @staticmethod
+    def _rgba(path):
         from PIL import Image as PImage
         import numpy as np
+        return np.asarray(PImage.open(path).convert('RGBA'))
+
+    def _hair_names(self, pid):
+        """Hair strand textures of this build (post_hair keeps them as hairraw_<id>_<name>.png)."""
+        return sorted(f.stem[len(f'hairraw_{pid}_'):] for f in WORK.glob(f'hairraw_{pid}_*.png'))
+
+    def _load_editor(self, pid):
+        """Feed the texture editor with this build's textures (face + hair strands) and saved layers."""
         import texedit
-        raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
-        if not (raw.exists() and base.exists()):
+        if not (WORK / f'texraw_{pid}.png').exists():
             return
-        layer = texedit.load_layer(WORK / f'texedit_{pid}.npz')
-        self.canvas.set_textures(np.asarray(PImage.open(raw).convert('RGBA')),
-                                 np.asarray(PImage.open(base).convert('RGBA')), layer)
-        if layer is not None:
+        self.edit_layers, self.edit_dirty = {'face': texedit.load_layer(WORK / f'texedit_{pid}.npz')}, set()
+        names = self._hair_names(pid)
+        for n in names:
+            raw = self._rgba(WORK / f'hairraw_{pid}_{n}.png')
+            layer = texedit.load_layer(texedit.hair_layer_path(WORK, pid, n), raw)  # None after a donor change
+            self.edit_layers[n] = layer
+            if layer is not None:
+                for v in self.views():
+                    v.set_texture(f'{n}.ftex', texedit.composite(raw, layer))
+        if self.edit_layers['face'] is not None:
+            raw = self._rgba(WORK / f'texraw_{pid}.png')
             for v in self.views():
-                v.set_skin_texture(self.canvas.composite_rgba())
+                v.set_skin_texture(texedit.composite(raw, self.edit_layers['face']))
+        target = self.edit_target if self.edit_target in ['face'] + names else 'face'
+        self.edit_box.blockSignals(True)
+        self.edit_box.clear()
+        self.edit_box.addItem('Wajah (face_bsm_alp)', 'face')
+        for n in names:
+            self.edit_box.addItem(lang.T(f'Rambut: {n}'), n)
+        self.edit_box.setCurrentIndex(self.edit_box.findData(target))
+        self.edit_box.blockSignals(False)
+        self._show_edit(target)
+
+    def _show_edit(self, target):
+        pid = self.pid.text()
+        if target == 'face':
+            raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
+            if raw.exists() and base.exists():
+                self.canvas.set_textures(self._rgba(raw), self._rgba(base), self.edit_layers.get('face'))
+        else:
+            raw = self._rgba(WORK / f'hairraw_{pid}_{target}.png')
+            self.canvas.set_textures(raw, raw, self.edit_layers.get(target), checker=True)
+        self.edit_target = target
+
+    def _stash_edit(self):
+        """The canvas's layer and unsaved state into edit_layers / edit_dirty (per texture)."""
+        if self.canvas.layer is not None:
+            self.edit_layers[self.edit_target] = self.canvas.layer
+        if self.canvas.dirty:
+            self.edit_dirty.add(self.edit_target)
+            self.canvas.dirty = False
+
+    def _switch_edit(self, i):
+        if i < 0 or self.canvas.raw is None:
+            return
+        self._stash_edit()
+        self._show_edit(self.edit_box.itemData(i))
+
+    def _edits_dirty(self):
+        return self.canvas.dirty or bool(self.edit_dirty)
+
+    def _save_layers(self, pid):
+        """Write every texture edit layer of this ID (face: texedit_<id>.npz, hair: texedit_<id>_<name>.npz)."""
+        import texedit
+        self._stash_edit()
+        face = self.edit_layers.get('face')
+        if face is not None:  # also a cleared one: the old file would bring the edits back
+            texedit.save_layer(WORK / f'texedit_{pid}.npz', face)
+        hair = []
+        for n, layer in self.edit_layers.items():
+            raw = WORK / f'hairraw_{pid}_{n}.png'
+            if n == 'face' or layer is None or not raw.exists():
+                continue
+            texedit.save_layer(texedit.hair_layer_path(WORK, pid, n), layer, self._rgba(raw))  # also cleared ones
+            hair.append(n)
+        self.edit_dirty.clear()
+        return face is not None, hair
 
     def _save_layer_steps(self):
         """Save the edit layer (if any) and return the pipeline steps that bake it into the build."""
-        import texedit
         pid = self.pid.text()
-        lfile = WORK / f'texedit_{pid}.npz'
-        if self.canvas.layer is None:
+        face, hair = self._save_layers(pid)
+        if not (face or hair):
             return []
-        texedit.save_layer(lfile, self.canvas.layer)
-        self.canvas.dirty = False
         tfile = WORK / f'tex_{pid}.json'
-        # hair color is baked into the strand textures at build time: keep the scalp paint in step
-        opts = self.tex_values()
-        built = texproj.options(self.built_tex_opts(pid))
-        opts.update({k: built[k] for k in texproj.STRAND})
-        tfile.write_text(json.dumps(opts), encoding='utf-8')
-        return [('Menyimpan editan tekstur', ['texedit.py', 'bake', WORK / pid, WORK / f'texraw_{pid}.png', lfile, tfile], None),
-                ('Merender preview', ['portrait.py', WORK / pid, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png'],
-                 lambda _o: self._show_preview(pid, reload_3d=False))]
+        tfile.write_text(json.dumps(self.tex_values()), encoding='utf-8')
+        steps = []
+        if face:
+            lfile = WORK / f'texedit_{pid}.npz'
+            steps.append(('Menyimpan editan tekstur', ['texedit.py', 'bake', WORK / pid, WORK / f'texraw_{pid}.png',
+                                                       lfile if lfile.exists() else '-', tfile], None))
+        for n in hair:  # strands are baked with the current hair color (what the 3D view shows)
+            import texedit
+            steps.append((f'Menyimpan editan tekstur rambut {n}',
+                          ['texedit.py', 'bakehair', WORK / pid, WORK / f'hairraw_{pid}_{n}.png',
+                           texedit.hair_layer_path(WORK, pid, n), tfile], None))
+        return steps + [('Merender preview', ['portrait.py', WORK / pid, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png'],
+                         lambda _o: self._show_preview(pid, reload_3d=False))]
 
     def save_edits(self):
         if not self.pid.text() or not (WORK / self.pid.text() / '#Win' / 'face.fpk').exists():
@@ -819,7 +902,7 @@ class Main(QMainWindow):
     def _set_lang(self):
         self._save('lang', self.lang_box.currentData())
         # unsaved texture edits would be lost by a restart: then it applies on the next start
-        if not self.canvas.dirty and QMessageBox.question(
+        if not self._edits_dirty() and QMessageBox.question(
                 self, 'Bahasa / Language', 'Bahasa diganti. Mulai ulang aplikasi sekarang?') == QMessageBox.Yes:
             QProcess.startDetached(sys.executable, sys.argv)
             self.close()
@@ -1022,8 +1105,9 @@ class Main(QMainWindow):
             self.tabs.setCurrentIndex(self.tabs.count() - 1)
             return
         # a fresh automatic run starts a new face: texture edits of the previous one don't apply
-        (WORK / f'texedit_{self.pid.text()}.npz').unlink(missing_ok=True)
-        self.canvas.layer = None
+        for f in [WORK / f'texedit_{self.pid.text()}.npz'] + list(WORK.glob(f'texedit_{self.pid.text()}_*.npz')):
+            f.unlink(missing_ok=True)
+        self.canvas.layer, self.edit_layers, self.edit_dirty = None, {}, set()
         self.run([('Memilih base & rambut dari library',
                    ['fit.py', 'rank', self.photo, self.pid.text(), self.lib.text()], self._ranked)])
 
@@ -1056,10 +1140,7 @@ class Main(QMainWindow):
             tfile.write_text(json.dumps(self.tex_values()), encoding='utf-8')
             args += ['--tex', tfile]
         lfile = WORK / f'texedit_{pid}.npz'
-        if self.canvas.layer is not None and self.canvas.has_edits():  # keep texture edits on regenerate
-            import texedit
-            texedit.save_layer(lfile, self.canvas.layer)
-            self.canvas.dirty = False
+        self._save_layers(pid)  # keep texture edits on regenerate (hair ones: post_hair reads them)
         if lfile.exists():
             args += ['--texedit', lfile]
         face = WORK / pid
@@ -1115,7 +1196,7 @@ class Main(QMainWindow):
                                     'atau pilih "Render sistem".')
                 return
             args += ['--mini', photo_mini]
-        steps = self._save_layer_steps() if self.canvas.dirty else []  # unsaved texture edits first
+        steps = self._save_layer_steps() if self._edits_dirty() else []  # unsaved texture edits first
         self.run(steps + [('Export' + (' + install' if self.do_install.isChecked() else ''), args, None)])
 
     def restore(self):

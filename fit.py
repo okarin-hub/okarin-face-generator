@@ -427,10 +427,12 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             print(f'hair texture {name} skipped: {e}')
             continue
         Image.fromarray(img).save(Path(out_root) / f'hairraw_{player_id}_{name}.png')
-        if recolor:
-            f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(texproj.recolor_hair_texture(img, tex_opts, part)),
+        layer = texedit.hair_layer_path(out_root, player_id, name)
+        edited = texedit.edited_hair(img, layer)  # tab 04 edits of this strand texture (same donor only)
+        if recolor or edited is not img:
+            f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(texproj.recolor_hair_texture(edited, tex_opts, part)),
                                           convert=True))
-            print('hair color', name)
+            print('hair texture', name, '(edited)' if edited is not img else '', '(color)' if recolor else '')
 
 
 def prep(out_dir, paths):

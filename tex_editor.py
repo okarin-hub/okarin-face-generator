@@ -1,4 +1,6 @@
-"""2D texture editor canvas for face_bsm_alp (Photoshop-style brushes on an edit layer).
+"""2D texture editor canvas for face_bsm_alp or a hair strand texture (Photoshop-style brushes on an
+edit layer). Strand textures are shown over a checkerboard where they are transparent (alpha = strand
+coverage); face_bsm_alp's alpha is a hair mask, not transparency, so it is shown as is.
 
 Left drag paints with the current tool; Alt+click sets the clone source (Stamp) or picks a
 color (Kuas warna); right/middle drag pans; wheel zooms around the cursor; Ctrl+Z / Ctrl+Y.
@@ -35,11 +37,12 @@ class TexCanvas(QWidget):
         self.drag = None
         self.undo, self.redo = [], []
         self.dirty = False
+        self.checker = False       # show alpha as transparency (hair strand textures)
 
     # ---- data ---------------------------------------------------------------------------
-    def set_textures(self, raw_rgba, base_rgba, layer=None):
-        self.raw, self.base = raw_rgba, base_rgba
-        self.layer = layer or texedit.new_layer(raw_rgba.shape[0])
+    def set_textures(self, raw_rgba, base_rgba, layer=None, checker=False):
+        self.raw, self.base, self.checker = raw_rgba, base_rgba, checker
+        self.layer = layer or texedit.new_layer(*raw_rgba.shape[:2])
         self.undo, self.redo, self.dirty, self.src = [], [], False, None
         self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
         self._refresh()
@@ -55,7 +58,7 @@ class TexCanvas(QWidget):
         if self.layer is None:
             return
         self._push_undo()
-        self.layer = texedit.new_layer(self.raw.shape[0])
+        self.layer = texedit.new_layer(*self.raw.shape[:2])
         self.vis = self.raw[:, :, :3].copy()
         self.dirty = True
         self._refresh()
@@ -65,9 +68,9 @@ class TexCanvas(QWidget):
     def fit(self):
         if self.vis is None:
             return
-        n = self.vis.shape[0]
-        self.scale = min(self.width(), self.height()) / n
-        self.pan = QPointF((self.width() - n * self.scale) / 2, (self.height() - n * self.scale) / 2)
+        h, w = self.vis.shape[:2]
+        self.scale = min(self.width() / w, self.height() / h)
+        self.pan = QPointF((self.width() - w * self.scale) / 2, (self.height() - h * self.scale) / 2)
         self.update()
 
     def to_tex(self, p):
@@ -78,7 +81,16 @@ class TexCanvas(QWidget):
             x0, y0, x1, y1 = box
             raw, m = self.raw[y0:y1, x0:x1, :3].astype(np.float32), self.layer['mask'][y0:y1, x0:x1, None] / 255
             self.vis[y0:y1, x0:x1] = np.clip(raw * (1 - m) + self.layer['rgb'][y0:y1, x0:x1] * m + 0.5, 0, 255)
-        v = np.ascontiguousarray(self.vis)
+        v = self.vis
+        if self.checker:
+            if getattr(self, '_bg_for', None) is not self.raw:  # checkerboard + alpha, once per texture
+                h, w = v.shape[:2]
+                yy, xx = np.mgrid[0:h, 0:w] // max(max(h, w) // 64, 1)
+                self._a = self.raw[:, :, 3:].astype(np.float32) / 255
+                self._bg = np.where(((yy + xx) % 2)[..., None] == 0, 70, 105).astype(np.float32) * (1 - self._a)
+                self._bg_for = self.raw
+            v = (v * self._a + self._bg + 0.5).astype(np.uint8)
+        v = np.ascontiguousarray(v)
         self.qimg = QImage(v.data, v.shape[1], v.shape[0], 3 * v.shape[1], QImage.Format_RGB888).copy()
         self.update()
 
@@ -89,9 +101,9 @@ class TexCanvas(QWidget):
             p.setPen(QColor(150, 150, 150))
             p.drawText(self.rect(), Qt.AlignCenter, 'Belum ada tekstur. Jalankan Generate dulu.')
             return
-        n = self.vis.shape[0]
+        h, w = self.vis.shape[:2]
         p.setRenderHint(QPainter.SmoothPixmapTransform, self.scale < 1)
-        p.drawImage(QRectF(self.pan.x(), self.pan.y(), n * self.scale, n * self.scale), self.qimg)
+        p.drawImage(QRectF(self.pan.x(), self.pan.y(), w * self.scale, h * self.scale), self.qimg)
         if self.cursor is not None:
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(230, 60, 156), 1.5))

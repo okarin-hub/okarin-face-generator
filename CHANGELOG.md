@@ -6,6 +6,22 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Edit tekstur rambut di tab 04 — 2026-11-14
+- Tab 04 punya pilihan **Tekstur yang diedit**: Wajah (`face_bsm_alp`) atau tiap tekstur helai rambut dari build ini
+  (`Rambut: hair_parts_bsm_alp`, …). Alat sama dengan wajah (stamp, haluskan, kuas warna + pipet, kembalikan,
+  undo/redo); bagian transparan atlas tampil di atas kotak-kotak. Cat hanya mengubah warna, bentuk/alpha helai tetap.
+  Hasil langsung tampil di 3D (`Viewport.set_texture`) dan tetap ikut slider warna rambut 3D.
+- Batasan: per titik atlas dipakai rata-rata 16–164 kartu rambut (diukur di 5 donor), jadi cat berlaku untuk semua
+  helai yang memakai pola itu, bukan satu helai di kepala.
+- Layer per tekstur `texedit_<id>_<nama>.npz` di samping `hairraw_<id>_<nama>.png`, berisi sidik jari tekstur asli
+  (`texedit.fingerprint`): setelah donor rambut diganti, editan lama diabaikan, tidak ditempel ke atlas lain.
+  Dipakai saat TERAPKAN (`fit.post_hair`) dan SIMPAN EDITAN / EXPORT (`texedit.py bakehair`). Generate otomatis
+  menghapusnya seperti editan wajah.
+- Layer editor kini mendukung tekstur tidak persegi (atlas rambut 2048×512).
+- Diuji: atlas 104697 sepertiga kiri dicat merah → helai yang memakainya merah di render; `bakehair` + hue 120 →
+  hijau; build ulang dengan donor 130404 di folder sama → editan diabaikan; alur GUI (pilih tekstur, cat, pindah,
+  simpan) headless.
+
 ### Warna rambut / alis / kumis-jenggot terpisah, kumis 3D & jenggot 3D terpisah, leher sisi ikut — 2026-11-14
 Masukan pengguna setelah tes di game (rambut magenta: alis ikut berwarna, rambut cat di kulit kepala jadi aneh):
 - **Empat set warna** (masing-masing kecerahan, saturasi, hue, kontras, uban) di tab 03 → Rambut:

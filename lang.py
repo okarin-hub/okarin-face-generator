@@ -39,6 +39,9 @@ EN = {
         'Shape & skin color show live in 3D. "Photo projection" settings and the final files are rebuilt on '
         'APPLY (with the currently selected base & hair).',
     'Bentuk': 'Shape', 'Tekstur': 'Texture', 'Rambut': 'Hair',
+    'Tekstur yang diedit': 'Texture to edit', 'Wajah (face_bsm_alp)': 'Face (face_bsm_alp)',
+    'Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut).':
+        'Hair: one texture spot is used by many strands at once, so paint applies to every strand with that pattern (e.g. paint the tip side = the tips of all the hair).',
     'Seret = putar · roda mouse = zoom · klik ganda = tampak depan.': 'Drag = rotate · mouse wheel = zoom · double-click = front view.',
     'TERAPKAN': 'APPLY', 'Reset bentuk': 'Reset shape', 'Reset tekstur': 'Reset texture',
     'Transparansi foto di atas model': 'Photo opacity over the model', 'Alat': 'Tool', 'Kuas': 'Brush',
@@ -193,6 +196,8 @@ PATTERNS = [
     (r'(.+)…', '{1}…'),
     (r'Okarin Face Generator (\S+) — foto ke face PES 2021', 'Okarin Face Generator {1} — photo to PES 2021 face'),
     (r'(.+) \+ install', '{1} + install'),
+    (r'Rambut: (.+)', 'Hair: {1}'),
+    (r'Menyimpan editan tekstur rambut (.+)', 'Saving hair texture edits {1}'),
 ]
 _PATTERNS = [(re.compile(p, re.S), t) for p, t in PATTERNS]
 

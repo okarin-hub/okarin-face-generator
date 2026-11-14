@@ -97,6 +97,7 @@ class Viewport(QOpenGLWidget):
         self.mode, self.photo_alpha = 'free', 0.5  # free 3D | overlay (photo on top) | side by side
         self.photo, self.cam = None, None
         self.new_skin = None  # texture waiting for upload (set_skin_texture before GL init)
+        self.new_tex = {}     # hair strand textures waiting for upload (set_texture), by ftex name
 
     # ---- scene ------------------------------------------------------------------------
     def load(self, face_dir, cache_path, texraw=None, hairraw_prefix=None):
@@ -159,6 +160,26 @@ class Viewport(QOpenGLWidget):
             self._upload_skin()
             self.doneCurrent()
         self.update()
+
+    def set_texture(self, tex_name, rgba):
+        """Replace one texture on the GPU by its ftex name (texture editor: face or hair strands)."""
+        if tex_name == 'face_bsm_alp.ftex':
+            return self.set_skin_texture(rgba)
+        self.new_tex[tex_name] = np.ascontiguousarray(rgba)
+        if self.isValid() and self.gpu:
+            self.makeCurrent()
+            self._upload_textures()
+            self.doneCurrent()
+        self.update()
+
+    def _upload_textures(self):
+        for name, rgba in self.new_tex.items():
+            tex = self._make_texture(rgba)
+            for g in self.gpu:
+                if g['name'] == name:
+                    g['tex'] = tex
+            self.part_tex[name] = tex  # keep a reference
+        self.new_tex = {}
 
     def _upload_hair_weight(self, rgba):
         r = texproj.region_weights(rgba, getattr(self, 'masks', {}))
@@ -240,8 +261,10 @@ class Viewport(QOpenGLWidget):
                              'tex': textures[key], 'opaque': p['opaque'],
                              'skin': p['tex_name'] == 'face_bsm_alp.ftex',
                              'hair': hairshape.is_hair(p['material'], p['tex_name']) and p['tex_name'] != 'face_bsm_alp.ftex',
-                             'part': texproj.strand_part(p['tex_name'])})
+                             'part': texproj.strand_part(p['tex_name']), 'name': p['tex_name']})
         self._upload_skin()
+        self.part_tex = {}
+        self._upload_textures()
 
     # ---- GL -----------------------------------------------------------------------------
     def initializeGL(self):

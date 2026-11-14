@@ -1,4 +1,4 @@
-"""Photoshop-style edits on face_bsm_alp, kept as a layer in UV space.
+"""Photoshop-style edits on face_bsm_alp and the hair strand textures, kept as a layer in UV space.
 
 The layer is an RGB image plus a coverage mask (0..255). The visible texture is
     raw * (1 - mask) + layer * mask
@@ -9,8 +9,15 @@ shape is changed and the face regenerated, so edits survive TERAPKAN.
 The brush functions work on numpy arrays (GUI editor); bake() writes the result into a built
 face folder.
 
+Hair strand textures (tab 04, "Rambut: ..."): one layer per texture, texedit_<id>_<name>.npz beside
+hairraw_<id>_<name>.png (the strands before the hair recolor). Every strand texel is shared by
+tens of hair cards, so an edit changes every strand drawn from it. The layer remembers which texture
+it was painted on (fingerprint): after a change of hair donor it is ignored, not pasted on another atlas.
+
 usage: python texedit.py bake <built face dir> <texraw png> [layer npz|-] [tex opts json|-]
+       python texedit.py bakehair <built face dir> <hairraw png> <layer npz> [tex opts json|-]
 """
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -19,30 +26,52 @@ import numpy as np
 from PIL import Image
 
 
-def new_layer(size):
-    return {'rgb': np.zeros((size, size, 3), np.uint8), 'mask': np.zeros((size, size), np.uint8)}
+def new_layer(h, w=None):
+    """Empty layer h x w (hair strand textures are not always square, e.g. 2048 x 512)."""
+    w = w or h
+    return {'rgb': np.zeros((h, w, 3), np.uint8), 'mask': np.zeros((h, w), np.uint8)}
 
 
-def load_layer(path):
+def load_layer(path, raw=None):
+    """Saved layer, or None; with raw (the texture it goes on): None too when it was painted on another
+    texture (save_layer's fingerprint)."""
     if not path or not Path(path).exists():
         return None
     z = np.load(path)
+    if raw is not None and 'key' in z and str(z['key']) != fingerprint(raw):
+        return None
     return {'rgb': z['rgb'], 'mask': z['mask']}
 
 
-def save_layer(path, layer):
-    np.savez_compressed(path, rgb=layer['rgb'], mask=layer['mask'])
+def save_layer(path, layer, raw=None):
+    extra = {} if raw is None else {'key': fingerprint(raw)}
+    np.savez_compressed(path, rgb=layer['rgb'], mask=layer['mask'], **extra)
+
+
+def fingerprint(rgba):
+    """Short id of a texture's content (same donor texture -> same id)."""
+    small = cv2.resize(np.ascontiguousarray(rgba), (64, 64), interpolation=cv2.INTER_AREA)
+    return hashlib.sha1(small.tobytes()).hexdigest()[:16]
+
+
+def hair_layer_path(out_root, player_id, name):
+    return Path(out_root) / f'texedit_{player_id}_{name}.npz'
+
+
+def edited_hair(raw_rgba, layer_path):
+    """Strand texture + its edit layer (if it was painted on this texture)."""
+    return composite(raw_rgba, load_layer(layer_path, raw_rgba))
 
 
 def composite(raw_rgba, layer):
     """raw RGBA (any size) + layer -> RGBA; the alpha (hair mask) stays the raw one."""
     if layer is None or not layer['mask'].any():
         return raw_rgba
-    h = raw_rgba.shape[0]
+    h, w_ = raw_rgba.shape[:2]
     rgb, m = layer['rgb'], layer['mask']
-    if rgb.shape[0] != h:
-        rgb = cv2.resize(rgb, (h, h), interpolation=cv2.INTER_AREA)
-        m = cv2.resize(m, (h, h), interpolation=cv2.INTER_AREA)
+    if rgb.shape[:2] != (h, w_):
+        rgb = cv2.resize(rgb, (w_, h), interpolation=cv2.INTER_AREA)
+        m = cv2.resize(m, (w_, h), interpolation=cv2.INTER_AREA)
     w = m[..., None].astype(np.float32) / 255
     out = raw_rgba.copy()
     out[:, :, :3] = np.clip(raw_rgba[:, :, :3] * (1 - w) + rgb * w + 0.5, 0, 255).astype(np.uint8)
@@ -61,9 +90,9 @@ def footprint(radius, hardness):
     return (t * t * (3 - 2 * t)).astype(np.float32)
 
 
-def _box(x, y, r, size):
+def _box(x, y, r, shape):
     x0, y0 = max(int(x) - r, 0), max(int(y) - r, 0)
-    x1, y1 = min(int(x) + r + 1, size), min(int(y) + r + 1, size)
+    x1, y1 = min(int(x) + r + 1, shape[1]), min(int(y) + r + 1, shape[0])
     return x0, y0, x1, y1
 
 
@@ -84,7 +113,7 @@ def _apply(layer, box, src_rgb, w, x, y, r):
 
 def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offset=None, base=None):
     """One brush dab. visible = current composited RGB (HxWx3 uint8). Returns the touched box."""
-    size = layer['mask'].shape[0]
+    size = layer['mask'].shape
     r = max(int(radius), 1)
     w = footprint(r, hardness) * opacity
     box = _box(x, y, r, size)
@@ -99,7 +128,7 @@ def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offse
     if tool == 'clone':
         dx, dy = offset
         sx0, sy0 = x0 + dx, y0 + dy
-        if sx0 < 0 or sy0 < 0 or sx0 + (x1 - x0) > size or sy0 + (y1 - y0) > size:
+        if sx0 < 0 or sy0 < 0 or sx0 + (x1 - x0) > size[1] or sy0 + (y1 - y0) > size[0]:
             return None
         src = visible[sy0:sy0 + (y1 - y0), sx0:sx0 + (x1 - x0)].astype(np.float32)
     elif tool == 'smooth':
@@ -129,7 +158,23 @@ def bake(face_dir, raw_png, layer_path=None, tex_opts=None):
     return f
 
 
-if __name__ == '__main__' and sys.argv[1] == 'bake':
+def bake_hair(face_dir, raw_png, layer_path, tex_opts=None):
+    """Write a hair strand texture: raw + edit layer + hair recolor (texproj, its color set)."""
+    import ftex
+    import texproj
+    name = Path(raw_png).stem.split('_', 2)[2]  # hairraw_<id>_<name>
+    raw = np.asarray(Image.open(raw_png).convert('RGBA'))
+    tex = texproj.recolor_hair_texture(edited_hair(raw, layer_path), tex_opts, texproj.strand_part(name))
+    f = Path(face_dir) / 'sourceimages' / '#windx11' / f'{name}.ftex'
+    f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex), convert=True))
+    return f
+
+
+if __name__ == '__main__' and sys.argv[1] == 'bakehair':
+    a = sys.argv[2:] + ['-']
+    opts = json.loads(Path(a[3]).read_text(encoding='utf-8')) if a[3] != '-' else None
+    print('baked', bake_hair(a[0], a[1], a[2], opts))
+elif __name__ == '__main__' and sys.argv[1] == 'bake':
     a = sys.argv[2:] + ['-', '-']
     opts = json.loads(Path(a[3]).read_text(encoding='utf-8')) if a[3] != '-' else None
     print('baked', bake(a[0], a[1], None if a[2] == '-' else a[2], opts))

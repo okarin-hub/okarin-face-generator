@@ -42,6 +42,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   ukuran dalam texel di titik itu) dan mengisi semua texel yang titiknya kena, juga yang di seberang sambungan UV;
   sisi yang membelakangi (sisi lain lengan) tidak. Tanpa model asli dipakai mesh tabung. Wajah & rambut tetap tempel
   2D. Diuji: tato di tepi panel lengan muncul juga di tepi seberangnya dan menyambung di 3D; sama di paha.
+- Ujung tato lebar (mis. tribal) terputus: proyeksi bidang membuang bagian yang melingkar ke samping. Kini tato
+  **dibungkus silinder**: sumbu searah "bawah" tekstur, jari-jari dari laju belok normal ke samping di titik klik;
+  posisi tato = (panjang busur mengelilingi sumbu, jarak sepanjang sumbu). Diuji gambar tribal pengguna di lengan &
+  paha: utuh dari empat sisi.
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

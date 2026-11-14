@@ -191,17 +191,31 @@ def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None):
     down = np.cross(n0, right)
     if down @ gy < 0:                                              # keep the texture's handedness
         down = -down
-    t = np.radians(angle)                                          # counter-clockwise, like stamp()
-    right, down = np.cos(t) * right - np.sin(t) * down, np.sin(t) * right + np.cos(t) * down
+    # wrapped round the limb, not projected on a plane (that cut off whatever reached round the side):
+    # a cylinder along the texture's down direction, its radius from how fast the normal turns sideways
+    dn = None
+    for d in (4, 2, 1):
+        a, b = nrm[yi, np.clip(xi - d, 0, w - 1)], nrm[yi, np.clip(xi + d, 0, w - 1)]
+        if (a != 0).any() and (b != 0).any():
+            dn = np.linalg.norm(b - a) / (2 * d)
+            break
+    radius = float(np.clip(texel / max(dn or 0, 1e-9), 0.02, 0.5))   # metres; flat parts -> wide cylinder
+    centre = p0 - n0 * radius
+    q = (pos - centre).astype(np.float64)
+    along = q @ down
+    radial = q - along[..., None] * down
+    dist = np.linalg.norm(radial, axis=2)
+    around = np.arctan2(radial @ right, radial @ n0) * dist         # arc length round the axis
     ih, iw = img.shape[:2]
     k = size * texel / max(ih, iw)                                 # surface length of one picture pixel
-    q = pos - p0
-    near = (np.abs(q) < size * texel).all(2) & ((nrm * n0).sum(2) > 0.1)  # NaN compares False
+    near = (np.abs(along) < size * texel) & (dist < 1.8 * radius) & (np.abs(around) < size * texel)  # NaN: False
     ys, xs = np.nonzero(near)
     if not len(ys):
         return None
-    qq = q[ys, xs].astype(np.float64)
-    u, v = qq @ right / k + iw / 2, qq @ down / k + ih / 2
+    s, d_ = around[ys, xs], along[ys, xs]
+    t = np.radians(angle)                                          # counter-clockwise, like stamp()
+    u = (np.cos(t) * s - np.sin(t) * d_) / k + iw / 2
+    v = (np.sin(t) * s + np.cos(t) * d_) / k + ih / 2
     ok = (u >= 0) & (u < iw - 1) & (v >= 0) & (v < ih - 1)
     ys, xs, u, v = ys[ok], xs[ok], u[ok], v[ok]
     if not len(ys):

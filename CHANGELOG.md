@@ -6,6 +6,24 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Tato: leher dari foto, alat tempel tato, lengan & paha — 2026-11-15
+- **Leher dari foto (tato leher)**: slider baru *Leher dari foto, mis. tato leher (%)* (tab 03 → Tekstur, Penempelan
+  foto; bawaan 0). Foto utama kini juga boleh mengisi leher (kulit badan dari segmentasi, baju tidak), makin ke bawah
+  makin tinggi nilainya (100% ≈ sampai kerah). Diuji foto dengan tato sayap di leher: bagian yang terlihat ikut.
+- **Alat "Tempel gambar (tato)"** di tab 04: muat gambar (PNG transparan, atau gambar hitam di latar putih: putih jadi
+  transparan, `texedit.tattoo_image`), atur ukuran & putaran (pratinjau mengikuti kursor), klik untuk menempel; tinta
+  dikalikan dengan kulit di bawahnya (pori tetap terlihat), Opacity kuas berlaku (`texedit.stamp`). Bisa di wajah/leher,
+  tekstur rambut, lengan dan paha.
+- **Lengan & paha** (`body.py`): game membaca `arm_bsm.ftex` (±820 face di library membawanya: paket tato lengan) dan
+  `thigh_bsm.ftex` (perlu Thighmod) dari folder face. Keduanya kulit penuh, jadi tab 04 menyediakan kulit lengan/paha
+  bersih dari library yang warnanya paling dekat dengan kulit wajah lalu disamakan (`armraw/thighraw_<id>.png`;
+  daftar sekali dibuat di `library/body_skin.json`, ±1,5 menit pada build pertama). Ditulis ke folder face hanya bila
+  dicat (TERAPKAN / SIMPAN EDITAN: `texedit.py bakebody`); dikosongkan → dihapus lagi.
+- **Perbaikan**: `arm_bsm`/`arm`/`thigh_bsm` milik base tidak lagi ikut tersalin ke hasil (dulu tato lengan pemain
+  base ikut terpasang).
+- Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
+  `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
+
 ## 0.0.7-beta — 2026-11-15
 
 ### Ringkasan untuk pengguna

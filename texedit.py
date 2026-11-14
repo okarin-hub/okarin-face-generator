@@ -122,6 +122,42 @@ def _apply(layer, box, src_rgb, w, x, y, r):
     layer['mask'][y0:y1, x0:x1] = np.clip(new_m * 255 + 0.5, 0, 255).astype(np.uint8)
 
 
+def tattoo_image(img):
+    """A tattoo picture as RGBA ink: its own transparency, or (no transparent pixels: a drawing on white)
+    ink where it is dark - white paper turns transparent."""
+    img = np.asarray(img.convert('RGBA')).copy()
+    if (img[:, :, 3] < 250).mean() < 0.01:
+        L = cv2.cvtColor(img[:, :, :3], cv2.COLOR_RGB2GRAY).astype(np.float32)
+        img[:, :, 3] = np.clip((245 - L) * 1.4, 0, 255).astype(np.uint8)
+    return img
+
+
+def stamp(layer, visible, img, x, y, size, angle, opacity):
+    """Tattoo picture `img` (RGBA, tattoo_image) centred at (x, y), its longer side `size` texels, turned
+    `angle` degrees counter-clockwise. Ink multiplies the skin under it (pores and shading show through,
+    as real ink does). Returns the touched box or None."""
+    ih, iw = img.shape[:2]
+    h, w = layer['mask'].shape
+    M = cv2.getRotationMatrix2D((iw / 2, ih / 2), angle, size / max(ih, iw))
+    M[:, 2] += (x - iw / 2, y - ih / 2)
+    warped = cv2.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0))
+    a = warped[:, :, 3].astype(np.float32) / 255 * opacity
+    ys, xs = np.nonzero(a > 0.004)
+    if not len(ys):
+        return None
+    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    fw = a[y0:y1, x0:x1]
+    src = visible[y0:y1, x0:x1].astype(np.float32) * warped[y0:y1, x0:x1, :3].astype(np.float32) / 255
+    lr = layer['rgb'][y0:y1, x0:x1].astype(np.float32)
+    lm = layer['mask'][y0:y1, x0:x1].astype(np.float32) / 255
+    new_m = lm + (1 - lm) * fw
+    blend = np.where(new_m[..., None] > 1e-6,
+                     (lr * lm[..., None] * (1 - fw[..., None]) + src * fw[..., None]) / np.maximum(new_m, 1e-6)[..., None], lr)
+    layer['rgb'][y0:y1, x0:x1] = np.clip(blend + 0.5, 0, 255).astype(np.uint8)
+    layer['mask'][y0:y1, x0:x1] = np.clip(new_m * 255 + 0.5, 0, 255).astype(np.uint8)
+    return int(x0), int(y0), int(x1), int(y1)
+
+
 def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offset=None, base=None):
     """One brush dab. visible = current composited RGB (HxWx3 uint8). Returns the touched box."""
     size = layer['mask'].shape
@@ -182,7 +218,10 @@ def bake_hair(face_dir, raw_png, layer_path, tex_opts=None):
     return f
 
 
-if __name__ == '__main__' and sys.argv[1] == 'bakehair':
+if __name__ == '__main__' and sys.argv[1] == 'bakebody':  # <face dir> <raw png> <layer> <arm|thigh> <fitcache>
+    import body
+    print('baked', body.bake(*sys.argv[2:7]))
+elif __name__ == '__main__' and sys.argv[1] == 'bakehair':
     a = sys.argv[2:] + ['-']
     opts = json.loads(Path(a[3]).read_text(encoding='utf-8')) if a[3] != '-' else None
     print('baked', bake_hair(a[0], a[1], a[2], opts))

@@ -24,6 +24,7 @@ DEFAULTS = {
     'side_limit': 10,   # photo fades out where the surface turns this far from the camera (cos x100)
     'seam': 100,        # %, seam blending: boundary color carried inward + multi-band blend (0 = plain feather)
     'photo_beard': 0,   # %, the photo's own moustache / beard / stubble taken off (beard.remove on the result)
+    'photo_neck': 0,    # %, how far down the main photo paints the neck (neck tattoos); 0 = upper neck only
     'donor_beard': 0,   # 1 = keep the 3D beard cards of the hair donor / base (fit.post_hair)
     'donor_moustache': 0,  # 1 = keep its 3D moustache cards
     'close_mouth': 1,   # 1 = an open mouth in the photos (smile with teeth) is closed first (mouth.py)
@@ -178,7 +179,8 @@ def photo_mask(rgb, lm, o, neck=False):
         # only the upper neck, fading out below the jaw: moves the seam off the jaw line without
         # bringing the photo's neck shadow and stretched side-of-neck texels along
         chin_y = lm[CHIN, 1] if lm is not None else np.nonzero(m.any(1))[0].max()
-        fade = 1 - smoothstep(chin_y + 0.1 * face_h, chin_y + 0.35 * face_h, np.arange(h, dtype=np.float32))
+        reach = 0.35 + 1.1 * o['photo_neck'] / 100                    # photo_neck: down to the collar (tattoos)
+        fade = 1 - smoothstep(chin_y + (reach - 0.25) * face_h, chin_y + reach * face_h, np.arange(h, dtype=np.float32))
         ke = max(3, int(face_h * 0.04)) | 1                           # off the collar edge
         m = np.maximum(m, cv2.erode(body, np.ones((ke, ke), np.uint8)) * fade[:, None])
     kh = max(3, int(face_h * 0.02)) | 1                               # keep clear of hair edges
@@ -504,7 +506,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
         my = np.full((size, size), -1, np.float32)
         mx[ys, xs], my[ys, xs] = pix[:, 0], pix[:, 1]
         photo = cv2.remap(rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
-        mask = cv2.remap(photo_mask(rgb, lm, o, neck=i > 0), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        mask = cv2.remap(photo_mask(rgb, lm, o, neck=i > 0 or o['photo_neck'] > 0), mx, my, cv2.INTER_LINEAR, borderValue=0)
         w = np.zeros((size, size), np.float32)
         w[ys, xs] = smoothstep(lo, lo + 0.3, facing) * seen
         w = cv2.GaussianBlur(w, (0, 0), 1.5) * mask  # soften the occlusion edge

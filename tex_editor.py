@@ -13,7 +13,8 @@ from PySide6.QtWidgets import QWidget
 import texedit
 
 TOOLS = {'clone': 'Stamp / clone', 'smooth': 'Haluskan', 'color': 'Kuas warna',
-         'base': 'Kulit base (hapus foto)', 'restore': 'Kembalikan (hapus editan)'}
+         'base': 'Kulit base (hapus foto)', 'restore': 'Kembalikan (hapus editan)',
+         'tattoo': 'Tempel gambar (tato)'}
 
 
 class TexCanvas(QWidget):
@@ -38,6 +39,8 @@ class TexCanvas(QWidget):
         self.undo, self.redo = [], []
         self.dirty = False
         self.checker = False       # show alpha as transparency (hair strand textures)
+        self.stamp_img, self.stamp_q = None, None   # tattoo picture (texedit.tattoo_image) + its preview
+        self.stamp_size, self.stamp_angle = 256, 0.0
 
     # ---- data ---------------------------------------------------------------------------
     def set_textures(self, raw_rgba, base_rgba, layer=None, checker=False):
@@ -53,6 +56,12 @@ class TexCanvas(QWidget):
         self.raw = self.base = raw_rgba
         self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
         self._refresh()
+
+    def set_stamp(self, rgba):
+        self.stamp_img = np.ascontiguousarray(rgba)
+        self.stamp_q = QImage(self.stamp_img.data, rgba.shape[1], rgba.shape[0], 4 * rgba.shape[1],
+                              QImage.Format_RGBA8888).copy()
+        self.update()
 
     def composite_rgba(self):
         return texedit.composite(self.raw, self.layer)
@@ -117,7 +126,17 @@ class TexCanvas(QWidget):
         h, w = self.vis.shape[:2]
         p.setRenderHint(QPainter.SmoothPixmapTransform, self.scale < 1)
         p.drawImage(QRectF(self.pan.x(), self.pan.y(), w * self.scale, h * self.scale), self.qimg)
-        if self.cursor is not None:
+        if self.cursor is not None and self.tool == 'tattoo' and self.stamp_q is not None:
+            ih, iw = self.stamp_img.shape[:2]
+            p.save()
+            p.translate(self.cursor)
+            p.rotate(-self.stamp_angle)  # cv2 angles turn counter-clockwise, Qt's clockwise
+            k = self.stamp_size * self.scale / max(ih, iw)
+            p.scale(k, k)
+            p.setOpacity(0.6)
+            p.drawImage(QPointF(-iw / 2, -ih / 2), self.stamp_q)
+            p.restore()
+        elif self.cursor is not None:
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(230, 60, 156), 1.5))
             p.drawEllipse(self.cursor, self.radius * self.scale, self.radius * self.scale)
@@ -183,6 +202,17 @@ class TexCanvas(QWidget):
             xi, yi = int(np.clip(x, 0, self.vis.shape[1] - 1)), int(np.clip(y, 0, self.vis.shape[0] - 1))
             self.color = tuple(int(c) for c in self.vis[yi, xi])
             self.color_picked.emit(self.color)
+            return
+        if self.tool == 'tattoo':  # one click, one tattoo
+            if self.stamp_img is None:
+                return
+            self._push_undo()
+            box = texedit.stamp(self.layer, self.vis, self.stamp_img, x, y, self.stamp_size, self.stamp_angle,
+                                self.opacity)
+            if box:
+                self._refresh(box)
+                self.dirty = True
+                self.edited.emit()
             return
         if self.tool == 'clone':
             if self.src is None:

@@ -70,6 +70,13 @@ EN = {
     'Kehalusan sambungan': 'Seam softness', 'Perkecil area foto': 'Shrink photo area', 'Batas dahi (tinggi)': 'Forehead limit (height)',
     'Batas sisi wajah': 'Face side limit', 'Sambungan halus otomatis (%)': 'Automatic seam blending (%)',
     'Hapus kumis & jenggot foto (%)': "Remove the photo's moustache & beard (%)",
+    'Leher dari foto, mis. tato leher (%)': 'Neck from the photo, e.g. a neck tattoo (%)',
+    'Tempel gambar (tato)': 'Place image (tattoo)', 'Tato (alat Tempel gambar)': 'Tattoo (Place image tool)',
+    'Muat gambar tato…': 'Load tattoo image…', 'Ukuran tato': 'Tattoo size', 'Putar tato': 'Tattoo rotation',
+    'Gambar tato': 'Tattoo image', 'Gambar (*.png *.jpg *.jpeg *.webp *.bmp)': 'Images (*.png *.jpg *.jpeg *.webp *.bmp)',
+    'PNG transparan, atau gambar hitam di latar putih (putih jadi transparan). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di pilihan tekstur di atas.':
+        'Transparent PNG, or a black drawing on white (white turns transparent). Click to place; the brush Opacity applies. Arms & thighs are in the texture choice above.',
+    'Lengan (arm_bsm) - tato lengan': 'Arms (arm_bsm) - arm tattoos', 'Paha (thigh_bsm) - perlu Thighmod': 'Thighs (thigh_bsm) - needs Thighmod',
     'Warna kulit keseluruhan (langsung)': 'Overall skin color (live)', 'Kecerahan': 'Brightness', 'Kontras (%)': 'Contrast (%)',
     'Saturasi (%)': 'Saturation (%)', 'Hangat / dingin': 'Warm / cool',
     'Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). Hapus bayangan meratakan '
@@ -209,6 +216,7 @@ PATTERNS = [
     (r'(.+) \+ install', '{1} + install'),
     (r'Rambut: (.+)', 'Hair: {1}'),
     (r'Menyimpan editan tekstur rambut (.+)', 'Saving hair texture edits {1}'),
+    (r'Menyimpan tato (.+)', 'Saving tattoos {1}'),
 ]
 _PATTERNS = [(re.compile(p, re.S), t) for p, t in PATTERNS]
 

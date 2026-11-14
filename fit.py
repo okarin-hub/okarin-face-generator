@@ -384,7 +384,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                                       'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True)})
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
     eye_color(out, tex_opts, out_root, player_id, lib)
+    import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
     import json
+    fit['cache']['body_src'] = json.dumps(body.prepare(out, tex, out_root, player_id, lib))
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
     # photo's own camera (Bandingkan foto); tex_opts tells it which hair color is baked in

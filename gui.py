@@ -425,6 +425,8 @@ class Main(QMainWindow):
             b = QPushButton(label, checkable=True)
             b.setChecked(i == 0)
             b.clicked.connect(lambda _c=False, key=key: setattr(self.canvas, 'tool', key))
+            self.tool_buttons = getattr(self, 'tool_buttons', {})
+            self.tool_buttons[key] = b
             group.addButton(b)
             bl.addWidget(b)
         tools.addWidget(box)
@@ -446,6 +448,28 @@ class Main(QMainWindow):
         self.canvas.color_picked.connect(self._set_swatch)
         fl.addRow(self.swatch)
         tools.addWidget(brush)
+        tat = QGroupBox('Tato (alat Tempel gambar)')
+        tl = QFormLayout(tat)
+        load = QPushButton('Muat gambar tato…')
+
+        def load_tattoo():
+            f, _ = QFileDialog.getOpenFileName(self, 'Gambar tato', '', 'Gambar (*.png *.jpg *.jpeg *.webp *.bmp)')
+            if f:
+                import texedit
+                from PIL import Image as PImage
+                self.canvas.set_stamp(texedit.tattoo_image(PImage.open(f)))
+                self.tool_buttons['tattoo'].click()
+        load.clicked.connect(load_tattoo)
+        tl.addRow(load)
+        for label, attr, lo, hi, val in (('Ukuran tato', 'stamp_size', 16, 2048, 256), ('Putar tato', 'stamp_angle', -180, 180, 0)):
+            s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi, value=val)
+            s.valueChanged.connect(lambda x, attr=attr: (setattr(self.canvas, attr, x), self.canvas.update()))
+            tl.addRow(label, s)
+        hint = QLabel('PNG transparan, atau gambar hitam di latar putih (putih jadi transparan). Klik untuk '
+                      'menempel; Opacity kuas berlaku. Lengan & paha ada di pilihan tekstur di atas.')
+        hint.setWordWrap(True)
+        tl.addRow(hint)
+        tools.addWidget(tat)
         undo = QHBoxLayout()
         for label, fn in (('Undo', self.canvas.do_undo), ('Redo', self.canvas.do_redo)):
             b = QPushButton(label)
@@ -489,6 +513,9 @@ class Main(QMainWindow):
         self.swatch.setStyleSheet(f'background: rgb{tuple(rgb)}; color: #17181b;')
 
     def _edited(self):
+        if self.edit_target in self.BODY:  # not in the 3D view (no arms there)
+            self.statusBar().showMessage('Editan belum disimpan: klik SIMPAN EDITAN (atau TERAPKAN / EXPORT).')
+            return
         rgba = self.canvas.composite_rgba()
         name = 'face_bsm_alp.ftex' if self.edit_target == 'face' else f'{self.edit_target}.ftex'
         for v in self.views():
@@ -519,23 +546,34 @@ class Main(QMainWindow):
             raw = self._rgba(WORK / f'hairraw_{pid}_{n}.png')
             self.edit_layers[n] = texedit.load_layer(texedit.hair_layer_path(WORK, pid, n), raw)  # None: other donor
         self._push_hair_edits(live=False)
+        body = [p for p in self.BODY if (WORK / f'{p}raw_{pid}.png').exists()]
+        for p in body:  # arm / thigh skins for tattoos (body.py)
+            self.edit_layers[p] = texedit.load_layer(texedit.hair_layer_path(WORK, pid, p),
+                                                     self._rgba(WORK / f'{p}raw_{pid}.png'))
         if self.edit_layers['face'] is not None:
             raw = self._rgba(WORK / f'texraw_{pid}.png')
             for v in self.views():
                 v.set_skin_texture(texedit.composite(raw, self.edit_layers['face']))
-        target = self.edit_target if self.edit_target in ['face'] + names else 'face'
+        target = self.edit_target if self.edit_target in ['face'] + names + body else 'face'
         self.edit_box.blockSignals(True)
         self.edit_box.clear()
         self.edit_box.addItem('Wajah (face_bsm_alp)', 'face')
         for n in names:
             self.edit_box.addItem(lang.T(f'Rambut: {n}'), n)
+        for p in body:
+            self.edit_box.addItem(self.BODY[p], p)
         self.edit_box.setCurrentIndex(self.edit_box.findData(target))
         self.edit_box.blockSignals(False)
         self._show_edit(target)
 
+    BODY = {'arm': 'Lengan (arm_bsm) - tato lengan', 'thigh': 'Paha (thigh_bsm) - perlu Thighmod'}
+
     def _show_edit(self, target):
         pid = self.pid.text()
-        if target == 'face':
+        if target in self.BODY:  # clean skin in the player's tone; written only once painted on
+            raw = self._rgba(WORK / f'{target}raw_{pid}.png')
+            self.canvas.set_textures(raw, raw, self.edit_layers.get(target))
+        elif target == 'face':
             raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
             if raw.exists() and base.exists():
                 self.canvas.set_textures(self._rgba(raw), self._rgba(base), self.edit_layers.get('face'))
@@ -609,14 +647,20 @@ class Main(QMainWindow):
                 continue
             texedit.save_layer(texedit.hair_layer_path(WORK, pid, n), layer, self._rgba(raw))  # also cleared ones
             hair.append(n)
+        body = []
+        for p in self.BODY:
+            raw = WORK / f'{p}raw_{pid}.png'
+            if self.edit_layers.get(p) is not None and raw.exists():
+                texedit.save_layer(texedit.hair_layer_path(WORK, pid, p), self.edit_layers[p], self._rgba(raw))
+                body.append(p)
         self.edit_dirty.clear()
-        return face is not None, hair
+        return face is not None, hair, body
 
     def _save_layer_steps(self):
         """Save the edit layer (if any) and return the pipeline steps that bake it into the build."""
         pid = self.pid.text()
-        face, hair = self._save_layers(pid)
-        if not (face or hair):
+        face, hair, body = self._save_layers(pid)
+        if not (face or hair or body):
             return []
         tfile = WORK / f'tex_{pid}.json'
         tfile.write_text(json.dumps(self.tex_values()), encoding='utf-8')
@@ -630,6 +674,10 @@ class Main(QMainWindow):
             steps.append((f'Menyimpan editan tekstur rambut {n}',
                           ['texedit.py', 'bakehair', WORK / pid, WORK / f'hairraw_{pid}_{n}.png',
                            texedit.hair_layer_path(WORK, pid, n), tfile], None))
+        for p in body:  # arm / thigh tattoos into the face folder (or out of it when cleared)
+            import texedit
+            steps.append((f'Menyimpan tato {p}', ['texedit.py', 'bakebody', WORK / pid, WORK / f'{p}raw_{pid}.png',
+                                                  texedit.hair_layer_path(WORK, pid, p), p, WORK / f'fitcache_{pid}.npz'], None))
         return steps + [('Merender preview', ['portrait.py', WORK / pid, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png'],
                          lambda _o: self._show_preview(pid, reload_3d=False))]
 
@@ -649,6 +697,7 @@ class Main(QMainWindow):
         'side_limit': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Batas sisi wajah', 0, 60),
         'seam':       ('Penempelan foto (diterapkan saat TERAPKAN)', 'Sambungan halus otomatis (%)', 0, 100),
         'photo_beard': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Hapus kumis & jenggot foto (%)', 0, 100),
+        'photo_neck': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Leher dari foto, mis. tato leher (%)', 0, 100),
         'brightness': ('Warna kulit keseluruhan (langsung)', 'Kecerahan', -40, 40),
         'contrast':   ('Warna kulit keseluruhan (langsung)', 'Kontras (%)', -50, 50),
         'saturation': ('Warna kulit keseluruhan (langsung)', 'Saturasi (%)', -60, 60),

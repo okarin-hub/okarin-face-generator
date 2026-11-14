@@ -45,10 +45,15 @@ def to_image(data: bytes) -> Image.Image:
     return Image.open(io.BytesIO(hdr + ext + pix))
 
 
-def write_like(template: bytes, im: Image.Image, convert=False) -> bytes:
+def write_like(template: bytes, im: Image.Image, convert=False, size=None) -> bytes:
     """Encode `im` as DXT5 with the template's size and mip count; header copied from template
-    with the trailing 16-byte hash zeroed (same as FL26_Kit_Builder's in-game-proven writer)."""
+    with the trailing 16-byte hash zeroed (same as FL26_Kit_Builder's in-game-proven writer).
+    size (w, h): another size than the template's (width / height at 10 / 12, a full mip chain at 16)."""
     fmt, w, h, _ = read_mip0(template)
+    if size and tuple(size) != (w, h):
+        w, h = size
+        template = (template[:10] + struct.pack('<HH', w, h) + template[14:16]
+                    + bytes([max(w, h).bit_length()]) + template[17:])
     if fmt != 4:
         if not convert:
             raise ValueError(f'template is FTEX format {fmt}; pass convert=True to write DXT5')

@@ -386,7 +386,8 @@ class Main(QMainWindow):
         self.edit_box.currentIndexChanged.connect(self._switch_edit)
         pl.addWidget(self.edit_box)
         note = QLabel('Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua '
-                      'helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut).')
+                      'helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut). Bila kumis / jenggot '
+                      '3D dipakai, separuh kanan atlas adalah salinan khusus kumis & jenggot.')
         note.setWordWrap(True)
         pl.addWidget(note)
         tools.addWidget(pick)

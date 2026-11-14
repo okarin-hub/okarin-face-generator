@@ -420,9 +420,10 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             if d.any():
                 hair_m.set_positions(m, [tuple(q) for q in pts + d])
         print('hair shape', keys)
-    if keys or dropped:
-        fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
     texdir = Path(out) / 'sourceimages' / '#windx11'
+    split = split_atlas(hair_m, beard, Fmdl(files['face_high.fmdl']), texdir) if beard else set()
+    if keys or dropped or split:
+        fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
     names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
              if hairshape.is_hair(m['material'], tex_of(m))} - {'', 'face_bsm_alp'}
     for f in Path(out_root).glob(f'hairraw_{player_id}_*.png'):  # an earlier donor's strands
@@ -439,14 +440,78 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
         except ValueError as e:  # undecodable format: leave as is
             print(f'hair texture {name} skipped: {e}')
             continue
+        if name in split:  # left: hair, right: the 3D moustache / beard's own copy
+            img = np.hstack([img, img])
+            recolor = recolor or any(texproj.part_opts(texproj.options(tex_opts), 'beard').values())
         Image.fromarray(img).save(Path(out_root) / f'hairraw_{player_id}_{name}.png')
         layer = texedit.hair_layer_path(out_root, player_id, name)
         edited = texedit.edited_hair(img, layer)  # tab 04 edits of this strand texture (same donor only)
-        if recolor or edited is not img:
-            f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(texproj.recolor_hair_texture(edited, tex_opts, part)),
-                                          convert=True))
-            print('hair texture', name, '(edited)' if edited is not img else '', '(color)' if recolor else '')
-    return pack_beard(beard, hair_m)
+        if recolor or edited is not img or name in split:
+            f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(
+                texproj.recolor_hair_texture(edited, tex_opts, part, name in split)), convert=True, size=img.shape[1::-1]))
+            print('hair texture', name, '(edited)' if edited is not img else '', '(color)' if recolor else '',
+                  '(split for moustache / beard)' if name in split else '')
+    return {**pack_beard(beard, hair_m), 'beard_split': np.array(sorted(split), dtype='U64')}
+
+
+UV_ROLES_SKIP = ('CubeMap', 'Base_Tex_2')  # cube maps have no UVs; Base_Tex_2 (face_bsm on transfer cards) is UV1
+
+
+def split_atlas(hair_m, beard, face_fm, texdir):
+    """Kept 3D moustache / beard cards that share their strand atlas with the hair get their own copy:
+    every texture of that material set is written twice as wide (both halves the original), UV0 of
+    the hair halved into the left half, of the moustache / beard into the right half. Then hair
+    texture edits and hair colors no longer reach the beard (a sideburn turned green), and the
+    beard takes the moustache & beard colors. Only UV0 values change (in place); the textures
+    other than the strand atlas (normal, srm, trm) are doubled here, the atlas by the caller.
+    -> set of doubled atlas names (Base_Tex_SRGB stems); empty when nothing needs it."""
+    stem = lambda t: Path(t).stem  # noqa: E731
+    vkind = {i: b[0] for i, b in beard.items()}
+    beard_use, hair_use = set(), set()
+    for m in hair_m.meshes:
+        b = stem(m['textures'].get('Base_Tex_SRGB', ''))
+        if not m['material'].startswith('fox_hair') or not m['uv']:
+            continue
+        f = np.array(hair_m.faces(m))
+        f = f[~((f[:, 0] == f[:, 1]) & (f[:, 1] == f[:, 2]))]          # dropped cards are degenerate
+        k = vkind.get(m['index'], np.zeros(m['vcount'], np.uint8))[f].max(1)
+        if (k > 0).any():
+            beard_use.add(b)
+        if (k == 0).any():
+            hair_use.add(b)
+    atlases = {b for b in beard_use & hair_use if b and not b.startswith('face_') and (texdir / f'{b}.ftex').exists()}
+    if not atlases:
+        return set()
+    uv_tex = lambda m: {stem(t) for r, t in m['textures'].items() if not r.startswith(UV_ROLES_SKIP)}  # noqa: E731
+    doubled = set()
+    for m in hair_m.meshes:
+        if stem(m['textures'].get('Base_Tex_SRGB', '')) in atlases:
+            doubled |= {t for t in uv_tex(m) if not t.startswith('face_') and (texdir / f'{t}.ftex').exists()}
+    users = [m for m in hair_m.meshes if uv_tex(m) & doubled]
+    if any(uv_tex(m) & doubled for m in face_fm.meshes) or any(not m['uv'] for m in users):
+        print('moustache / beard atlas not split: textures used elsewhere')
+        return set()
+    uvs = {m['index']: np.array(hair_m.uvs(m)) for m in users}
+    if any(((u < -0.01) | (u > 1.01)).any() for u in uvs.values()):  # tiled UVs would break
+        print('moustache / beard atlas not split: UVs outside 0..1')
+        return set()
+    companions = {}
+    for t in sorted(doubled - atlases):  # normal / srm / trm maps of the cards: both halves the same
+        f = texdir / f'{t}.ftex'
+        try:
+            img = np.asarray(ftex.to_image(f.read_bytes()).convert('RGBA'))
+        except ValueError as e:
+            print(f'texture {t} not doubled ({e}): moustache / beard atlas not split')
+            return set()
+        companions[f] = np.hstack([img, img])
+    for f, img in companions.items():
+        f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(img), convert=True, size=img.shape[1::-1]))
+    for m in users:
+        u = np.clip(uvs[m['index']], 0, 1)
+        k = vkind.get(m['index'], np.zeros(m['vcount'], np.uint8))
+        u[:, 0] = u[:, 0] / 2 + 0.5 * (k > 0)
+        hair_m.set_uvs(m, [tuple(map(float, q)) for q in u])
+    return atlases
 
 
 def pack_beard(beard, hair_m):

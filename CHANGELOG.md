@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Kumis & jenggot 3D punya salinan atlas sendiri (cambang tidak ikut warna/edit rambut) — 2026-11-14
+- Masalah (0.0.6): jenggot 3D donor memakai atlas helai yang sama dengan rambut (donor 111079: 24% atlas, seperempatnya
+  juga dipakai helai rambut), sehingga edit tekstur rambut dan warna rambut 3D ikut mengenai cambang/jenggot.
+- `fit.split_atlas`: bila kumis/jenggot 3D dipakai dan berbagi atlas dengan rambut, semua tekstur ber-UV material itu
+  (atlas, normal, srm, trm) ditulis dua kali lebih lebar (kedua separuh = aslinya); UV0 helai rambut dipadatkan ke
+  separuh kiri, kartu kumis/jenggot ke separuh kanan. Hanya nilai UV0 yang berubah (`Fmdl.set_uvs`, di tempat); cube
+  map dan `Base_Tex_2` (face_bsm di kartu transfer, UV1) tidak disentuh; dibatalkan bila tekstur dipakai `face_high`
+  atau UV di luar 0..1. `ftex.write_like(size=...)` menulis ukuran baru (lebar/tinggi di header 10/12, mip penuh).
+- Separuh kanan diwarnai dengan set **Kumis & jenggot** (build, `bakehair`, preview 3D lewat `splitTex`); daftar
+  atlas terbelah disimpan di fitcache (`beard_split`). Di tab 04 separuh kanan atlas = salinan khusus kumis & jenggot.
+- Diuji: 111079 dan 130404 terbelah (atlas 2048×512 → 4096×512, pendamping 1024×256 → 2048×256), 104697 (tanpa
+  jenggot) tidak berubah; seluruh separuh kiri dicat kuning → rambut kuning, kumis/jenggot/cambang tetap. Perlu dicek
+  di game (tekstur lebih lebar).
+
 ## 0.0.6-beta — 2026-11-14
 
 ### Ringkasan untuk pengguna

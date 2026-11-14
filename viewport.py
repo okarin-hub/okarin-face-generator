@@ -31,6 +31,7 @@ uniform sampler2D tex; uniform float pass_;   // 0 opaque, 1 hair alpha-test, 2 
 uniform float skinTex;                        // 1 = face_bsm_alp
 uniform sampler2D hairW;                      // face_bsm_alp hair weight per part: r scalp, g brows, b beard (texproj.region_weights)
 uniform float hairTex;                        // 1 = hair strand texture: recolor everything with h0
+uniform float splitTex;                       // 1 = atlas split by fit.split_atlas: right half takes h3 (beard)
 uniform vec4 adj;                             // brightness, contrast, saturation, warmth (texproj.adjust)
 // color sets (texproj.hair_color): brightness, saturation, hue + contrast, grey;
 // h0 strands of this draw (hair or beard set), h1 painted scalp hair, h2 brows, h3 painted beard
@@ -62,7 +63,7 @@ void main() {
         c.rgb = o + (clamp(a, 0.0, 1.0) - o) * (1.0 - (w.r + w.g + w.b)) + (hairc(o, h1, h1b) - o) * w.r
                   + (hairc(o, h2, h2b) - o) * w.g + (hairc(o, h3, h3b) - o) * w.b;
     } else if (hairTex > 0.5) {
-        c.rgb = hairc(c.rgb, h0, h0b);
+        c.rgb = (splitTex > 0.5 && vuv.x >= 0.5) ? hairc(c.rgb, h3, h3b) : hairc(c.rgb, h0, h0b);
     }
     float d = abs(dot(normalize(vn), normalize(vec3(0.35, 0.45, 1.0))));
     vec3 rgb = c.rgb * (0.55 + 0.6 * d);
@@ -123,6 +124,7 @@ class Viewport(QOpenGLWidget):
         cache = dict(np.load(cache_path))
         self.built_with = json.loads(str(cache.pop('sliders')))
         self.masks = {k: cache.pop(k) for k in texproj.MASKS if k in cache}  # texproj.load_masks
+        self.split = {f'{n}.ftex' for n in cache.pop('beard_split', np.array([])).tolist()}
         bk = {k: cache.pop(k) for k in ('beard_kind', 'beard_out', 'beard_w', 'beard_off') if k in cache}
         for p in parts:  # 3D moustache / beard vertices (fit.post_hair): their own sliders
             if len(bk) == 4 and p.get('fmdl') == 'hair_high.fmdl' and p['index'] + 1 < len(bk['beard_off']):
@@ -267,7 +269,8 @@ class Viewport(QOpenGLWidget):
                              'tex': textures[key], 'opaque': p['opaque'],
                              'skin': p['tex_name'] == 'face_bsm_alp.ftex',
                              'hair': hairshape.is_hair(p['material'], p['tex_name']) and p['tex_name'] != 'face_bsm_alp.ftex',
-                             'part': texproj.strand_part(p['tex_name']), 'name': p['tex_name']})
+                             'part': texproj.strand_part(p['tex_name']), 'name': p['tex_name'],
+                             'split': p['tex_name'] in getattr(self, 'split', set())})
         self._upload_skin()
         self.part_tex = {}
         self._upload_textures()
@@ -354,6 +357,7 @@ class Viewport(QOpenGLWidget):
                     self.hair_w_tex.bind(1)
                 self.prog.setUniformValue1f(self.prog.uniformLocation('skinTex'), 1.0 if g['skin'] else 0.0)
                 self.prog.setUniformValue1f(self.prog.uniformLocation('hairTex'), 1.0 if g['hair'] else 0.0)
+                self.prog.setUniformValue1f(self.prog.uniformLocation('splitTex'), 1.0 if g['split'] else 0.0)
                 self.prog.setUniformValue(self.prog.uniformLocation('h0'), QVector3D(*self.cols[g['part']][0]))
                 self.prog.setUniformValue(self.prog.uniformLocation('h0b'), QVector2D(*self.cols[g['part']][1]))
                 g['vbo'].bind()

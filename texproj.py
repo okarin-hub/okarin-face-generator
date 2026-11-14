@@ -69,8 +69,13 @@ def hair_color(rgb, o):
     return np.clip(a, 0, 1)
 
 
-def recolor_hair_texture(rgba, opts, part='hair'):
-    """Hair strand texture (alpha = coverage): recolor every texel with one part's color set."""
+def recolor_hair_texture(rgba, opts, part='hair', split=False):
+    """Hair strand texture (alpha = coverage): recolor every texel with one part's color set.
+    split: an atlas doubled by fit.split_atlas - left half hair, right half moustache / beard."""
+    if split:
+        h = rgba.shape[1] // 2
+        return np.hstack([recolor_hair_texture(rgba[:, :h], opts, 'hair'),
+                          recolor_hair_texture(rgba[:, h:], opts, 'beard')])
     o = part_opts(options(opts), part)
     if not any(o.values()):
         return rgba

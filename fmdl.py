@@ -94,6 +94,13 @@ class Fmdl:
         base, stride, fmt = m['uv']
         return [struct.unpack_from(fmt, self.data, base + v * stride) for v in range(m['vcount'])]
 
+    def set_uvs(self, m, uvs):
+        """UV0 in place (same element format: half or float)."""
+        assert len(uvs) == m['vcount'], 'vertex count must not change'
+        base, stride, fmt = m['uv']
+        for v, uv in enumerate(uvs):
+            struct.pack_into(fmt, self.data, base + v * stride, *uv)
+
     def faces(self, m):
         idx = struct.unpack_from(f"<{m['face_count']}H", self.data, m['face_off'])
         return [idx[k:k + 3] for k in range(0, len(idx), 3)]

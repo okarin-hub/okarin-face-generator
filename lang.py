@@ -43,8 +43,8 @@ EN = {
     'Bentuk kumis & jenggot 3D (mm)': '3D moustache & beard shape (mm)', 'Kumis tebal': 'Moustache thickness',
     'Kumis panjang (turun)': 'Moustache length (down)', 'Jenggot tebal': 'Beard thickness',
     'Jenggot panjang (turun)': 'Beard length (down)', 'Kumis & jenggot maju/mundur': 'Moustache & beard forward/back',
-    'Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut).':
-        'Hair: one texture spot is used by many strands at once, so paint applies to every strand with that pattern (e.g. paint the tip side = the tips of all the hair).',
+    'Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut). Bila kumis / jenggot 3D dipakai, separuh kanan atlas adalah salinan khusus kumis & jenggot.':
+        'Hair: one texture spot is used by many strands at once, so paint applies to every strand with that pattern (e.g. paint the tip side = the tips of all the hair). With a 3D moustache / beard kept, the right half of the atlas is their own copy.',
     'Seret = putar · roda mouse = zoom · klik ganda = tampak depan.': 'Drag = rotate · mouse wheel = zoom · double-click = front view.',
     'TERAPKAN': 'APPLY', 'Reset bentuk': 'Reset shape', 'Reset tekstur': 'Reset texture',
     'Transparansi foto di atas model': 'Photo opacity over the model', 'Alat': 'Tool', 'Kuas': 'Brush',

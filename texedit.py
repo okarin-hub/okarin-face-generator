@@ -162,11 +162,15 @@ def bake_hair(face_dir, raw_png, layer_path, tex_opts=None):
     """Write a hair strand texture: raw + edit layer + hair recolor (texproj, its color set)."""
     import ftex
     import texproj
-    name = Path(raw_png).stem.split('_', 2)[2]  # hairraw_<id>_<name>
+    pid, name = Path(raw_png).stem.split('_', 2)[1:]  # hairraw_<id>_<name>
     raw = np.asarray(Image.open(raw_png).convert('RGBA'))
-    tex = texproj.recolor_hair_texture(edited_hair(raw, layer_path), tex_opts, texproj.strand_part(name))
+    try:  # an atlas split by fit.split_atlas: right half = moustache / beard colors
+        split = name in set(np.load(Path(raw_png).with_name(f'fitcache_{pid}.npz'))['beard_split'].tolist())
+    except (OSError, KeyError):
+        split = False
+    tex = texproj.recolor_hair_texture(edited_hair(raw, layer_path), tex_opts, texproj.strand_part(name), split)
     f = Path(face_dir) / 'sourceimages' / '#windx11' / f'{name}.ftex'
-    f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex), convert=True))
+    f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex), convert=True, size=tex.shape[1::-1]))
     return f
 
 

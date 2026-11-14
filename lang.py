@@ -40,6 +40,13 @@ EN = {
         'APPLY (with the currently selected base & hair).',
     'Bentuk': 'Shape', 'Tekstur': 'Texture', 'Rambut': 'Hair',
     'Tekstur yang diedit': 'Texture to edit', 'Wajah (face_bsm_alp)': 'Face (face_bsm_alp)',
+    'Warna mata / iris (diterapkan saat TERAPKAN)': 'Eye / iris color (applied on APPLY)',
+    'Kekuatan warna iris (%)': 'Iris color strength (%)', 'Kecerahan iris (%)': 'Iris brightness (%)',
+    'Pilih warna iris': 'Pick iris color', 'Warna iris': 'Iris color', 'Preset…': 'Preset…',
+    'Coklat tua': 'Dark brown', 'Coklat': 'Brown', 'Hazel': 'Hazel', 'Hijau': 'Green', 'Biru': 'Blue',
+    'Abu-abu': 'Grey', 'Hitam': 'Black', 'Pratinjau mata muncul setelah Generate.': 'The eye preview appears after Generate.',
+    'Bola mata digambar game dari tekstur mata di folder face; tidak tampil di 3D di atas. Game mungkin juga memakai warna mata dari data pemain: cek hasilnya di game.':
+        "The game draws the eyeballs from the eye texture in the face folder; they are not in the 3D view above. The game may also apply the player's own eye color: check the result in game.",
     'Bentuk kumis & jenggot 3D (mm)': '3D moustache & beard shape (mm)', 'Kumis tebal': 'Moustache thickness',
     'Kumis panjang (turun)': 'Moustache length (down)', 'Jenggot tebal': 'Beard thickness',
     'Jenggot panjang (turun)': 'Beard length (down)', 'Kumis & jenggot maju/mundur': 'Moustache & beard forward/back',

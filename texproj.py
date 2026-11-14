@@ -37,6 +37,51 @@ HAIR = tuple(f'{p}_{k}' for p in PARTS for k in COLOR)
 STRAND = tuple(f'hair_{k}' for k in COLOR)  # baked into the strand textures at build time
 DEFAULTS.update({k: 0 for k in HAIR})
 BEARD_TEX = ('beard', 'barba', 'bigote', 'moustache', 'mustache')
+# eye color (eye_sclera_bsm.ftex, the game-drawn eyeballs): tint the iris (default textures have a grey
+# one, so a hue shift would do nothing); eye_color = 0xRRGGBB, eye_amount %, eye_bright %
+DEFAULTS.update({'eye_color': 0x6B4423, 'eye_amount': 0, 'eye_bright': 0})
+EYE = ('eye_color', 'eye_amount', 'eye_bright')
+
+
+def iris_mask(rgb):
+    """(H, W) 0..1 iris of an eye_sclera_bsm texture (iris centred; sizes differ between files): from the
+    radial brightness profile - the pupil is the dark middle, the iris the darker ring around it,
+    ending where the profile climbs halfway to the white of the eye."""
+    h, w = rgb.shape[:2]
+    L = rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+    yy, xx = np.mgrid[0:h, 0:w]
+    r = np.hypot((xx - (w - 1) / 2) / w, (yy - (h - 1) / 2) / h)       # 0 centre, 0.5 edge midpoints
+    bins = np.minimum((r * 200).astype(int), 99)
+    prof = np.bincount(bins.ravel(), L.ravel(), 100) / np.maximum(np.bincount(bins.ravel(), minlength=100), 1)
+    rr = np.arange(100) / 200
+    iris_l = np.median(prof[(rr > 0.08) & (rr < 0.17)])
+    white = prof[(rr > 0.28) & (rr < 0.40)].max()
+    dark = np.nonzero(prof[:40] < 0.5 * iris_l)[0]
+    pupil = (dark.max() + 1) / 200 if len(dark) else 0.0
+    out = np.nonzero((rr > max(pupil, 0.1)) & (prof > (iris_l + white) / 2))[0]
+    edge = out[0] / 200 if len(out) else 0.25
+    soft = 3.0 / w                                               # the iris fades into the white like the original
+    m = np.clip((edge - r) / soft + 0.5, 0, 1) * np.clip((r - pupil) / soft - 0.5, 0, 1)
+    return m.astype(np.float32)
+
+
+def recolor_eye(rgba, opts):
+    """Iris tinted to eye_color (its light / dark detail kept), eye_amount % of the way, brightness
+    eye_bright %; pupil and the white of the eye unchanged."""
+    o = options(opts)
+    if not (o['eye_amount'] or o['eye_bright']):
+        return rgba
+    c = rgba[:, :, :3].astype(np.float32) / 255
+    m = iris_mask(rgba[:, :, :3])
+    luma = c @ np.array([0.299, 0.587, 0.114], np.float32)
+    mean = max(float((luma * m).sum() / max(m.sum(), 1)), 1e-3)
+    col = np.array([(o['eye_color'] >> 16) & 255, (o['eye_color'] >> 8) & 255, o['eye_color'] & 255], np.float32) / 255
+    tint = col * (luma / mean)[..., None]
+    a = c + (tint - c) * (o['eye_amount'] / 100)
+    a = a * (1 + o['eye_bright'] / 100)
+    out = rgba.copy()
+    out[:, :, :3] = np.clip((c + (a - c) * m[..., None]) * 255 + 0.5, 0, 255).astype(np.uint8)
+    return out
 
 
 def part_opts(o, part):

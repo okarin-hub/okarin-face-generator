@@ -364,6 +364,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 textures=extra_tex | {'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
                                       'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True)})
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
+    eye_color(out, tex_opts, out_root, player_id, lib)
     import json
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
@@ -512,6 +513,45 @@ def split_atlas(hair_m, beard, face_fm, texdir):
         u[:, 0] = u[:, 0] / 2 + 0.5 * (k > 0)
         hair_m.set_uvs(m, [tuple(map(float, q)) for q in u])
     return atlases
+
+
+def eye_template(lib):
+    """An eye_sclera_bsm.ftex from the library (for a base without one), or None."""
+    import json
+    f = Path(lib) / 'index.jsonl'
+    if not f.exists():
+        return None
+    for line in f.open(encoding='utf-8'):
+        try:
+            p = Path(json.loads(line)['path']) / 'sourceimages' / '#windx11' / 'eye_sclera_bsm.ftex'
+        except (json.JSONDecodeError, KeyError):
+            continue
+        if p.exists():
+            return p
+    return None
+
+
+def eye_color(out, tex_opts, out_root, player_id, lib):
+    """Eye color (texproj.recolor_eye) on eye_sclera_bsm.ftex, the eyeball texture the game reads from
+    the face folder (about a quarter of the bases carry one, patch makers recolor it per player). A
+    base without one gets the library's first only when a color is set. The texture before the
+    color is kept as eyeraw_<id>.png for the GUI preview."""
+    f = Path(out) / 'sourceimages' / '#windx11' / 'eye_sclera_bsm.ftex'
+    src = f if f.exists() else eye_template(lib)
+    if src is None:
+        print('eye color: no eye_sclera_bsm texture in the base or the library')
+        return
+    data = src.read_bytes()
+    try:
+        img = np.asarray(ftex.to_image(data).convert('RGBA'))
+    except ValueError as e:
+        print(f'eye color skipped: {e}')
+        return
+    Image.fromarray(img).save(Path(out_root) / f'eyeraw_{player_id}.png')
+    o = texproj.options(tex_opts)
+    if o['eye_amount'] or o['eye_bright']:
+        f.write_bytes(ftex.write_like(data, Image.fromarray(texproj.recolor_eye(img, o)), convert=True))
+        print('eye color', f'#{o["eye_color"]:06x}', o['eye_amount'], '%', '(texture from the library)' if src != f else '')
 
 
 def pack_beard(beard, hair_m):

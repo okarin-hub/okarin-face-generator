@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Warna mata / iris — 2026-11-14
+- Bola mata digambar game dari `eye_sclera_bsm.ftex` di folder face (tidak dirujuk `face_high`; ±25% base membawanya
+  dan 233 dari 380 berbeda-beda, jadi pembuat patch memang mewarnai mata lewat file ini). Iris bawaannya abu-abu,
+  sehingga geser hue tidak berguna: warna diberikan sebagai **tint** yang mempertahankan detail terang-gelap iris.
+- Tab 03 → Tekstur, grup **Warna mata / iris** (diterapkan saat TERAPKAN): tombol warna iris + preset (coklat tua,
+  coklat, hazel, hijau, biru, abu-abu, hitam), kekuatan warna (%), kecerahan iris (%), dan pratinjau tekstur mata
+  (bola mata tidak tampil di 3D).
+- `texproj.iris_mask`: iris dideteksi dari profil kecerahan melingkar (pupil = tengah gelap, tepi iris = setengah jalan
+  ke putih mata), karena ukuran iris/pupil berbeda antar file; pupil dan putih mata tidak diwarnai.
+  `texproj.recolor_eye`, `fit.eye_color` (tekstur sebelum diwarnai disimpan sebagai `eyeraw_<id>.png`).
+- Base tanpa tekstur mata memakai yang pertama dari library, hanya bila warna mata diatur.
+- Diuji 8 tekstur mata berbeda (mask pas), base 91143 (punya sendiri) dan 130404 (dari library), pratinjau GUI.
+  Belum dicek di game; game mungkin juga mencampur warna mata dari data pemain.
+
 ### Kumis & jenggot 3D punya salinan atlas sendiri (cambang tidak ikut warna/edit rambut) — 2026-11-14
 - Masalah (0.0.6): jenggot 3D donor memakai atlas helai yang sama dengan rambut (donor 111079: 24% atlas, seperempatnya
   juga dipakai helai rambut), sehingga edit tekstur rambut dan warna rambut 3D ikut mengenai cambang/jenggot.

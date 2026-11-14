@@ -100,6 +100,33 @@ class CheckValue(QCheckBox):
     def setValue(self, v):
         self.setChecked(bool(v))
 
+class ColorValue(QPushButton):
+    """Color button with the slider interface (value / setValue 0xRRGGBB) the option dicts use."""
+    from PySide6.QtCore import Signal
+    changed = Signal()
+
+    def __init__(self, text):
+        super().__init__(text)
+        self._rgb = 0
+        self.clicked.connect(self._pick)
+
+    def value(self):
+        return self._rgb
+
+    def setValue(self, v):
+        self._rgb = int(v)
+        r, g, b = (self._rgb >> 16) & 255, (self._rgb >> 8) & 255, self._rgb & 255
+        self.setStyleSheet(f'background: rgb({r},{g},{b}); color: {"#17181b" if r + g + b > 380 else "#f0f0f0"};')
+        self.changed.emit()
+
+    def _pick(self):
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+        c = QColorDialog.getColor(QColor((self._rgb >> 16) & 255, (self._rgb >> 8) & 255, self._rgb & 255), self)
+        if c.isValid():
+            self.setValue((c.red() << 16) | (c.green() << 8) | c.blue())
+
+
 class FitLabel(QLabel):
     """Shows a pixmap scaled to the label's current size, rescaling whenever it resizes."""
 
@@ -595,7 +622,11 @@ class Main(QMainWindow):
         'contrast':   ('Warna kulit keseluruhan (langsung)', 'Kontras (%)', -50, 50),
         'saturation': ('Warna kulit keseluruhan (langsung)', 'Saturasi (%)', -60, 60),
         'warmth':     ('Warna kulit keseluruhan (langsung)', 'Hangat / dingin', -30, 30),
+        'eye_amount': ('Warna mata / iris (diterapkan saat TERAPKAN)', 'Kekuatan warna iris (%)', 0, 100),
+        'eye_bright': ('Warna mata / iris (diterapkan saat TERAPKAN)', 'Kecerahan iris (%)', -50, 50),
     }
+    EYE_PRESETS = {'Coklat tua': 0x3B2416, 'Coklat': 0x6B4423, 'Hazel': 0x8A6A2A, 'Hijau': 0x4E7A3C,
+                   'Biru': 0x3D6FA8, 'Abu-abu': 0x7C8590, 'Hitam': 0x1C1714}
 
     def _tex_panel(self):
         area = QScrollArea(widgetResizable=True)
@@ -621,6 +652,9 @@ class Main(QMainWindow):
             row.addWidget(self._reset_btn(s, texproj.DEFAULTS[key]))
             groups[group].addRow(label, row)
             self.tex[key] = s
+            if key in texproj.EYE:
+                s.valueChanged.connect(lambda _x: self._eye_preview())
+        self._eye_panel(groups['Warna mata / iris (diterapkan saat TERAPKAN)'])
         note = QLabel('Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). '
                       'Hapus bayangan meratakan gelap-terang dari lampu foto; naikkan bila wajah tampak '
                       'belang dengan leher. Kehalusan sambungan melebarkan gradasi tepi foto.')
@@ -629,6 +663,41 @@ class Main(QMainWindow):
         col.addStretch()
         area.setWidget(inner)
         return area
+
+    def _eye_panel(self, form):
+        """Iris color button + presets and a preview of the eyeball texture (not shown in the 3D view)."""
+        btn = ColorValue('Pilih warna iris')
+        btn.setValue(texproj.DEFAULTS['eye_color'])
+        btn.changed.connect(self._eye_preview)
+        presets = QComboBox()
+        presets.addItem('Preset…', None)
+        for name, rgb in self.EYE_PRESETS.items():
+            presets.addItem(name, rgb)
+        presets.activated.connect(lambda i: presets.itemData(i) is not None and btn.setValue(presets.itemData(i)))
+        row = QHBoxLayout()
+        row.addWidget(btn)
+        row.addWidget(presets)
+        form.addRow('Warna iris', row)
+        self.tex['eye_color'] = btn
+        self.eye_view = QLabel('Pratinjau mata muncul setelah Generate.')
+        self.eye_view.setFixedHeight(140)
+        self.eye_view.setAlignment(Qt.AlignCenter)
+        form.addRow(self.eye_view)
+        hint = QLabel('Bola mata digambar game dari tekstur mata di folder face; tidak tampil di 3D di atas. '
+                      'Game mungkin juga memakai warna mata dari data pemain: cek hasilnya di game.')
+        hint.setWordWrap(True)
+        form.addRow(hint)
+
+    def _eye_preview(self):
+        """Eye texture of this build (eyeraw_<id>.png) with the current eye color."""
+        f = WORK / f'eyeraw_{self.pid.text()}.png'
+        if not hasattr(self, 'eye_view') or not f.exists():
+            return
+        from PySide6.QtGui import QImage
+        import numpy as np
+        rgba = np.ascontiguousarray(texproj.recolor_eye(self._rgba(f), self.tex_values()))
+        img = QImage(rgba.data, rgba.shape[1], rgba.shape[0], 4 * rgba.shape[1], QImage.Format_RGBA8888).copy()
+        self.eye_view.setPixmap(QPixmap.fromImage(img).scaled(136, 136, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     COLOR_SLIDERS = {'bright': ('Kecerahan', -60, 100), 'sat': ('Saturasi', -90, 80),
                      'hue': ('Hue / geser warna', -180, 180), 'contrast': ('Kontras', -50, 80),
@@ -1175,6 +1244,7 @@ class Main(QMainWindow):
                 v.set_color(self.tex_values())
             self._load_editor(pid)
         self.preview.set_image(WORK / f'preview_{pid}.png')
+        self._eye_preview()
         self.mini.setPixmap(QPixmap(str(WORK / f'mini_{pid}.png')))
         photo_mini = WORK / f'miniphoto_{pid}.png'
         if photo_mini.exists():

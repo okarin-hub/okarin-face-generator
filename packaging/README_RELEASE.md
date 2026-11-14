@@ -90,7 +90,8 @@ baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ula
   tetap milik base. Gunakan slider di tab 03 untuk penyesuaian akhir.
 - Foto samping diasumsikan dari sesi yang sama dengan foto depan (skala mirip).
 - Satu foto berisi dua orang berdampingan ikut dipotong jadi dua; periksa daftar foto setelah menambah foto.
-- Rambut yang lebih terang dari kulit (pirang platina / abu-abu) belum dikenali sebagai rambut di tekstur wajah.
+- Rambut terang (pirang platina / abu-abu) di tekstur wajah hanya dikenali bila base menyimpan mask rambut di
+  alpha teksturnya (hampir semua base); di ±2% base tanpa mask itu, hanya rambut yang lebih gelap dari kulit.
 - Kumis dan jenggot dagu dari foto ikut secara bawaan (wajah orangnya sendiri); hilangkan dengan slider
   **Hapus kumis & jenggot foto (%)** di tab 03, atau **Kulit base** di tab 04.
 

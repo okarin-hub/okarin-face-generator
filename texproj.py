@@ -168,8 +168,20 @@ def hair_weight(tex_rgba):
     greyer = np.maximum(skin_c - chroma, 0)   # black hair on dark skin: similar L, much less color
     score = darker + 1.2 * greyer - 0.6 * redder
     wgt = np.clip((score - 10) / 18, 0, 1)
+    alpha = tex_rgba[:, :, 3].astype(np.float32) / 255
+    if real_alpha(alpha):
+        # blond / platinum / grey hair is lighter than the skin: trusted only inside the base's own
+        # hair mask (on an all-white alpha, highlights would count); lips there are darker and redder
+        wgt = np.maximum(wgt, np.clip((-darker - 2) / 10, 0, 1))
     wgt = cv2.GaussianBlur(wgt * wgt * (3 - 2 * wgt), (0, 0), max(1.0, w / 512))
-    return (wgt * tex_rgba[:, :, 3] / 255).astype(np.float32)
+    return (wgt * alpha).astype(np.float32)
+
+
+def real_alpha(alpha):
+    """face_bsm_alp's alpha is a real hair mask (dark on the cheeks), not all white (~2% of bases)."""
+    h, w = alpha.shape
+    u0, u1, v0, v1 = SKIN_BOX
+    return alpha[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)].mean() < 0.3
 
 
 def hair_mask(tex_rgba):
@@ -179,9 +191,8 @@ def hair_mask(tex_rgba):
     texel, which left a donor's scalp hair blotched with skin colour (hair.match_skin). Lips and
     nostrils fill in too; callers only look at the scalp."""
     alpha = tex_rgba[:, :, 3].astype(np.float32) / 255
-    h, w = alpha.shape
-    u0, u1, v0, v1 = SKIN_BOX
-    if alpha[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)].mean() < 0.3:
+    w = alpha.shape[1]
+    if real_alpha(alpha):
         return alpha
     hw = hair_weight(tex_rgba)
     return np.maximum(hw, smoothstep(0.25, 0.45, cv2.GaussianBlur(hw, (0, 0), w / 128))).astype(np.float32)
@@ -209,7 +220,7 @@ def adjust(tex_rgba, opts):
     return out
 
 
-def seam_correct(photo, base, cover, valid):
+def seam_correct(photo, base, cover, valid, alpha=None):
     """Shift the photo layer by a smooth offset that makes it meet the base along the seam
     (where the photo fades out) and blends that offset inward: removes the ring of different
     lighting / skin tone at the forehead, jaw and sides."""
@@ -224,6 +235,8 @@ def seam_correct(photo, base, cover, valid):
     band = cv2.dilate(solid, k, iterations=max(2, size // 64)) & (1 - cv2.erode(solid, k, iterations=max(2, size // 64)))
     base8 = np.clip(base, 0, 255).astype(np.uint8)
     hair = hair_weight(np.dstack([base8, np.full(cover.shape, 255, np.uint8)]))
+    if alpha is not None:  # the base's hair mask: light (blond / grey) painted hair counts too
+        hair = np.maximum(hair, hair_weight(np.dstack([base8, alpha])))
     # base texels that are plain skin: not hair-ish and not in shadow (hairline, brows, ears)
     L = cv2.cvtColor(base8, cv2.COLOR_RGB2LAB)[:, :, 0].astype(np.float32)
     plain = (hair < 0.05) & (L > np.median(L[band.astype(bool)]) - 12) if band.any() else hair < 0.05
@@ -388,7 +401,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
     plain = base * (1 - cover[..., None]) + blended * cover[..., None]
     amt = o['seam'] / 100
     if amt > 0:
-        fixed = np.where(valid[..., None], seam_correct(blended, base, cover, valid), base)
+        fixed = np.where(valid[..., None], seam_correct(blended, base, cover, valid, base_tex_rgba[:, :, 3]), base)
         # pyramid mask: a firmer version of the coverage (the pyramid adds the softness per band)
         mb = multiband(fixed, base, smoothstep(0.15, 0.65, cover).astype(np.float32))
         mb = np.where(cover[..., None] > 0.01, mb, base)  # outside the photo: base untouched

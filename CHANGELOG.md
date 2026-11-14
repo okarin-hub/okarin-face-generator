@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Rambut terang (pirang platina / abu-abu) dikenali di tekstur wajah — 2026-11-14
+- `texproj.hair_weight` hanya mengenali rambut yang lebih gelap atau lebih abu dari kulit. Rambut terang di base
+  (±1% dari 1.328 base beralpha mask: 144434, 116113, 126415, 36945, 140200, …) dianggap kulit, sehingga
+  `lift_around` / `seam_correct` menyamakannya dengan warna kulit foto (platina jadi kekuningan/oranye), koreksi warna
+  kulit ikut mengenainya, dan slider warna rambut tidak mengubahnya.
+- Bila alpha base adalah mask rambut asli (`texproj.real_alpha`), texel yang lebih terang dari kulit di dalam mask itu
+  kini dihitung rambut (bibir di dalam mask lebih gelap & merah, jadi tidak ikut). `seam_correct` kini juga melihat
+  mask alpha base. Base tanpa mask (alpha putih) tidak berubah: di sana sorotan terang akan ikut terhitung.
+- Base berambut gelap (91143, 130404) menghasilkan bobot yang sama persis seperti sebelumnya.
+- Diuji base 116113 (platina, tanpa donor): rambut cat tetap platina; sebelumnya kekuningan.
+
 ## 0.0.5-beta — 2026-11-14
 
 ### Ringkasan untuk pengguna

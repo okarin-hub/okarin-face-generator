@@ -55,6 +55,7 @@ EN = {
     'Hapus bayangan foto (%)': 'Remove photo shading (%)', 'Warna kulit ikut base (%)': 'Skin color follows base (%)',
     'Kehalusan sambungan': 'Seam softness', 'Perkecil area foto': 'Shrink photo area', 'Batas dahi (tinggi)': 'Forehead limit (height)',
     'Batas sisi wajah': 'Face side limit', 'Sambungan halus otomatis (%)': 'Automatic seam blending (%)',
+    'Hapus kumis & jenggot foto (%)': 'Remove the photo's moustache & beard (%)',
     'Warna kulit keseluruhan (langsung)': 'Overall skin color (live)', 'Kecerahan': 'Brightness', 'Kontras (%)': 'Contrast (%)',
     'Saturasi (%)': 'Saturation (%)', 'Hangat / dingin': 'Warm / cool',
     'Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). Hapus bayangan meratakan '

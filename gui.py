@@ -494,6 +494,7 @@ class Main(QMainWindow):
         'forehead':   ('Penempelan foto (diterapkan saat TERAPKAN)', 'Batas dahi (tinggi)', 0, 40),
         'side_limit': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Batas sisi wajah', 0, 60),
         'seam':       ('Penempelan foto (diterapkan saat TERAPKAN)', 'Sambungan halus otomatis (%)', 0, 100),
+        'photo_beard': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Hapus kumis & jenggot foto (%)', 0, 100),
         'brightness': ('Warna kulit keseluruhan (langsung)', 'Kecerahan', -40, 40),
         'contrast':   ('Warna kulit keseluruhan (langsung)', 'Kontras (%)', -50, 50),
         'saturation': ('Warna kulit keseluruhan (langsung)', 'Saturasi (%)', -60, 60),

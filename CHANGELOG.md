@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Opsi hapus kumis & jenggot dari foto — 2026-11-14
+- Slider baru **Hapus kumis & jenggot foto (%)** di tab 03 → Tekstur, grup "Penempelan foto" (bawaan 0 = kumis &
+  jenggot foto tetap; diterapkan saat TERAPKAN). Memakai penghapus berewok yang sama dengan base (`beard.remove`, zona
+  kumis–jenggot–dagu, bibir aman) pada hasil tekstur, dengan warna acuan pipi foto dan pori pipi base.
+- Diuji foto pengguna (kumis + jenggot dagu tipis): 50% memudarkan, 100% klimis; jerawat di pipi tetap.
+  Garis tegak di tengah dagu pada render preview sudah ada juga di 0% (dari renderer preview, bukan tekstur).
+
 ### Kulit bekas jenggot base tidak lagi seperti plastik — 2026-11-14
 - Area jenggot base yang dihapus diisi warna halus (`push_pull`) + 25% detail aslinya (helai jenggot), sehingga rahang,
   dagu dan bawah dagu rata tanpa pori. Normal map-nya juga diratakan (licin di game).

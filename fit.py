@@ -312,12 +312,16 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     assert not np.isnan(P[needed]).any(), 'beard landmarks missed the base mesh'
     zone = beard.zone(b['verts'], b['uvs'], b['tris'], P, size)
     skin = beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, b['tex'][:, :, :3], size)
-    base_tex, nrm = beard.remove(b['tex'], nrm, zone, skin,
-                                 pores=beard.cheek_centers(b['verts'], b['uvs'], b['tris'], P, size))
+    pores = beard.cheek_centers(b['verts'], b['uvs'], b['tris'], P, size)
+    base_tex, nrm = beard.remove(b['tex'], nrm, zone, skin, pores=pores)
 
     feats = [i for i in texproj.FEATURES if fit['ok'][i]]
     tex, weight = texproj.project(new_verts, b['uvs'], b['tris'], base_tex, fit['photos'], tex_opts,
                                   features=fit['P'][feats] + field(fit['P'][feats]))
+    amount = texproj.options(tex_opts)['photo_beard'] / 100
+    if amount:  # clean shaven: the photo's own moustache / beard, same zone and fill as the base's
+        tex, nrm = beard.remove(tex, nrm, zone, beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, tex[:, :, :3], size),
+                                strength=amount, pores=pores)
 
     fpk_files, extra_tex = {}, {}
     if hair_dir == 'auto':

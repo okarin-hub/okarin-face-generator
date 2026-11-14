@@ -23,6 +23,7 @@ DEFAULTS = {
     'forehead': 40,     # upper limit of the forehead above the brows, % of brow-to-chin height (hair is cut by segmentation)
     'side_limit': 10,   # photo fades out where the surface turns this far from the camera (cos x100)
     'seam': 100,        # %, seam blending: boundary color carried inward + multi-band blend (0 = plain feather)
+    'photo_beard': 0,   # %, the photo's own moustache / beard / stubble taken off (beard.remove on the result)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
     'hair_bright': 0, 'hair_sat': 0, 'hair_hue': 0, 'hair_contrast': 0, 'hair_grey': 0,  # hair color (strands + painted scalp hair/brows)
 }

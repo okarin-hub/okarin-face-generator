@@ -6,6 +6,22 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Jenggot 3D donor / base tidak lagi terpasang — 2026-11-14
+- Banyak base menyimpan jenggot sebagai kartu 3D di `hair_high` (biasanya `fox_hair_transfer_mat`, kadang menyatu
+  di mesh `fox_hair_mat` bersama rambut kepala; survei 600 donor: ±150 mesh). Saat rambut dipindah, jenggot itu ikut
+  ke wajah hasil.
+- `post_hair` kini membuang kartu jenggot (`hair.beard_faces`). Segitiga dianggap jenggot bila titik tengahnya di
+  bawah tinggi tragus, tidak lebih dari 3 cm di belakang telinga, dan ≤2 cm dari kulit wajah/leher. Keputusan diambil
+  **per kartu** (potongan mesh yang tersambung; jenggot dan rambut kepala selalu kartu terpisah) dengan suara
+  terbanyak: kartu jenggot yang melewati batas ikut terbuang utuh, rambut panjang yang ujungnya menyentuh rahang tetap.
+  Segitiga dijadikan degenerate di index buffer (`Fmdl.set_faces`), ukuran buffer tetap. Berlaku untuk rambut donor
+  maupun rambut base sendiri. Uji sintetis: `dev/beard_cards_check.py`.
+- Indeks pemilihan rambut tidak diubah (jenggot masih ikut siluet zona bawah), supaya pengguna tidak perlu
+  mengindeks ulang seluruh library.
+- Diuji (render, base 91143): donor berjenggot 130404, 111079, 156803, 120309 → jenggot 3D hilang, rambut kepala utuh;
+  rambut panjang/gimbal 134425, 118178, 171618 tetap utuh (118178 kehilangan kartu janggut tipisnya saja).
+  Batas awal (di bawah hidung, per segitiga) masih menyisakan potongan cambang di 111079.
+
 ### Base beralpha putih — 2026-11-14
 - Survei: ±2,3% base ber-UV template (42 dari 1.803 sampel) punya alpha `face_bsm_alp` yang bukan mask rambut
   (35 hampir putih semua). Untuk mereka mask rambut dihitung dari warna (`texproj.hair_weight`).
@@ -14,8 +30,8 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   kulit). `texproj.hair_mask` kini mengisi area yang rata-ratanya jelas rambut (blur w/128, smoothstep 0,25–0,45)
   untuk mask berbasis warna. Base dengan alpha yang benar tidak berubah.
 - Diuji: base 128990 (jenggot tebal), 143128, 139886 terdeteksi baik; donor 130404 sebelum/sesudah → fade rapi.
-- Ditemukan (belum diperbaiki): donor yang punya jenggot 3D di `hair_high` (mis. 130404) ikut memasang jenggotnya
-  ke wajah hasil.
+- Ditemukan: donor yang punya jenggot 3D di `hair_high` (mis. 130404) ikut memasang jenggotnya ke wajah hasil
+  (diperbaiki, lihat di atas).
 
 ### Opsi hapus kumis & jenggot dari foto — 2026-11-14
 - Slider baru **Hapus kumis & jenggot foto (%)** di tab 03 → Tekstur, grup "Penempelan foto" (bawaan 0 = kumis &

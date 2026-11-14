@@ -359,7 +359,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 # same channel layout as Konami's DXT5 ones: X in R, Y in G)
                 textures=extra_tex | {'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
                                       'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True)})
-    post_hair(out, sliders, tex_opts, out_root, player_id)
+    post_hair(out, sliders, tex_opts, out_root, player_id, P)
     import json
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
@@ -370,7 +370,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     print('written', out)
 
 
-def post_hair(out, sliders, tex_opts, out_root, player_id):
+def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
     """Hair sliders on the built folder: reshape the hair meshes of hair_high.fmdl (hairshape.py)
     and recolor the strand textures. The unrecolored strand textures are kept as
     hairraw_<id>_<name>.png so the GUI viewport can preview colors live."""
@@ -382,6 +382,19 @@ def post_hair(out, sliders, tex_opts, out_root, player_id):
     skin = np.array([v for fm in (face, hair_m) for m in fm.meshes if m['material'].startswith('fox_skin_mat')
                      and not hairshape.skin_hair(m['material'], tex_of(m))
                      for v in fm.positions(m)])
+    dropped = 0
+    if P is not None:  # 3D beard cards (the donor's or the base's): gone, like the painted beard
+        for m in hair_m.meshes:
+            if not (m['material'].startswith('fox_hair') or 'beard' in tex_of(m).lower()):
+                continue
+            f = np.array(hair_m.faces(m))
+            drop = hair.beard_faces(np.array(hair_m.positions(m)), f, skin, P)
+            if drop.any():
+                f[drop] = f[drop][:, :1]  # degenerate (a, a, a): not drawn, buffers keep their size
+                hair_m.set_faces(m, f)
+                dropped += int(drop.sum())
+        if dropped:
+            print('3D beard triangles removed', dropped)
     keys = {k: v for k, v in (sliders or {}).items() if k in hairshape.SLIDERS and v}
     if keys:
         p = hairshape.head_params(skin)
@@ -390,8 +403,9 @@ def post_hair(out, sliders, tex_opts, out_root, player_id):
             d = hairshape.displacement(pts, m['material'], keys, p, tex_of(m))
             if d.any():
                 hair_m.set_positions(m, [tuple(q) for q in pts + d])
-        fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
         print('hair shape', keys)
+    if keys or dropped:
+        fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
     texdir = Path(out) / 'sourceimages' / '#windx11'
     names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
              if hairshape.is_hair(m['material'], tex_of(m))} - {'', 'face_bsm_alp'}

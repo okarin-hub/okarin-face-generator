@@ -14,7 +14,44 @@ import fpk
 import ftex
 from fmdl import Fmdl
 
-BROWS, CHIN, EAR_L, EAR_R = (105, 334), 152, 234, 454
+BROWS, CHIN, EAR_L, EAR_R, NOSE_BASE = (105, 334), 152, 234, 454, 2
+
+
+def card_ids(faces, nv):
+    """Connected piece (hair card) of every triangle: union-find over shared vertices."""
+    par = np.arange(nv)
+
+    def find(a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+    for a, b, c in faces:
+        ra = find(a)
+        par[find(b)] = ra
+        par[find(c)] = ra
+    return np.array([find(f[0]) for f in faces])
+
+
+def beard_faces(pts, faces, skin, P, reach=0.02):
+    """Triangles of a 3D beard kept in hair_high (moustache, chin, jaw and sideburn cards; about one
+    bearded base in four has them). A triangle looks like beard below the tragus, in front of the
+    ears' back and within `reach` m of the face / neck skin; each card goes or stays as a whole by
+    majority, so long hair whose tips brush the jaw stays and a beard card crossing the line goes."""
+    faces = np.asarray(faces)
+    c = pts[faces].mean(1)
+    ear_y = (P[EAR_L, 1] + P[EAR_R, 1]) / 2
+    ear_z = min(P[EAR_L, 2], P[EAR_R, 2])
+    cand = np.nonzero((c[:, 1] < ear_y) & (c[:, 2] > ear_z - 0.03))[0]
+    near = np.zeros(len(c), bool)
+    for k in range(0, len(cand), 512):
+        i = cand[k:k + 512]
+        near[i] = ((c[i, None] - skin[None]) ** 2).sum(-1).min(1) < reach ** 2
+    if not near.any():
+        return near
+    ids = card_ids(faces, len(pts))
+    u, inv = np.unique(ids, return_inverse=True)
+    return (np.bincount(inv, near) / np.bincount(inv) > 0.5)[inv]
 
 
 def correspondence(donor_uvs, target_uvs):

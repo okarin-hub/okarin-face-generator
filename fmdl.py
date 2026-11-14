@@ -98,6 +98,11 @@ class Fmdl:
         idx = struct.unpack_from(f"<{m['face_count']}H", self.data, m['face_off'])
         return [idx[k:k + 3] for k in range(0, len(idx), 3)]
 
+    def set_faces(self, m, faces):
+        idx = [int(i) for f in faces for i in f]
+        assert len(idx) == m['face_count'], 'face count must not change'
+        struct.pack_into(f'<{len(idx)}H', self.data, m['face_off'], *idx)
+
     def rename_strings(self, fn):
         """Replace strings via fn(str) -> str. Same-length strings are rewritten in place; longer or
         shorter ones are appended to the string block (the file's last block) and repointed, so no

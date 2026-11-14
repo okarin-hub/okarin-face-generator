@@ -34,13 +34,16 @@ def head_field(donor_b, target_verts, target_uvs):
 
 
 def hair_zone(verts, uvs, tris, P, size, feather=8.0):
-    """Scalp + back-of-head area in UV space (0..1), starting ~2 cm above the brows."""
+    """Scalp + back-of-head area in UV space (0..1), starting ~2 cm above the brows; the back of
+    the head starts behind the ears (2 cm behind the tragus landmark), so a bearded donor's
+    sideburns and jaw beard in front of the ears don't come along with its scalp paint. Texels the
+    face mesh doesn't use are the scalp of hair_high's skin mesh (the donor's now): all donor."""
     import beard
     ys, xs, pos = beard.texel_positions(verts, uvs, tris, size)
     brow_y = P[list(BROWS), 1].mean()
     ear_z = min(P[EAR_L, 2], P[EAR_R, 2])
-    z = (pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.005) & (pos[:, 1] > P[CHIN, 1]))
-    m = np.zeros((size, size), np.float32)
+    z = (pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.02) & (pos[:, 1] > P[CHIN, 1]))
+    m = np.ones((size, size), np.float32)
     m[ys, xs] = z
     return cv2.GaussianBlur(m, (0, 0), feather)
 

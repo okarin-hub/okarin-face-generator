@@ -158,6 +158,7 @@ EN = {
     'Panjang poni (turun)': 'Fringe length (down)', 'Panjang belakang': 'Back length', 'Panjang samping / cambang': 'Side / sideburn length',
     'Belahan / condong kiri-kanan': 'Parting / lean left-right', 'Sisir ke depan / belakang': 'Comb forward / back',
     'Belakang menonjol': 'Back fullness', 'Berantakan / acak': 'Messy / random',
+    'Geser kiri / kanan': 'Shift left / right', 'Geser naik / turun': 'Shift up / down', 'Geser maju / mundur': 'Shift forward / back',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

@@ -2,7 +2,7 @@
 
 Head measurements come from the built skin meshes (same function in the pipeline and the GUI
 viewport, so both agree). Roots near the scalp barely move; tips / outer parts move most.
-Cards = fox_hair_mat* (strands); the % scale also moves fox_hair_transfer / fox_head_shell.
+Cards = fox_hair_mat* (strands); the % scale and the shifts also move fox_hair_transfer / fox_head_shell.
 """
 import numpy as np
 
@@ -21,6 +21,9 @@ SLIDERS = {
     'hair_sweep':  ('Sisir ke depan / belakang', -20, 20),
     'hair_back':   ('Belakang menonjol', -10, 20),
     'hair_messy':  ('Berantakan / acak', 0, 15),
+    'hair_x':      ('Geser kiri / kanan', -15, 15),
+    'hair_y':      ('Geser naik / turun', -15, 15),
+    'hair_z':      ('Geser maju / mundur', -15, 15),
 }
 
 
@@ -60,6 +63,7 @@ def displacement(pts, material, sliders, p):
     r = np.linalg.norm(rel, axis=1, keepdims=True)
     out = rel / np.maximum(r, 1e-6)
     d += rel * s['hair_scale'] / 100
+    d += np.array([s['hair_x'], s['hair_y'], s['hair_z']]) / 1000  # whole hair, to line it up with the hairline
     if not is_card(material):
         return d
     tip = _smooth(p['r0'], p['r0'] + 0.015, r[:, 0])[:, None]  # 0 at the scalp, 1 away from it

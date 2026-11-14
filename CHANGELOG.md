@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Garis rambut–wajah, sisa berewok, slider geser rambut — 2026-11-14
+Dari uji di game (face 60447): ada garis pemisah antara rambut/kulit kepala dan wajah, sisa berewok di sisi
+rahang/leher, dan belum ada slider untuk menggeser rambut.
+- **Garis pemisah di garis rambut**: `hair.hair_zone` hanya menghitung texel milik mesh wajah (face_high). Kulit kepala
+  ada di mesh kulit `hair_high` (milik donor setelah transplantasi), jadi cat kulit kepala donor tidak pernah tersalin:
+  kulit kepala tetap memakai cat base (misalnya afro), dan di tepi atas dahi muncul busur gelap dari cat donor yang
+  terpotong. Sekarang texel di luar mesh wajah selalu memakai cat donor, sehingga garis rambut menyambung.
+- **Sisa berewok di rahang/leher**: zona belakang kepala dulu mulai 0,5 cm di belakang titik tragus, jadi cambang dan
+  jenggot donor di depan telinga sampai rahang ikut tersalin (pita gelap bergerigi). Sekarang mulai 2 cm di belakang
+  tragus (di balik telinga). Kumis dan jenggot dagu dari foto tetap (wajah orangnya sendiri).
+- **Slider geser rambut X/Y/Z** (kiri-kanan, naik-turun, maju-mundur, ±15 mm): menggeser seluruh rambut (kartu,
+  shell, transfer) supaya pas dengan garis rambut. Kulit kepala tidak ikut bergeser. Terjemahan EN ditambahkan.
+
 ### Face BC7 jadi base — 2026-11-14
 - Pengguna mengonfirmasi tekstur BC7 terbaca baik di game → face BC7/BC5/DXT1 (±1.430, sering face patch terbaik)
   kini boleh jadi **base**, bukan cuma donor rambut. Base: 10.391 → **11.812**.

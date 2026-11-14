@@ -4,6 +4,7 @@ usage (nose test): python make_test.py <src face folder (has #Win/)> <out root> 
        -> writes <out root>/<player id>/
 """
 import math
+import os
 import re
 import shutil
 import sys
@@ -12,6 +13,20 @@ from fmdl import Fmdl
 import fpk
 
 ID_PATH = re.compile(r'/face/real/(\d+)/')
+
+
+def rmtree(p):
+    """shutil.rmtree that also deletes read-only files (faces from some patches are read-only)."""
+    def writable(func, path, exc):
+        os.chmod(path, 0o666)
+        func(path)
+    shutil.rmtree(p, onexc=writable)
+
+
+def copytree(src, dst):
+    """Copy contents only: copy2 would carry a read-only flag over and the output could not be
+    rewritten (PermissionError on face.fpk)."""
+    shutil.copytree(src, dst, copy_function=shutil.copyfile)
 
 
 def retarget(fm: Fmdl, player_id: str):
@@ -25,8 +40,8 @@ def build(src, out_root, player_id, edit, textures=None, fpk_files=None):
     replace files in sourceimages/#windx11. Returns the output folder."""
     src, out = Path(src), Path(out_root) / player_id
     if out.exists():
-        shutil.rmtree(out)
-    shutil.copytree(src, out)
+        rmtree(out)
+    copytree(src, out)
     fpk_path = out / '#Win' / 'face.fpk'
     raw = fpk_path.read_bytes()
     new = dict(fpk_files or {})

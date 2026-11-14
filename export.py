@@ -17,6 +17,7 @@ import zipfile
 from pathlib import Path
 from PIL import Image
 import portrait
+from make_test import copytree, rmtree
 
 FACE_REL = Path('Asset/model/character/face/real')
 MINI_REL = Path('common/render/symbol/player')
@@ -37,8 +38,8 @@ def export(face_dir, name, player_id, out_root='HASIL', mini=None):
     face_dir = longpath(face_dir)
     dest = longpath(out_root) / safe_name(name)
     if dest.exists():
-        shutil.rmtree(dest)
-    shutil.copytree(face_dir, dest / FACE_REL / player_id)
+        rmtree(dest)
+    copytree(face_dir, dest / FACE_REL / player_id)
     (dest / MINI_REL).mkdir(parents=True)
     im = portrait.miniface(face_dir) if mini is None else Image.open(mini).convert('RGBA').resize((portrait.MINI, portrait.MINI))
     (dest / MINI_REL / f'{player_id}.dds').write_bytes(portrait.miniface_dds(im))
@@ -59,10 +60,10 @@ def install(dest, player_id, cpk_root):
     if face_dst.exists():
         bak = face_dst.with_name(player_id + '.bak')
         if bak.exists():
-            shutil.rmtree(face_dst)          # original already safe in .bak
+            rmtree(face_dst)          # original already safe in .bak
         else:
             face_dst.rename(bak)
-    shutil.copytree(Path(dest) / FACE_REL / player_id, face_dst)
+    copytree(Path(dest) / FACE_REL / player_id, face_dst)
     mini_dst = cpk_root / MINI_REL / f'{player_id}.dds'
     mini_dst.parent.mkdir(parents=True, exist_ok=True)
     if mini_dst.exists() and not mini_dst.with_suffix('.dds.bak').exists():
@@ -79,7 +80,7 @@ def restore(player_id, cpk_root):
     done = []
     if bak.exists():
         if face_dst.exists():
-            shutil.rmtree(face_dst)
+            rmtree(face_dst)
         bak.rename(face_dst)
         done.append('face dikembalikan dari backup')
     mini = cpk_root / MINI_REL / f'{player_id}.dds'

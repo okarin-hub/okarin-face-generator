@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Gagal generate karena file read-only / base BC7 — 2026-11-14
+Laporan dari 3 pengguna (face 105243 dan 35113 dibedah):
+- **`PermissionError` pada `work\<id>\#Win\face.fpk`** (base 153694): file base dari sebagian patch bertanda
+  read-only, dan `shutil.copytree` (copy2) ikut menyalin tanda itu ke folder kerja, sehingga `face.fpk` hasil tidak
+  bisa ditulis. Sekarang folder base disalin isinya saja (`make_test.copytree`, tanpa atribut), dan penghapusan folder
+  lama (`make_test.rmtree`) juga menghapus file read-only, termasuk sisa build versi lama. Instal ke livecpk
+  (`export.py`) memakai keduanya, jadi face lama read-only di livecpk juga bisa diganti/dikembalikan.
+  Direproduksi dengan base 35113 yang di-set read-only → error yang sama; setelah perbaikan build, export, instal di
+  atas face read-only dan restore lolos.
+- **`ValueError: template is FTEX format 9; pass convert=True`** (base 142435 dan 35113): base bertekstur BC7. Ini
+  sudah diperbaiki di 0.0.4-beta (tekstur base BC7/BC5/DXT1 ditulis ulang sebagai DXT5); log pengguna berasal dari
+  0.0.3 (`fit.py` baris 354). Diuji ulang base 35113 + rambut 46732 → face jadi normal.
+
 ### Jenggot 3D donor / base tidak lagi terpasang — 2026-11-14
 - Banyak base menyimpan jenggot sebagai kartu 3D di `hair_high` (biasanya `fox_hair_transfer_mat`, kadang menyatu
   di mesh `fox_hair_mat` bersama rambut kepala; survei 600 donor: ±150 mesh). Saat rambut dipindah, jenggot itu ikut

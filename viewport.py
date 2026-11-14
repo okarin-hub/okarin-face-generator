@@ -118,6 +118,7 @@ class Viewport(QOpenGLWidget):
         self.hair_params = hairshape.head_params(skin)
         cache = dict(np.load(cache_path))
         self.built_with = json.loads(str(cache.pop('sliders')))
+        self.eyes = cache.pop('eyes', None)  # left out of the hair recolor (texproj.eye_mask)
         photo = str(cache.pop('photo', ''))
         self.cam = (cache.pop('cam_M'), cache.pop('cam_dir')) if 'cam_M' in cache else None
         self.photo = QImage(photo) if photo and Path(photo).exists() else None
@@ -157,7 +158,7 @@ class Viewport(QOpenGLWidget):
         self.update()
 
     def _upload_hair_weight(self, rgba):
-        w = (texproj.hair_weight(rgba) * 255 + 0.5).astype(np.uint8)
+        w = (texproj.hair_weight_for(rgba, getattr(self, 'eyes', None)) * 255 + 0.5).astype(np.uint8)
         self.hair_w_tex = self._make_texture(np.dstack([w, w, w, np.full_like(w, 255)]))
 
     def _upload_skin(self):

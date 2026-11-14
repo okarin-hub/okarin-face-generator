@@ -154,7 +154,9 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
     pin = (v[:, 1] < P[CHIN, 1] - 0.02) | (v[:, 2] < min(P[EAR_L, 2], P[EAR_R, 2]) - 0.01)
     pins = np.unique(np.round(v[pin], 5), axis=0)
     # everything the shape sliders need, so the GUI can re-solve live without MediaPipe
-    cache = {'P': P, 'ok': ok, 'D_photo': D, 'pins': pins, 'top_y': float(v[:, 1].max())}
+    cache = {'P': P, 'ok': ok, 'D_photo': D, 'pins': pins, 'top_y': float(v[:, 1].max()),
+             'eyes': texproj.eye_mask(v, b['uvs'], P)}
+    cache['neck_axis'], cache['neck_ring'] = shape.neck_params(v, b['tris'], P)
     fit_outlines(b, cache, lms, rgbs, sides, views, profiles)
     field, D = shape.build_field(cache, sliders)
 
@@ -337,7 +339,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png')  # GUI recolors this live
     Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png')  # "kulit base" brush
     tex = texedit.composite(tex, texedit.load_layer(tex_edit))  # Photoshop-style edits (GUI)
-    tex = texproj.adjust(tex, tex_opts)
+    tex = texproj.adjust(tex, tex_opts, fit['cache']['eyes'])
     save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
 
     def edit(name, fm):
@@ -383,7 +385,7 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
                      and not hairshape.skin_hair(m['material'], tex_of(m))
                      for v in fm.positions(m)])
     dropped = 0
-    if P is not None:  # 3D beard cards (the donor's or the base's): gone, like the painted beard
+    if P is not None and not texproj.options(tex_opts)['donor_beard']:  # 3D beard cards (donor's / base's)
         for m in hair_m.meshes:
             if not (m['material'].startswith('fox_hair') or 'beard' in tex_of(m).lower()):
                 continue

@@ -24,6 +24,7 @@ DEFAULTS = {
     'side_limit': 10,   # photo fades out where the surface turns this far from the camera (cos x100)
     'seam': 100,        # %, seam blending: boundary color carried inward + multi-band blend (0 = plain feather)
     'photo_beard': 0,   # %, the photo's own moustache / beard / stubble taken off (beard.remove on the result)
+    'donor_beard': 0,   # 1 = keep the 3D beard cards of the hair donor / base (fit.post_hair)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
     'hair_bright': 0, 'hair_sat': 0, 'hair_hue': 0, 'hair_contrast': 0, 'hair_grey': 0,  # hair color (strands + painted scalp hair/brows)
 }
@@ -198,9 +199,40 @@ def hair_mask(tex_rgba):
     return np.maximum(hw, smoothstep(0.25, 0.45, cv2.GaussianBlur(hw, (0, 0), w / 128))).astype(np.float32)
 
 
-def adjust(tex_rgba, opts):
+def eye_mask(verts, uvs, P, size=256):
+    """(size, size) uint8 0..255: the eye openings in UV (eyelid landmarks -> nearest vertex UV). The
+    painted irises are dark and inside the alpha hair mask: without this the hair recolor tinted them."""
+    import shape
+    m = np.zeros((size, size), np.uint8)
+    for eye in (shape.EYE_R, shape.EYE_L):
+        pts = P[eye][~np.isnan(P[eye, 0])]
+        if len(pts) < 3:
+            continue
+        idx = np.linalg.norm(verts[None] - pts[:, None], axis=-1).argmin(1)
+        cv2.fillConvexPoly(m, cv2.convexHull(np.round(uvs[idx] % 1 * size).astype(np.int32)), 255)
+    return cv2.dilate(m, np.ones((3, 3), np.uint8), iterations=max(1, size // 128))
+
+
+def hair_weight_for(tex_rgba, eyes=None):
+    """hair_weight without the eyes (eye_mask, any size) - what the hair recolor uses."""
+    hw = hair_weight(tex_rgba)
+    if eyes is not None:
+        e = cv2.resize(eyes.astype(np.float32) / 255, hw.shape[::-1], interpolation=cv2.INTER_LINEAR)
+        hw *= 1 - cv2.GaussianBlur(e, (0, 0), max(1.0, hw.shape[1] / 512))
+    return hw
+
+
+def load_eyes(fitcache):
+    """eye_mask stored in a fitcache_<id>.npz, or None (builds from before it)."""
+    try:
+        return np.load(fitcache)['eyes']
+    except (OSError, KeyError):
+        return None
+
+
+def adjust(tex_rgba, opts, eyes=None):
     """face_bsm_alp color correction (sRGB 0..1 math, mirrored in viewport.py's shader): skin
-    correction on the skin, hair recolor on painted hair (hair_weight)."""
+    correction on the skin, hair recolor on painted hair (hair_weight, without the eyes: eye_mask)."""
     o = options(opts)
     if not any(o[k] for k in POST + HAIR):
         return tex_rgba
@@ -211,7 +243,7 @@ def adjust(tex_rgba, opts):
     a = luma[..., None] + (a - luma[..., None]) * (1 + o['saturation'] / 100)
     a[..., 0] += o['warmth'] / 255
     a[..., 2] -= o['warmth'] / 255
-    hair = hair_weight(tex_rgba)[:, :, None]
+    hair = hair_weight_for(tex_rgba, eyes)[:, :, None]
     mixed = c + (np.clip(a, 0, 1) - c) * (1 - hair)
     if any(o[k] for k in HAIR):
         mixed = mixed + (hair_color(c, o) - c) * hair

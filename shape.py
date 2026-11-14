@@ -163,13 +163,14 @@ SLIDERS = {
 # direct-field sliders (no landmarks there), see head_field
 HEAD = {'head_height': ('Kepala & telinga', 'Tinggi kepala atas'),
         'head_width': ('Kepala & telinga', 'Lebar kepala atas'),
-        'ear_out': ('Kepala & telinga', 'Telinga keluar/masuk')}
+        'ear_out': ('Kepala & telinga', 'Telinga keluar/masuk'),
+        'neck_size': ('Leher', 'Besar / kecil leher')}
 RANGE_MM = 10
 # small features need a small range: +-10 mm opens the mouth or shuts the eyes
 LIMIT_MM = {'upper_lip_height': 4, 'lower_lip_height': 4, 'upper_lip_forward': 5, 'lower_lip_forward': 5,
             'lip_peaks': 3, 'lip_seam': 3, 'upper_lid': 3, 'lower_lid': 3, 'eye_inner_height': 4,
             'eye_inner_width': 4, 'eye_outer_width': 6, 'brow_inner': 6, 'brow_arch': 6, 'brow_distance': 8,
-            'nostril_height': 4, 'cheek_hollow': 8, 'jaw_line_height': 8}
+            'nostril_height': 4, 'cheek_hollow': 8, 'jaw_line_height': 8, 'neck_size': 20}
 
 
 def limit(key):
@@ -204,16 +205,36 @@ def ear_weight(P, pts):
     return _smooth(half - 0.002, half + 0.01, np.abs(x)) * band, np.sign(x)
 
 
-def head_field(P, top_y, sliders, ear_shift=None):
+def neck_params(v, tris, P):
+    """For neck_size, from the base skin mesh: the neck axis (x, z) and the collar - the open edge
+    of the mesh below the chin, joined to the body in game. It slopes (low in front, ~14 cm higher
+    at the back), so a height cut-off would move its back."""
+    key = np.unique(np.round(v, 5), axis=0, return_inverse=True)[1].ravel()  # UV seams split verts
+    e = np.sort(key[np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]])], 1)
+    edges, n = np.unique(e, axis=0, return_counts=True)
+    first = {k: i for i, k in enumerate(key)}
+    ring = v[[first[k] for k in np.unique(edges[n == 1])]]
+    ring = ring[ring[:, 1] < P[CHIN, 1] - 0.01]
+    mid = (v[:, 1].min() + P[CHIN, 1]) / 2
+    band = v[np.abs(v[:, 1] - mid) < 0.01]
+    axis = np.array([(band[:, 0].min() + band[:, 0].max()) / 2, (band[:, 2].min() + band[:, 2].max()) / 2])
+    return axis, ring
+
+
+def head_field(P, top_y, sliders, ear_shift=None, neck=None):
     """Direct field for the landmark-free sliders: skull top (fades in from the brows to the
     crown) and ears (vertices beyond the tragus, between nose bottom and brow level).
     ear_shift (2x3 m, rows: ear at negative x, ear at positive x): only in fit caches of builds made
-    while the ears were moved from side photos (removed again); kept so those builds still preview right."""
-    get = lambda k: float(np.clip((sliders or {}).get(k, 0), -RANGE_MM, RANGE_MM)) / 1000  # noqa: E731
+    while the ears were moved from side photos (removed again); kept so those builds still preview right.
+    neck ((axis, collar) from neck_params; builds from before it have none, their neck slider does
+    nothing): neck_size moves the neck radially from its axis, 0 within 1.5 cm of the collar (joined to
+    the body in game: it must not move), full from 5 cm, fading out under the chin."""
+    get = lambda k: float(np.clip((sliders or {}).get(k, 0), -limit(k), limit(k))) / 1000  # noqa: E731
     h, w, ear = get('head_height'), get('head_width'), get('ear_out')
+    nk = get('neck_size') if neck is not None else 0
     if ear_shift is not None and not np.any(ear_shift):
         ear_shift = None
-    if not (h or w or ear or ear_shift is not None):
+    if not (h or w or ear or nk or ear_shift is not None):
         return None
     brow_y = np.nanmean(P[BROWS, 1]) + 0.01
     cx = _cx(np.nan_to_num(P))
@@ -230,8 +251,20 @@ def head_field(P, top_y, sliders, ear_shift=None):
             d[:, 0] += side * ear * ew
             if ear_shift is not None:
                 d += ew[:, None] * np.where(side[:, None] > 0, ear_shift[1], ear_shift[0])
+        if nk:  # neck_size = change of the neck's diameter
+            (ax, az), ring = neck
+            dist = np.sqrt(((pts[:, None] - ring[None]) ** 2).sum(-1).min(1))
+            t = _smooth(0.015, 0.05, dist) * (1 - _smooth(P[CHIN, 1] - 0.04, P[CHIN, 1] - 0.005, pts[:, 1]))
+            rel = np.stack([pts[:, 0] - ax, pts[:, 2] - az], 1)
+            rel /= np.maximum(np.linalg.norm(rel, axis=1, keepdims=True), 1e-6)
+            d[:, 0] += rel[:, 0] * nk / 2 * t
+            d[:, 2] += rel[:, 1] * nk / 2 * t
         return d
     return f
+
+
+def neck_of(cache):
+    return (cache['neck_axis'], cache['neck_ring']) if 'neck_ring' in cache else None
 
 
 SMOOTH = 1e-4  # RBF regularisation, damps landmark jitter
@@ -274,7 +307,7 @@ class LiveShaper:
         rhs = np.zeros((self.n + 4, 3))
         rhs[:self.n_lm] = c['D_photo'] + landmark_offsets(c['P'], sliders)[c['ok']]
         d = self.Kp @ (self.inv @ rhs)
-        head = head_field(c['P'], float(c['top_y']), sliders, c.get('ear_shift'))
+        head = head_field(c['P'], float(c['top_y']), sliders, c.get('ear_shift'), neck_of(c))
         return d if head is None else d + head(self.pts)
 
 
@@ -284,7 +317,7 @@ def build_field(cache, sliders):
     P, ok, pins = cache['P'], cache['ok'], cache['pins']
     D = cache['D_photo'] + landmark_offsets(P, sliders)[ok]
     field = rbf_field(np.vstack([P[ok], pins]), np.vstack([D, np.zeros_like(pins)]))
-    head = head_field(P, float(cache['top_y']), sliders, cache.get('ear_shift'))
+    head = head_field(P, float(cache['top_y']), sliders, cache.get('ear_shift'), neck_of(cache))
     if head is None:
         return field, D
     return (lambda pts: field(pts) + head(pts)), D

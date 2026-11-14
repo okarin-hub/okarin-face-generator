@@ -91,6 +91,15 @@ def load_settings():
     return s
 
 
+
+class CheckValue(QCheckBox):
+    """Checkbox with the slider interface (value / setValue 0-1) the option dicts use."""
+    def value(self):
+        return int(self.isChecked())
+
+    def setValue(self, v):
+        self.setChecked(bool(v))
+
 class FitLabel(QLabel):
     """Shows a pixmap scaled to the label's current size, rescaling whenever it resizes."""
 
@@ -565,6 +574,13 @@ class Main(QMainWindow):
                 form.addRow(label, row)
                 store[key] = s
             col.addWidget(box)
+        beard = QGroupBox('Jenggot 3D (diterapkan saat TERAPKAN)')
+        bl = QVBoxLayout(beard)
+        cb = CheckValue('Pakai jenggot 3D dari donor rambut / base')
+        cb.setValue(texproj.DEFAULTS['donor_beard'])
+        bl.addWidget(cb)
+        self.tex['donor_beard'] = cb
+        col.addWidget(beard)
         reset = QPushButton('Reset rambut')
         reset.clicked.connect(lambda: [s.setValue(0) for k, s in list(self.hair.items()) +
                                        [(k, self.tex[k]) for k in texproj.HAIR]])

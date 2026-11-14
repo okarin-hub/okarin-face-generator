@@ -6,6 +6,22 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Warna rambut tidak lagi mengenai mata, opsi jenggot 3D, slider leher — 2026-11-14
+- **Mata ikut berubah warna saat slider warna rambut digeser** (laporan pengguna, preview 3D): iris di
+  `face_bsm_alp` gelap dan berada di dalam mask alpha, sehingga terhitung "rambut". Saat Generate kini dibuat mask
+  bukaan mata di UV (`texproj.eye_mask`: landmark kelopak → UV verteks terdekat, disimpan di fitcache sebagai `eyes`),
+  dan pewarnaan rambut memakai `hair_weight_for` (tanpa mata) di build, preview 3D dan simpan editan tekstur.
+  Diuji rambut +67: area mata praktis tidak berubah (selisih 3,6 vs 31,8 di rambut). Di game bola mata adalah model
+  terpisah di depan tekstur ini, jadi efeknya di game kemungkinan kecil, tapi kini tidak terjadi sama sekali.
+  Face lama perlu di-Generate ulang (fitcache lama tidak punya mask mata).
+- **Opsi "Pakai jenggot 3D dari donor rambut / base"** di tab 03 → Rambut (bawaan: tidak, jenggot 3D dibuang;
+  diterapkan saat TERAPKAN). Opsi tekstur `donor_beard`. Diuji donor 130404: jenggot tetap dan ikut warna rambut.
+- **Slider leher "Besar / kecil leher"** (±20 mm diameter) di tab 03 → Bentuk, grup Leher, langsung terlihat di 3D.
+  Field langsung (`shape.head_field`): leher bergeser radial dari porosnya. Tepi bawah leher (kerah, tersambung ke
+  badan di game) miring: rendah di depan, ±14 cm lebih tinggi di belakang, jadi efek dipudarkan menurut jarak ke tepi
+  itu (0 dalam 1,5 cm, penuh dari 5 cm) dan memudar di bawah dagu. Diuji ±20: kerah bergeser 0 mm, leher tengah
+  10 mm. Butuh Generate ulang (fitcache baru menyimpan `neck_axis` / `neck_ring`).
+
 ### Rambut terang (pirang platina / abu-abu) dikenali di tekstur wajah — 2026-11-14
 - `texproj.hair_weight` hanya mengenali rambut yang lebih gelap atau lebih abu dari kulit. Rambut terang di base
   (±1% dari 1.328 base beralpha mask: 144434, 116113, 126415, 36945, 140200, …) dianggap kulit, sehingga

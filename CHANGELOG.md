@@ -73,6 +73,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - **Label sisi di kanvas lengan & paha**: separuh kiri tekstur = sisi **KANAN** pemain, separuh kanan = **KIRI** (tata
   letak seperti pemain dilihat dari depan: `hand_l` di +x memakai separuh kanan); celana pendek/panjang: "Kedua kaki
   (dicerminkan)" / "Tidak dipakai celana ini".
+- **Panduan posisi di semua tekstur tab 04**, dengan centang *Tampilkan panduan posisi* (on/off): wajah = Wajah
+  (depan), Telinga KANAN/KIRI pemain, Leher depan & belakang, Kulit kepala — dihitung dari model 3D build itu sendiri
+  (`body.face_guides`: titik terdepan = hidung; leher 12–16 cm di bawah hidung, belakangnya di garis tengah = tepi
+  tekstur); rambut = Helai rambut (+ Salinan kumis & jenggot bila atlas dibagi); lengan = + Tangan KANAN/KIRI pemain.
+  Label berlatar gelap, tetap di dalam area tekstur.
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

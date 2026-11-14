@@ -425,6 +425,10 @@ class Main(QMainWindow):
             lambda _i: self.edit_target == 'thigh' and (self._stash_edit(), self._show_edit('thigh')))
         self.thigh_box.hide()
         pl.addWidget(self.thigh_box)
+        guide = QCheckBox('Tampilkan panduan posisi')
+        guide.setChecked(True)
+        guide.toggled.connect(lambda on: (setattr(self.canvas, 'show_labels', on), self.canvas.update()))
+        pl.addWidget(guide)
         note = QLabel('Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua '
                       'helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut). Bila kumis / jenggot '
                       '3D dipakai, separuh kanan atlas adalah salinan khusus kumis & jenggot.')
@@ -644,11 +648,14 @@ class Main(QMainWindow):
             # (hand_l sits at +x and uses the right half); short / long shorts put both legs on the left half
             limb = lang.T('Lengan') if target == 'arm' else lang.T('Kaki')
             if variant in ('thigh_short.fmdl', 'thigh_long.fmdl'):
-                self.canvas.labels = [(lang.T('Kedua kaki (dicerminkan)'), 0.25, 0.005),
-                                      (lang.T('Tidak dipakai celana ini'), 0.75, 0.005)]
+                self.canvas.labels = [(lang.T('Kedua kaki (dicerminkan)'), 0.25, 0.02),
+                                      (lang.T('Tidak dipakai celana ini'), 0.75, 0.02)]
             else:
-                self.canvas.labels = [(f"{limb} {lang.T('KANAN pemain')}", 0.25, 0.005),
-                                      (f"{limb} {lang.T('KIRI pemain')}", 0.75, 0.005)]
+                self.canvas.labels = [(f"{limb} {lang.T('KANAN pemain')}", 0.25, 0.02),
+                                      (f"{limb} {lang.T('KIRI pemain')}", 0.75, 0.02)]
+            if target == 'arm':  # hands and fingers below the arm panels (hand_r / hand_l UVs)
+                self.canvas.labels += [(lang.T('Tangan KANAN pemain'), 0.25, 0.64),
+                                       (lang.T('Tangan KIRI pemain'), 0.75, 0.64)]
             surf = (shown if variant else body.surface(meshes, target)) if meshes else \
                 [(v * (0.7 / raw.shape[0]), uv, t) for v, uv, t in body.preview_mesh(mask, target)] if mask is not None else []
             key = (target, raw.shape, bool(meshes), variant)
@@ -666,9 +673,16 @@ class Main(QMainWindow):
                 if fpk.exists() and getattr(self, '_tmap_key', None) != key:
                     self._tmap, self._tmap_key = body.texel_map(body.skin_surface(WORK / pid), *img.shape[:2]), key
                 self.canvas.tmap = self._tmap if fpk.exists() else None
+                if fpk.exists():
+                    self.canvas.labels = [(lang.T(k), x, y) for k, x, y in body.face_guides(self._tmap[0])]
         else:  # the atlas as it shows with the current hair colors: paint lands on what you see
             raw = self._hair_colored(pid, target)
             self.canvas.set_textures(raw, raw, self.edit_layers.get(target), checker=True)
+            import texedit
+            if target in texedit.split_atlases(WORK / f'fitcache_{pid}.npz'):  # fit.split_atlas: right half beard
+                self.canvas.labels = [(lang.T('Helai rambut'), 0.25, 0.02), (lang.T('Salinan kumis & jenggot'), 0.75, 0.02)]
+            else:
+                self.canvas.labels = [(lang.T('Helai rambut (dipakai banyak helai sekaligus)'), 0.5, 0.02)]
         self.edit_target = target
         body_part = target in self.BODY
         self.edit_stack.setCurrentWidget(self.body_view if body_part else self.edit_view)

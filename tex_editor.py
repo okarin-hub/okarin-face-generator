@@ -39,6 +39,7 @@ class TexCanvas(QWidget):
         self.undo, self.redo = [], []
         self.dirty = False
         self.checker = False       # show alpha as transparency (hair strand textures)
+        self.show_labels = True    # the position guide (labels) on / off
         self.clip = None           # 0..1 texels the model uses (arm / thigh): paint only there
         self.stamp_img, self.stamp_q = None, None   # tattoo picture (texedit.tattoo_image) + its preview
         self.stamp_w, self.stamp_h, self.stamp_angle = 256, 256, 0.0   # tattoo width / height in texels
@@ -49,7 +50,7 @@ class TexCanvas(QWidget):
         self.raw, self.base, self.checker = raw_rgba, base_rgba, checker
         self.clip = None if clip is None else clip.astype(np.float32) / 255
         self.tmap = None           # body.texel_map: tattoos go on the 3D surface (arm / thigh)
-        self.labels = []           # (text, x 0..1, y 0..1) drawn on the texture (which half is which side)
+        self.labels = []           # (text, x 0..1, y 0..1) drawn on the texture: which part is where
         self.layer = layer or texedit.new_layer(*raw_rgba.shape[:2])
         self.undo, self.redo, self.dirty, self.src = [], [], False, None
         self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
@@ -146,12 +147,18 @@ class TexCanvas(QWidget):
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(230, 60, 156), 1.5))
             p.drawEllipse(self.cursor, self.radius * self.scale, self.radius * self.scale)
-        if self.labels:
+        if self.labels and self.show_labels:  # centred on their point, on a dark tag so they read anywhere
             h, w = self.vis.shape[:2]
-            p.setPen(QColor(255, 220, 90))
+            fm = p.fontMetrics()
             for text, fx, fy in self.labels:
-                p.drawText(QRectF(self.pan.x() + (fx - 0.24) * w * self.scale, self.pan.y() + fy * h * self.scale,
-                                  0.48 * w * self.scale, 22), Qt.AlignCenter, text)
+                tw, th = fm.horizontalAdvance(text) + 10, fm.height() + 4
+                cx, cy = self.pan.x() + fx * w * self.scale, self.pan.y() + fy * h * self.scale
+                x0, y0 = self.pan.x(), self.pan.y()  # kept inside the texture (edge points: scalp, neck back)
+                r = QRectF(min(max(cx - tw / 2, x0), x0 + w * self.scale - tw),
+                           min(max(cy - th / 2, y0), y0 + h * self.scale - th), tw, th)
+                p.fillRect(r, QColor(0, 0, 0, 150))
+                p.setPen(QColor(255, 220, 90))
+                p.drawText(r, Qt.AlignCenter, text)
         if self.tool == 'clone' and self.src is not None:
             sx = self.pan.x() + self.src[0] * self.scale
             sy = self.pan.y() + self.src[1] * self.scale

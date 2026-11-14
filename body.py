@@ -270,6 +270,37 @@ def skin_surface(face_dir):
             and not hairshape.skin_hair(p['material'], p['tex_name'])]
 
 
+def face_guides(pos):
+    """Where the face texture's parts lie, from its texel map (texel_map of skin_surface): [(key, x 0..1,
+    y 0..1)] for the face front, the ears (player's right = -x, the layout faces the viewer), the neck
+    front / back and the scalp. Keys are Indonesian UI strings (lang.T)."""
+    h, w = pos.shape[:2]
+    ys, xs = np.nonzero(~np.isnan(pos[..., 0]))
+    if not len(ys):
+        return []
+    p = pos[ys, xs]
+    out = []
+
+    def put(key, i):
+        out.append((key, float(xs[i] / w), float(ys[i] / h)))
+    nose = int(np.argmax(p[:, 2]))
+    put('Wajah (depan)', nose)
+    band = np.abs(p[:, 1] - p[nose, 1]) < 0.03
+    if band.any():
+        put('Telinga KANAN pemain', int(np.argmin(np.where(band, p[:, 0], np.inf))))
+        put('Telinga KIRI pemain', int(np.argmax(np.where(band, p[:, 0], -np.inf))))
+    # the neck 12-16 cm under the nose tip (the mesh's lowest points are the upper chest); its back on
+    # the midline (it lies on the texture's left / right edge, the UV seam)
+    neck = (p[:, 1] < p[nose, 1] - 0.12) & (p[:, 1] > p[nose, 1] - 0.16)
+    if neck.any():
+        put('Leher depan', int(np.argmax(np.where(neck, p[:, 2], -np.inf))))
+        back = neck & (np.abs(p[:, 0]) < 0.02)
+        if back.any():
+            put('Leher belakang', int(np.argmin(np.where(back, p[:, 2], np.inf))))
+    put('Kulit kepala', int(np.argmax(p[:, 1])))
+    return out
+
+
 def texel_map(meshes, h, w):
     """Per texel of an h x w texture: the 3D point of the model it is drawn on (NaN off the model) and
     the surface normal there - so a tattoo can be laid on the surface and carry on across UV seams."""

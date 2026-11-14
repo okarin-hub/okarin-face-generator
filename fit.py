@@ -270,7 +270,7 @@ def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sli
         return make(base_dir, rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo, extra_rgbs)
     import library
     # the target player's own folder may already hold a face we generated: never use it as a base
-    cands = library.rank(lib, rgb, top=5, exclude={player_id})
+    cands = library.rank(lib, rgb, top=5, exclude={player_id}, template_only=hair_dir is not None)
     for i, c in enumerate(cands, 1):
         print(f"#{i} base {c['id']}  bentuk {c['shape_score']}  selisih kulit {c['skin_dist']}")
     for c in cands:
@@ -350,8 +350,10 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         print('face_diff.bin missing or unknown version: eyeballs left as they are')
 
     out = build(base_dir, out_root, player_id, edit, fpk_files=fpk_files,
-                textures=extra_tex | {'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex)),
-                                      'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm))})
+                # convert: BC7 / BC5 / DXT1 bases are written as DXT5 (their normal maps decode to the
+                # same channel layout as Konami's DXT5 ones: X in R, Y in G)
+                textures=extra_tex | {'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
+                                      'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True)})
     post_hair(out, sliders, tex_opts, out_root, player_id)
     import json
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
@@ -433,7 +435,7 @@ def rank_json(photo, player_id, lib='library', top=5):
     import landmarks
     import library
     rgb = np.asarray(Image.open(photo).convert('RGB'))
-    bases = library.rank(lib, rgb, top=top, exclude={player_id})
+    bases = library.rank(lib, rgb, top=top, exclude={player_id}, template_only=True)  # GUI moves a donor's hair by default
     hairs, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=top, exclude={player_id})
     print('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs}), flush=True)
 

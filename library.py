@@ -20,23 +20,19 @@ import cv2
 import numpy as np
 
 CHEEKS = (50, 280, 101, 330)
-# faces whose own textures aren't DXT5 (mostly BC7 patch faces, often the best ones) can't be bases:
-# the base's face textures are rewritten in the base's format. They still donate hair (only read).
-HAIR_ONLY = ('face_bsm_alp.ftex not DXT5', 'face_nrm.ftex not DXT5')
+# 0.0.3 indexed faces with non-DXT5 textures as hair donors only; they can be bases now (their face
+# textures are rewritten as DXT5), so those records are checked again by index()
+OLD_FORMAT_SKIPS = ('face_bsm_alp.ftex not DXT5', 'face_nrm.ftex not DXT5')
 
 
 def check(face_dir):
     """Cheap eligibility test; returns a reason string when the base can't be used."""
-    import struct
     import fpk
     from fmdl import Fmdl
     si = face_dir / 'sourceimages' / '#windx11'
-    for name in ('face_bsm_alp.ftex', 'face_nrm.ftex'):
-        p = si / name
-        if not p.exists():
+    for name in ('face_bsm_alp.ftex', 'face_nrm.ftex'):  # any format: fit.py rewrites both as DXT5
+        if not (si / name).exists():
             return f'{name} missing'
-        if struct.unpack_from('<H', p.read_bytes()[:16], 8)[0] != 4:
-            return f'{name} not DXT5'
     files = fpk.files((face_dir / '#Win' / 'face.fpk').read_bytes())
     for name, body in files.items():
         if name.endswith('.fmdl'):
@@ -57,9 +53,7 @@ def index_one(face_dir):
     rec = {'id': face_dir.name, 'path': str(face_dir)}
     try:
         reason = check(face_dir)
-        if reason in HAIR_ONLY:
-            rec['no_base'] = reason
-        elif reason:
+        if reason:
             return rec | {'skip': reason}
         b = base.load(face_dir)
         # exact rasterizer: the landmarks drive base ranking; the fast one shifted them ~0.4 px, enough
@@ -99,7 +93,7 @@ def index(root, lib, workers=None, limit=None):
     lib = Path(lib)
     lib.mkdir(parents=True, exist_ok=True)
     out = lib / 'index.jsonl'
-    done = {norm(r['path']) for r in _read(out) if r.get('skip') not in HAIR_ONLY}  # older runs skipped those
+    done = {norm(r['path']) for r in _read(out) if r.get('skip') not in OLD_FORMAT_SKIPS and 'no_base' not in r}
     root = face_root(root)
     dirs = sorted(d for d in root.iterdir()
                   if d.is_dir() and d.name.isdigit() and (d / '#Win' / 'face.fpk').exists())
@@ -156,16 +150,18 @@ def save_sources(lib, srcs):
     (Path(lib) / 'sources.json').write_text(json.dumps(srcs, indent=2), encoding='utf-8')
 
 
-def load(lib, everything=False, donors=False):
-    """Usable bases of the enabled sources (first source wins on equal IDs); donors=True: also the
-    faces that can only donate hair; everything=True: all indexed records of every source (for the
-    index builders)."""
-    recs = [r for r in _read(Path(lib) / 'index.jsonl') if 'lm' in r]
+def load(lib, everything=False):
+    """Usable bases of the enabled sources (first source wins on equal IDs); everything=True:
+    all indexed records of every source (for the index builders)."""
+    latest = {}
+    for r in _read(Path(lib) / 'index.jsonl'):  # a folder indexed again: its last record counts
+        latest[norm(r['path'])] = r
+    recs = [r for r in latest.values() if 'lm' in r and 'no_base' not in r]
     if everything:
         return recs
-    if not donors:
-        recs = [r for r in recs if 'no_base' not in r]
-    order = {norm(face_root(s['path'])): i for i, s in enumerate(sources(lib)) if s.get('enabled', True)}
+    # a source folder that's gone (patch removed, drive unplugged) must not hand out bases
+    order = {norm(face_root(s['path'])): i for i, s in enumerate(sources(lib))
+             if s.get('enabled', True) and face_root(s['path']).is_dir()}
     best = {}
     for r in recs:
         i = order.get(norm(Path(r['path']).parent))
@@ -185,15 +181,21 @@ def skin_distance(base_lab, photo_lab):
     return float(np.sqrt((L_WEIGHT * d[0]) ** 2 + d[1] ** 2 + d[2] ** 2) / 100)
 
 
-def rank(lib, photo_rgb, top=10, skin_weight=0.25, exclude=()):
+def rank(lib, photo_rgb, top=10, skin_weight=0.25, exclude=(), template_only=False):
+    """template_only: only bases with Konami's UV layout, the ones a hair donor can be moved onto
+    (custom-mesh bases, many BC7 patch faces among them, keep their own hair)."""
     import landmarks
     lm = landmarks.detect(photo_rgb)
     key = shape_key(lm)
     cheek = np.array([photo_rgb[int(y), int(x)] for x, y, _ in lm[list(CHEEKS)]], np.uint8)
     lab = cv2.cvtColor(cheek[None], cv2.COLOR_RGB2LAB)[0].astype(float).mean(0)
     rows = []
+    ok = None
+    if template_only:
+        import hairmatch
+        ok = hairmatch.template_paths(lib)
     for r in load(lib):
-        if r['id'] in exclude:
+        if r['id'] in exclude or (ok is not None and norm(r['path']) not in ok):
             continue
         lm_b =np.frombuffer(base64.b64decode(r['lm']), np.float16).reshape(468, 3).astype(float)
         shape = align_rms(shape_key(lm_b), key)

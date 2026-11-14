@@ -256,7 +256,7 @@ class Main(QMainWindow):
         import library
         import hairmatch
         import picker
-        recs = [{'id': r['id'], 'path': r['path']} for r in library.load(self.lib.text(), donors=kind == 'hair')]
+        recs = [{'id': r['id'], 'path': r['path']} for r in library.load(self.lib.text())]
         if kind == 'hair':  # only template-UV heads can donate hair
             ok = hairmatch.template_paths(self.lib.text())
             recs = [r for r in recs if ok is None or library.norm(r['path']) in ok]

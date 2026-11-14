@@ -52,9 +52,11 @@ def write_like(template: bytes, im: Image.Image, convert=False) -> bytes:
     if fmt != 4:
         if not convert:
             raise ValueError(f'template is FTEX format {fmt}; pass convert=True to write DXT5')
-        # no BC7/BC5 encoder here: write DXT5 instead (same size and mip count, format field 4),
-        # the format many patch faces already use for hair textures
-        template = template[:8] + struct.pack('<H', 4) + template[10:]
+        # no BC7/BC5 encoder here: write DXT5 instead (same size and mip count). Header fields as in
+        # Konami's own DXT5 face textures (bsm and nrm alike): format 4, flags 0x0011 at 18,
+        # texture type 3 at 28; BC7 / BC5 files carry 0x0111 and 0x01000003 / 9 there.
+        template = (template[:8] + struct.pack('<H', 4) + template[10:18] + struct.pack('<H', 0x11)
+                    + template[20:28] + struct.pack('<I', 3) + template[32:])
     mips = template[16]
     # Resize RGB and alpha separately: Pillow premultiplies RGBA when resampling, which blackens
     # every texel whose alpha is low; face_bsm_alp uses alpha as a mask (mostly ~0), so mips

@@ -5,7 +5,37 @@ Semua pekerjaan dicatat di sini, terbaru di atas. Setiap rilis punya folder send
 Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah ke nomor versi saat rilis.
 
 ## Belum dirilis
-- (belum ada)
+
+### Face BC7 jadi base — 2026-11-14
+- Pengguna mengonfirmasi tekstur BC7 terbaca baik di game → face BC7/BC5/DXT1 (±1.430, sering face patch terbaik)
+  kini boleh jadi **base**, bukan cuma donor rambut. Base: 10.391 → **11.812**.
+- Tekstur wajah base (`face_bsm_alp`, `face_nrm`) ditulis ulang sebagai DXT5 (`ftex.write_like(..., convert=True)`).
+  Dicek: normal map BC7/BC5/DXT1 terbaca dengan susunan kanal yang sama dengan DXT5 Konami (X di R, Y di G, B 0, A 255),
+  jadi tidak perlu tukar kanal. Tekstur lain (srm, trm, rambut) disalin apa adanya (BC7).
+- **Header DXT5 hasil konversi disamakan dengan tekstur DXT5 Konami**: selain format, file BC7/BC5 membawa flag 0x0111
+  dan tipe tekstur 0x01000003 / 9; dulu hanya field format yang diganti (juga dipakai pewarnaan ulang rambut BC7).
+  Sekarang flag 0x0011 dan tipe 3, sama byte-per-byte dengan header face Konami.
+- Library: tidak lagi menolak format tekstur (file yang hilang tetap ditolak); rekaman "khusus donor rambut" dari
+  0.0.3 diperiksa ulang otomatis lewat "Bangun / perbarui library"; satu folder yang diindeks ulang memakai rekaman
+  terakhirnya.
+- **Sumber base yang foldernya sudah tidak ada diabaikan** (ditemukan: folder SP Football Life 2027 sudah dihapus tapi
+  masih tercatat → base dari sana bisa terpilih lalu generate gagal).
+- **Pilihan base otomatis hanya dari base ber-UV template Konami** (`library.rank(..., template_only=True)`, bila
+  rambut dipindah): uji pertama memilih base BC7 131949 bermesh custom → rambut donor tak bisa dipasang, base memakai
+  rambutnya sendiri (terang, jabrik, jauh dari foto). ±separuh face BC7 bermesh custom; mereka tetap bisa dipilih
+  manual (rambut bawaan base).
+- Diuji: Ronaldo 6 foto dengan base 4522 (BC7) → face_bsm_alp & face_nrm DXT5 berheader Konami, hasil render rapi;
+  alur otomatis foto 302214028 & lembar Ronaldo berjalan (rambut donor terpasang). **Belum dicek di game.**
+
+### Rambut yang dicat di kulit kepala ikut dinilai — 2026-11-14
+- Siluet rambut base dulu hanya dari mesh helai; banyak face membuat rambut pendek/fade dengan **cat di tekstur**
+  (kulit kepala & head shell) → dinilai seolah botak di sisi. Sekarang cat rambut ikut dihitung: dari masker alpha
+  bila alpha bisa dipercaya (gelap di pipi), selain itu dari warna (`texproj.hair_weight`); hanya di luar "wajah dalam"
+  (hull alis, mata, hidung, mulut) dan di atas hidung, supaya alis dan jenggot tidak terhitung.
+- Indeks rambut versi 2 (`hairmatch.INDEX_VERSION`): dibangun ulang sekali lewat "Bangun / perbarui library".
+- Analisis: rambut Ronaldo asli di PES (4522) tetap kalah skor untuk foto lembar Ronaldo — bentuk rambut 4522
+  (buzz cut terang) memang berbeda dari rambut di foto itu (atas gelap bervolume); pilihan otomatisnya wajar.
+  Kesan mirip pada 4522 datang dari gaya fade/teksturnya, bukan siluetnya.
 
 ## 0.0.3-beta — 2026-11-14 (public beta pertama)
 

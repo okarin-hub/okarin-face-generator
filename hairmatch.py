@@ -24,6 +24,9 @@ HAIR_CLASS = 1
 W, H = 96, 128                 # canonical frame
 EYE_MID, EYE_GAP = (0.5 * W, 0.42 * H), 0.24 * W
 RENDER = 768                   # library.py renders bases at this size with raster.render framing
+# hair index format: 2 = painted scalp hair (fades, buzz cuts) counts in the silhouette, not only the
+# hair meshes; version-1 records are indexed again
+INDEX_VERSION = 2
 # shortcut: lit photo hair reads a little brighter than unlit strand textures; fixed offset
 # (OpenCV Lab 0-255) from two photos vs look-alike bases (L 52 strands already render black in
 # game). Re-estimate if light/dark picks drift. Lightness is the main hair-color cue, so it
@@ -109,6 +112,48 @@ def base_features(rec):
     skin_z[ys, xs] = (bary[ys, xs] * v[b['tris'][tri_id[ys, xs]], 2]).sum(1)
 
     mask = np.zeros((H * S, H * S), np.uint8)
+    # hair painted on the scalp skin (short cuts and fades are often only texture): the front-most
+    # skin texel is hair when texproj.hair_weight says so; above the brows, or beside the face (the
+    # sides of a fade) - not the brows or a beard
+    import texproj
+    alpha = b['tex'][:, :, 3].astype(np.float32) / 255
+    th, tw = alpha.shape
+    u0, u1, v0, v1 = texproj.SKIN_BOX
+    if alpha[int(v0 * th):int(v1 * th), int(u0 * tw):int(u1 * tw)].mean() < 0.3:
+        hw = alpha                                       # a real hair mask (dark on the cheeks): light fades too
+    else:
+        hw = texproj.hair_weight(b['tex'])               # all-white alpha: hair by colour
+
+    def painted_at(tid, bry, py, px, uvs, tris):
+        uv = (bry[py, px][:, :, None] * uvs[tris[tid[py, px]]]).sum(1)
+        return hw[np.clip((uv[:, 1] % 1 * th).astype(int), 0, th - 1), np.clip((uv[:, 0] % 1 * tw).astype(int), 0, tw - 1)] > 0.5
+
+    painted = painted_at(tri_id, bary, ys, xs, b['uvs'], b['tris'])
+    # scalp = outside the inner face (hull of brows, eyes, nose, mouth) and above the nose: brows and a
+    # beard never count, the temples and the sides of a fade do (the face oval reaches the ears, too far)
+    import shape
+    inner = list(shape.BROWS) + shape.EYE_R + shape.EYE_L + shape.NOSE_WINGS + shape.LIPS
+    pts = (lm[inner, :2] @ A[:, :2].T + A[:, 2]) * S
+    oval = np.zeros_like(mask)
+    cv2.fillConvexPoly(oval, cv2.convexHull(np.round(pts).astype(np.int32)), 1)
+    oval = cv2.dilate(oval, np.ones((3 * S, 3 * S), np.uint8))
+    nose_y = (lm[2, :2] @ A[:, :2].T + A[:, 2])[1] * S
+    scalp = (oval[ys, xs] == 0) & (ys < nose_y)
+    mask[ys[painted & scalp], xs[painted & scalp]] = 1
+    # head shells (in hair_high, textured with face_bsm_alp): many patch faces paint the sides and back
+    # of a short cut there, the face mesh covering only the face
+    for m in hair.meshes:
+        if not m['material'].startswith('fox_head_shell'):
+            continue
+        p = np.array(hair.positions(m))
+        c = canon(p)
+        t = np.array(hair.faces(m))
+        tid, bry = raster.rasterize_fast(c[:, 0], c[:, 1], p[:, 2], t, H * S)
+        sy, sx = np.nonzero(tid >= 0)
+        z = (bry[sy, sx] * p[t[tid[sy, sx]], 2]).sum(1)
+        seen = z >= skin_z[sy, sx] - 0.002                       # not behind the face skin
+        hit = painted_at(tid, bry, sy, sx, np.array(hair.uvs(m)), t) & seen & (oval[sy, sx] == 0) & (sy < nose_y)
+        mask[sy[hit], sx[hit]] = 1
     for m in hair.meshes:
         # scalp skin and head shells wrap the whole head (some even the face): not hair
         if m['material'].startswith(('fox_skin_mat', 'fox_head_shell')):
@@ -150,7 +195,7 @@ def _index_one(rec):
     try:
         mask, color = base_features(rec)
         return {'id': rec['id'], 'path': rec['path'], 'mask': base64.b64encode(np.packbits(mask > 0.5)).decode(),
-                'color_lab': None if color is None else color.round(1).tolist()}
+                'color_lab': None if color is None else color.round(1).tolist(), 'v': INDEX_VERSION}
     except Exception as e:
         return {'id': rec['id'], 'path': rec['path'], 'skip': f'{type(e).__name__}: {e}'[:120]}
 
@@ -158,7 +203,7 @@ def _index_one(rec):
 def index(lib, workers=None):
     import library
     out = Path(lib) / 'hair_index.jsonl'
-    done = {library.norm(r['path']) for r in library._read(out)}
+    done = {library.norm(r['path']) for r in library._read(out) if r.get('v', 1) >= INDEX_VERSION}
     todo = [r for r in library.load(lib, everything=True) if library.norm(r['path']) not in done]
     print(f'{len(todo)} bases to go', flush=True)
     with Pool(workers or library.default_workers()) as pool, out.open('a') as f:
@@ -218,17 +263,13 @@ def template_paths(lib):
 def rank(lib, rgb, lm, top=10, color_weight=1.0, exclude=()):
     import library
     ok = template_paths(lib)  # only template-UV heads can donate hair (see hair.py)
-    paths = {library.norm(r['path']): r for r in library.load(lib, donors=True)
+    paths = {library.norm(r['path']): r for r in library.load(lib)
              if r['id'] not in exclude and (ok is None or library.norm(r['path']) in ok)}
     mask, valid, color = photo_features(rgb, lm)
     pm = mask > 0.5
     rows = []
-    for line in (Path(lib) / 'hair_index.jsonl').open():
-        try:
-            r = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        key = library.norm(r['path'])
+    latest = {library.norm(r['path']): r for r in library._read(Path(lib) / 'hair_index.jsonl')}  # re-indexed: last wins
+    for key, r in latest.items():
         if 'mask' not in r or key not in paths:
             continue
         bm = np.unpackbits(np.frombuffer(base64.b64decode(r['mask']), np.uint8))[:W * H].reshape(H, W).astype(bool)

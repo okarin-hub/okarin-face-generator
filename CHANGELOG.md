@@ -6,6 +6,21 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Slider kumis & jenggot 3D, perbaikan simpan & lag edit tekstur rambut — 2026-11-14
+- **Error saat SIMPAN EDITAN tekstur rambut** (`FileNotFoundError ... hair2_parts_bsm_alp.ftex`): `work` menyimpan
+  `hairraw_<id>_*.png` sisa donor sebelumnya, dan editor ikut menampilkannya. Kini editor hanya menampilkan tekstur
+  yang ada di build, dan TERAPKAN menghapus `hairraw` sisa donor lama.
+- **Kanvas edit lambat saat mewarnai**: tiap sapuan menyusun ulang dan menyalin seluruh gambar (atlas + kotak-kotak).
+  Kini hanya kotak di bawah kuas yang diperbarui dan gambar layar memakai memori yang sama
+  (`TexCanvas._refresh`): 35 ms → 0,1 ms per sapuan pada atlas 1024².
+- **Slider bentuk kumis & jenggot 3D** (tab 03 → Rambut, grup "Bentuk kumis & jenggot 3D"): kumis tebal, kumis
+  panjang (turun), jenggot tebal, jenggot panjang (turun), kumis & jenggot maju/mundur; langsung di 3D. Slider rambut
+  tidak lagi menggeser kumis/jenggot (menempel di wajah). Saat build `post_hair` menandai verteks kumis/jenggot
+  (`hair.beard_faces`) beserta arah keluar dari kulit (`hairshape.beard_data`), disimpan di fitcache
+  (`beard_kind/out/w/off`) agar preview 3D memakai data yang sama; `portrait.load_scene` kini mencatat file & indeks
+  mesh tiap bagian. Butuh Generate/TERAPKAN ulang. Diuji donor 111079: jenggot +20 mm, kumis +5 mm, rambut +30 tanpa
+  menggeser jenggot.
+
 ### Edit tekstur rambut di tab 04 — 2026-11-14
 - Tab 04 punya pilihan **Tekstur yang diedit**: Wajah (`face_bsm_alp`) atau tiap tekstur helai rambut dari build ini
   (`Rambut: hair_parts_bsm_alp`, …). Alat sama dengan wajah (stamp, haluskan, kuas warna + pipet, kembalikan,

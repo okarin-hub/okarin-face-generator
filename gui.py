@@ -474,8 +474,11 @@ class Main(QMainWindow):
         return np.asarray(PImage.open(path).convert('RGBA'))
 
     def _hair_names(self, pid):
-        """Hair strand textures of this build (post_hair keeps them as hairraw_<id>_<name>.png)."""
-        return sorted(f.stem[len(f'hairraw_{pid}_'):] for f in WORK.glob(f'hairraw_{pid}_*.png'))
+        """Hair strand textures of this build (post_hair keeps them as hairraw_<id>_<name>.png); left-overs
+        of an earlier donor (no such texture in the build any more) are skipped."""
+        texdir = WORK / pid / 'sourceimages' / '#windx11'
+        names = (f.stem[len(f'hairraw_{pid}_'):] for f in WORK.glob(f'hairraw_{pid}_*.png'))
+        return sorted(n for n in names if (texdir / f'{n}.ftex').exists())
 
     def _load_editor(self, pid):
         """Feed the texture editor with this build's textures (face + hair strands) and saved layers."""
@@ -641,6 +644,8 @@ class Main(QMainWindow):
         color = lambda: [v.set_color(self.tex_values()) for v in self.views()]  # noqa: E731
         for title, items, store, live in [
                 ('Bentuk rambut (mm / %)', {k: v for k, v in hairshape.SLIDERS.items()}, self.hair,
+                 lambda: [v.set_sliders(self.slider_values()) for v in self.views()]),
+                ('Bentuk kumis & jenggot 3D (mm)', hairshape.BEARD, self.hair,
                  lambda: [v.set_sliders(self.slider_values()) for v in self.views()])] + [
                 (title, {f'{part}_{k}': v for k, v in self.COLOR_SLIDERS.items()}, self.tex, color)
                 for part, title in self.COLOR_PARTS.items()]:

@@ -37,7 +37,7 @@ def load_scene(face_dir):
                 cache[f.name] = np.asarray(ftex.to_image(f.read_bytes()).convert('RGBA'))
             parts.append({'v': np.array(fm.positions(m)), 'uv': np.array(fm.uvs(m)),
                           't': np.array(fm.faces(m)), 'tex': cache[f.name], 'tex_name': f.name,
-                          'material': m['material'],
+                          'material': m['material'], 'fmdl': name, 'index': m['index'],
                           'opaque': m['material'].startswith('fox_skin_mat')})
     return parts
 

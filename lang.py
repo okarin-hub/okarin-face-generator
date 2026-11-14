@@ -40,6 +40,9 @@ EN = {
         'APPLY (with the currently selected base & hair).',
     'Bentuk': 'Shape', 'Tekstur': 'Texture', 'Rambut': 'Hair',
     'Tekstur yang diedit': 'Texture to edit', 'Wajah (face_bsm_alp)': 'Face (face_bsm_alp)',
+    'Bentuk kumis & jenggot 3D (mm)': '3D moustache & beard shape (mm)', 'Kumis tebal': 'Moustache thickness',
+    'Kumis panjang (turun)': 'Moustache length (down)', 'Jenggot tebal': 'Beard thickness',
+    'Jenggot panjang (turun)': 'Beard length (down)', 'Kumis & jenggot maju/mundur': 'Moustache & beard forward/back',
     'Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut).':
         'Hair: one texture spot is used by many strands at once, so paint applies to every strand with that pattern (e.g. paint the tip side = the tips of all the hair).',
     'Seret = putar · roda mouse = zoom · klik ganda = tampak depan.': 'Drag = rotate · mouse wheel = zoom · double-click = front view.',

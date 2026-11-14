@@ -363,7 +363,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 # same channel layout as Konami's DXT5 ones: X in R, Y in G)
                 textures=extra_tex | {'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
                                       'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True)})
-    post_hair(out, sliders, tex_opts, out_root, player_id, P)
+    fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
     import json
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
@@ -389,24 +389,34 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
     dropped = 0
     o = texproj.options(tex_opts)
     gone = [k for k, keep in ((hair.BEARD, o['donor_beard']), (hair.MOUSTACHE, o['donor_moustache'])) if not keep]
-    if P is not None and gone:  # 3D beard / moustache cards (donor's / base's)
+    # 3D beard / moustache cards (donor's / base's): taken off unless kept; the kept ones get their
+    # own sliders (hairshape.BEARD) - per vertex data saved in the fitcache for the GUI viewport
+    beard = {}
+    if P is not None:
         for m in hair_m.meshes:
             if not (m['material'].startswith('fox_hair') or 'beard' in tex_of(m).lower()):
                 continue
             f = np.array(hair_m.faces(m))
-            drop = np.isin(hair.beard_faces(np.array(hair_m.positions(m)), f, skin, P), gone)
+            pts = np.array(hair_m.positions(m))
+            kind_t = hair.beard_faces(pts, f, skin, P)
+            if not kind_t.any():
+                continue
+            kind_v = np.zeros(len(pts), np.uint8)
+            np.maximum.at(kind_v, f.ravel(), np.repeat(kind_t, 3))
+            beard[m['index']] = hairshape.beard_data(pts, kind_v, skin)
+            drop = np.isin(kind_t, gone)
             if drop.any():
                 f[drop] = f[drop][:, :1]  # degenerate (a, a, a): not drawn, buffers keep their size
                 hair_m.set_faces(m, f)
                 dropped += int(drop.sum())
         if dropped:
             print('3D beard / moustache triangles removed', dropped)
-    keys = {k: v for k, v in (sliders or {}).items() if k in hairshape.SLIDERS and v}
+    keys = {k: v for k, v in (sliders or {}).items() if k in hairshape.ALL and v}
     if keys:
         p = hairshape.head_params(skin)
         for m in hair_m.meshes:
             pts = np.array(hair_m.positions(m))
-            d = hairshape.displacement(pts, m['material'], keys, p, tex_of(m))
+            d = hairshape.displacement(pts, m['material'], keys, p, tex_of(m), beard.get(m['index']))
             if d.any():
                 hair_m.set_positions(m, [tuple(q) for q in pts + d])
         print('hair shape', keys)
@@ -415,6 +425,9 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
     texdir = Path(out) / 'sourceimages' / '#windx11'
     names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
              if hairshape.is_hair(m['material'], tex_of(m))} - {'', 'face_bsm_alp'}
+    for f in Path(out_root).glob(f'hairraw_{player_id}_*.png'):  # an earlier donor's strands
+        if f.stem[len(f'hairraw_{player_id}_'):] not in names or not (texdir / f'{f.stem[len(f"hairraw_{player_id}_"):]}.ftex').exists():
+            f.unlink()
     for name in sorted(names):
         part = texproj.strand_part(name)
         recolor = any(texproj.part_opts(texproj.options(tex_opts), part).values())
@@ -433,6 +446,19 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(texproj.recolor_hair_texture(edited, tex_opts, part)),
                                           convert=True))
             print('hair texture', name, '(edited)' if edited is not img else '', '(color)' if recolor else '')
+    return pack_beard(beard, hair_m)
+
+
+def pack_beard(beard, hair_m):
+    """beard_data per hair_high mesh -> flat fitcache arrays (beard_off: first vertex of each mesh)."""
+    counts = [m['vcount'] for m in hair_m.meshes]
+    off = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
+    kind = np.zeros(off[-1], np.uint8)
+    out = np.zeros((off[-1], 3), np.float32)
+    w = np.zeros(off[-1], np.float32)
+    for i, (k, o, ww) in beard.items():
+        kind[off[i]:off[i + 1]], out[off[i]:off[i + 1]], w[off[i]:off[i + 1]] = k, o, ww
+    return {'beard_kind': kind, 'beard_out': out, 'beard_w': w, 'beard_off': off}
 
 
 def prep(out_dir, paths):

@@ -123,6 +123,12 @@ class Viewport(QOpenGLWidget):
         cache = dict(np.load(cache_path))
         self.built_with = json.loads(str(cache.pop('sliders')))
         self.masks = {k: cache.pop(k) for k in texproj.MASKS if k in cache}  # texproj.load_masks
+        bk = {k: cache.pop(k) for k in ('beard_kind', 'beard_out', 'beard_w', 'beard_off') if k in cache}
+        for p in parts:  # 3D moustache / beard vertices (fit.post_hair): their own sliders
+            if len(bk) == 4 and p.get('fmdl') == 'hair_high.fmdl' and p['index'] + 1 < len(bk['beard_off']):
+                a, b = bk['beard_off'][p['index']], bk['beard_off'][p['index'] + 1]
+                if b - a == len(p['v']) and bk['beard_kind'][a:b].any():
+                    p['beard'] = (bk['beard_kind'][a:b], bk['beard_out'][a:b], bk['beard_w'][a:b])
         photo = str(cache.pop('photo', ''))
         self.cam = (cache.pop('cam_M'), cache.pop('cam_dir')) if 'cam_M' in cache else None
         self.photo = QImage(photo) if photo and Path(photo).exists() else None
@@ -227,8 +233,8 @@ class Viewport(QOpenGLWidget):
             n = len(p['v'])
             v = p['v'] + delta[i:i + n]
             if hairshape.is_hair(p['material'], p['tex_name']):
-                v = v + hairshape.displacement(p['v'], p['material'], sliders, self.hair_params, p['tex_name']) \
-                      - hairshape.displacement(p['v'], p['material'], self.built_with, self.hair_params, p['tex_name'])
+                v = v + hairshape.displacement(p['v'], p['material'], sliders, self.hair_params, p['tex_name'], p.get('beard')) \
+                      - hairshape.displacement(p['v'], p['material'], self.built_with, self.hair_params, p['tex_name'], p.get('beard'))
             v = v.astype(np.float32)
             i += n
             g['vbo'].bind()

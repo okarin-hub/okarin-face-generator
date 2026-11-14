@@ -27,6 +27,15 @@ SLIDERS = {
     'hair_y':      ('Geser naik / turun', -15, 15),
     'hair_z':      ('Geser maju / mundur', -15, 15),
 }
+# 3D moustache / beard cards (fit.post_hair marks their vertices: beard_data); hair sliders leave them
+BEARD = {
+    'moustache_volume': ('Kumis tebal', -5, 10),
+    'moustache_length': ('Kumis panjang (turun)', -5, 10),
+    'beard_volume':     ('Jenggot tebal', -5, 15),
+    'beard_length':     ('Jenggot panjang (turun)', -10, 30),
+    'beard_forward':    ('Kumis & jenggot maju/mundur', -10, 10),
+}
+ALL = {**SLIDERS, **BEARD}
 
 
 def skin_hair(material, tex):
@@ -62,11 +71,47 @@ def _smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def displacement(pts, material, sliders, p, tex=''):
-    """Offsets (N,3) in metres for one hair mesh's vertices (tex: its base texture, see skin_hair)."""
-    s = {k: float(np.clip((sliders or {}).get(k, 0), *SLIDERS[k][1:])) for k in SLIDERS}
+def beard_data(pts, kind, skin):
+    """Per vertex of one hair mesh: (kind 0 hair / 1 beard / 2 moustache, unit direction away from the
+    skin, weight 0 at the skin -> 1 from 1.2 cm out) for the BEARD sliders."""
+    kind = np.asarray(kind, np.uint8)
+    out = np.zeros((len(pts), 3), np.float32)
+    w = np.zeros(len(pts), np.float32)
+    i = np.nonzero(kind)[0]
+    for k in range(0, len(i), 512):
+        j = i[k:k + 512]
+        diff = pts[j, None] - skin[None]
+        near = (diff ** 2).sum(-1).argmin(1)
+        v = pts[j] - skin[near]
+        dist = np.linalg.norm(v, axis=1)
+        out[j] = v / np.maximum(dist, 1e-6)[:, None]
+        w[j] = _smooth(0.001, 0.012, dist)
+    return kind, out, w
+
+
+def displacement(pts, material, sliders, p, tex='', beard=None):
+    """Offsets (N,3) in metres for one hair mesh's vertices (tex: its base texture, see skin_hair).
+    beard: beard_data of this mesh, or None (builds from before it: everything is hair)."""
+    s = {k: float(np.clip((sliders or {}).get(k, 0), *ALL[k][1:])) for k in ALL}
     d = np.zeros_like(pts, dtype=np.float64)
     if not is_hair(material, tex) or not any(s.values()):
+        return d
+    d = _hair(pts, material, s, p, tex, d)
+    if beard is None:
+        return d
+    kind, out, w = beard
+    d[kind > 0] = 0                       # attached to the face, not to the hair
+    for k, vol, length in ((2, 'moustache_volume', 'moustache_length'), (1, 'beard_volume', 'beard_length')):
+        m = kind == k
+        d[m] += out[m] * (s[vol] / 1000 * w[m])[:, None]
+        d[m, 1] -= s[length] / 1000 * w[m]
+    d[kind > 0, 2] += s['beard_forward'] / 1000
+    return d
+
+
+def _hair(pts, material, s, p, tex, d):
+    """The hair sliders (SLIDERS)."""
+    if not any(s[k] for k in SLIDERS):
         return d
     rel = pts - p['c']
     r = np.linalg.norm(rel, axis=1, keepdims=True)

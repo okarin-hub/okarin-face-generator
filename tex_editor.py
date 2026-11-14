@@ -76,22 +76,29 @@ class TexCanvas(QWidget):
     def to_tex(self, p):
         return (p.x() - self.pan.x()) / self.scale, (p.y() - self.pan.y()) / self.scale
 
+    def _shown(self, y0, y1, x0, x1):
+        """What the screen shows of vis in a box: strands over a checkerboard where transparent."""
+        v = self.vis[y0:y1, x0:x1]
+        if not self.checker:
+            return v
+        return (v * self._a[y0:y1, x0:x1] + self._bg[y0:y1, x0:x1] + 0.5).astype(np.uint8)
+
     def _refresh(self, box=None):
-        if box is not None:
-            x0, y0, x1, y1 = box
-            raw, m = self.raw[y0:y1, x0:x1, :3].astype(np.float32), self.layer['mask'][y0:y1, x0:x1, None] / 255
-            self.vis[y0:y1, x0:x1] = np.clip(raw * (1 - m) + self.layer['rgb'][y0:y1, x0:x1] * m + 0.5, 0, 255)
-        v = self.vis
-        if self.checker:
-            if getattr(self, '_bg_for', None) is not self.raw:  # checkerboard + alpha, once per texture
-                h, w = v.shape[:2]
+        """Whole image, or only the box a dab touched: the screen image shares memory with self.disp,
+        so a dab costs its box, not the texture (a full rebuild per dab lagged on 2048 px atlases)."""
+        h, w = self.vis.shape[:2]
+        if box is None or getattr(self, 'disp', None) is None or self.disp.shape[:2] != (h, w):
+            if self.checker:
                 yy, xx = np.mgrid[0:h, 0:w] // max(max(h, w) // 64, 1)
                 self._a = self.raw[:, :, 3:].astype(np.float32) / 255
                 self._bg = np.where(((yy + xx) % 2)[..., None] == 0, 70, 105).astype(np.float32) * (1 - self._a)
-                self._bg_for = self.raw
-            v = (v * self._a + self._bg + 0.5).astype(np.uint8)
-        v = np.ascontiguousarray(v)
-        self.qimg = QImage(v.data, v.shape[1], v.shape[0], 3 * v.shape[1], QImage.Format_RGB888).copy()
+            self.disp = np.ascontiguousarray(self._shown(0, h, 0, w))
+            self.qimg = QImage(self.disp.data, w, h, 3 * w, QImage.Format_RGB888)  # no copy: self.disp keeps it
+        else:
+            x0, y0, x1, y1 = box
+            raw, m = self.raw[y0:y1, x0:x1, :3].astype(np.float32), self.layer['mask'][y0:y1, x0:x1, None] / 255
+            self.vis[y0:y1, x0:x1] = np.clip(raw * (1 - m) + self.layer['rgb'][y0:y1, x0:x1] * m + 0.5, 0, 255)
+            self.disp[y0:y1, x0:x1] = self._shown(y0, y1, x0, x1)
         self.update()
 
     def paintEvent(self, e):

@@ -4,6 +4,7 @@ Head measurements come from the built skin meshes (same function in the pipeline
 viewport, so both agree). Roots near the scalp barely move; tips / outer parts move most.
 Cards = fox_hair_mat* (strands); the % scale and the shifts also move fox_hair_transfer / fox_head_shell.
 """
+from pathlib import PurePath
 import numpy as np
 
 # key: (label, min, max); length/volume/etc in mm, scale in %
@@ -28,12 +29,19 @@ SLIDERS = {
 }
 
 
-def is_card(material):
-    return material.startswith('fox_hair_mat')
+def skin_hair(material, tex):
+    """Hair drawn with a skin material (patch faces: fox_skin_mat / fox_skin_mat.002 with a hair
+    texture, ~7% of faces): hair, not scalp. tex = its Base_Tex_SRGB name or path."""
+    stem = PurePath(str(tex).replace('\\', '/')).stem.lower()
+    return material.startswith('fox_skin_mat') and stem not in ('', 'face_bsm_alp', 'dummy') and 'beard' not in stem
 
 
-def is_hair(material):
-    return material.startswith(('fox_hair', 'fox_head_shell'))
+def is_card(material, tex=''):
+    return material.startswith('fox_hair_mat') or skin_hair(material, tex)
+
+
+def is_hair(material, tex=''):
+    return material.startswith(('fox_hair', 'fox_head_shell')) or skin_hair(material, tex)
 
 
 def head_params(skin):
@@ -54,18 +62,18 @@ def _smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def displacement(pts, material, sliders, p):
-    """Offsets (N,3) in metres for one hair mesh's vertices."""
+def displacement(pts, material, sliders, p, tex=''):
+    """Offsets (N,3) in metres for one hair mesh's vertices (tex: its base texture, see skin_hair)."""
     s = {k: float(np.clip((sliders or {}).get(k, 0), *SLIDERS[k][1:])) for k in SLIDERS}
     d = np.zeros_like(pts, dtype=np.float64)
-    if not is_hair(material) or not any(s.values()):
+    if not is_hair(material, tex) or not any(s.values()):
         return d
     rel = pts - p['c']
     r = np.linalg.norm(rel, axis=1, keepdims=True)
     out = rel / np.maximum(r, 1e-6)
     d += rel * s['hair_scale'] / 100
     d += np.array([s['hair_x'], s['hair_y'], s['hair_z']]) / 1000  # whole hair, to line it up with the hairline
-    if not is_card(material):
+    if not is_card(material, tex):
         return d
     tip = _smooth(p['r0'], p['r0'] + 0.015, r[:, 0])[:, None]  # 0 at the scalp, 1 away from it
     x, y, z = pts.T

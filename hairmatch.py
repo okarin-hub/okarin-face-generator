@@ -25,8 +25,13 @@ W, H = 96, 128                 # canonical frame
 EYE_MID, EYE_GAP = (0.5 * W, 0.42 * H), 0.24 * W
 RENDER = 768                   # library.py renders bases at this size with raster.render framing
 # hair index format: 2 = painted scalp hair (fades, buzz cuts) counts in the silhouette, not only the
-# hair meshes; version-1 records are indexed again
-INDEX_VERSION = 2
+# hair meshes; 3 = hair drawn with a skin material (hairshape.skin_hair) counts too. Older records
+# are indexed again.
+INDEX_VERSION = 3
+# score = mean of the silhouette IoU above the brows and beside / below them (hair hanging at the
+# sides): one IoU over the whole frame is ruled by the big top area, so a buzz cut beat a photo's
+# side hair
+BROW_Y = int(EYE_MID[1] - 0.35 * EYE_GAP)
 # shortcut: lit photo hair reads a little brighter than unlit strand textures; fixed offset
 # (OpenCV Lab 0-255) from two photos vs look-alike bases (L 52 strands already render black in
 # game). Re-estimate if light/dark picks drift. Lightness is the main hair-color cue, so it
@@ -149,9 +154,10 @@ def base_features(rec):
         seen = z >= skin_z[sy, sx] - 0.002                       # not behind the face skin
         hit = painted_at(tid, bry, sy, sx, np.array(hair.uvs(m)), t) & seen & (oval[sy, sx] == 0) & (sy < nose_y)
         mask[sy[hit], sx[hit]] = 1
+    import hairshape
     for m in hair.meshes:
         # scalp skin and head shells wrap the whole head (some even the face): not hair
-        if m['material'].startswith(('fox_skin_mat', 'fox_head_shell')):
+        if m['material'].startswith(('fox_skin_mat', 'fox_head_shell')) and                 not hairshape.skin_hair(m['material'], m['textures'].get('Base_Tex_SRGB', '')):
             continue
         p = np.array(hair.positions(m))
         c = canon(p)
@@ -262,22 +268,29 @@ def rank(lib, rgb, lm, top=10, color_weight=1.0, exclude=()):
              if r['id'] not in exclude and (ok is None or library.norm(r['path']) in ok)}
     mask, valid, color = photo_features(rgb, lm)
     pm = mask > 0.5
+    v = valid > 0.5  # ignore canonical pixels outside the photo (cropped hair)
+    upper = v.copy()
+    upper[BROW_Y:] = False
+    zones = (upper, v & ~upper)
+
+    def iou(a, b, z):
+        u = ((a | b) & z).sum()
+        return 1.0 if u < 20 else (a & b & z).sum() / u  # no hair there on either side: a match
     rows = []
     latest = {library.norm(r['path']): r for r in library._read(Path(lib) / 'hair_index.jsonl')}  # re-indexed: last wins
     for key, r in latest.items():
         if 'mask' not in r or key not in paths:
             continue
         bm = np.unpackbits(np.frombuffer(base64.b64decode(r['mask']), np.uint8))[:W * H].reshape(H, W).astype(bool)
-        v = valid > 0.5  # ignore canonical pixels outside the photo (cropped hair)
-        iou = (pm & bm & v).sum() / max(((pm | bm) & v).sum(), 1)
+        score = np.mean([iou(pm, bm, z) for z in zones])
         cd = 0.0
         if color is not None and r['color_lab']:
             d = np.array(r['color_lab']) - (color - [PHOTO_HAIR_L_BIAS, 0, 0])
             cd = float(np.linalg.norm(d) / 100)
-        rows.append((iou - color_weight * cd, iou, cd, key))
+        rows.append((score - color_weight * cd, score, cd, key))
     rows.sort(reverse=True)
-    return [{'id': paths[k]['id'], 'path': paths[k]['path'], 'iou': round(float(iou), 3),
-             'color_dist': round(cd * 100, 1)} for _, iou, cd, k in rows[:top]], mask
+    return [{'id': paths[k]['id'], 'path': paths[k]['path'], 'iou': round(float(s), 3),
+             'color_dist': round(cd * 100, 1)} for _, s, cd, k in rows[:top]], mask
 
 
 if __name__ == '__main__':

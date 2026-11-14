@@ -105,7 +105,7 @@ class Viewport(QOpenGLWidget):
         if texraw and Path(texraw).exists():
             raws['face_bsm_alp.ftex'] = texraw
         for p in parts:
-            if hairraw_prefix and hairshape.is_hair(p['material']) and p['tex_name'] != 'face_bsm_alp.ftex':
+            if hairraw_prefix and hairshape.is_hair(p['material'], p['tex_name']) and p['tex_name'] != 'face_bsm_alp.ftex':
                 f = Path(f'{hairraw_prefix}{Path(p["tex_name"]).stem}.png')
                 if f.exists():
                     raws[p['tex_name']] = f
@@ -113,7 +113,8 @@ class Viewport(QOpenGLWidget):
         for p in parts:
             if p['tex_name'] in loaded:
                 p['tex'] = loaded[p['tex_name']]
-        skin = np.vstack([p['v'] for p in parts if p['material'].startswith('fox_skin_mat')])
+        skin = np.vstack([p['v'] for p in parts if p['material'].startswith('fox_skin_mat')
+                          and not hairshape.skin_hair(p['material'], p['tex_name'])])
         self.hair_params = hairshape.head_params(skin)
         cache = dict(np.load(cache_path))
         self.built_with = json.loads(str(cache.pop('sliders')))
@@ -199,9 +200,9 @@ class Viewport(QOpenGLWidget):
         for p, g in zip(self.parts, self.gpu):
             n = len(p['v'])
             v = p['v'] + delta[i:i + n]
-            if hairshape.is_hair(p['material']):
-                v = v + hairshape.displacement(p['v'], p['material'], sliders, self.hair_params) \
-                      - hairshape.displacement(p['v'], p['material'], self.built_with, self.hair_params)
+            if hairshape.is_hair(p['material'], p['tex_name']):
+                v = v + hairshape.displacement(p['v'], p['material'], sliders, self.hair_params, p['tex_name']) \
+                      - hairshape.displacement(p['v'], p['material'], self.built_with, self.hair_params, p['tex_name'])
             v = v.astype(np.float32)
             i += n
             g['vbo'].bind()
@@ -233,7 +234,7 @@ class Viewport(QOpenGLWidget):
             self.gpu.append({'vbo': vbo, 'size': len(data), 'count': p['t'].size,
                              'tex': textures[key], 'opaque': p['opaque'],
                              'skin': p['tex_name'] == 'face_bsm_alp.ftex',
-                             'hair': hairshape.is_hair(p['material']) and p['tex_name'] != 'face_bsm_alp.ftex'})
+                             'hair': hairshape.is_hair(p['material'], p['tex_name']) and p['tex_name'] != 'face_bsm_alp.ftex'})
         self._upload_skin()
 
     # ---- GL -----------------------------------------------------------------------------

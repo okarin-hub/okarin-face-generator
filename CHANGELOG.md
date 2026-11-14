@@ -6,7 +6,23 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
-(belum ada)
+### Pemilihan rambut otomatis lebih tepat — 2026-11-14
+- **Skor siluet per zona**: dulu satu IoU untuk seluruh bingkai, sehingga area atas kepala yang besar menentukan
+  segalanya. Untuk foto pengguna (rambut sedang, turun di samping) yang terpilih buzz cut 60893; rambut samping
+  di foto hampir tidak berpengaruh. Sekarang skornya rata-rata IoU di atas alis dan IoU di samping/bawah alis
+  (`hairmatch.BROW_Y`); zona yang sama-sama tanpa rambut dihitung cocok. Pilihan teratas untuk foto itu jadi
+  rambut sedang dengan samping turun (63677, 123499).
+- **Rambut berbahan kulit**: ±7% face patch menggambar rambutnya dengan material kulit (`fox_skin_mat`,
+  `fox_skin_mat.002`) bertekstur rambut (mis. poni tebal 152089). Dulu rambut itu tidak terhitung di indeks rambut,
+  tidak ikut slider rambut, tidak ikut pewarnaan rambut, dan ikut mengacaukan ukuran kepala untuk slider.
+  `hairshape.skin_hair` mengenalinya (tekstur selain `face_bsm_alp`, `dummy`, jenggot); dipakai di indeks,
+  slider (pipeline & viewport), dan pewarnaan.
+- Indeks rambut versi 3: dibangun ulang sekali lewat "Bangun / perbarui library" (11.835 face: 6 menit 42 detik,
+  tanpa gagal).
+- Diuji: foto pengguna → rambut otomatis 63677 (rambut sedang disisir ke belakang, samping turun) menggantikan
+  buzz cut 60893; Ronaldo depan → potongan pendek berjambul. Donor 152089 (rambut berbahan kulit): slider panjang
+  & poni kini menggerakkan rambutnya, pewarnaan ikut (L 24,6 → 33,8).
+- `dev/hair_eval.py`: lembar perbandingan mask rambut foto vs donor teratas + thumbnail.
 
 ## 0.0.4-beta — 2026-11-14
 

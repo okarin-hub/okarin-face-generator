@@ -288,7 +288,7 @@ def pick_hair(rgb, lib, player_id):
     import landmarks
     rows, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=5, exclude={player_id})
     for i, r in enumerate(rows, 1):
-        print(f"rambut #{i} base {r['id']}  siluet IoU {r['iou']}  selisih warna {r['color_dist']}")
+        print(f"rambut #{i} base {r['id']}  siluet {r['iou']}  selisih warna {r['color_dist']}")
     return rows[0]['path'] if rows else None
 
 
@@ -373,21 +373,23 @@ def post_hair(out, sliders, tex_opts, out_root, player_id):
     raw = fpk_path.read_bytes()
     files = fpk.files(raw)
     face, hair_m = Fmdl(files['face_high.fmdl']), Fmdl(files['hair_high.fmdl'])
+    tex_of = lambda m: m['textures'].get('Base_Tex_SRGB', '')
     skin = np.array([v for fm in (face, hair_m) for m in fm.meshes if m['material'].startswith('fox_skin_mat')
+                     and not hairshape.skin_hair(m['material'], tex_of(m))
                      for v in fm.positions(m)])
     keys = {k: v for k, v in (sliders or {}).items() if k in hairshape.SLIDERS and v}
     if keys:
         p = hairshape.head_params(skin)
         for m in hair_m.meshes:
             pts = np.array(hair_m.positions(m))
-            d = hairshape.displacement(pts, m['material'], keys, p)
+            d = hairshape.displacement(pts, m['material'], keys, p, tex_of(m))
             if d.any():
                 hair_m.set_positions(m, [tuple(q) for q in pts + d])
         fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
         print('hair shape', keys)
     texdir = Path(out) / 'sourceimages' / '#windx11'
     names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
-             if hairshape.is_hair(m['material'])} - {'', 'face_bsm_alp'}
+             if hairshape.is_hair(m['material'], tex_of(m))} - {'', 'face_bsm_alp'}
     recolor = any(texproj.options(tex_opts)[k] for k in texproj.HAIR)
     for name in sorted(names):
         f = texdir / f'{name}.ftex'

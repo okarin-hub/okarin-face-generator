@@ -46,6 +46,8 @@ EYE_INNER = [133, 173, 155, 362, 398, 382]
 BROW_INNER = [107, 55, 66, 65, 336, 285, 296, 295]
 BROW_ARCH = [105, 52, 334, 282]
 CHEEK_HOLLOW = [207, 187, 147, 213, 427, 411, 376, 433]
+# lower face outline, ear to ear under the jaw (neck_size: the neck is everything below it)
+JAW_LINE = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454]
 FOREHEAD_TOP = [10, 109, 338, 67, 297, 151, 108, 337]
 
 
@@ -227,8 +229,9 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
     ear_shift (2x3 m, rows: ear at negative x, ear at positive x): only in fit caches of builds made
     while the ears were moved from side photos (removed again); kept so those builds still preview right.
     neck ((axis, collar) from neck_params; builds from before it have none, their neck slider does
-    nothing): neck_size moves the neck radially from its axis, 0 within 1.5 cm of the collar (joined to
-    the body in game: it must not move), full from 5 cm, fading out under the chin."""
+    nothing): neck_size moves the neck radially from its axis: everything 1-2.5 cm below the jaw line
+    (sides up to the ears, back included), 0 within 1 cm of the collar (joined to the body in game: it
+    must not move), full from 3.5 cm."""
     get = lambda k: float(np.clip((sliders or {}).get(k, 0), -limit(k), limit(k))) / 1000  # noqa: E731
     h, w, ear = get('head_height'), get('head_width'), get('ear_out')
     nk = get('neck_size') if neck is not None else 0
@@ -254,7 +257,12 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
         if nk:  # neck_size = change of the neck's diameter
             (ax, az), ring = neck
             dist = np.sqrt(((pts[:, None] - ring[None]) ** 2).sum(-1).min(1))
-            t = _smooth(0.015, 0.05, dist) * (1 - _smooth(P[CHIN, 1] - 0.04, P[CHIN, 1] - 0.005, pts[:, 1]))
+            jaw = np.nan_to_num(P[JAW_LINE])
+            jaw = jaw[np.argsort(jaw[:, 0])]
+            below = np.interp(pts[:, 0], jaw[:, 0], jaw[:, 1]) - pts[:, 1]   # height under the jaw line
+            t = _smooth(0.01, 0.035, dist) * _smooth(0.01, 0.025, below)
+            angle_y = np.nanmean(P[[58, 288], 1])   # ear lobes hang down to about the jaw angles
+            t *= 1 - _smooth(half - 0.01, half + 0.005, np.abs(pts[:, 0] - cx)) * _smooth(angle_y - 0.015, angle_y, pts[:, 1])
             rel = np.stack([pts[:, 0] - ax, pts[:, 2] - az], 1)
             rel /= np.maximum(np.linalg.norm(rel, axis=1, keepdims=True), 1e-6)
             d[:, 0] += rel[:, 0] * nk / 2 * t

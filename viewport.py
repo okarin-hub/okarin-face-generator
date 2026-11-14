@@ -29,13 +29,15 @@ void main() { gl_Position = mvp * vec4(pos, 1.0); vn = (mv * vec4(nrm, 0.0)).xyz
 FRAG = """
 uniform sampler2D tex; uniform float pass_;   // 0 opaque, 1 hair alpha-test, 2 hair soft edges
 uniform float skinTex;                        // 1 = face_bsm_alp
-uniform sampler2D hairW;                      // face_bsm_alp hair weight (texproj.hair_weight) in .r
-uniform float hairTex;                        // 1 = hair strand texture: recolor everything
+uniform sampler2D hairW;                      // face_bsm_alp hair weight per part: r scalp, g brows, b beard (texproj.region_weights)
+uniform float hairTex;                        // 1 = hair strand texture: recolor everything with h0
 uniform vec4 adj;                             // brightness, contrast, saturation, warmth (texproj.adjust)
-uniform vec3 hadj;                            // hair brightness, saturation, hue (texproj.hair_color)
-uniform vec2 hadj2;                           // hair contrast, grey
+// color sets (texproj.hair_color): brightness, saturation, hue + contrast, grey;
+// h0 strands of this draw (hair or beard set), h1 painted scalp hair, h2 brows, h3 painted beard
+uniform vec3 h0; uniform vec2 h0b; uniform vec3 h1; uniform vec2 h1b;
+uniform vec3 h2; uniform vec2 h2b; uniform vec3 h3; uniform vec2 h3b;
 varying vec3 vn; varying vec2 vuv;
-vec3 hairc(vec3 c) {
+vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2) {
     vec3 a = c * (1.0 + hadj.x / 100.0);
     float t = radians(hadj.z), cs = cos(t), sn = sin(t), k = 0.57735027, th = (1.0 - cs) / 3.0;
     a = mat3(cs + th, th + k * sn, th - k * sn,  th - k * sn, cs + th, th + k * sn,
@@ -55,10 +57,12 @@ void main() {
         float luma = dot(a, vec3(0.299, 0.587, 0.114));
         a = vec3(luma) + (a - vec3(luma)) * (1.0 + adj.z / 100.0);
         a.r += adj.w / 255.0; a.b -= adj.w / 255.0;
-        float hw = texture2D(hairW, vuv).r;
-        c.rgb = c.rgb + (clamp(a, 0.0, 1.0) - c.rgb) * (1.0 - hw) + (hairc(c.rgb) - c.rgb) * hw;
+        vec3 w = texture2D(hairW, vuv).rgb;
+        vec3 o = c.rgb;
+        c.rgb = o + (clamp(a, 0.0, 1.0) - o) * (1.0 - (w.r + w.g + w.b)) + (hairc(o, h1, h1b) - o) * w.r
+                  + (hairc(o, h2, h2b) - o) * w.g + (hairc(o, h3, h3b) - o) * w.b;
     } else if (hairTex > 0.5) {
-        c.rgb = hairc(c.rgb);
+        c.rgb = hairc(c.rgb, h0, h0b);
     }
     float d = abs(dot(normalize(vn), normalize(vec3(0.35, 0.45, 1.0))));
     vec3 rgb = c.rgb * (0.55 + 0.6 * d);
@@ -88,8 +92,7 @@ class Viewport(QOpenGLWidget):
         self.last = None
         self.pending = None  # scene loaded before GL was ready
         self.adj = (0.0, 0.0, 0.0, 0.0)
-        self.hadj = (0.0, 0.0, 0.0)
-        self.hadj2 = (0.0, 0.0)
+        self.cols = {p: ((0.0, 0.0, 0.0), (0.0, 0.0)) for p in texproj.PARTS}  # texproj color sets
         self.hair_params = None
         self.mode, self.photo_alpha = 'free', 0.5  # free 3D | overlay (photo on top) | side by side
         self.photo, self.cam = None, None
@@ -118,7 +121,7 @@ class Viewport(QOpenGLWidget):
         self.hair_params = hairshape.head_params(skin)
         cache = dict(np.load(cache_path))
         self.built_with = json.loads(str(cache.pop('sliders')))
-        self.eyes = cache.pop('eyes', None)  # left out of the hair recolor (texproj.eye_mask)
+        self.masks = {k: cache.pop(k) for k in texproj.MASKS if k in cache}  # texproj.load_masks
         photo = str(cache.pop('photo', ''))
         self.cam = (cache.pop('cam_M'), cache.pop('cam_dir')) if 'cam_M' in cache else None
         self.photo = QImage(photo) if photo and Path(photo).exists() else None
@@ -158,8 +161,9 @@ class Viewport(QOpenGLWidget):
         self.update()
 
     def _upload_hair_weight(self, rgba):
-        w = (texproj.hair_weight_for(rgba, getattr(self, 'eyes', None)) * 255 + 0.5).astype(np.uint8)
-        self.hair_w_tex = self._make_texture(np.dstack([w, w, w, np.full_like(w, 255)]))
+        r = texproj.region_weights(rgba, getattr(self, 'masks', {}))
+        w = [(r[k] * 255 + 0.5).astype(np.uint8) for k in ('scalp', 'brow', 'beard')]
+        self.hair_w_tex = self._make_texture(np.dstack(w + [np.full_like(w[0], 255)]))
 
     def _upload_skin(self):
         # texture-editor strokes keep the hair weight of the loaded texture (recomputing it per
@@ -187,8 +191,8 @@ class Viewport(QOpenGLWidget):
         """Live skin color correction + hair recolor: same keys/math as texproj.adjust()."""
         o = opts or {}
         self.adj = tuple(float(o.get(k, 0)) for k in ('brightness', 'contrast', 'saturation', 'warmth'))
-        self.hadj = tuple(float(o.get(k, 0)) for k in ('hair_bright', 'hair_sat', 'hair_hue'))
-        self.hadj2 = tuple(float(o.get(k, 0)) for k in ('hair_contrast', 'hair_grey'))
+        self.cols = {p: (tuple(float(o.get(f'{p}_{k}', 0)) for k in ('bright', 'sat', 'hue')),
+                         tuple(float(o.get(f'{p}_{k}', 0)) for k in ('contrast', 'grey'))) for p in texproj.PARTS}
         self.update()
 
     def set_sliders(self, sliders):
@@ -235,7 +239,8 @@ class Viewport(QOpenGLWidget):
             self.gpu.append({'vbo': vbo, 'size': len(data), 'count': p['t'].size,
                              'tex': textures[key], 'opaque': p['opaque'],
                              'skin': p['tex_name'] == 'face_bsm_alp.ftex',
-                             'hair': hairshape.is_hair(p['material'], p['tex_name']) and p['tex_name'] != 'face_bsm_alp.ftex'})
+                             'hair': hairshape.is_hair(p['material'], p['tex_name']) and p['tex_name'] != 'face_bsm_alp.ftex',
+                             'part': texproj.strand_part(p['tex_name'])})
         self._upload_skin()
 
     # ---- GL -----------------------------------------------------------------------------
@@ -303,8 +308,9 @@ class Viewport(QOpenGLWidget):
         self.prog.setUniformValue1i(self.prog.uniformLocation('tex'), 0)
         self.prog.setUniformValue1i(self.prog.uniformLocation('hairW'), 1)
         self.prog.setUniformValue(self.prog.uniformLocation('adj'), QVector4D(*self.adj))
-        self.prog.setUniformValue(self.prog.uniformLocation('hadj'), QVector3D(*self.hadj))
-        self.prog.setUniformValue(self.prog.uniformLocation('hadj2'), QVector2D(*self.hadj2))
+        for i, part in ((1, 'scalp'), (2, 'brow'), (3, 'beard')):
+            self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}'), QVector3D(*self.cols[part][0]))
+            self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}b'), QVector2D(*self.cols[part][1]))
         for pass_ in (0, 1, 2):
             if pass_ == 2:
                 f.glEnable(GL_BLEND)
@@ -319,6 +325,8 @@ class Viewport(QOpenGLWidget):
                     self.hair_w_tex.bind(1)
                 self.prog.setUniformValue1f(self.prog.uniformLocation('skinTex'), 1.0 if g['skin'] else 0.0)
                 self.prog.setUniformValue1f(self.prog.uniformLocation('hairTex'), 1.0 if g['hair'] else 0.0)
+                self.prog.setUniformValue(self.prog.uniformLocation('h0'), QVector3D(*self.cols[g['part']][0]))
+                self.prog.setUniformValue(self.prog.uniformLocation('h0b'), QVector2D(*self.cols[g['part']][1]))
                 g['vbo'].bind()
                 for name, off, size in (('pos', 0, 3), ('nrm', 12, 3), ('uv', 24, 2)):
                     loc = self.prog.attributeLocation(name)

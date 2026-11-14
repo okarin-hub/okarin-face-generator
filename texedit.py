@@ -122,8 +122,8 @@ def bake(face_dir, raw_png, layer_path=None, tex_opts=None):
     import ftex
     import texproj
     raw = np.asarray(Image.open(raw_png).convert('RGBA'))
-    eyes = texproj.load_eyes(Path(raw_png).with_name(Path(raw_png).stem.replace('texraw_', 'fitcache_') + '.npz'))
-    tex = texproj.adjust(composite(raw, load_layer(layer_path)), tex_opts, eyes)
+    masks = texproj.load_masks(Path(raw_png).with_name(Path(raw_png).stem.replace('texraw_', 'fitcache_') + '.npz'))
+    tex = texproj.adjust(composite(raw, load_layer(layer_path)), tex_opts, masks)
     f = Path(face_dir) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
     f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex)))
     return f

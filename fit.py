@@ -19,6 +19,7 @@ usage: python fit.py <base face dir | auto> <photo> <out root> <player id> [libr
 """
 import sys
 from pathlib import Path
+import cv2
 import numpy as np
 from PIL import Image
 import base
@@ -155,7 +156,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
     pins = np.unique(np.round(v[pin], 5), axis=0)
     # everything the shape sliders need, so the GUI can re-solve live without MediaPipe
     cache = {'P': P, 'ok': ok, 'D_photo': D, 'pins': pins, 'top_y': float(v[:, 1].max()),
-             'eyes': texproj.eye_mask(v, b['uvs'], P)}
+             'eyes': texproj.eye_mask(v, b['uvs'], P), 'brows': texproj.brow_mask(v, b['uvs'], P)}
     cache['neck_axis'], cache['neck_ring'] = shape.neck_params(v, b['tris'], P)
     fit_outlines(b, cache, lms, rgbs, sides, views, profiles)
     field, D = shape.build_field(cache, sliders)
@@ -313,6 +314,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         beard.NOSE_BOTTOM, beard.CHIN, beard.EAR_L, beard.EAR_R]
     assert not np.isnan(P[needed]).any(), 'beard landmarks missed the base mesh'
     zone = beard.zone(b['verts'], b['uvs'], b['tris'], P, size)
+    fit['cache']['beardzone'] = (cv2.resize(zone, (256, 256), interpolation=cv2.INTER_AREA) * 255).astype(np.uint8)
     skin = beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, b['tex'][:, :, :3], size)
     pores = beard.cheek_centers(b['verts'], b['uvs'], b['tris'], P, size)
     base_tex, nrm = beard.remove(b['tex'], nrm, zone, skin, pores=pores)
@@ -339,7 +341,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png')  # GUI recolors this live
     Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png')  # "kulit base" brush
     tex = texedit.composite(tex, texedit.load_layer(tex_edit))  # Photoshop-style edits (GUI)
-    tex = texproj.adjust(tex, tex_opts, fit['cache']['eyes'])
+    tex = texproj.adjust(tex, tex_opts, fit['cache'])
     save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
 
     def edit(name, fm):
@@ -385,18 +387,20 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
                      and not hairshape.skin_hair(m['material'], tex_of(m))
                      for v in fm.positions(m)])
     dropped = 0
-    if P is not None and not texproj.options(tex_opts)['donor_beard']:  # 3D beard cards (donor's / base's)
+    o = texproj.options(tex_opts)
+    gone = [k for k, keep in ((hair.BEARD, o['donor_beard']), (hair.MOUSTACHE, o['donor_moustache'])) if not keep]
+    if P is not None and gone:  # 3D beard / moustache cards (donor's / base's)
         for m in hair_m.meshes:
             if not (m['material'].startswith('fox_hair') or 'beard' in tex_of(m).lower()):
                 continue
             f = np.array(hair_m.faces(m))
-            drop = hair.beard_faces(np.array(hair_m.positions(m)), f, skin, P)
+            drop = np.isin(hair.beard_faces(np.array(hair_m.positions(m)), f, skin, P), gone)
             if drop.any():
                 f[drop] = f[drop][:, :1]  # degenerate (a, a, a): not drawn, buffers keep their size
                 hair_m.set_faces(m, f)
                 dropped += int(drop.sum())
         if dropped:
-            print('3D beard triangles removed', dropped)
+            print('3D beard / moustache triangles removed', dropped)
     keys = {k: v for k, v in (sliders or {}).items() if k in hairshape.SLIDERS and v}
     if keys:
         p = hairshape.head_params(skin)
@@ -411,8 +415,9 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
     texdir = Path(out) / 'sourceimages' / '#windx11'
     names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
              if hairshape.is_hair(m['material'], tex_of(m))} - {'', 'face_bsm_alp'}
-    recolor = any(texproj.options(tex_opts)[k] for k in texproj.HAIR)
     for name in sorted(names):
+        part = texproj.strand_part(name)
+        recolor = any(texproj.part_opts(texproj.options(tex_opts), part).values())
         f = texdir / f'{name}.ftex'
         if not f.exists():
             continue
@@ -423,7 +428,7 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             continue
         Image.fromarray(img).save(Path(out_root) / f'hairraw_{player_id}_{name}.png')
         if recolor:
-            f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(texproj.recolor_hair_texture(img, tex_opts)),
+            f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(texproj.recolor_hair_texture(img, tex_opts, part)),
                                           convert=True))
             print('hair color', name)
 

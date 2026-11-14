@@ -15,6 +15,8 @@ import ftex
 from fmdl import Fmdl
 
 BROWS, CHIN, EAR_L, EAR_R, NOSE_BASE = (105, 334), 152, 234, 454, 2
+LIP_SEAM_MID, MOUTH_L, MOUTH_R = 13, 61, 291
+BEARD, MOUSTACHE = 1, 2
 
 
 def card_ids(faces, nv):
@@ -37,7 +39,9 @@ def beard_faces(pts, faces, skin, P, reach=0.02):
     """Triangles of a 3D beard kept in hair_high (moustache, chin, jaw and sideburn cards; about one
     bearded base in four has them). A triangle looks like beard below the tragus, in front of the
     ears' back and within `reach` m of the face / neck skin; each card goes or stays as a whole by
-    majority, so long hair whose tips brush the jaw stays and a beard card crossing the line goes."""
+    majority, so long hair whose tips brush the jaw stays and a beard card crossing the line goes.
+    -> per triangle 0 (keep), BEARD or MOUSTACHE (above the lip seam, within the mouth's width + 1 cm),
+    so the two can be kept apart; per triangle, as a moustache is often one card with the goatee."""
     faces = np.asarray(faces)
     c = pts[faces].mean(1)
     ear_y = (P[EAR_L, 1] + P[EAR_R, 1]) / 2
@@ -47,11 +51,16 @@ def beard_faces(pts, faces, skin, P, reach=0.02):
     for k in range(0, len(cand), 512):
         i = cand[k:k + 512]
         near[i] = ((c[i, None] - skin[None]) ** 2).sum(-1).min(1) < reach ** 2
+    kind = np.zeros(len(c), np.uint8)
     if not near.any():
-        return near
+        return kind
     ids = card_ids(faces, len(pts))
     u, inv = np.unique(ids, return_inverse=True)
-    return (np.bincount(inv, near) / np.bincount(inv) > 0.5)[inv]
+    beard = (np.bincount(inv, near) / np.bincount(inv) > 0.5)[inv]
+    mid = (P[MOUTH_L, 0] + P[MOUTH_R, 0]) / 2
+    mous = (c[:, 1] > P[LIP_SEAM_MID, 1]) & (np.abs(c[:, 0] - mid) < abs(P[MOUTH_L, 0] - P[MOUTH_R, 0]) / 2 + 0.01)
+    kind[beard] = np.where(mous[beard], MOUSTACHE, BEARD)
+    return kind
 
 
 def correspondence(donor_uvs, target_uvs):

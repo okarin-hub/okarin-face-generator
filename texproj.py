@@ -25,11 +25,28 @@ DEFAULTS = {
     'seam': 100,        # %, seam blending: boundary color carried inward + multi-band blend (0 = plain feather)
     'photo_beard': 0,   # %, the photo's own moustache / beard / stubble taken off (beard.remove on the result)
     'donor_beard': 0,   # 1 = keep the 3D beard cards of the hair donor / base (fit.post_hair)
+    'donor_moustache': 0,  # 1 = keep its 3D moustache cards
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
-    'hair_bright': 0, 'hair_sat': 0, 'hair_hue': 0, 'hair_contrast': 0, 'hair_grey': 0,  # hair color (strands + painted scalp hair/brows)
 }
 POST = ('brightness', 'contrast', 'saturation', 'warmth')
-HAIR = ('hair_bright', 'hair_sat', 'hair_hue', 'hair_contrast', 'hair_grey')
+# hair colors, one set each: hair = 3D strands, scalp = hair painted on face_bsm_alp, brow = brows,
+# beard = moustache / beard (painted, and 3D cards with a texture of their own: strand_part)
+PARTS = ('hair', 'scalp', 'brow', 'beard')
+COLOR = ('bright', 'sat', 'hue', 'contrast', 'grey')
+HAIR = tuple(f'{p}_{k}' for p in PARTS for k in COLOR)
+STRAND = tuple(f'hair_{k}' for k in COLOR)  # baked into the strand textures at build time
+DEFAULTS.update({k: 0 for k in HAIR})
+BEARD_TEX = ('beard', 'barba', 'bigote', 'moustache', 'mustache')
+
+
+def part_opts(o, part):
+    """One part's color set under the hair_* names hair_color reads."""
+    return {f'hair_{k}': o.get(f'{part}_{k}', 0) for k in COLOR}
+
+
+def strand_part(tex_name):
+    """Color set of a hair strand texture: 'beard' for a beard's own texture, else 'hair'."""
+    return 'beard' if any(w in str(tex_name).lower() for w in BEARD_TEX) else 'hair'
 
 
 def hair_color(rgb, o):
@@ -52,10 +69,10 @@ def hair_color(rgb, o):
     return np.clip(a, 0, 1)
 
 
-def recolor_hair_texture(rgba, opts):
-    """Hair strand texture (alpha = coverage): recolor every texel."""
-    o = options(opts)
-    if not any(o[k] for k in HAIR):
+def recolor_hair_texture(rgba, opts, part='hair'):
+    """Hair strand texture (alpha = coverage): recolor every texel with one part's color set."""
+    o = part_opts(options(opts), part)
+    if not any(o.values()):
         return rgba
     out = rgba.copy()
     out[:, :, :3] = (hair_color(rgba[:, :, :3].astype(np.float32) / 255, o) * 255 + 0.5).astype(np.uint8)
@@ -199,18 +216,48 @@ def hair_mask(tex_rgba):
     return np.maximum(hw, smoothstep(0.25, 0.45, cv2.GaussianBlur(hw, (0, 0), w / 128))).astype(np.float32)
 
 
-def eye_mask(verts, uvs, P, size=256):
+def eye_mask(verts, uvs, P, size=256, groups=None, grow=1):
     """(size, size) uint8 0..255: the eye openings in UV (eyelid landmarks -> nearest vertex UV). The
-    painted irises are dark and inside the alpha hair mask: without this the hair recolor tinted them."""
+    painted irises are dark and inside the alpha hair mask: without this the hair recolor tinted them.
+    groups: other landmark outlines (brow_mask)."""
     import shape
     m = np.zeros((size, size), np.uint8)
-    for eye in (shape.EYE_R, shape.EYE_L):
+    for eye in groups or (shape.EYE_R, shape.EYE_L):
         pts = P[eye][~np.isnan(P[eye, 0])]
         if len(pts) < 3:
             continue
         idx = np.linalg.norm(verts[None] - pts[:, None], axis=-1).argmin(1)
         cv2.fillConvexPoly(m, cv2.convexHull(np.round(uvs[idx] % 1 * size).astype(np.int32)), 255)
-    return cv2.dilate(m, np.ones((3, 3), np.uint8), iterations=max(1, size // 128))
+    return cv2.dilate(m, np.ones((3, 3), np.uint8), iterations=max(1, size // 128) * grow)
+
+
+def brow_mask(verts, uvs, P, size=256):
+    """The brows in UV (their own color set), a little wider than the landmark outline."""
+    import shape
+    return eye_mask(verts, uvs, P, size, (shape.BROWS[:10], shape.BROWS[10:]), grow=1)
+
+
+def region_weights(tex_rgba, masks):
+    """Painted hair weight per color set {'scalp', 'brow', 'beard'} (their sum: how much a texel is
+    hair). masks: load_masks arrays ('eyes' left out; 'brows', 'beardzone' = beard.zone), any size;
+    without them all of it is scalp. The base's alpha marks scalp hair and brows but not the
+    moustache / beard (taken off the base, painted by the photo), so inside the brow and beard masks
+    the colour test alone decides."""
+    masks = masks or {}
+    hw = hair_weight_for(tex_rgba, masks.get('eyes'))
+
+    def up(k):
+        if not masks or k not in masks:
+            return np.zeros_like(hw)
+        a = cv2.resize(np.asarray(masks[k], np.float32) / 255, hw.shape[::-1], interpolation=cv2.INTER_LINEAR)
+        return cv2.GaussianBlur(a, (0, 0), max(1.0, hw.shape[1] / 512))
+    brow = up('brows')
+    beard = up('beardzone') * (1 - brow)
+    face = hw
+    if brow.any() or beard.any():
+        opaque = np.dstack([tex_rgba[:, :, :3], np.full(hw.shape, 255, np.uint8)])
+        face = np.maximum(hw, hair_weight_for(opaque, masks.get('eyes')))
+    return {'scalp': hw * (1 - brow - beard), 'brow': face * brow, 'beard': face * beard}
 
 
 def hair_weight_for(tex_rgba, eyes=None):
@@ -222,17 +269,22 @@ def hair_weight_for(tex_rgba, eyes=None):
     return hw
 
 
-def load_eyes(fitcache):
-    """eye_mask stored in a fitcache_<id>.npz, or None (builds from before it)."""
+MASKS = ('eyes', 'brows', 'beardzone')
+
+
+def load_masks(fitcache):
+    """UV masks stored in a fitcache_<id>.npz (eye_mask, brow_mask, beard zone); {} for older builds."""
     try:
-        return np.load(fitcache)['eyes']
-    except (OSError, KeyError):
-        return None
+        z = np.load(fitcache)
+    except OSError:
+        return {}
+    return {k: z[k] for k in MASKS if k in z}
 
 
-def adjust(tex_rgba, opts, eyes=None):
+def adjust(tex_rgba, opts, masks=None):
     """face_bsm_alp color correction (sRGB 0..1 math, mirrored in viewport.py's shader): skin
-    correction on the skin, hair recolor on painted hair (hair_weight, without the eyes: eye_mask)."""
+    correction on the skin, hair recolor on painted hair (hair_weight without the eyes), one color
+    set each for scalp hair, brows and moustache / beard (region_weights; masks from load_masks)."""
     o = options(opts)
     if not any(o[k] for k in POST + HAIR):
         return tex_rgba
@@ -243,10 +295,13 @@ def adjust(tex_rgba, opts, eyes=None):
     a = luma[..., None] + (a - luma[..., None]) * (1 + o['saturation'] / 100)
     a[..., 0] += o['warmth'] / 255
     a[..., 2] -= o['warmth'] / 255
-    hair = hair_weight_for(tex_rgba, eyes)[:, :, None]
-    mixed = c + (np.clip(a, 0, 1) - c) * (1 - hair)
-    if any(o[k] for k in HAIR):
-        mixed = mixed + (hair_color(c, o) - c) * hair
+    parts = region_weights(tex_rgba, masks)
+    hw = sum(parts.values())
+    mixed = c + (np.clip(a, 0, 1) - c) * (1 - hw[:, :, None])
+    for part, w in parts.items():
+        po = part_opts(o, part)
+        if any(po.values()):
+            mixed = mixed + (hair_color(c, po) - c) * w[:, :, None]
     out = tex_rgba.copy()
     out[:, :, :3] = np.clip(mixed * 255 + 0.5, 0, 255).astype(np.uint8)
     return out

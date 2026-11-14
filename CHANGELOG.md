@@ -6,6 +6,27 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Warna rambut / alis / kumis-jenggot terpisah, kumis 3D & jenggot 3D terpisah, leher sisi ikut — 2026-11-14
+Masukan pengguna setelah tes di game (rambut magenta: alis ikut berwarna, rambut cat di kulit kepala jadi aneh):
+- **Empat set warna** (masing-masing kecerahan, saturasi, hue, kontras, uban) di tab 03 → Rambut:
+  **Rambut 3D (helai)** (`hair_*`), **Rambut cat di kulit kepala** (`scalp_*`), **Alis** (`brow_*`),
+  **Kumis & jenggot** (`beard_*`). Dulu satu set mewarnai helai, rambut cat dan alis sekaligus.
+  - Area di tekstur: alis dari landmark alis (`texproj.brow_mask`), kumis-jenggot dari zona jenggot (`beard.zone`),
+    sisanya rambut cat; disimpan di fitcache (`brows`, `beardzone`) bersama `eyes` (`texproj.load_masks`).
+  - Alpha base tidak menandai kumis/jenggot (rata-rata 0 di zona itu) dan alis foto bisa di luar alpha base, jadi di
+    kedua mask itu bobot dari uji warna saja (`texproj.region_weights`).
+  - Jenggot 3D yang punya tekstur sendiri (nama mengandung beard/barba/…) memakai set kumis & jenggot; yang berbagi
+    tekstur dengan rambut ikut warna rambut 3D.
+  - Preview 3D: tekstur bobot kini per bagian (r rambut cat, g alis, b kumis-jenggot), shader memakai 4 set warna.
+  - Opsi lama `hair_*` kini hanya untuk helai; rambut cat tidak lagi ikut otomatis.
+- **Kumis 3D dan jenggot 3D jadi dua centang** ("Pakai kumis 3D…", "Pakai jenggot 3D…"). Kumis sering satu kartu
+  dengan janggut dagu, jadi dipisah per segitiga: di atas garis bibir dan selebar mulut + 1 cm = kumis. Diuji donor
+  111079: 231 segitiga kumis + 937 jenggot; keempat kombinasi tampil benar.
+- **Slider leher kini mengenai sisi kiri-kanan dan belakang leher**: dulu batas atasnya tinggi dagu, sehingga sisi
+  leher (yang naik sampai sudut rahang) tidak ikut dan hanya tenggorokan yang bergerak. Kini batas atas mengikuti garis
+  rahang (`shape.JAW_LINE`), telinga dan bahu dikecualikan (di luar tragus setinggi sudut rahang ke atas), kerah tetap
+  0 mm.
+
 ### Warna rambut tidak lagi mengenai mata, opsi jenggot 3D, slider leher — 2026-11-14
 - **Mata ikut berubah warna saat slider warna rambut digeser** (laporan pengguna, preview 3D): iris di
   `face_bsm_alp` gelap dan berada di dalam mask alpha, sehingga terhitung "rambut". Saat Generate kini dibuat mask

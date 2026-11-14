@@ -20,7 +20,7 @@ bv, bf = strip(1.595, 1.63, 0.155)            # beard card on the chin; its top 
 hv, hf = strip(1.80, 1.605, 0.12, x=0.05)     # long hair card, only its tip at the jaw
 pts = np.vstack([bv, hv])
 faces = np.array(bf + [tuple(i + len(bv) for i in t) for t in hf])
-drop = hair.beard_faces(pts, faces, skin, P)
+drop = hair.beard_faces(pts, faces, skin, P) > 0
 assert drop[:len(bf)].all(), 'beard card must go whole'
 assert not drop[len(bf):].any(), 'long hair touching the jaw must stay'
 print('ok')

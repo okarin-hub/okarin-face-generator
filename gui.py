@@ -482,7 +482,7 @@ class Main(QMainWindow):
         # hair color is baked into the strand textures at build time: keep the scalp paint in step
         opts = self.tex_values()
         built = texproj.options(self.built_tex_opts(pid))
-        opts.update({k: built[k] for k in texproj.HAIR})
+        opts.update({k: built[k] for k in texproj.STRAND})
         tfile.write_text(json.dumps(opts), encoding='utf-8')
         return [('Menyimpan editan tekstur', ['texedit.py', 'bake', WORK / pid, WORK / f'texraw_{pid}.png', lfile, tfile], None),
                 ('Merender preview', ['portrait.py', WORK / pid, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png'],
@@ -543,9 +543,11 @@ class Main(QMainWindow):
         area.setWidget(inner)
         return area
 
-    HAIR_COLOR = {'hair_bright': ('Kecerahan rambut', -60, 100), 'hair_sat': ('Saturasi rambut', -90, 80),
-                  'hair_hue': ('Hue / geser warna', -180, 180), 'hair_contrast': ('Kontras rambut', -50, 80),
-                  'hair_grey': ('Uban / abu-abu', 0, 100)}
+    COLOR_SLIDERS = {'bright': ('Kecerahan', -60, 100), 'sat': ('Saturasi', -90, 80),
+                     'hue': ('Hue / geser warna', -180, 180), 'contrast': ('Kontras', -50, 80),
+                     'grey': ('Uban / abu-abu', 0, 100)}
+    COLOR_PARTS = {'hair': 'Warna rambut 3D (helai)', 'scalp': 'Warna rambut cat di kulit kepala (tekstur)',
+                   'brow': 'Warna alis', 'beard': 'Warna kumis & jenggot'}
 
     def _hair_panel(self):
         """Hair shape (hairshape.py, live) and hair color (texproj hair_*, live); TERAPKAN bakes them."""
@@ -553,11 +555,12 @@ class Main(QMainWindow):
         inner = QWidget()
         col = QVBoxLayout(inner)
         self.hair = {}
-        for title, items, store, live in (
+        color = lambda: [v.set_color(self.tex_values()) for v in self.views()]  # noqa: E731
+        for title, items, store, live in [
                 ('Bentuk rambut (mm / %)', {k: v for k, v in hairshape.SLIDERS.items()}, self.hair,
-                 lambda: [v.set_sliders(self.slider_values()) for v in self.views()]),
-                ('Warna rambut (termasuk alis)', self.HAIR_COLOR, self.tex,
-                 lambda: [v.set_color(self.tex_values()) for v in self.views()])):
+                 lambda: [v.set_sliders(self.slider_values()) for v in self.views()])] + [
+                (title, {f'{part}_{k}': v for k, v in self.COLOR_SLIDERS.items()}, self.tex, color)
+                for part, title in self.COLOR_PARTS.items()]:
             box = QGroupBox(title)
             form = QFormLayout(box)
             for key, (label, lo, hi) in items.items():
@@ -574,12 +577,14 @@ class Main(QMainWindow):
                 form.addRow(label, row)
                 store[key] = s
             col.addWidget(box)
-        beard = QGroupBox('Jenggot 3D (diterapkan saat TERAPKAN)')
+        beard = QGroupBox('Kumis & jenggot 3D (diterapkan saat TERAPKAN)')
         bl = QVBoxLayout(beard)
-        cb = CheckValue('Pakai jenggot 3D dari donor rambut / base')
-        cb.setValue(texproj.DEFAULTS['donor_beard'])
-        bl.addWidget(cb)
-        self.tex['donor_beard'] = cb
+        for key, label in (('donor_moustache', 'Pakai kumis 3D dari donor rambut / base'),
+                           ('donor_beard', 'Pakai jenggot 3D dari donor rambut / base')):
+            cb = CheckValue(label)
+            cb.setValue(texproj.DEFAULTS[key])
+            bl.addWidget(cb)
+            self.tex[key] = cb
         col.addWidget(beard)
         reset = QPushButton('Reset rambut')
         reset.clicked.connect(lambda: [s.setValue(0) for k, s in list(self.hair.items()) +

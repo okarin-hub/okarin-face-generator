@@ -6,6 +6,30 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.0.7-beta — 2026-11-15
+
+### Ringkasan untuk pengguna
+- **Foto tersenyum / mulut terbuka**: mulut ditutup dan senyum dinetralkan otomatis (sudut bibir turun, mulut tidak
+  melebar, gigi hilang, lipatan senyum dihaluskan), jadi wajah di game berdiri dengan mulut tertutup. Bisa dimatikan
+  di tab 03 → Tekstur → *Tutup mulut terbuka & netralkan senyum di foto*.
+- **Warna mata / iris**: pilih warna iris (atau preset coklat / hazel / hijau / biru / abu-abu / hitam), kekuatan
+  dan kecerahan, dengan pratinjau tekstur mata (tab 03 → Tekstur).
+- **Kumis & jenggot 3D punya salinan atlas sendiri**: edit tekstur rambut dan warna rambut 3D tidak lagi mengenai
+  cambang/jenggot; slider *Warna kumis & jenggot* kini juga mewarnai kumis/jenggot 3D.
+- **Cat di tekstur rambut tetap warnanya**: yang dicat di tab 04 tampil persis seperti dicat, walau warna rambut 3D
+  digeser.
+
+### Untuk pengguna versi sebelumnya
+- Seperti biasa: salin **`library\` dan `work\` saja**, bukan `gui_settings.json`. Library 0.0.5/0.0.6 langsung bisa
+  dipakai.
+- Face di `work\` perlu di-**Generate / TERAPKAN** ulang agar fitur baru terpakai. Editan tekstur rambut lama pada
+  donor berkumis/berjenggot 3D tidak terbawa (atlasnya kini dibagi dua).
+- Belum dicek di game: atlas rambut yang lebih lebar (mis. 4096×512) dan apakah game mencampur warna mata dari data
+  pemain. Mohon laporkan hasilnya.
+
+### Rilis & pengemasan
+- README publik diperbarui untuk 0.0.7 (mulut & senyum, warna mata, atlas kumis/jenggot).
+
 ### Senyum di foto dinetralkan — 2026-11-14
 - Setelah mulut ditutup, senyum masih terbawa (sudut bibir naik, mulut lebar). `mouth.close` kini juga melemaskan
   senyum dalam warp yang sama: sudut bibir turun ke garis bibir, mulut menyempit setengah jalan menuju lebar istirahat

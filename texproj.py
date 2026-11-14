@@ -224,6 +224,35 @@ def seam_correct(photo, base, cover, valid):
     return photo + off * reach[..., None]
 
 
+def lift_around(photo, base, base_rgba, cover, valid):
+    """Offset (HxWx3) that lifts base skin darker than the photo's skin up to it, around the photo
+    and fading out ~1/8 of the texture away from it. The base's lower face (beard taken off: jaw,
+    under the chin) is often much darker than the face in the photo: a dark band around the jaw.
+    The target is the photo's typical skin along its outer part (one colour: per-texel edge colours
+    carry the photo's own jaw shadow); only the base's broad colour moves, its detail stays; the base
+    under the photo and painted hair keep their colour."""
+    size = cover.shape[0]
+    solid = ((cover > 0.6) & valid).astype(np.uint8)
+    skin = (1 - hair_weight(base_rgba)).astype(np.float32)
+    k = max(3, size // 12) | 1
+    band = solid.astype(bool) & ~cv2.erode(solid, np.ones((k, k), np.uint8)).astype(bool) & (skin > 0.95)
+    if band.sum() < 200:
+        return np.zeros_like(base)
+    lab = lambda a: cv2.cvtColor(np.clip(a, 0, 255).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    target = np.median(lab(photo)[band], axis=0)
+    lo = cv2.GaussianBlur(base, (0, 0), size / 32)
+    lo_lab = lab(lo)
+    need = np.clip((target[0] - lo_lab[..., 0]) / 8, 0, 1)            # only where the base is darker
+    lifted = cv2.cvtColor(lo_lab + (target - lo_lab) * need[..., None], cv2.COLOR_LAB2RGB) * 255
+    # beyond the photo's outer edge only: holes in it (mouth, eyes) keep the base's lips and lids
+    n, comp, stats, _ = cv2.connectedComponentsWithStats(1 - solid, connectivity=4)
+    outside = np.isin(comp, [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > 0.02 * size * size])
+    d = cv2.distanceTransform((outside).astype(np.uint8), cv2.DIST_L2, 5)
+    fade = (1 - smoothstep(0, size / 8, d)) * outside
+    fade = cv2.GaussianBlur(fade.astype(np.float32), (0, 0), 2)
+    return np.clip(lifted - lo, -40, 40) * (fade * skin * (1 - cover))[..., None]
+
+
 def multiband(a, b, mask, levels=5):
     """Laplacian-pyramid blend of a over b (HxWx3 float) with mask (HxW, 1 = a): broad colour
     mixes over a wide band, fine detail switches over a narrow one (no ghosted base features)."""
@@ -340,6 +369,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
     valid = den > 1e-6
     blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
     blended = match_tone(blended, base, cover, o['skin_match'] / 100)
+    base = base + lift_around(blended, base, base_tex_rgba, cover, valid) * (o['seam'] / 100)
     plain = base * (1 - cover[..., None]) + blended * cover[..., None]
     amt = o['seam'] / 100
     if amt > 0:

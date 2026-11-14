@@ -75,6 +75,20 @@ def _eye_size(P, mm):
     return o
 
 
+def _chin_mass(axis, sign=1):
+    """Whole chin: every landmark below the lower lip, full weight within 2.5 cm of the chin tip
+    and fading out by 5.5 cm (toward the jaw angles), so its sides move with the middle (the
+    CHIN_PTS sliders move the middle only: a cleft chin)."""
+    def f(P, mm):
+        d = np.linalg.norm(P - P[CHIN], axis=1)
+        w = 1 - np.clip((d - 0.025) / 0.03, 0, 1)
+        w *= np.clip((P[17, 1] - 0.003 - P[:, 1]) / 0.008, 0, 1)  # not the lower lip
+        o = np.zeros((468, 3))
+        o[:, axis] = sign * w * mm / 1000
+        return o
+    return f
+
+
 W, H, D = 'w', 'h', 'd'  # width (symmetric), height (up), depth (toward camera)
 
 
@@ -143,6 +157,8 @@ SLIDERS = {
     'chin_width':        ('Rahang & dagu', 'Lebar dagu', _axis(CHIN_SIDES, W)),
     'chin_length':       ('Rahang & dagu', 'Panjang dagu', lambda P, v: _shift(CHIN_PTS, -v, 1)),
     'chin_forward':      ('Rahang & dagu', 'Dagu maju/mundur', _axis(CHIN_PTS, D)),
+    'chin_mass_forward': ('Rahang & dagu', 'Seluruh dagu maju/mundur', _chin_mass(2)),
+    'chin_mass_length':  ('Rahang & dagu', 'Seluruh dagu naik/turun', _chin_mass(1)),
 }
 # direct-field sliders (no landmarks there), see head_field
 HEAD = {'head_height': ('Kepala & telinga', 'Tinggi kepala atas'),

@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Kulit belang di rahang/leher, slider seluruh dagu & rambut samping — 2026-11-14
+- **Kulit penutup lebih gelap dari kulit foto**: rahang dan bawah dagu base yang jenggotnya dihapus (L≈110) jauh lebih
+  gelap daripada wajah di foto (L≈135), jadi ada pita gelap mengelilingi rahang. `texproj.lift_around` sekarang
+  menaikkan warna dasar kulit base di luar tepi luar foto ke tone kulit foto. Acuannya warna khas pita tepi foto,
+  bukan per titik, karena tepi foto membawa bayangan rahangnya sendiri. Hanya bagian yang lebih gelap yang
+  dinaikkan, dan efeknya memudar ±1/8 tekstur dari wajah. Detail base tetap; lubang di dalam wajah (bibir, mata) dan
+  rambut cat tidak disentuh. Mengikuti pengaturan "Sambungan halus otomatis".
+- **Slider Seluruh dagu maju/mundur dan naik/turun**: slider "Dagu maju/mundur" lama hanya menggeser titik tengah
+  dagu (cocok untuk dagu belah), sehingga sisi dagu tetap menonjol. Slider baru menggeser semua landmark di bawah
+  bibir bawah, penuh dalam 2,5 cm dari ujung dagu dan memudar sampai 5,5 cm ke arah sudut rahang.
+- **Slider rambut Samping maju/mundur** (±20 mm): rambut samping kini bisa digeser maju/mundur, bukan cuma
+  dipanjangkan/dipendekkan.
+
 ### Garis rambut–wajah, sisa berewok, slider geser rambut — 2026-11-14
 Dari uji di game (face 60447): ada garis pemisah antara rambut/kulit kepala dan wajah, sisa berewok di sisi
 rahang/leher, dan belum ada slider untuk menggeser rambut.

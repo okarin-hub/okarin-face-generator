@@ -139,6 +139,7 @@ EN = {
     'Sudut bibir naik/turun': 'Mouth corners up/down', 'Tebal bibir atas': 'Upper lip thickness', 'Tebal bibir bawah': 'Lower lip thickness',
     'Rahang & dagu': 'Jaw & chin', 'Lebar wajah': 'Face width', 'Lebar rahang': 'Jaw width', 'Sudut rahang naik/turun': 'Jaw angle up/down',
     'Rahang maju/mundur': 'Jaw forward/back', 'Lebar dagu': 'Chin width', 'Panjang dagu': 'Chin length', 'Dagu maju/mundur': 'Chin forward/back',
+    'Seluruh dagu maju/mundur': 'Whole chin forward/back', 'Seluruh dagu naik/turun': 'Whole chin up/down',
     'Kepala & telinga': 'Head & ears', 'Tinggi kepala atas': 'Upper head height', 'Lebar kepala atas': 'Upper head width',
     'Telinga keluar/masuk': 'Ears out/in',
     'Ujung dalam alis naik/turun': 'Inner brow up/down', 'Lengkung (puncak) alis': 'Brow arch (peak)',
@@ -158,7 +159,7 @@ EN = {
     'Panjang poni (turun)': 'Fringe length (down)', 'Panjang belakang': 'Back length', 'Panjang samping / cambang': 'Side / sideburn length',
     'Belahan / condong kiri-kanan': 'Parting / lean left-right', 'Sisir ke depan / belakang': 'Comb forward / back',
     'Belakang menonjol': 'Back fullness', 'Berantakan / acak': 'Messy / random',
-    'Geser kiri / kanan': 'Shift left / right', 'Geser naik / turun': 'Shift up / down', 'Geser maju / mundur': 'Shift forward / back',
+    'Samping maju/mundur': 'Sides forward/back', 'Geser kiri / kanan': 'Shift left / right', 'Geser naik / turun': 'Shift up / down', 'Geser maju / mundur': 'Shift forward / back',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

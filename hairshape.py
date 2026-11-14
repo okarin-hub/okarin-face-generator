@@ -21,6 +21,7 @@ SLIDERS = {
     'hair_sweep':  ('Sisir ke depan / belakang', -20, 20),
     'hair_back':   ('Belakang menonjol', -10, 20),
     'hair_messy':  ('Berantakan / acak', 0, 15),
+    'hair_side_fwd': ('Samping maju/mundur', -20, 20),
     'hair_x':      ('Geser kiri / kanan', -15, 15),
     'hair_y':      ('Geser naik / turun', -15, 15),
     'hair_z':      ('Geser maju / mundur', -15, 15),
@@ -81,6 +82,7 @@ def displacement(pts, material, sliders, p):
     d[:, 1] -= s['hair_fringe'] / 1000 * hang * front
     d[:, 1] -= s['hair_back_len'] / 1000 * hang * back
     d[:, 1] -= s['hair_side_len'] / 1000 * hang * side * (1 - front) * (1 - back)
+    d[:, 2] += s['hair_side_fwd'] / 1000 * side * (1 - front) * (1 - back) * tip[:, 0]
     d[:, 0] += s['hair_part'] / 1000 * crown
     d[:, 2] += s['hair_sweep'] / 1000 * crown
     d[:, 2] -= s['hair_back'] / 1000 * back * tip[:, 0]

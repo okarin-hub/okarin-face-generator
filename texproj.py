@@ -174,13 +174,17 @@ def hair_weight(tex_rgba):
 
 def hair_mask(tex_rgba):
     """(H, W) 0..1 painted hair: the alpha hair mask when it is a real one (dark on the cheeks; it
-    also catches light fades and black hair on dark skin), else hair_weight (all-white alpha)."""
+    also catches light fades and black hair on dark skin), else hair_weight (all-white alpha, ~2%
+    of bases) with whole areas filled in: black hair on dark skin scores only halfway texel by
+    texel, which left a donor's scalp hair blotched with skin colour (hair.match_skin). Lips and
+    nostrils fill in too; callers only look at the scalp."""
     alpha = tex_rgba[:, :, 3].astype(np.float32) / 255
     h, w = alpha.shape
     u0, u1, v0, v1 = SKIN_BOX
     if alpha[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)].mean() < 0.3:
         return alpha
-    return hair_weight(tex_rgba)
+    hw = hair_weight(tex_rgba)
+    return np.maximum(hw, smoothstep(0.25, 0.45, cv2.GaussianBlur(hw, (0, 0), w / 128))).astype(np.float32)
 
 
 def adjust(tex_rgba, opts):

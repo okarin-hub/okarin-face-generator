@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Base beralpha putih — 2026-11-14
+- Survei: ±2,3% base ber-UV template (42 dari 1.803 sampel) punya alpha `face_bsm_alp` yang bukan mask rambut
+  (35 hampir putih semua). Untuk mereka mask rambut dihitung dari warna (`texproj.hair_weight`).
+- Masalah nyata: rambut hitam di kulit gelap (mis. donor 130404) hanya terdeteksi setengah per texel, sehingga
+  saat jadi donor, fade di kulit kepala penuh bercak warna kulit (`hair.match_skin` menggeser texel yang dianggap
+  kulit). `texproj.hair_mask` kini mengisi area yang rata-ratanya jelas rambut (blur w/128, smoothstep 0,25–0,45)
+  untuk mask berbasis warna. Base dengan alpha yang benar tidak berubah.
+- Diuji: base 128990 (jenggot tebal), 143128, 139886 terdeteksi baik; donor 130404 sebelum/sesudah → fade rapi.
+- Ditemukan (belum diperbaiki): donor yang punya jenggot 3D di `hair_high` (mis. 130404) ikut memasang jenggotnya
+  ke wajah hasil.
+
 ### Opsi hapus kumis & jenggot dari foto — 2026-11-14
 - Slider baru **Hapus kumis & jenggot foto (%)** di tab 03 → Tekstur, grup "Penempelan foto" (bawaan 0 = kumis &
   jenggot foto tetap; diterapkan saat TERAPKAN). Memakai penghapus berewok yang sama dengan base (`beard.remove`, zona

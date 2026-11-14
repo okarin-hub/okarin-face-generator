@@ -74,6 +74,9 @@ EN = {
     'Tempel gambar (tato)': 'Place image (tattoo)', 'Tato (alat Tempel gambar)': 'Tattoo (Place image tool)',
     'Muat gambar tato…': 'Load tattoo image…', 'Ukuran tato': 'Tattoo size', 'Putar tato': 'Tattoo rotation',
     'Lebar tato': 'Tattoo width', 'Tinggi tato': 'Tattoo height',
+    'Ulang di belakang (lingkar penuh)': 'Repeat on the back (full ring)',
+    'Wajah/leher, lengan, paha: tato depan diulang di sisi belakang, lebar otomatis setengah keliling di titik klik (tinggi mengikuti rasio Lebar/Tinggi), jadi depan & belakang bertemu di samping.':
+        'Face/neck, arms, thighs: the front tattoo is repeated on the back, its width set to half the girth at the click (height keeps the Width/Height ratio), so front and back meet at the sides.',
     'PNG transparan, atau gambar di latar polos (warna latar diambil dari tepi gambar dan dibuang otomatis). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di pilihan tekstur di atas.':
         "Transparent PNG, or a picture on a plain background (its colour is read from the picture's border and taken out). Click to place; the brush Opacity applies. Arms & thighs are in the texture choice above.",
     'Gambar tato': 'Tattoo image', 'Gambar (*.png *.jpg *.jpeg *.webp *.bmp)': 'Images (*.png *.jpg *.jpeg *.webp *.bmp)',

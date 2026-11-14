@@ -56,6 +56,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   kulit kepala yang memakai `face_bsm_alp`, tanpa head shell; `body.skin_surface`), jadi tato di leher melingkar ke
   samping & belakang seperti di lengan. Peta dibuat ulang bila face.fpk berubah (TERAPKAN). Tekstur rambut tetap 2D.
   Diuji: tato tribal di leher depan tampil menyambung dari depan, samping dan belakang.
+- **Opsi "Ulang di belakang (lingkar penuh)"**: desain yang hanya bagian depan ditempel di depan dan diulang di sisi
+  seberang (diputar 180° mengelilingi sumbu), masing-masing tepat setengah keliling, jadi bertemu di samping
+  (`texedit.decal(back=True)`). Lebar otomatis = setengah keliling di titik klik, tinggi mengikuti rasio slider.
+  Keliling diukur dari penampang di titik klik: sumbu = sumbu dunia terdekat dengan arah bawah tekstur (model game
+  berpose tetap: leher & paha tegak, lengan ke samping), lingkaran dicocokkan ke titik setinggi klik dengan jangkauan
+  yang makin ketat (paha sebelah tidak ikut). Lengkung lokal saja salah (tenggorokan lebih tajam dari leher: 2 vs
+  4,9 cm). Diuji desain leher pengguna: depan, samping & belakang menyambung; juga gelang di lengan & paha.
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

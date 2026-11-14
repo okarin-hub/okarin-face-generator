@@ -168,12 +168,13 @@ def stamp(layer, visible, img, x, y, size, angle, opacity, clip=None):
     return int(x0), int(y0), int(x1), int(y1)
 
 
-def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None):
+def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None, back=False):
     """Tattoo laid on the 3D surface (tmap = body.texel_map: texel -> point, normal) instead of the flat
     texture: centred on the surface point under (x, y), `size` texels across there, upright along the
     texture's own up; every texel whose point falls under the picture takes it - also on the far side of
     a UV seam, so a tattoo wraps round an arm or a leg. Points facing away (the other side of a limb)
-    are left out. Returns the box of the touched texels or None."""
+    are left out. back: also on the far side, both fitted to half the girth there (a full ring from a
+    front-only design). Returns the box of the touched texels or None."""
     pos, nrm = tmap
     h, w = pos.shape[:2]
     xi, yi = int(np.clip(round(x), 0, w - 1)), int(np.clip(round(y), 0, h - 1))
@@ -207,43 +208,84 @@ def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None):
             break
     radius = float(np.clip(texel / max(dn or 0, 1e-9), 0.02, 0.5))   # metres; flat parts -> wide cylinder
     centre = p0 - n0 * radius
+    e0, e1 = n0, right                                              # angle 0 at the click, + to the right
+    if back:  # a full ring needs the real girth: the local bend under-reads it (a throat is sharper than a neck)
+        # the limb's axis: the world axis nearest the texture's down (game models stand in one pose: neck and
+        # thighs upright, arms out sideways); a sloping throat tilts the texture's own down
+        i = int(np.argmax(np.abs(down)))
+        down = np.eye(3)[i] * np.sign(down[i])
+        P = pos[~np.isnan(pos[..., 0])].astype(np.float64)
+        slab = P[np.abs((P - p0) @ down) < 0.005]                    # the cross-section at the click
+        b1 = n0 - down * (n0 @ down)
+        b1 /= np.linalg.norm(b1) + 1e-12
+        b2 = np.cross(down, b1)
+        r = max(radius, 0.04)
+        c = np.array([-r, 0.0])                                      # centre in the section, the click at 0
+        a, b = (slab - p0) @ b1, (slab - p0) @ b2
+        for reach_ in (1.6, 1.4, 1.4, 1.4):  # circle fit to what lies round that centre (not the other leg)
+            sel = np.hypot(a - c[0], b - c[1]) < reach_ * r
+            if sel.sum() < 30:
+                break
+            D, E, F = np.linalg.lstsq(np.stack([a[sel], b[sel], np.ones(sel.sum())], 1),
+                                      -(a[sel] ** 2 + b[sel] ** 2), rcond=None)[0]
+            r_new = float(np.sqrt(max(D * D / 4 + E * E / 4 - F, 0)))
+            if not 0.02 < r_new < 0.3:
+                break
+            c, r = np.array([-D / 2, -E / 2]), r_new
+        centre, radius = p0 + b1 * c[0] + b2 * c[1], r
+        e0 = (p0 - centre) - down * ((p0 - centre) @ down)
+        e0 /= np.linalg.norm(e0) + 1e-12
+        e1 = np.cross(down, e0)
+        if e1 @ right < 0:
+            e1 = -e1
     q = (pos - centre).astype(np.float64)
     along = q @ down
     radial = q - along[..., None] * down
     dist = np.linalg.norm(radial, axis=2)
-    around = np.arctan2(radial @ right, radial @ n0) * dist         # arc length round the axis
+    theta = np.arctan2(radial @ e1, radial @ e0)                    # angle round the axis, 0 at the click
     ih, iw = img.shape[:2]
+    if back:  # front + the same on the far side: each exactly half way round, so they meet at the sides
+        half = np.pi * radius / texel
+        size = (half, half * size[1] / size[0])
     kx, ky = size[0] * texel / iw, size[1] * texel / ih            # surface length of one picture pixel
     reach = max(size) * texel
-    near = (np.abs(along) < reach) & (dist < 1.8 * radius) & (np.abs(around) < reach)  # NaN: False
-    ys, xs = np.nonzero(near)
-    if not len(ys):
-        return None
-    s, d_ = around[ys, xs], along[ys, xs]
     t = np.radians(angle)                                          # counter-clockwise, like stamp()
-    u = (np.cos(t) * s - np.sin(t) * d_) / kx + iw / 2
-    v = (np.sin(t) * s + np.cos(t) * d_) / ky + ih / 2
-    ok = (u >= 0) & (u < iw - 1) & (v >= 0) & (v < ih - 1)
-    ys, xs, u, v = ys[ok], xs[ok], u[ok], v[ok]
-    if not len(ys):
+    boxes = []
+    for turn in ((0.0, np.pi) if back else (0.0,)):
+        th = np.angle(np.exp(1j * (theta - turn)))
+        around = th * (radius if back else dist)                    # arc length round the axis
+        near = (np.abs(along) < reach) & (dist < 1.8 * radius) & (np.abs(around) < reach)  # NaN: False
+        ys, xs = np.nonzero(near)
+        if not len(ys):
+            continue
+        s, d_ = around[ys, xs], along[ys, xs]
+        u = (np.cos(t) * s - np.sin(t) * d_) / kx + iw / 2
+        v = (np.sin(t) * s + np.cos(t) * d_) / ky + ih / 2
+        ok = (u >= 0) & (u < iw - 1) & (v >= 0) & (v < ih - 1)
+        ys, xs, u, v = ys[ok], xs[ok], u[ok], v[ok]
+        if not len(ys):
+            continue
+        n, cols = len(u), 4096  # remap maps must stay under 32767 per side: lay the samples out in rows
+        pad = -n % cols
+        mu = np.pad(u.astype(np.float32), (0, pad)).reshape(-1, cols)
+        mv = np.pad(v.astype(np.float32), (0, pad)).reshape(-1, cols)
+        ink = cv2.remap(img, mu, mv, cv2.INTER_LINEAR).reshape(-1, img.shape[2])[:n].astype(np.float32)
+        fw = ink[:, 3] / 255 * opacity
+        if clip is not None:
+            fw = fw * clip[ys, xs]
+        src = visible[ys, xs].astype(np.float32) * ink[:, :3] / 255
+        lr = layer['rgb'][ys, xs].astype(np.float32)
+        lm = layer['mask'][ys, xs].astype(np.float32) / 255
+        new_m = lm + (1 - lm) * fw
+        blend = np.where(new_m[:, None] > 1e-6,
+                         (lr * lm[:, None] * (1 - fw[:, None]) + src * fw[:, None]) / np.maximum(new_m, 1e-6)[:, None], lr)
+        layer['rgb'][ys, xs] = np.clip(blend + 0.5, 0, 255).astype(np.uint8)
+        layer['mask'][ys, xs] = np.clip(new_m * 255 + 0.5, 0, 255).astype(np.uint8)
+        boxes.append((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+    if not boxes:
         return None
-    n, cols = len(u), 4096  # remap maps must stay under 32767 per side: lay the samples out in rows
-    pad = -n % cols
-    mu = np.pad(u.astype(np.float32), (0, pad)).reshape(-1, cols)
-    mv = np.pad(v.astype(np.float32), (0, pad)).reshape(-1, cols)
-    ink = cv2.remap(img, mu, mv, cv2.INTER_LINEAR).reshape(-1, img.shape[2])[:n].astype(np.float32)
-    fw = ink[:, 3] / 255 * opacity
-    if clip is not None:
-        fw = fw * clip[ys, xs]
-    src = visible[ys, xs].astype(np.float32) * ink[:, :3] / 255
-    lr = layer['rgb'][ys, xs].astype(np.float32)
-    lm = layer['mask'][ys, xs].astype(np.float32) / 255
-    new_m = lm + (1 - lm) * fw
-    blend = np.where(new_m[:, None] > 1e-6,
-                     (lr * lm[:, None] * (1 - fw[:, None]) + src * fw[:, None]) / np.maximum(new_m, 1e-6)[:, None], lr)
-    layer['rgb'][ys, xs] = np.clip(blend + 0.5, 0, 255).astype(np.uint8)
-    layer['mask'][ys, xs] = np.clip(new_m * 255 + 0.5, 0, 255).astype(np.uint8)
-    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+    b = np.array(boxes)
+    return int(b[:, 0].min()), int(b[:, 1].min()), int(b[:, 2].max()), int(b[:, 3].max())
 
 
 def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offset=None, base=None, clip=None):

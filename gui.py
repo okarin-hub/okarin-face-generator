@@ -473,6 +473,11 @@ class Main(QMainWindow):
             s.valueChanged.connect(lambda x, attr=attr: (setattr(self.canvas, attr, x), self.canvas.update()))
             tl.addRow(label, s)
             self.tat_sliders[attr] = s
+        ring = QCheckBox('Ulang di belakang (lingkar penuh)')
+        ring.setToolTip('Wajah/leher, lengan, paha: tato depan diulang di sisi belakang, lebar otomatis setengah keliling '
+                        'di titik klik (tinggi mengikuti rasio Lebar/Tinggi), jadi depan & belakang bertemu di samping.')
+        ring.toggled.connect(lambda on: setattr(self.canvas, 'stamp_back', on))
+        tl.addRow(ring)
         hint = QLabel('PNG transparan, atau gambar di latar polos (warna latar diambil dari tepi gambar dan '
                       'dibuang otomatis). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di '
                       'pilihan tekstur di atas.')

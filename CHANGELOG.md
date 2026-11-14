@@ -6,6 +6,29 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.0.6-beta — 2026-11-14
+
+### Ringkasan untuk pengguna
+- **Edit tekstur rambut di tab 04**: pilih "Rambut: …" di *Tekstur yang diedit* lalu cat / stamp / haluskan atlas
+  helai rambut (berlaku untuk semua helai yang memakai pola itu, mis. warnai ujung = ujung semua rambut). Kanvas edit
+  kini tanpa lag.
+- **Warna terpisah**: rambut 3D, rambut cat di kulit kepala, alis, serta kumis & jenggot punya slider warna sendiri.
+  Warna rambut tidak lagi mengenai mata.
+- **Kumis 3D & jenggot 3D**: centang terpisah untuk memakai kumis / jenggot 3D dari donor, plus slider bentuknya
+  (tebal, panjang, maju/mundur). Slider rambut tidak lagi menggeser kumis/jenggot.
+- **Slider leher** "Besar / kecil leher": sisi kiri-kanan dan belakang leher ikut, sambungan ke badan tetap.
+- **Rambut pirang platina / abu-abu** di base dikenali sebagai rambut (tidak lagi berubah warna kulit).
+
+### Untuk pengguna versi sebelumnya
+- Seperti biasa: salin **`library\` dan `work\` saja**, bukan `gui_settings.json`. Library 0.0.5 langsung bisa
+  dipakai (tidak perlu dibangun ulang).
+- Face di `work\` perlu di-**Generate / TERAPKAN** ulang sekali agar mask mata/alis/kumis, slider leher dan slider
+  kumis & jenggot berfungsi.
+- Slider warna rambut lama kini hanya untuk helai 3D; rambut cat di kulit kepala diatur di grupnya sendiri.
+
+### Rilis & pengemasan
+- README publik diperbarui untuk 0.0.6 (edit tekstur rambut, warna terpisah, kumis & jenggot 3D, leher).
+
 ### Slider kumis & jenggot 3D, perbaikan simpan & lag edit tekstur rambut — 2026-11-14
 - **Error saat SIMPAN EDITAN tekstur rambut** (`FileNotFoundError ... hair2_parts_bsm_alp.ftex`): `work` menyimpan
   `hairraw_<id>_*.png` sisa donor sebelumnya, dan editor ikut menampilkannya. Kini editor hanya menampilkan tekstur

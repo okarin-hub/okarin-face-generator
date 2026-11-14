@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Senyum di foto dinetralkan — 2026-11-14
+- Setelah mulut ditutup, senyum masih terbawa (sudut bibir naik, mulut lebar). `mouth.close` kini juga melemaskan
+  senyum dalam warp yang sama: sudut bibir turun ke garis bibir, mulut menyempit setengah jalan menuju lebar istirahat
+  (0,62 jarak mata); bibir ikut sesuai jaraknya dari tengah, kulit dekat sudut setengahnya. Bayangan gelap sudut senyum
+  yang ikut terseret (piksel jauh lebih gelap dari bibir di dekat sudut) ditambal dari sekitarnya.
+- Senyum dikenali bila sudut bibir > 0,03 jarak mata di atas garis bibir (`mouth.smile`; foto netral −0,01, senyum
+  lebar 0,10). Foto contoh: sudut 0,104 → −0,009, lebar 0,89 → 0,64; foto netral tidak berubah. Opsi diganti nama
+  **Tutup mulut terbuka & netralkan senyum di foto** (bawaan aktif).
+- Batasan: lipatan senyum di pipi dan pipi yang terangkat tetap (tergambar di foto).
+
 ### Cat di tekstur rambut tetap warnanya (tidak ikut warna rambut 3D) — 2026-11-14
 - Laporan: headband dicat pink di tab 04, di 3D tampil biru. Editan ditempel sebelum slider warna rambut 3D, sehingga
   ikut digeser hue-nya. Kini warna rambut diterapkan dulu ke atlas, editan di atasnya (`texedit.final_hair`; build,

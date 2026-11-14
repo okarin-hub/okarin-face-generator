@@ -296,7 +296,8 @@ def pick_hair(rgb, lib, player_id):
 
 
 def closed_mouth(rgb, i):
-    """The photo with an open mouth closed (mouth.close); as it is when closed or no face is found."""
+    """The photo with an open mouth closed and a smile relaxed (mouth.close); as it is when neither or
+    no face is found."""
     import mouth
     try:
         lm = landmarks.detect(rgb)
@@ -304,7 +305,9 @@ def closed_mouth(rgb, i):
         return rgb
     out, done = mouth.close(rgb, lm)
     if done:
-        print(f'photo {i}: open mouth closed (gap {mouth.openness(lm):.2f} eye distances)')
+        lift, width = mouth.smile(lm)
+        print(f'photo {i}: mouth closed / smile relaxed (gap {mouth.openness(lm):.2f}, corner lift {lift:.2f}, '
+              f'width {width:.2f} eye distances)')
     return out
 
 

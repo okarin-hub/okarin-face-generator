@@ -686,7 +686,7 @@ class Main(QMainWindow):
             if key in texproj.EYE:
                 s.valueChanged.connect(lambda _x: self._eye_preview())
         self._eye_panel(groups['Warna mata / iris (diterapkan saat TERAPKAN)'])
-        cm = CheckValue('Tutup mulut yang terbuka di foto (senyum bergigi, bicara)')
+        cm = CheckValue('Tutup mulut terbuka & netralkan senyum di foto')
         cm.setValue(texproj.DEFAULTS['close_mouth'])
         groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(cm)
         self.tex['close_mouth'] = cm

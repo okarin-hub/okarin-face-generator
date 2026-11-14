@@ -412,6 +412,19 @@ class Main(QMainWindow):
         self.edit_box.addItem('Wajah (face_bsm_alp)', 'face')
         self.edit_box.currentIndexChanged.connect(self._switch_edit)
         pl.addWidget(self.edit_box)
+        # which thigh model the game shows depends on the shorts: one leg each on the texture's halves
+        # (middle) or both legs on its left half (short, long)
+        self.thigh_box = QComboBox()
+        for label, f in (('Celana sedang (kiri & kanan terpisah)', 'thigh_middle.fmdl'),
+                         ('Celana pendek (kedua kaki = separuh kiri)', 'thigh_short.fmdl'),
+                         ('Celana panjang (kedua kaki = separuh kiri)', 'thigh_long.fmdl')):
+            self.thigh_box.addItem(label, f)
+        self.thigh_box.setToolTip('Model paha di preview & untuk tempel tato. Di game modelnya mengikuti panjang '
+                                  'celana: tato di separuh kiri tekstur tampil di semua varian.')
+        self.thigh_box.currentIndexChanged.connect(
+            lambda _i: self.edit_target == 'thigh' and (self._stash_edit(), self._show_edit('thigh')))
+        self.thigh_box.hide()
+        pl.addWidget(self.thigh_box)
         note = QLabel('Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua '
                       'helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut). Bila kumis / jenggot '
                       '3D dipakai, separuh kanan atlas adalah salinan khusus kumis & jenggot.')
@@ -619,15 +632,17 @@ class Main(QMainWindow):
             import body
             meshes = body.model_parts(self.lib.text(), target)  # the game's models (tab 07), if fetched
             if meshes:
-                mask = body.uv_mask(meshes, *raw.shape[:2])
+                mask = body.uv_mask(meshes, *raw.shape[:2])  # all variants: any of them may be worn
             else:
                 mfile = WORK / f'{target}mask_{pid}.png'
                 mask = self._rgba(mfile)[:, :, 0] if mfile.exists() else None
+            variant = self.thigh_box.currentData() if target == 'thigh' and meshes else None
+            shown = body.model_parts(self.lib.text(), target, variant) if variant else meshes  # the shorts' thighs
             self.canvas.set_textures(raw, raw, self.edit_layers.get(target), clip=mask)
-            self._body_preview(target, mask, meshes)
-            surf = body.surface(meshes, target) if meshes else \
+            self._body_preview(target, mask, shown)
+            surf = (shown if variant else body.surface(meshes, target)) if meshes else \
                 [(v * (0.7 / raw.shape[0]), uv, t) for v, uv, t in body.preview_mesh(mask, target)] if mask is not None else []
-            key = (target, raw.shape, bool(meshes))
+            key = (target, raw.shape, bool(meshes), variant)
             if surf and getattr(self, '_tmap_key', None) != key:  # texel -> 3D point, once per texture
                 self._tmap, self._tmap_key = body.texel_map(surf, *raw.shape[:2]), key
             self.canvas.tmap = self._tmap if surf else None
@@ -649,6 +664,7 @@ class Main(QMainWindow):
         body_part = target in self.BODY
         self.edit_stack.setCurrentWidget(self.body_view if body_part else self.edit_view)
         self.body_note.setVisible(body_part)
+        self.thigh_box.setVisible(target == 'thigh')
 
     def _hair_colored(self, pid, name):
         import texedit

@@ -65,6 +65,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   berpose tetap: leher & paha tegak, lengan ke samping), lingkaran dicocokkan ke titik setinggi klik dengan jangkauan
   yang makin ketat (paha sebelah tidak ikut). Lengkung lokal saja salah (tenggorokan lebih tajam dari leher: 2 vs
   4,9 cm). Diuji desain leher pengguna: depan, samping & belakang menyambung; juga gelang di lengan & paha.
+- **Pilihan varian celana untuk paha** di tab 04 (muncul saat mengedit Paha): sedang / pendek / panjang. Tekstur paha
+  satu file, tapi `thigh_middle` memakai separuh kiri untuk satu kaki dan separuh kanan untuk kaki lain, sedangkan
+  `thigh_short` dan `thigh_long` memakai separuh kiri untuk kedua kaki (dicerminkan). Pilihan menentukan model preview
+  dan permukaan tempel tato (`body.model_parts(only=...)`); area pakai tetap gabungan semua varian. Diuji: tato di
+  separuh kiri → satu kaki (sedang), kedua kaki (pendek, panjang); editan tetap saat berganti varian.
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

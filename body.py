@@ -220,12 +220,14 @@ def fetch_models(data_dir, lib):
     return len(have)
 
 
-def model_parts(lib, part):
-    """[(verts, uvs, tris)] of the skin meshes of the game's models for this part, or [] when they are
-    not in the library."""
+def model_parts(lib, part, only=None):
+    """[(verts, uvs, tris)] of the skin meshes of the game's models for this part (only: one model file,
+    e.g. one thigh variant), or [] when they are not in the library."""
     from fmdl import Fmdl
     out = []
     for n in MODELS[part]:
+        if only and n != only:
+            continue
         f = Path(lib) / MODEL_DIR / n
         if not f.exists():
             continue

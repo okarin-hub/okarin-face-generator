@@ -74,6 +74,11 @@ EN = {
     'Tempel gambar (tato)': 'Place image (tattoo)', 'Tato (alat Tempel gambar)': 'Tattoo (Place image tool)',
     'Muat gambar tato…': 'Load tattoo image…', 'Ukuran tato': 'Tattoo size', 'Putar tato': 'Tattoo rotation',
     'Lebar tato': 'Tattoo width', 'Tinggi tato': 'Tattoo height',
+    'Celana sedang (kiri & kanan terpisah)': 'Medium shorts (left & right separate)',
+    'Celana pendek (kedua kaki = separuh kiri)': 'Short shorts (both legs = left half)',
+    'Celana panjang (kedua kaki = separuh kiri)': 'Long shorts (both legs = left half)',
+    'Model paha di preview & untuk tempel tato. Di game modelnya mengikuti panjang celana: tato di separuh kiri tekstur tampil di semua varian.':
+        "Thigh model for the preview & tattoo placing. In game the model follows the shorts' length: tattoos on the texture's left half show in every variant.",
     '🔗 Lebar & tinggi terkunci': '🔗 Width & height locked', '⛓ Lebar & tinggi bebas': '⛓ Width & height free',
     'Terkunci: lebar dan tinggi berubah bersama (proporsi tetap). Lepas untuk ukuran bebas.': 'Locked: width and height change together (proportion kept). Unlock for any size.',
     'Ulang di belakang (lingkar penuh)': 'Repeat on the back (full ring)',

@@ -28,6 +28,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   `body_skin.json` v2). Kuas & tato dipotong ke mask (`clip`), latar di kanvas digelapkan. Panel 3D tab 04 berganti
   ke preview tabung (`body.preview_mesh`: tiap panel dibungkus jadi tabung selebar panel di tiap ketinggian),
   langsung ikut tiap sapuan. Diuji: tato di tepi panel terpotong; preview lengan & paha tampil.
+- **Model lengan & paha asli dari data game** (bila arsipnya terbaca): tab 07 punya *Folder Data game* + tombol
+  *Ambil model lengan & paha*. `cpk.py` (hanya baca: daftar isi CPK + isi satu file, tabel CRI standar; arsip
+  terenkripsi ditolak) mengambil `arm.fmdl`, `hand_l/r.fmdl`, `thigh_short/middle/long.fmdl` dari
+  `model/character/common` ke `library/body_models` (`body.fetch_models`). Tab 04 lalu memakai model itu untuk
+  preview 3D dan memotong cat/tato tepat ke UV-nya (`body.uv_mask`, gabungan ketiga varian paha karena yang tampil
+  tergantung celana); tanpa model tetap preview tabung + mask dari tekstur. Model tidak ikut rilis aplikasi, dibaca
+  dari game milik pengguna. Diuji: data SP Football Life 2027 terbaca (6 model, UV cocok dengan `arm_bsm`/
+  `thigh_bsm`), data Garuda PES 2026 terenkripsi → pesan jelas, preview perkiraan tetap.
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

@@ -77,6 +77,13 @@ EN = {
     'PNG transparan, atau gambar hitam di latar putih (putih jadi transparan). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di pilihan tekstur di atas.':
         'Transparent PNG, or a black drawing on white (white turns transparent). Click to place; the brush Opacity applies. Arms & thighs are in the texture choice above.',
     'Lengan (arm_bsm) - tato lengan': 'Arms (arm_bsm) - arm tattoos',
+    'Model lengan / paha dari data game. Seret = putar, roda = zoom.': "Arm / thigh models from the game data. Drag = rotate, wheel = zoom.",
+    'Preview perkiraan: tiap panel dibungkus jadi tabung. Untuk model asli, isi folder Data game di tab 07 lalu klik "Ambil model lengan & paha".':
+        'Approximate preview: each panel wrapped into a tube. For the real models, set the game Data folder in tab 07 and click "Fetch arm & thigh models".',
+    'Folder Data game (model 3D lengan & paha untuk tab 04), mis. Football Life/Data': 'Game Data folder (3D arm & thigh models for tab 04), e.g. Football Life/Data',
+    'Ambil model lengan & paha': 'Fetch arm & thigh models', 'Model lengan & paha': 'Arm & thigh models',
+    'Isi folder Data game dan folder library dulu.': 'Set the game Data folder and the library folder first.',
+    'Membaca data game…': 'Reading the game data…',
     'Preview perkiraan: tiap panel dibungkus jadi tabung (model lengan / paha asli ada di data game yang terenkripsi). Seret = putar.':
         "Approximate preview: each panel wrapped into a tube (the real arm / leg models are in the game's encrypted data). Drag = rotate.", 'Paha (thigh_bsm) - perlu Thighmod': 'Thighs (thigh_bsm) - needs Thighmod',
     'Warna kulit keseluruhan (langsung)': 'Overall skin color (live)', 'Kecerahan': 'Brightness', 'Kontras (%)': 'Contrast (%)',

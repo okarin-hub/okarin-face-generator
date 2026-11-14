@@ -583,10 +583,15 @@ class Main(QMainWindow):
         pid = self.pid.text()
         if target in self.BODY:  # clean skin in the player's tone; written only once painted on
             raw = self._rgba(WORK / f'{target}raw_{pid}.png')
-            mfile = WORK / f'{target}mask_{pid}.png'
-            mask = self._rgba(mfile)[:, :, 0] if mfile.exists() else None
+            import body
+            meshes = body.model_parts(self.lib.text(), target)  # the game's models (tab 07), if fetched
+            if meshes:
+                mask = body.uv_mask(meshes, *raw.shape[:2])
+            else:
+                mfile = WORK / f'{target}mask_{pid}.png'
+                mask = self._rgba(mfile)[:, :, 0] if mfile.exists() else None
             self.canvas.set_textures(raw, raw, self.edit_layers.get(target), clip=mask)
-            self._body_preview(target, mask)
+            self._body_preview(target, mask, meshes)
         elif target == 'face':
             raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
             if raw.exists() and base.exists():
@@ -633,16 +638,22 @@ class Main(QMainWindow):
             self.canvas.set_raw(self._hair_colored(pid, self.edit_target))
         self._push_hair_edits()
 
-    def _body_preview(self, part, mask):
-        """Arm / thigh panels wrapped as tubes (body.preview_mesh) with the canvas texture."""
+    def _body_preview(self, part, mask, models=()):
+        """The game's arm / hand / thigh models (body.model_parts) with the canvas texture, or without
+        them the layout's panels wrapped as tubes (body.preview_mesh)."""
         import numpy as np
         import body
-        if mask is None:
+        self.body_note.setText(lang.T('Model lengan / paha dari data game. Seret = putar, roda = zoom.') if models else
+                               lang.T('Preview perkiraan: tiap panel dibungkus jadi tabung. Untuk model asli, isi '
+                                      'folder Data game di tab 07 lalu klik "Ambil model lengan & paha".'))
+        if models:
+            meshes, k = models, 1.0
+        elif mask is not None:
+            meshes, k = body.preview_mesh(mask, part), 0.7 / mask.shape[0]  # texture pixels -> roughly metres
+        else:
             return
-        meshes = body.preview_mesh(mask, part)
         if not meshes:
             return
-        k = 0.7 / mask.shape[0]  # texture pixels -> roughly metres
         parts = [{'v': v * k, 'uv': uv, 't': t, 'tex': self.canvas.composite_rgba(), 'tex_name': f'{part}.ftex'}
                  for v, uv, t in meshes]
         allv = np.vstack([p['v'] for p in parts])
@@ -972,6 +983,11 @@ class Main(QMainWindow):
         else:
             self.py = self._path_row(cl, 'Python pipeline (venv dengan MediaPipe)', 'python', file=True)
         self.lib = self._path_row(cl, 'Folder library (index.jsonl, hair_index.jsonl)', 'library')
+        self.game_data = self._path_row(cl, 'Folder Data game (model 3D lengan & paha untuk tab 04), mis. '
+                                            'Football Life/Data', 'game_data')
+        fetch = QPushButton('Ambil model lengan & paha')
+        fetch.clicked.connect(self._fetch_body_models)
+        cl.addWidget(fetch)
         cl.addWidget(QLabel('Bahasa / Language'))
         self.lang_box = QComboBox()
         for code, name in lang.NAMES.items():
@@ -985,6 +1001,24 @@ class Main(QMainWindow):
         area = QScrollArea(widgetResizable=True)
         area.setWidget(w)
         return area
+
+    def _fetch_body_models(self):
+        """Copy the game's arm / hand / thigh models into the library (read only from the game)."""
+        import body
+        if not self.game_data.text() or not self.lib.text():
+            QMessageBox.warning(self, 'Model lengan & paha', 'Isi folder Data game dan folder library dulu.')
+            return
+        self.statusBar().showMessage('Membaca data game…')
+        QApplication.processEvents()
+        try:
+            n = body.fetch_models(self.game_data.text(), self.lib.text())
+        except (ValueError, OSError) as e:
+            QMessageBox.warning(self, 'Model lengan & paha', f'Model tidak bisa diambil: {e}\n\n'
+                                'Data game ini mungkin terenkripsi; preview perkiraan tetap dipakai.')
+            return
+        self.statusBar().showMessage(f'{n} model lengan / tangan / paha disalin ke library.')
+        if self.edit_target in self.BODY:
+            self._show_edit(self.edit_target)
 
     # ---- base sources -----------------------------------------------------------------
     def _sources_box(self):

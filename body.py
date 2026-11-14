@@ -11,11 +11,13 @@ matches the player:
 - the texture is written into the face folder only when it was painted on (tab 04 layer
   texedit_<id>_arm.npz / _thigh.npz), otherwise the game keeps its own arms and legs.
 
-The arm / leg models are in the game's encrypted data, so the texels they use are found from the
-textures themselves: every arm (thigh) texture of one size shares one UV layout - skin panels on a
-flat background - so averaging where many library textures are not background gives the layout
-(library/body_masks/<part>_<w>x<h>.png). Tab 04 paints only there, and wraps each panel round a
-tapered tube for an approximate 3D preview (the real model is not available).
+The arm / hand / thigh models come from the game's own Data folder when its archives are readable
+(fetch_models, tab 07; e.g. Football Life, not the encrypted ones): tab 04 then previews on them and
+paints only where their UVs lie (uv_mask). Otherwise the texels in use are found from the textures
+themselves: every arm (thigh) texture of one size shares one UV layout - skin panels on a flat
+background - so averaging where many library textures are not background gives the layout
+(library/body_masks/<part>_<w>x<h>.png), and each panel is wrapped round a tapered tube for an
+approximate preview.
 """
 import json
 from pathlib import Path
@@ -179,6 +181,70 @@ def prepare(out, tex_rgba, out_root, player_id, lib):
             (texdir / name).write_bytes(ftex.write_like(data, Image.fromarray(texedit.composite(raw, layer)), convert=True))
             print(f'{part} texture with tattoos written ({name})')
     return src
+
+
+# the game's own arm / hand / thigh models (character common package), read from the user's game data
+MODEL_DIR = 'body_models'
+MODELS = {'arm': ('arm.fmdl', 'hand_l.fmdl', 'hand_r.fmdl'),
+          'thigh': ('thigh_short.fmdl', 'thigh_middle.fmdl', 'thigh_long.fmdl')}
+SKIN_MATS = {'arm': 'arm_mat', 'thigh': 'thigh_mat'}
+
+
+def fetch_models(data_dir, lib):
+    """Copy the arm / hand / thigh models out of the game's Data folder (CPK, read only) into
+    <lib>/body_models, once. -> number of models there now; ValueError when none could be read
+    (encrypted archives: the approximate preview stays)."""
+    import cpk
+    out = Path(lib) / MODEL_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    want = {n for names in MODELS.values() for n in names}
+    found, errors = set(), []
+    for c in sorted(Path(data_dir).glob('*.cpk')):
+        if want <= found:
+            break
+        try:
+            entries = cpk.files(c)
+        except (ValueError, OSError, KeyError) as e:
+            errors.append(f'{c.name}: {e}')
+            continue
+        for e in entries:
+            name = e[0].rsplit('/', 1)[-1]
+            if '/model/character/common/' in e[0] and name in want - found:
+                data = cpk.read(c, e)
+                if data[:4] == b'FMDL':
+                    (out / name).write_bytes(data)
+                    found.add(name)
+    have = [n for n in want if (out / n).exists()]
+    if not have:
+        raise ValueError('no arm / thigh models in ' + str(data_dir) + (' (' + '; '.join(errors[:3]) + ')' if errors else ''))
+    return len(have)
+
+
+def model_parts(lib, part):
+    """[(verts, uvs, tris)] of the skin meshes of the game's models for this part, or [] when they are
+    not in the library."""
+    from fmdl import Fmdl
+    out = []
+    for n in MODELS[part]:
+        f = Path(lib) / MODEL_DIR / n
+        if not f.exists():
+            continue
+        fm = Fmdl(f.read_bytes())
+        for m in fm.meshes:
+            if m['material'] == SKIN_MATS[part] and m['uv']:
+                out.append((np.array(fm.positions(m)), np.array(fm.uvs(m)), np.array(fm.faces(m))))
+    return out
+
+
+def uv_mask(meshes, h, w):
+    """0/255 where the models' triangles lie in UV (all variants: which thigh shows depends on the
+    shorts), a few texels wider so mip-mapping does not pull background in."""
+    m = np.zeros((h, w), np.uint8)
+    for _v, uv, t in meshes:
+        px = np.round(np.stack([uv[:, 0] % 1 * w, uv[:, 1] % 1 * h], 1) * 4).astype(np.int32)
+        for tri in px[t]:  # one by one: fillPoly over many polygons is even-odd, overlaps would cut holes
+            cv2.fillConvexPoly(m, tri, 255, lineType=cv2.LINE_8, shift=2)
+    return cv2.dilate(m, np.ones((3, 3), np.uint8), iterations=max(1, w // 512))
 
 
 def preview_mesh(mask, part, rings=24, around=32):

@@ -257,6 +257,17 @@ def surface(meshes, part):
     return [max(meshes, key=uv_area)] if part == 'thigh' and meshes else list(meshes)
 
 
+def skin_surface(face_dir):
+    """[(verts, uvs, tris)] of a built face's skin drawn with face_bsm_alp (face, neck, scalp), so tattoos
+    on the face texture wrap round the neck like on the arms. Head shells (hair overlays on the same UVs)
+    and hair drawn with a skin material are left out."""
+    import portrait
+    import hairshape
+    return [(p['v'], p['uv'], p['t']) for p in portrait.load_scene(face_dir)
+            if p['tex_name'] == 'face_bsm_alp.ftex' and p['material'].startswith('fox_skin_mat')
+            and not hairshape.skin_hair(p['material'], p['tex_name'])]
+
+
 def texel_map(meshes, h, w):
     """Per texel of an h x w texture: the 3D point of the model it is drawn on (NaN off the model) and
     the surface normal there - so a tattoo can be laid on the surface and carry on across UV seams."""

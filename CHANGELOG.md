@@ -52,6 +52,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   diambil dari tepi gambar dan tinta = beda warnanya dari latar (Lab), jadi latar abu-abu/krem/berwarna hilang dan
   tinta berwarna tetap (`texedit.tattoo_image`). Diuji gambar sleeve pengguna (latar 247) dan versi berlatar krem:
   latar alpha 0, sleeve melilit lengan penuh.
+- **Tato di tekstur wajah juga dibungkus 3D (leher)**: peta texel → titik dari kulit build itu sendiri (`face_high` +
+  kulit kepala yang memakai `face_bsm_alp`, tanpa head shell; `body.skin_surface`), jadi tato di leher melingkar ke
+  samping & belakang seperti di lengan. Peta dibuat ulang bila face.fpk berubah (TERAPKAN). Tekstur rambut tetap 2D.
+  Diuji: tato tribal di leher depan tampil menyambung dari depan, samping dan belakang.
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

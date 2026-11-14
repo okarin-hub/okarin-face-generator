@@ -610,7 +610,14 @@ class Main(QMainWindow):
         elif target == 'face':
             raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
             if raw.exists() and base.exists():
-                self.canvas.set_textures(self._rgba(raw), self._rgba(base), self.edit_layers.get('face'))
+                import body
+                img = self._rgba(raw)
+                self.canvas.set_textures(img, self._rgba(base), self.edit_layers.get('face'))
+                fpk = WORK / pid / '#Win' / 'face.fpk'  # tattoos wrap round the neck: the build's skin in 3D
+                key = ('face', pid, img.shape, fpk.stat().st_mtime if fpk.exists() else 0)
+                if fpk.exists() and getattr(self, '_tmap_key', None) != key:
+                    self._tmap, self._tmap_key = body.texel_map(body.skin_surface(WORK / pid), *img.shape[:2]), key
+                self.canvas.tmap = self._tmap if fpk.exists() else None
         else:  # the atlas as it shows with the current hair colors: paint lands on what you see
             raw = self._hair_colored(pid, target)
             self.canvas.set_textures(raw, raw, self.edit_layers.get(target), checker=True)

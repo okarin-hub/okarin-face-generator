@@ -461,8 +461,10 @@ class Main(QMainWindow):
                 self.canvas.set_stamp(ink)
                 ih, iw = ink.shape[:2]  # start at the picture's own proportions, the longer side as before
                 side = max(self.tat_sliders['stamp_w'].value(), self.tat_sliders['stamp_h'].value())
+                self._tat_ratio, self._tat_syncing = ih / iw, True  # the chain keeps this picture's proportion
                 self.tat_sliders['stamp_w'].setValue(round(side * iw / max(ih, iw)))
                 self.tat_sliders['stamp_h'].setValue(round(side * ih / max(ih, iw)))
+                self._tat_syncing = False
                 self.tool_buttons['tattoo'].click()
         load.clicked.connect(load_tattoo)
         tl.addRow(load)
@@ -473,6 +475,23 @@ class Main(QMainWindow):
             s.valueChanged.connect(lambda x, attr=attr: (setattr(self.canvas, attr, x), self.canvas.update()))
             tl.addRow(label, s)
             self.tat_sliders[attr] = s
+        self.tat_chain = QPushButton('🔗 Lebar & tinggi terkunci', checkable=True, checked=True)
+        self.tat_chain.setToolTip('Terkunci: lebar dan tinggi berubah bersama (proporsi tetap). Lepas untuk ukuran bebas.')
+        self.tat_chain.toggled.connect(lambda on: self.tat_chain.setText(
+            lang.T('🔗 Lebar & tinggi terkunci') if on else lang.T('⛓ Lebar & tinggi bebas')))
+        tl.addRow(self.tat_chain)
+        self._tat_ratio = 1.0  # height / width while chained
+
+        def chained(src, dst, to_dst):
+            if not self.tat_chain.isChecked() or getattr(self, '_tat_syncing', False):
+                return
+            self._tat_syncing = True  # moving the other slider must not move this one back
+            self.tat_sliders[dst].setValue(round(to_dst(self.tat_sliders[src].value())))
+            self._tat_syncing = False
+        self.tat_sliders['stamp_w'].valueChanged.connect(lambda _x: chained('stamp_w', 'stamp_h', lambda v: v * self._tat_ratio))
+        self.tat_sliders['stamp_h'].valueChanged.connect(lambda _x: chained('stamp_h', 'stamp_w', lambda v: v / self._tat_ratio))
+        self.tat_chain.toggled.connect(lambda on: on and setattr(  # lock the proportion it has now
+            self, '_tat_ratio', self.tat_sliders['stamp_h'].value() / max(self.tat_sliders['stamp_w'].value(), 1)))
         ring = QCheckBox('Ulang di belakang (lingkar penuh)')
         ring.setToolTip('Wajah/leher, lengan, paha: tato depan diulang di sisi belakang, lebar otomatis setengah keliling '
                         'di titik klik (tinggi mengikuti rasio Lebar/Tinggi), jadi depan & belakang bertemu di samping.')

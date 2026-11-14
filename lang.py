@@ -74,6 +74,8 @@ EN = {
     'Tempel gambar (tato)': 'Place image (tattoo)', 'Tato (alat Tempel gambar)': 'Tattoo (Place image tool)',
     'Muat gambar tato…': 'Load tattoo image…', 'Ukuran tato': 'Tattoo size', 'Putar tato': 'Tattoo rotation',
     'Lebar tato': 'Tattoo width', 'Tinggi tato': 'Tattoo height',
+    '🔗 Lebar & tinggi terkunci': '🔗 Width & height locked', '⛓ Lebar & tinggi bebas': '⛓ Width & height free',
+    'Terkunci: lebar dan tinggi berubah bersama (proporsi tetap). Lepas untuk ukuran bebas.': 'Locked: width and height change together (proportion kept). Unlock for any size.',
     'Ulang di belakang (lingkar penuh)': 'Repeat on the back (full ring)',
     'Wajah/leher, lengan, paha: tato depan diulang di sisi belakang, lebar otomatis setengah keliling di titik klik (tinggi mengikuti rasio Lebar/Tinggi), jadi depan & belakang bertemu di samping.':
         'Face/neck, arms, thighs: the front tattoo is repeated on the back, its width set to half the girth at the click (height keeps the Width/Height ratio), so front and back meet at the sides.',

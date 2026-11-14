@@ -47,7 +47,9 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   posisi tato = (panjang busur mengelilingi sumbu, jarak sepanjang sumbu). Diuji gambar tribal pengguna di lengan &
   paha: utuh dari empat sisi.
 - **Lebar & tinggi tato terpisah** (slider *Lebar tato* / *Tinggi tato*, menggantikan *Ukuran tato*; saat gambar dimuat
-  diisi sesuai rasio aslinya), di tempel 2D, decal 3D dan pratinjau kursor.
+  diisi sesuai rasio aslinya), di tempel 2D, decal 3D dan pratinjau kursor. Tombol rantai **🔗 Lebar & tinggi
+  terkunci** (bawaan): menggeser satu slider ikut mengubah yang lain (proporsi saat dikunci / proporsi gambar baru);
+  dilepas (⛓ bebas) = ukuran bebas.
 - **Latar gambar tato dibuang otomatis untuk warna apa pun**: dulu hanya putih (tinta = gelapnya). Kini warna latar
   diambil dari tepi gambar dan tinta = beda warnanya dari latar (Lab), jadi latar abu-abu/krem/berwarna hilang dan
   tinta berwarna tetap (`texedit.tattoo_image`). Diuji gambar sleeve pengguna (latar 247) dan versi berlatar krem:

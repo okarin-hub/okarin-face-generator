@@ -592,6 +592,12 @@ class Main(QMainWindow):
                 mask = self._rgba(mfile)[:, :, 0] if mfile.exists() else None
             self.canvas.set_textures(raw, raw, self.edit_layers.get(target), clip=mask)
             self._body_preview(target, mask, meshes)
+            surf = body.surface(meshes, target) if meshes else \
+                [(v * (0.7 / raw.shape[0]), uv, t) for v, uv, t in body.preview_mesh(mask, target)] if mask is not None else []
+            key = (target, raw.shape, bool(meshes))
+            if surf and getattr(self, '_tmap_key', None) != key:  # texel -> 3D point, once per texture
+                self._tmap, self._tmap_key = body.texel_map(surf, *raw.shape[:2]), key
+            self.canvas.tmap = self._tmap if surf else None
         elif target == 'face':
             raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
             if raw.exists() and base.exists():

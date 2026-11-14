@@ -36,6 +36,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   tergantung celana); tanpa model tetap preview tabung + mask dari tekstur. Model tidak ikut rilis aplikasi, dibaca
   dari game milik pengguna. Diuji: data SP Football Life 2027 terbaca (6 model, UV cocok dengan `arm_bsm`/
   `thigh_bsm`), data Garuda PES 2026 terenkripsi → pesan jelas, preview perkiraan tetap.
+- **Tato di lengan & paha menempel di permukaan 3D dan berlanjut melewati sambungan panel**: tiap texel dipetakan ke
+  titik dan normal model (`body.texel_map`; untuk paha satu varian dengan cakupan UV terluas, `body.surface`), lalu
+  `texedit.decal` memproyeksikan gambar ke bidang singgung di titik yang diklik (tegak mengikuti arah atas tekstur,
+  ukuran dalam texel di titik itu) dan mengisi semua texel yang titiknya kena, juga yang di seberang sambungan UV;
+  sisi yang membelakangi (sisi lain lengan) tidak. Tanpa model asli dipakai mesh tabung. Wajah & rambut tetap tempel
+  2D. Diuji: tato di tepi panel lengan muncul juga di tepi seberangnya dan menyambung di 3D; sama di paha.
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

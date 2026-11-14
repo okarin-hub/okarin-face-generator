@@ -47,6 +47,7 @@ class TexCanvas(QWidget):
     def set_textures(self, raw_rgba, base_rgba, layer=None, checker=False, clip=None):
         self.raw, self.base, self.checker = raw_rgba, base_rgba, checker
         self.clip = None if clip is None else clip.astype(np.float32) / 255
+        self.tmap = None           # body.texel_map: tattoos go on the 3D surface (arm / thigh)
         self.layer = layer or texedit.new_layer(*raw_rgba.shape[:2])
         self.undo, self.redo, self.dirty, self.src = [], [], False, None
         self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
@@ -211,8 +212,12 @@ class TexCanvas(QWidget):
             if self.stamp_img is None:
                 return
             self._push_undo()
-            box = texedit.stamp(self.layer, self.vis, self.stamp_img, x, y, self.stamp_size, self.stamp_angle,
-                                self.opacity, self.clip)
+            if self.tmap is not None:  # on the model: carries on across the panel seams
+                box = texedit.decal(self.layer, self.vis, self.stamp_img, x, y, self.stamp_size, self.stamp_angle,
+                                    self.opacity, self.tmap, self.clip)
+            else:
+                box = texedit.stamp(self.layer, self.vis, self.stamp_img, x, y, self.stamp_size, self.stamp_angle,
+                                    self.opacity, self.clip)
             if box:
                 self._refresh(box)
                 self.dirty = True

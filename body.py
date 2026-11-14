@@ -247,6 +247,41 @@ def uv_mask(meshes, h, w):
     return cv2.dilate(m, np.ones((3, 3), np.uint8), iterations=max(1, w // 512))
 
 
+def surface(meshes, part):
+    """The meshes a tattoo is laid on: all of them, except that the thigh variants share their UVs (one
+    layout, three lengths) - then only the one covering the most of the texture."""
+    def uv_area(m):
+        _v, uv, t = m
+        e1, e2 = uv[t[:, 1]] - uv[t[:, 0]], uv[t[:, 2]] - uv[t[:, 0]]
+        return float(np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum() / 2)
+    return [max(meshes, key=uv_area)] if part == 'thigh' and meshes else list(meshes)
+
+
+def texel_map(meshes, h, w):
+    """Per texel of an h x w texture: the 3D point of the model it is drawn on (NaN off the model) and
+    the surface normal there - so a tattoo can be laid on the surface and carry on across UV seams."""
+    import raster
+    import portrait
+    vs, uvs, ts, n = [], [], [], 0
+    for v, uv, t in meshes:
+        vs.append(v)
+        uvs.append(uv)
+        ts.append(t + n)
+        n += len(v)
+    v, uv, t = np.vstack(vs), np.vstack(uvs), np.vstack(ts)
+    tri, bary = raster.rasterize_fast(uv[:, 0] % 1 * w, uv[:, 1] % 1 * h, np.zeros(len(v)), t, max(h, w))
+    tri, bary = tri[:h, :w], bary[:h, :w]
+    pos = np.full((h, w, 3), np.nan, np.float32)
+    nrm = np.zeros((h, w, 3), np.float32)
+    ys, xs = np.nonzero(tri >= 0)
+    W = bary[ys, xs][:, :, None]
+    pos[ys, xs] = (W * v[t[tri[ys, xs]]]).sum(1)
+    vn = portrait.vertex_normals(v, t)
+    nn = (W * vn[t[tri[ys, xs]]]).sum(1)
+    nrm[ys, xs] = nn / (np.linalg.norm(nn, axis=1, keepdims=True) + 1e-12)
+    return pos, nrm
+
+
 def preview_mesh(mask, part, rings=24, around=32):
     """Approximate 3D preview: each arm / leg panel of the layout (left and right half; for arms the
     upper 60%, the hands below are left out) wrapped round a tube whose girth is the panel's width

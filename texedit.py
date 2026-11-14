@@ -162,6 +162,69 @@ def stamp(layer, visible, img, x, y, size, angle, opacity, clip=None):
     return int(x0), int(y0), int(x1), int(y1)
 
 
+def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None):
+    """Tattoo laid on the 3D surface (tmap = body.texel_map: texel -> point, normal) instead of the flat
+    texture: centred on the surface point under (x, y), `size` texels across there, upright along the
+    texture's own up; every texel whose point falls under the picture takes it - also on the far side of
+    a UV seam, so a tattoo wraps round an arm or a leg. Points facing away (the other side of a limb)
+    are left out. Returns the box of the touched texels or None."""
+    pos, nrm = tmap
+    h, w = pos.shape[:2]
+    xi, yi = int(np.clip(round(x), 0, w - 1)), int(np.clip(round(y), 0, h - 1))
+    p0, n0 = pos[yi, xi].astype(np.float64), nrm[yi, xi].astype(np.float64)
+    if np.isnan(p0).any():
+        return None
+
+    def along(dx, dy):  # surface direction of +x / +y in the texture at the click (seams: shorter steps)
+        for d in (4, 2, 1):
+            a = pos[np.clip(yi - dy * d, 0, h - 1), np.clip(xi - dx * d, 0, w - 1)]
+            b = pos[np.clip(yi + dy * d, 0, h - 1), np.clip(xi + dx * d, 0, w - 1)]
+            if not (np.isnan(a).any() or np.isnan(b).any()):
+                return (b - a).astype(np.float64) / (2 * d)
+        return None
+    gx, gy = along(1, 0), along(0, 1)
+    if gx is None or gy is None:
+        return None
+    texel = (np.linalg.norm(gx) + np.linalg.norm(gy)) / 2          # surface length of one texel
+    right = gx - n0 * (gx @ n0)
+    right /= np.linalg.norm(right) + 1e-12
+    down = np.cross(n0, right)
+    if down @ gy < 0:                                              # keep the texture's handedness
+        down = -down
+    t = np.radians(angle)                                          # counter-clockwise, like stamp()
+    right, down = np.cos(t) * right - np.sin(t) * down, np.sin(t) * right + np.cos(t) * down
+    ih, iw = img.shape[:2]
+    k = size * texel / max(ih, iw)                                 # surface length of one picture pixel
+    q = pos - p0
+    near = (np.abs(q) < size * texel).all(2) & ((nrm * n0).sum(2) > 0.1)  # NaN compares False
+    ys, xs = np.nonzero(near)
+    if not len(ys):
+        return None
+    qq = q[ys, xs].astype(np.float64)
+    u, v = qq @ right / k + iw / 2, qq @ down / k + ih / 2
+    ok = (u >= 0) & (u < iw - 1) & (v >= 0) & (v < ih - 1)
+    ys, xs, u, v = ys[ok], xs[ok], u[ok], v[ok]
+    if not len(ys):
+        return None
+    n, cols = len(u), 4096  # remap maps must stay under 32767 per side: lay the samples out in rows
+    pad = -n % cols
+    mu = np.pad(u.astype(np.float32), (0, pad)).reshape(-1, cols)
+    mv = np.pad(v.astype(np.float32), (0, pad)).reshape(-1, cols)
+    ink = cv2.remap(img, mu, mv, cv2.INTER_LINEAR).reshape(-1, img.shape[2])[:n].astype(np.float32)
+    fw = ink[:, 3] / 255 * opacity
+    if clip is not None:
+        fw = fw * clip[ys, xs]
+    src = visible[ys, xs].astype(np.float32) * ink[:, :3] / 255
+    lr = layer['rgb'][ys, xs].astype(np.float32)
+    lm = layer['mask'][ys, xs].astype(np.float32) / 255
+    new_m = lm + (1 - lm) * fw
+    blend = np.where(new_m[:, None] > 1e-6,
+                     (lr * lm[:, None] * (1 - fw[:, None]) + src * fw[:, None]) / np.maximum(new_m, 1e-6)[:, None], lr)
+    layer['rgb'][ys, xs] = np.clip(blend + 0.5, 0, 255).astype(np.uint8)
+    layer['mask'][ys, xs] = np.clip(new_m * 255 + 0.5, 0, 255).astype(np.uint8)
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
 def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offset=None, base=None, clip=None):
     """One brush dab. visible = current composited RGB (HxWx3 uint8). Returns the touched box."""
     size = layer['mask'].shape

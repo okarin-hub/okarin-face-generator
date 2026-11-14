@@ -171,6 +171,17 @@ def hair_weight(tex_rgba):
     return (wgt * tex_rgba[:, :, 3] / 255).astype(np.float32)
 
 
+def hair_mask(tex_rgba):
+    """(H, W) 0..1 painted hair: the alpha hair mask when it is a real one (dark on the cheeks; it
+    also catches light fades and black hair on dark skin), else hair_weight (all-white alpha)."""
+    alpha = tex_rgba[:, :, 3].astype(np.float32) / 255
+    h, w = alpha.shape
+    u0, u1, v0, v1 = SKIN_BOX
+    if alpha[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)].mean() < 0.3:
+        return alpha
+    return hair_weight(tex_rgba)
+
+
 def adjust(tex_rgba, opts):
     """face_bsm_alp color correction (sRGB 0..1 math, mirrored in viewport.py's shader): skin
     correction on the skin, hair recolor on painted hair (hair_weight)."""
@@ -225,9 +236,10 @@ def seam_correct(photo, base, cover, valid):
 
 
 def lift_around(photo, base, base_rgba, cover, valid):
-    """Offset (HxWx3) that lifts base skin darker than the photo's skin up to it, around the photo
-    and fading out ~1/8 of the texture away from it. The base's lower face (beard taken off: jaw,
-    under the chin) is often much darker than the face in the photo: a dark band around the jaw.
+    """Offset (HxWx3) that brings the base skin around the photo to the photo's skin tone, fading
+    out over 1/3 of the texture (a shorter fade left a line across the neck where it ended). The
+    base's lower face (beard taken off: jaw, under the chin) is often much darker than the face in
+    the photo, its neck often lighter: bands around the jaw.
     The target is the photo's typical skin along its outer part (one colour: per-texel edge colours
     carry the photo's own jaw shadow); only the base's broad colour moves, its detail stays; the base
     under the photo and painted hair keep their colour."""
@@ -241,14 +253,12 @@ def lift_around(photo, base, base_rgba, cover, valid):
     lab = lambda a: cv2.cvtColor(np.clip(a, 0, 255).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     target = np.median(lab(photo)[band], axis=0)
     lo = cv2.GaussianBlur(base, (0, 0), size / 32)
-    lo_lab = lab(lo)
-    need = np.clip((target[0] - lo_lab[..., 0]) / 8, 0, 1)            # only where the base is darker
-    lifted = cv2.cvtColor(lo_lab + (target - lo_lab) * need[..., None], cv2.COLOR_LAB2RGB) * 255
+    lifted = cv2.cvtColor(target[None, None].astype(np.float32), cv2.COLOR_LAB2RGB)[0, 0] * 255
     # beyond the photo's outer edge only: holes in it (mouth, eyes) keep the base's lips and lids
     n, comp, stats, _ = cv2.connectedComponentsWithStats(1 - solid, connectivity=4)
     outside = np.isin(comp, [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > 0.02 * size * size])
     d = cv2.distanceTransform((outside).astype(np.uint8), cv2.DIST_L2, 5)
-    fade = (1 - smoothstep(0, size / 8, d)) * outside
+    fade = (1 - smoothstep(0, size / 3, d)) * outside
     fade = cv2.GaussianBlur(fade.astype(np.float32), (0, 0), 2)
     return np.clip(lifted - lo, -40, 40) * (fade * skin * (1 - cover))[..., None]
 

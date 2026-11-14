@@ -45,23 +45,29 @@ def hair_zone(verts, uvs, tris, P, size, feather=8.0):
     z = (pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.02) & (pos[:, 1] > P[CHIN, 1]))
     m = np.ones((size, size), np.float32)
     m[ys, xs] = z
-    return cv2.GaussianBlur(m, (0, 0), feather)
+    on = np.zeros((size, size), bool)
+    on[ys, xs] = True
+    return cv2.GaussianBlur(m, (0, 0), feather), on
 
 
-def match_skin(d_rgba, t_rgba, zone):
-    """Shift the donor's scalp *skin* (alpha = hair mask is low) to the target's skin tone in the
-    zone, so a ruddier/paler donor forehead doesn't leave a band; hair texels keep their color."""
+def match_skin(d_rgba, t_rgba, d_hair, t_hair, on):
+    """The donor's skin (not its painted hair) brought to the target's skin colour locally: the
+    broad colour of the target skin around each texel (the photo's forehead, the base's neck),
+    filled in over the scalp, replaces the donor's; the donor keeps its fine detail. One mean
+    shift for the whole zone left a paler or darker band across the upper forehead."""
+    from beard import push_pull
     def lab(a):
         return cv2.cvtColor(np.clip(a[:, :, :3], 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
-    dl, tl = lab(d_rgba), lab(t_rgba)
-    d_skin = (zone > 0.5) & (d_rgba[:, :, 3] < 50)
-    t_skin = (zone > 0.5) & (t_rgba[:, :, 3] < 50)
-    if d_skin.sum() < 500 or t_skin.sum() < 500:
+    size = d_rgba.shape[0]
+    t_known = (on & (t_hair < 0.1)).astype(np.float32)
+    d_known = (d_hair < 0.1).astype(np.float32)
+    if t_known.sum() < 500 or d_known.sum() < 500:
         return d_rgba[:, :, :3]
-    shift = tl[t_skin].mean(0) - dl[d_skin].mean(0)
-    skin_w = (1 - np.clip(d_rgba[:, :, 3:] / 255, 0, 1))
-    out = np.clip(dl + shift * skin_w, 0, 255).astype(np.uint8)
-    return cv2.cvtColor(out, cv2.COLOR_LAB2RGB).astype(np.float32)
+    sig = size / 48
+    low = lambda a, k: cv2.GaussianBlur(push_pull(cv2.GaussianBlur(a, (0, 0), 2), k), (0, 0), sig)
+    dl = lab(d_rgba)
+    out = dl + (low(lab(t_rgba), t_known) - low(dl, d_known)) * (1 - d_hair)[..., None]
+    return cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
 
 
 def donor_textures(donor_dir, hair_fmdl):
@@ -85,16 +91,28 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm):
         pts = np.array(hair.positions(m))
         hair.set_positions(m, [tuple(p) for p in pts + field(pts)])
 
-    # scalp paint + hair mask from the donor, by UV (identical layouts)
+    # scalp paint + hair mask from the donor, by UV (identical layouts). On the face mesh, skin
+    # stays the target's (the photo's forehead) unless the donor paints hair there or the target
+    # (the base) has hair the donor doesn't; the scalp (off the face mesh) is all donor.
+    import texproj
     size = tex.shape[0]
-    w = hair_zone(target_verts, target_b['uvs'], target_b['tris'], P, size)[..., None]
-    d_tex = cv2.resize(donor_b['tex'], (size, size), interpolation=cv2.INTER_AREA).astype(np.float32)
-    d_tex[:, :, :3] = match_skin(d_tex, tex, w[..., 0])
-    tex = np.clip(tex * (1 - w) + d_tex * w, 0, 255).astype(np.uint8)
+    zone, on = hair_zone(target_verts, target_b['uvs'], target_b['tris'], P, size)
+    d_tex = cv2.resize(donor_b['tex'], (size, size), interpolation=cv2.INTER_AREA)
+    d_hair, t_hair = texproj.hair_mask(d_tex), texproj.hair_mask(tex)
+    take = np.where(on, np.maximum(d_hair, t_hair), 1.0).astype(np.float32)
+    take = cv2.GaussianBlur(cv2.dilate(take, np.ones((5, 5), np.uint8)), (0, 0), 3)
+    d_tex = d_tex.astype(np.float32)
+    d_tex[:, :, :3] = match_skin(d_tex, tex, d_hair, t_hair, on)
+    w = zone[..., None]
+    rgb_w = (zone * np.clip(take, 0, 1))[..., None]
+    out = tex.astype(np.float32)
+    out[:, :, :3] = tex[:, :, :3] * (1 - rgb_w) + d_tex[:, :, :3] * rgb_w
+    out[:, :, 3:] = tex[:, :, 3:] * (1 - w) + d_tex[:, :, 3:] * w     # the donor's hair mask
+    tex = np.clip(out, 0, 255).astype(np.uint8)
     d_nrm_raw = (Path(donor_dir) / 'sourceimages' / '#windx11' / 'face_nrm.ftex').read_bytes()
     d_nrm = np.asarray(ftex.to_image(d_nrm_raw).convert('RGBA'))
     n = nrm.shape[0]
-    wn = cv2.resize(w[..., 0], (n, n), interpolation=cv2.INTER_AREA)[..., None]
+    wn = cv2.resize(rgb_w[..., 0], (n, n), interpolation=cv2.INTER_AREA)[..., None]
     d_nrm = cv2.resize(d_nrm, (n, n), interpolation=cv2.INTER_AREA).astype(np.float32)
     nrm = np.clip(nrm * (1 - wn) + d_nrm * wn, 0, 255).astype(np.uint8)
     return bytes(hair.data), donor_textures(donor_dir, hair), tex, nrm

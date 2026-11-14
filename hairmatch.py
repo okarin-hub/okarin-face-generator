@@ -116,13 +116,8 @@ def base_features(rec):
     # skin texel is hair when texproj.hair_weight says so; above the brows, or beside the face (the
     # sides of a fade) - not the brows or a beard
     import texproj
-    alpha = b['tex'][:, :, 3].astype(np.float32) / 255
-    th, tw = alpha.shape
-    u0, u1, v0, v1 = texproj.SKIN_BOX
-    if alpha[int(v0 * th):int(v1 * th), int(u0 * tw):int(u1 * tw)].mean() < 0.3:
-        hw = alpha                                       # a real hair mask (dark on the cheeks): light fades too
-    else:
-        hw = texproj.hair_weight(b['tex'])               # all-white alpha: hair by colour
+    hw = texproj.hair_mask(b['tex'])
+    th, tw = hw.shape
 
     def painted_at(tid, bry, py, px, uvs, tris):
         uv = (bry[py, px][:, :, None] * uvs[tris[tid[py, px]]]).sum(1)

@@ -6,6 +6,21 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Belang kulit di dahi atas dan leher — 2026-11-14
+Hasil uji pengguna dengan dua base berbeda (91143, 170167) masih belang.
+- **Pita terang di dahi atas**: zona rambut mulai 2 cm di atas alis, dan di situ dahi dari foto ditimpa kulit donor
+  yang hanya digeser rata-rata warnanya. Sekarang di mesh wajah kulit foto/base tetap dipakai; donor hanya diambil
+  bila donor punya rambut di situ atau base punya rambut yang tidak dimiliki donor. Kulit kepala (di luar mesh wajah)
+  tetap seluruhnya dari donor. Normal map ikut aturan yang sama; mask rambut (alpha) tetap dari donor.
+- **Penyamaan kulit donor jadi lokal**: kulit donor yang masih dipakai mengambil warna dasar kulit target di sekitarnya
+  (diisi ke kulit kepala dengan `push_pull`), sementara detail halusnya tetap milik donor.
+- **Mask rambut**: `texproj.hair_mask` memakai alpha bila alpha memang mask rambut (gelap di pipi), selain itu deteksi
+  warna. Deteksi warna saja gagal untuk rambut hitam di donor berkulit gelap, sehingga rambut cat jadi
+  belang-belang terang. `hairmatch` sekarang memakai fungsi yang sama.
+- **Garis di leher**: penyamaan warna kulit base di sekitar wajah kini dua arah (bagian yang lebih terang juga
+  diturunkan) dan memudar sepanjang 1/3 tekstur. Dengan 1/8 tekstur, ujung pudarnya meninggalkan garis diagonal dari
+  telinga ke tenggorokan.
+
 ### Kulit belang di rahang/leher, slider seluruh dagu & rambut samping — 2026-11-14
 - **Kulit penutup lebih gelap dari kulit foto**: rahang dan bawah dagu base yang jenggotnya dihapus (L≈110) jauh lebih
   gelap daripada wajah di foto (L≈135), jadi ada pita gelap mengelilingi rahang. `texproj.lift_around` sekarang

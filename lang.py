@@ -74,6 +74,8 @@ EN = {
     'Tempel gambar (tato)': 'Place image (tattoo)', 'Tato (alat Tempel gambar)': 'Tattoo (Place image tool)',
     'Muat gambar tato…': 'Load tattoo image…', 'Ukuran tato': 'Tattoo size', 'Putar tato': 'Tattoo rotation',
     'Lebar tato': 'Tattoo width', 'Tinggi tato': 'Tattoo height',
+    'Lengan': 'Arm', 'Kaki': 'Leg', 'KANAN pemain': "player's RIGHT", 'KIRI pemain': "player's LEFT",
+    'Kedua kaki (dicerminkan)': 'Both legs (mirrored)', 'Tidak dipakai celana ini': 'Not used with these shorts',
     'Celana sedang (kiri & kanan terpisah)': 'Medium shorts (left & right separate)',
     'Celana pendek (kedua kaki = separuh kiri)': 'Short shorts (both legs = left half)',
     'Celana panjang (kedua kaki = separuh kiri)': 'Long shorts (both legs = left half)',

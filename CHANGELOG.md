@@ -70,6 +70,9 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   `thigh_short` dan `thigh_long` memakai separuh kiri untuk kedua kaki (dicerminkan). Pilihan menentukan model preview
   dan permukaan tempel tato (`body.model_parts(only=...)`); area pakai tetap gabungan semua varian. Diuji: tato di
   separuh kiri → satu kaki (sedang), kedua kaki (pendek, panjang); editan tetap saat berganti varian.
+- **Label sisi di kanvas lengan & paha**: separuh kiri tekstur = sisi **KANAN** pemain, separuh kanan = **KIRI** (tata
+  letak seperti pemain dilihat dari depan: `hand_l` di +x memakai separuh kanan); celana pendek/panjang: "Kedua kaki
+  (dicerminkan)" / "Tidak dipakai celana ini".
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

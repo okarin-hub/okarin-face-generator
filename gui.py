@@ -640,6 +640,15 @@ class Main(QMainWindow):
             shown = body.model_parts(self.lib.text(), target, variant) if variant else meshes  # the shorts' thighs
             self.canvas.set_textures(raw, raw, self.edit_layers.get(target), clip=mask)
             self._body_preview(target, mask, shown)
+            # the layout is the player seen from the front: the texture's left half is his right side
+            # (hand_l sits at +x and uses the right half); short / long shorts put both legs on the left half
+            limb = lang.T('Lengan') if target == 'arm' else lang.T('Kaki')
+            if variant in ('thigh_short.fmdl', 'thigh_long.fmdl'):
+                self.canvas.labels = [(lang.T('Kedua kaki (dicerminkan)'), 0.25, 0.005),
+                                      (lang.T('Tidak dipakai celana ini'), 0.75, 0.005)]
+            else:
+                self.canvas.labels = [(f"{limb} {lang.T('KANAN pemain')}", 0.25, 0.005),
+                                      (f"{limb} {lang.T('KIRI pemain')}", 0.75, 0.005)]
             surf = (shown if variant else body.surface(meshes, target)) if meshes else \
                 [(v * (0.7 / raw.shape[0]), uv, t) for v, uv, t in body.preview_mesh(mask, target)] if mask is not None else []
             key = (target, raw.shape, bool(meshes), variant)

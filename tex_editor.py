@@ -49,6 +49,7 @@ class TexCanvas(QWidget):
         self.raw, self.base, self.checker = raw_rgba, base_rgba, checker
         self.clip = None if clip is None else clip.astype(np.float32) / 255
         self.tmap = None           # body.texel_map: tattoos go on the 3D surface (arm / thigh)
+        self.labels = []           # (text, x 0..1, y 0..1) drawn on the texture (which half is which side)
         self.layer = layer or texedit.new_layer(*raw_rgba.shape[:2])
         self.undo, self.redo, self.dirty, self.src = [], [], False, None
         self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
@@ -145,6 +146,12 @@ class TexCanvas(QWidget):
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(230, 60, 156), 1.5))
             p.drawEllipse(self.cursor, self.radius * self.scale, self.radius * self.scale)
+        if self.labels:
+            h, w = self.vis.shape[:2]
+            p.setPen(QColor(255, 220, 90))
+            for text, fx, fy in self.labels:
+                p.drawText(QRectF(self.pan.x() + (fx - 0.24) * w * self.scale, self.pan.y() + fy * h * self.scale,
+                                  0.48 * w * self.scale, 22), Qt.AlignCenter, text)
         if self.tool == 'clone' and self.src is not None:
             sx = self.pan.x() + self.src[0] * self.scale
             sy = self.pan.y() + self.src[1] * self.scale

@@ -457,16 +457,25 @@ class Main(QMainWindow):
             if f:
                 import texedit
                 from PIL import Image as PImage
-                self.canvas.set_stamp(texedit.tattoo_image(PImage.open(f)))
+                ink = texedit.tattoo_image(PImage.open(f))
+                self.canvas.set_stamp(ink)
+                ih, iw = ink.shape[:2]  # start at the picture's own proportions, the longer side as before
+                side = max(self.tat_sliders['stamp_w'].value(), self.tat_sliders['stamp_h'].value())
+                self.tat_sliders['stamp_w'].setValue(round(side * iw / max(ih, iw)))
+                self.tat_sliders['stamp_h'].setValue(round(side * ih / max(ih, iw)))
                 self.tool_buttons['tattoo'].click()
         load.clicked.connect(load_tattoo)
         tl.addRow(load)
-        for label, attr, lo, hi, val in (('Ukuran tato', 'stamp_size', 16, 2048, 256), ('Putar tato', 'stamp_angle', -180, 180, 0)):
+        self.tat_sliders = {}
+        for label, attr, lo, hi, val in (('Lebar tato', 'stamp_w', 16, 2048, 256), ('Tinggi tato', 'stamp_h', 16, 2048, 256),
+                                         ('Putar tato', 'stamp_angle', -180, 180, 0)):
             s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi, value=val)
             s.valueChanged.connect(lambda x, attr=attr: (setattr(self.canvas, attr, x), self.canvas.update()))
             tl.addRow(label, s)
-        hint = QLabel('PNG transparan, atau gambar hitam di latar putih (putih jadi transparan). Klik untuk '
-                      'menempel; Opacity kuas berlaku. Lengan & paha ada di pilihan tekstur di atas.')
+            self.tat_sliders[attr] = s
+        hint = QLabel('PNG transparan, atau gambar di latar polos (warna latar diambil dari tepi gambar dan '
+                      'dibuang otomatis). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di '
+                      'pilihan tekstur di atas.')
         hint.setWordWrap(True)
         tl.addRow(hint)
         tools.addWidget(tat)

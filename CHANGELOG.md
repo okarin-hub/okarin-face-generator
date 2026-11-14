@@ -46,6 +46,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   **dibungkus silinder**: sumbu searah "bawah" tekstur, jari-jari dari laju belok normal ke samping di titik klik;
   posisi tato = (panjang busur mengelilingi sumbu, jarak sepanjang sumbu). Diuji gambar tribal pengguna di lengan &
   paha: utuh dari empat sisi.
+- **Lebar & tinggi tato terpisah** (slider *Lebar tato* / *Tinggi tato*, menggantikan *Ukuran tato*; saat gambar dimuat
+  diisi sesuai rasio aslinya), di tempel 2D, decal 3D dan pratinjau kursor.
+- **Latar gambar tato dibuang otomatis untuk warna apa pun**: dulu hanya putih (tinta = gelapnya). Kini warna latar
+  diambil dari tepi gambar dan tinta = beda warnanya dari latar (Lab), jadi latar abu-abu/krem/berwarna hilang dan
+  tinta berwarna tetap (`texedit.tattoo_image`). Diuji gambar sleeve pengguna (latar 247) dan versi berlatar krem:
+  latar alpha 0, sleeve melilit lengan penuh.
 - Diuji: base 100112 (punya lengan bertato) → hasil tanpa `arm_bsm`; tempel tato di lengan (diputar 20°) dan leher →
   `arm_bsm.ftex` dan `face_bsm_alp.ftex` berisi tato; layer dikosongkan → `arm_bsm` terhapus. Belum dicek di game.
 

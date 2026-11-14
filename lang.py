@@ -73,6 +73,9 @@ EN = {
     'Leher dari foto, mis. tato leher (%)': 'Neck from the photo, e.g. a neck tattoo (%)',
     'Tempel gambar (tato)': 'Place image (tattoo)', 'Tato (alat Tempel gambar)': 'Tattoo (Place image tool)',
     'Muat gambar tato…': 'Load tattoo image…', 'Ukuran tato': 'Tattoo size', 'Putar tato': 'Tattoo rotation',
+    'Lebar tato': 'Tattoo width', 'Tinggi tato': 'Tattoo height',
+    'PNG transparan, atau gambar di latar polos (warna latar diambil dari tepi gambar dan dibuang otomatis). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di pilihan tekstur di atas.':
+        "Transparent PNG, or a picture on a plain background (its colour is read from the picture's border and taken out). Click to place; the brush Opacity applies. Arms & thighs are in the texture choice above.",
     'Gambar tato': 'Tattoo image', 'Gambar (*.png *.jpg *.jpeg *.webp *.bmp)': 'Images (*.png *.jpg *.jpeg *.webp *.bmp)',
     'PNG transparan, atau gambar hitam di latar putih (putih jadi transparan). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di pilihan tekstur di atas.':
         'Transparent PNG, or a black drawing on white (white turns transparent). Click to place; the brush Opacity applies. Arms & thighs are in the texture choice above.',

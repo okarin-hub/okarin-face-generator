@@ -125,23 +125,29 @@ def _apply(layer, box, src_rgb, w, x, y, r, clip=None):
 
 
 def tattoo_image(img):
-    """A tattoo picture as RGBA ink: its own transparency, or (no transparent pixels: a drawing on white)
-    ink where it is dark - white paper turns transparent."""
+    """A tattoo picture as RGBA ink: its own transparency, or (no transparent pixels: a drawing on paper)
+    the background taken out - its colour is the picture's border (white, grey, cream, any), ink is
+    what differs from it (by colour, so coloured ink stays too)."""
     img = np.asarray(img.convert('RGBA')).copy()
     if (img[:, :, 3] < 250).mean() < 0.01:
-        L = cv2.cvtColor(img[:, :, :3], cv2.COLOR_RGB2GRAY).astype(np.float32)
-        img[:, :, 3] = np.clip((245 - L) * 1.4, 0, 255).astype(np.uint8)
+        lab = cv2.cvtColor(img[:, :, :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+        b = max(2, min(img.shape[:2]) // 100)
+        border = np.concatenate([lab[:b].reshape(-1, 3), lab[-b:].reshape(-1, 3), lab[:, :b].reshape(-1, 3), lab[:, -b:].reshape(-1, 3)])
+        dist = np.linalg.norm(lab - np.median(border, axis=0), axis=2)
+        img[:, :, 3] = np.clip((dist - 10) * 6, 0, 255).astype(np.uint8)   # paper grain / jpeg noise stays clear
     return img
 
 
 def stamp(layer, visible, img, x, y, size, angle, opacity, clip=None):
+    """size: (width, height) in texels."""
     """Tattoo picture `img` (RGBA, tattoo_image) centred at (x, y), its longer side `size` texels, turned
     `angle` degrees counter-clockwise. Ink multiplies the skin under it (pores and shading show through,
     as real ink does). Returns the touched box or None."""
     ih, iw = img.shape[:2]
     h, w = layer['mask'].shape
-    M = cv2.getRotationMatrix2D((iw / 2, ih / 2), angle, size / max(ih, iw))
-    M[:, 2] += (x - iw / 2, y - ih / 2)
+    c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))   # counter-clockwise, as cv2 turns
+    A = np.array([[c, s], [-s, c]]) @ np.diag([size[0] / iw, size[1] / ih])
+    M = np.hstack([A, (np.array([x, y]) - A @ (iw / 2, ih / 2))[:, None]])
     warped = cv2.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0))
     a = warped[:, :, 3].astype(np.float32) / 255 * opacity
     if clip is not None:  # cut off where the model has no surface
@@ -207,15 +213,16 @@ def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None):
     dist = np.linalg.norm(radial, axis=2)
     around = np.arctan2(radial @ right, radial @ n0) * dist         # arc length round the axis
     ih, iw = img.shape[:2]
-    k = size * texel / max(ih, iw)                                 # surface length of one picture pixel
-    near = (np.abs(along) < size * texel) & (dist < 1.8 * radius) & (np.abs(around) < size * texel)  # NaN: False
+    kx, ky = size[0] * texel / iw, size[1] * texel / ih            # surface length of one picture pixel
+    reach = max(size) * texel
+    near = (np.abs(along) < reach) & (dist < 1.8 * radius) & (np.abs(around) < reach)  # NaN: False
     ys, xs = np.nonzero(near)
     if not len(ys):
         return None
     s, d_ = around[ys, xs], along[ys, xs]
     t = np.radians(angle)                                          # counter-clockwise, like stamp()
-    u = (np.cos(t) * s - np.sin(t) * d_) / k + iw / 2
-    v = (np.sin(t) * s + np.cos(t) * d_) / k + ih / 2
+    u = (np.cos(t) * s - np.sin(t) * d_) / kx + iw / 2
+    v = (np.sin(t) * s + np.cos(t) * d_) / ky + ih / 2
     ok = (u >= 0) & (u < iw - 1) & (v >= 0) & (v < ih - 1)
     ys, xs, u, v = ys[ok], xs[ok], u[ok], v[ok]
     if not len(ys):

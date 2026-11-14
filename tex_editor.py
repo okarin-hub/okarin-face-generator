@@ -41,7 +41,7 @@ class TexCanvas(QWidget):
         self.checker = False       # show alpha as transparency (hair strand textures)
         self.clip = None           # 0..1 texels the model uses (arm / thigh): paint only there
         self.stamp_img, self.stamp_q = None, None   # tattoo picture (texedit.tattoo_image) + its preview
-        self.stamp_size, self.stamp_angle = 256, 0.0
+        self.stamp_w, self.stamp_h, self.stamp_angle = 256, 256, 0.0   # tattoo width / height in texels
 
     # ---- data ---------------------------------------------------------------------------
     def set_textures(self, raw_rgba, base_rgba, layer=None, checker=False, clip=None):
@@ -136,8 +136,7 @@ class TexCanvas(QWidget):
             p.save()
             p.translate(self.cursor)
             p.rotate(-self.stamp_angle)  # cv2 angles turn counter-clockwise, Qt's clockwise
-            k = self.stamp_size * self.scale / max(ih, iw)
-            p.scale(k, k)
+            p.scale(self.stamp_w * self.scale / iw, self.stamp_h * self.scale / ih)
             p.setOpacity(0.6)
             p.drawImage(QPointF(-iw / 2, -ih / 2), self.stamp_q)
             p.restore()
@@ -213,10 +212,10 @@ class TexCanvas(QWidget):
                 return
             self._push_undo()
             if self.tmap is not None:  # on the model: carries on across the panel seams
-                box = texedit.decal(self.layer, self.vis, self.stamp_img, x, y, self.stamp_size, self.stamp_angle,
+                box = texedit.decal(self.layer, self.vis, self.stamp_img, x, y, (self.stamp_w, self.stamp_h), self.stamp_angle,
                                     self.opacity, self.tmap, self.clip)
             else:
-                box = texedit.stamp(self.layer, self.vis, self.stamp_img, x, y, self.stamp_size, self.stamp_angle,
+                box = texedit.stamp(self.layer, self.vis, self.stamp_img, x, y, (self.stamp_w, self.stamp_h), self.stamp_angle,
                                     self.opacity, self.clip)
             if box:
                 self._refresh(box)

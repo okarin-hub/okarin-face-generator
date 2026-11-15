@@ -81,6 +81,8 @@ EN = {
     'Helai rambut': 'Hair strands', 'Salinan kumis & jenggot': 'Moustache & beard copy',
     'Helai rambut (dipakai banyak helai sekaligus)': 'Hair strands (each spot used by many strands)',
     'Tampilkan panduan posisi': 'Show position guide',
+    'Base ini memakai mesh kepala khusus (bukan template Konami): rambut donor tidak bisa dipindahkan ke base ini, jadi rambut bawaan base yang dipakai. Pilih base lain untuk memakai rambut donor.':
+        "This base has its own head mesh (not the Konami template): a donor's hair cannot be moved onto it, so the base's own hair is used. Choose another base to use donor hair.",
     'Tangan & kaki muncul di sini setelah Generate (perlu model lengan / paha di tab 07).':
         'Arms & legs show here after Generate (needs the arm / thigh models, tab 07).',
     'Tekstur': 'Texture', 'Alat': 'Tools', 'Kuas': 'Brush', 'Tato': 'Tattoo', 'Lebar': 'Width', 'Tinggi': 'Height',

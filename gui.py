@@ -269,9 +269,11 @@ class Main(QMainWindow):
         self.btn_next = QPushButton('NEXT ›  base berikutnya')
         self.btn_next.clicked.connect(self.next_base)
         form = QFormLayout()
+        self.pick_btns = {}
         for label, box, kind in (('Base face', self.base_box, 'base'), ('Rambut', self.hair_box, 'hair')):
             pick = QPushButton('Pilih manual…')
             pick.clicked.connect(lambda _c=False, kind=kind: self.pick_manual(kind))
+            self.pick_btns[kind] = pick
             r = QHBoxLayout()
             r.addWidget(box, 1)
             r.addWidget(pick)
@@ -297,6 +299,13 @@ class Main(QMainWindow):
             col.addWidget(img, 1)
             prev.addLayout(col, 1)
             self.pick_views[kind] = img
+        self.base_note = QLabel('Base ini memakai mesh kepala khusus (bukan template Konami): rambut donor tidak bisa '
+                                'dipindahkan ke base ini, jadi rambut bawaan base yang dipakai. Pilih base lain untuk '
+                                'memakai rambut donor.')
+        self.base_note.setWordWrap(True)
+        self.base_note.setStyleSheet('color: #f0b429;')
+        self.base_note.hide()
+        self.base_box.currentIndexChanged.connect(lambda _i: self._base_changed())
         self.base_box.currentIndexChanged.connect(lambda _i: self._pick_preview('base'))
         self.hair_box.currentIndexChanged.connect(lambda _i: self._pick_preview('hair'))
         lay.addWidget(info)
@@ -304,14 +313,44 @@ class Main(QMainWindow):
         lay.addLayout(form)
         lay.addLayout(row)
         lay.addWidget(note)
+        lay.addWidget(self.base_note)
         lay.addLayout(prev, 1)
         return w
+
+    def _is_template(self, path):
+        """Konami template UV layout (only such heads take a donor's hair): the library's flags
+        (uv_template.json), else checked on the face itself. None when it cannot be told."""
+        if not path:
+            return None
+        import hairmatch
+        import library
+        try:
+            ok = hairmatch.template_paths(self.lib.text())
+            if ok is not None and library.norm(path) in ok:  # flagged when the library was built
+                return True
+            ref = Path(self.lib.text()) / 'template_uv.npy'
+            import numpy as np
+            ref = np.load(ref if ref.exists() else hairmatch.TEMPLATE_UV)
+            return hairmatch.is_template(hairmatch.skin_uvs(path), ref)
+        except Exception:
+            return None
+
+    def _base_changed(self):
+        """A base with its own head mesh cannot take a donor's hair: say so, and lock the hair choice."""
+        ok = self._is_template(self.base_box.currentData())
+        fixed = ok is False
+        self.base_note.setVisible(fixed)
+        self.hair_box.setEnabled(not fixed)
+        self.pick_btns['hair'].setEnabled(not fixed)
+        self._pick_preview('hair')
 
     def _pick_preview(self, kind):
         """Front render of the chosen base / hair donor (the picker's cached thumbnail; made in the
         background the first time). Hair "bawaan base" shows the base's own."""
         box = self.base_box if kind == 'base' else self.hair_box
         path = box.currentData() or (self.base_box.currentData() if kind == 'hair' else '')
+        if kind == 'hair' and not self.hair_box.isEnabled():  # own head mesh: the base's own hair is used
+            path = self.base_box.currentData() or ''
         view = self.pick_views[kind]
         if not path:
             view.src = None

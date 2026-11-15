@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Base dengan mesh kepala khusus: pilihan rambut dikunci & dijelaskan — 2026-11-15
+- Laporan pengguna: dengan base 100159 rambut apa pun yang dipilih, hasilnya tetap rambut bawaan base. Penyebab: 100159
+  memakai mesh kepala sendiri (2374 verteks, UV bukan template Konami); pemindahan rambut butuh UV yang sama (kulit
+  kepala & cat rambut donor disalin per UV), jadi build melewatinya dan hanya menulis satu baris di log.
+- Tab 02 kini memeriksa base terpilih (`uv_template.json` dari library, atau langsung `hairmatch.is_template` untuk
+  folder manual): bila bukan template, pilihan rambut & *Pilih manual…* rambut dinonaktifkan, muncul penjelasan kuning,
+  dan pratinjau rambut menampilkan rambut base. Diuji: 100159 → terkunci + pesan; 91143 → normal.
+
 ### Model kaki dari patch sendiri (common_package.fpk) — 2026-11-15
 - Dibedah face 128281 (Enzo Fernández, punya tato kaki): tidak ada trik khusus — hanya `thigh_bsm.ftex` DXT5 2048²,
   alpha penuh, tata letak sama; tatonya di separuh **kanan** tekstur. Model paha per pemain di patch (mis.

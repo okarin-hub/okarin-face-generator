@@ -168,6 +168,50 @@ def stamp(layer, visible, img, x, y, size, angle, opacity, clip=None):
     return int(x0), int(y0), int(x1), int(y1)
 
 
+_SURF = {}
+
+
+def _surface_points(pos):
+    """(rows, cols, points float32, sample float64 <= 300k for the section fits, grid) of the texels on the
+    model, computed once per texel map (body.texel_map) and kept for the next clicks."""
+    key = id(pos)
+    hit = _SURF.get(key)
+    if hit is None or hit[0] is not pos:
+        vy, vx = np.nonzero(~np.isnan(pos[..., 0]))
+        pv = pos[vy, vx].astype(np.float32)
+        sample = pv[::len(pv) // 300000 + 1].astype(np.float64) if len(pv) > 300000 else pv.astype(np.float64)
+        cell = np.floor(pv / GRID).astype(np.int64)  # 2 cm cells, sorted: nearby points by a few lookups
+        lo = cell.min(0)
+        dims = cell.max(0) - lo + 1
+        code = ((cell[:, 0] - lo[0]) * dims[1] + (cell[:, 1] - lo[1])) * dims[2] + (cell[:, 2] - lo[2])
+        order = np.argsort(code, kind='stable')
+        if len(_SURF) > 4:
+            _SURF.clear()
+        hit = _SURF[key] = (pos, vy, vx, pv, sample, (order, code[order], lo, dims))
+    return hit[1:]
+
+
+GRID = 0.02
+
+
+def _near(pv, grid, p0, lim):
+    """Indices of points within lim of p0, looking only at the grid cells round it."""
+    order, codes, lo, dims = grid
+    c0 = np.floor((p0 - lim) / GRID).astype(np.int64) - lo
+    c1 = np.floor((p0 + lim) / GRID).astype(np.int64) - lo
+    c0, c1 = np.maximum(c0, 0), np.minimum(c1, dims - 1)
+    if (c1 < c0).any():
+        return np.zeros(0, np.int64)
+    ix, iy, iz = np.meshgrid(*[np.arange(a, b + 1) for a, b in zip(c0, c1)], indexing='ij')
+    q = ((ix * dims[1] + iy) * dims[2] + iz).ravel()
+    a, b = np.searchsorted(codes, q, 'left'), np.searchsorted(codes, q, 'right')
+    keep = b > a
+    if not keep.any():
+        return np.zeros(0, np.int64)
+    idx = order[np.concatenate([np.arange(x, y) for x, y in zip(a[keep], b[keep])])]
+    return idx[((pv[idx] - p0.astype(np.float32)) ** 2).sum(1) < lim * lim]
+
+
 def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None, back=False):
     """Tattoo laid on the 3D surface (tmap = body.texel_map: texel -> point, normal) instead of the flat
     texture: centred on the surface point under (x, y), `size` texels across there, upright along the
@@ -212,9 +256,7 @@ def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None, back
     radius = float(np.clip(texel / max(dn or 0, 1e-9), 0.02, 0.5))   # metres; flat parts -> wide cylinder
     centre = p0 - n0 * radius
     e0, e1 = n0, right                                              # angle 0 at the click, + to the right
-    P = pos[~np.isnan(pos[..., 0])].astype(np.float64)
-    if len(P) > 300000:
-        P = P[::len(P) // 300000 + 1]
+    vy, vx, PV, P, grid = _surface_points(pos)  # cached per texel map: the model's texels as points
 
     def section(point, axis, seed, r):
         """Circle through the model's cross-section at `point` (plane normal = axis), fitted round `seed`
@@ -261,27 +303,31 @@ def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None, back
         e1 = np.cross(down, e0)
         if e1 @ right < 0:
             e1 = -e1
-    q = (pos - centre).astype(np.float64)
-    along = q @ down
-    radial = q - along[..., None] * down
-    dist = np.linalg.norm(radial, axis=2)
-    theta = np.arctan2(radial @ e1, radial @ e0)                    # angle round the axis, 0 at the click
     ih, iw = img.shape[:2]
     if back:  # front + the same on the far side: each exactly half way round, so they meet at the sides
         half = np.pi * radius / texel
         size = (half, half * size[1] / size[0])
     kx, ky = size[0] * texel / iw, size[1] * texel / ih            # surface length of one picture pixel
     reach = max(size) * texel
+    # only the model's points near the click (the far side too for a ring): the rest of the texture never
+    # takes ink, and working on all of it (4M texels) made every click / hover preview slow
+    lim = np.hypot(reach, 2.2 * radius) if back else reach + 0.5 * radius
+    cand = _near(PV, grid, p0, lim)
+    q = PV[cand].astype(np.float64) - centre
+    along = q @ down
+    radial = q - along[:, None] * down
+    dist = np.linalg.norm(radial, axis=1)
+    theta = np.arctan2(radial @ e1, radial @ e0)                    # angle round the axis, 0 at the click
     t = np.radians(angle)                                          # counter-clockwise, like stamp()
     boxes = []
     for turn in ((0.0, np.pi) if back else (0.0,)):
-        th = np.angle(np.exp(1j * (theta - turn)))
+        th = (theta - turn + np.pi) % (2 * np.pi) - np.pi           # wrapped to -pi..pi
         around = th * (radius if back else dist)                    # arc length round the axis
-        near = (np.abs(along) < reach) & (dist < 1.8 * radius) & (np.abs(around) < reach)  # NaN: False
-        ys, xs = np.nonzero(near)
-        if not len(ys):
+        near = np.nonzero((np.abs(along) < reach) & (dist < 1.8 * radius) & (np.abs(around) < reach))[0]
+        if not len(near):
             continue
-        s, d_ = around[ys, xs], along[ys, xs]
+        ys, xs = vy[cand[near]], vx[cand[near]]
+        s, d_ = around[near], along[near]
         u = (np.cos(t) * s - np.sin(t) * d_) / kx + iw / 2
         v = (np.sin(t) * s + np.cos(t) * d_) / ky + ih / 2
         ok = (u >= 0) & (u < iw - 1) & (v >= 0) & (v < ih - 1)

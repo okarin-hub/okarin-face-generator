@@ -19,6 +19,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - **Tampilan**: tab 04 ringkas (pengaturan mengikuti alat, nilai slider tampil, panel bisa diperlebar), kanvas & 3D
   ikut membesar saat jendela di-maximize, kontrol mouse 3D (kiri putar, tengah bebas, kanan geser), panduan posisi
   di semua tekstur; tab 02 menampilkan pratinjau base & rambut terpilih.
+- **Tempel tato lebih cepat** (laporan: lag saat menempel / bayangan di 3D): titik-titik model disimpan sekali per tekstur
+  dengan grid ruang 2 cm, dan perhitungan hanya untuk titik di sekitar kursor (bukan 4 juta texel); bayangan hover hanya
+  menyusun area tato di atas tekstur yang disimpan. Hasil identik; tempel 2–4× lebih cepat (lengan ±0,09 s, kaki
+  ±0,14 s untuk ukuran tato biasa).
 - **Base bermesh kepala khusus** (±23% library): tab 02 kini menjelaskan bahwa rambut donor tidak bisa dipindahkan ke
   base itu (dulu pilihan rambut diam-diam diabaikan).
 

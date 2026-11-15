@@ -889,9 +889,15 @@ class Main(QMainWindow):
                 self._ghost = False
                 view.set_texture(want, c.composite_rgba(), final=final)
             return
+        import numpy as np
         import texedit
         h, w = c.raw.shape[:2]
-        layer = {'rgb': c.layer['rgb'].copy(), 'mask': c.layer['mask'].copy()}
+        # the ink goes on an empty layer over the current texture: only its box is composed, the rest of the
+        # (2048 px) texture is the current one, built once per edit (composing all of it each time lagged)
+        key = (id(c.layer), int(c.layer['mask'].sum()), id(c.raw))
+        if getattr(self, '_ghost_base_key', None) != key:
+            self._ghost_base, self._ghost_base_key = c.composite_rgba(), key
+        layer = texedit.new_layer(h, w)
         size = (c.stamp_w, c.stamp_h)
         if c.tmap is not None:
             box = texedit.decal(layer, c.vis, c.stamp_img, u * w, v * h, size, c.stamp_angle, c.opacity, c.tmap, c.clip,
@@ -899,8 +905,12 @@ class Main(QMainWindow):
         else:
             box = texedit.stamp(layer, c.vis, c.stamp_img, u * w, v * h, size, c.stamp_angle, c.opacity, c.clip)
         if box:
+            x0, y0, x1, y1 = box
+            ghost = self._ghost_base.copy()
+            m = layer['mask'][y0:y1, x0:x1, None].astype(np.float32) / 255
+            ghost[y0:y1, x0:x1, :3] = (ghost[y0:y1, x0:x1, :3] * (1 - m) + layer['rgb'][y0:y1, x0:x1] * m + 0.5).astype(np.uint8)
             self._ghost = True
-            view.set_texture(want, texedit.composite(c.raw, layer), final=final)
+            view.set_texture(want, ghost, final=final)
 
     def _picked_3d(self, tex_name, u, v):
         """Click on the 3D model (no drag) with the tattoo tool: place it at that point of the texture being

@@ -264,13 +264,17 @@ class Main(QMainWindow):
         self.btn_auto.clicked.connect(self.auto)
         self.base_box = QComboBox()
         self.hair_box = QComboBox()
+        # the 3D moustache / beard: the hair base's own, or another base's (fit.py --beard)
+        self.beard_box = QComboBox()
+        self.beard_box.addItem('Dari rambut (hair base)', '')
         self.btn_regen = QPushButton('Generate ulang dengan pilihan ini')
         self.btn_regen.clicked.connect(self.generate)
         self.btn_next = QPushButton('NEXT ›  base berikutnya')
         self.btn_next.clicked.connect(self.next_base)
         form = QFormLayout()
         self.pick_btns = {}
-        for label, box, kind in (('Base face', self.base_box, 'base'), ('Rambut', self.hair_box, 'hair')):
+        for label, box, kind in (('Base face', self.base_box, 'base'), ('Rambut', self.hair_box, 'hair'),
+                                 ('Kumis & jenggot 3D', self.beard_box, 'beard')):
             pick = QPushButton('Pilih manual…')
             pick.clicked.connect(lambda _c=False, kind=kind: self.pick_manual(kind))
             self.pick_btns[kind] = pick
@@ -288,7 +292,8 @@ class Main(QMainWindow):
         # the chosen base and hair donor, side by side, so the choice can be checked before generating
         prev = QHBoxLayout()
         self.pick_views = {}
-        for kind, title in (('base', 'Base face terpilih'), ('hair', 'Rambut terpilih')):
+        for kind, title in (('base', 'Base face terpilih'), ('hair', 'Rambut terpilih'),
+                            ('beard', 'Kumis & jenggot terpilih')):
             col = QVBoxLayout()
             cap = QLabel(title)
             cap.setAlignment(Qt.AlignCenter)
@@ -308,12 +313,21 @@ class Main(QMainWindow):
         self.base_box.currentIndexChanged.connect(lambda _i: self._base_changed())
         self.base_box.currentIndexChanged.connect(lambda _i: self._pick_preview('base'))
         self.hair_box.currentIndexChanged.connect(lambda _i: self._pick_preview('hair'))
+        self.hair_box.currentIndexChanged.connect(lambda _i: self._pick_preview('beard'))
+        self.beard_box.currentIndexChanged.connect(lambda _i: self._pick_preview('beard'))
+        self.beard_note = QLabel('Kumis & jenggot 3D diambil dari base ini (kumis / jenggot 3D rambut base diganti). '
+                                 'On / off dan warnanya tetap di tab 03 → Rambut.')
+        self.beard_note.setWordWrap(True)
+        self.beard_note.setObjectName('hint')
+        self.beard_note.hide()
+        self.beard_box.currentIndexChanged.connect(lambda _i: self.beard_note.setVisible(bool(self.beard_box.currentData())))
         lay.addWidget(info)
         lay.addWidget(self.btn_auto)
         lay.addLayout(form)
         lay.addLayout(row)
         lay.addWidget(note)
         lay.addWidget(self.base_note)
+        lay.addWidget(self.beard_note)
         lay.addLayout(prev, 1)
         return w
 
@@ -340,16 +354,19 @@ class Main(QMainWindow):
         ok = self._is_template(self.base_box.currentData())
         fixed = ok is False
         self.base_note.setVisible(fixed)
-        self.hair_box.setEnabled(not fixed)
-        self.pick_btns['hair'].setEnabled(not fixed)
-        self._pick_preview('hair')
+        for kind, box in (('hair', self.hair_box), ('beard', self.beard_box)):
+            box.setEnabled(not fixed)
+            self.pick_btns[kind].setEnabled(not fixed)
+            self._pick_preview(kind)
 
     def _pick_preview(self, kind):
         """Front render of the chosen base / hair donor (the picker's cached thumbnail; made in the
         background the first time). Hair "bawaan base" shows the base's own."""
-        box = self.base_box if kind == 'base' else self.hair_box
-        path = box.currentData() or (self.base_box.currentData() if kind == 'hair' else '')
-        if kind == 'hair' and not self.hair_box.isEnabled():  # own head mesh: the base's own hair is used
+        box = {'base': self.base_box, 'hair': self.hair_box, 'beard': self.beard_box}[kind]
+        path = box.currentData() or ''
+        if kind in ('hair', 'beard') and not path:  # from the hair base / the base itself
+            path = (self.hair_box.currentData() if kind == 'beard' else '') or self.base_box.currentData() or ''
+        if kind in ('hair', 'beard') and not box.isEnabled():  # own head mesh: the base's own is used
             path = self.base_box.currentData() or ''
         view = self.pick_views[kind]
         if not path:
@@ -370,7 +387,7 @@ class Main(QMainWindow):
         def done():
             if not job.done():
                 return QTimer.singleShot(300, done)
-            if box.currentData() == path or (kind == 'hair' and not box.currentData()):
+            if box.currentData() == path or (kind != 'base' and not box.currentData()):
                 if thumb.exists():
                     view.set_image(thumb)
                 else:
@@ -382,15 +399,17 @@ class Main(QMainWindow):
         import hairmatch
         import picker
         recs = [{'id': r['id'], 'path': r['path']} for r in library.load(self.lib.text())]
-        if kind == 'hair':  # only template-UV heads can donate hair
+        if kind in ('hair', 'beard'):  # only template-UV heads can donate hair / a beard
             ok = hairmatch.template_paths(self.lib.text())
             recs = [r for r in recs if ok is None or library.norm(r['path']) in ok]
-        title = 'Pilih base face' if kind == 'base' else 'Pilih rambut (donor)'
+        title = {'base': 'Pilih base face', 'hair': 'Pilih rambut (donor)',
+                 'beard': 'Pilih kumis & jenggot 3D (donor)'}[kind]
         dlg = picker.Picker(self, title, sorted(recs, key=lambda r: r['id']), Path(self.lib.text()) / 'thumbs')
         if dlg.exec() and dlg.path:
             if self.hair_box.count() == 0:
                 self.hair_box.addItem('Bawaan base (tidak dipindah)', '')
-            box, at = (self.base_box, 0) if kind == 'base' else (self.hair_box, 1)  # hair: after "bawaan base"
+            box, at = {'base': (self.base_box, 0), 'hair': (self.hair_box, 1),  # after "bawaan" / "dari rambut"
+                       'beard': (self.beard_box, 1)}[kind]
             box.insertItem(at, f'manual  ·  {Path(dlg.path).name}', dlg.path)
             box.setCurrentIndex(at)
             self.statusBar().showMessage(f'{title}: {Path(dlg.path).name}. Klik "Generate ulang dengan pilihan ini".')
@@ -1736,6 +1755,9 @@ class Main(QMainWindow):
         for i, h in enumerate(self.ranks['hairs'], 1):
             self.hair_box.addItem(f"#{i}  rambut {h['id']}  ·  siluet {h['iou']}  ·  warna {h['color_dist']}", h['path'])
         self.hair_box.setCurrentIndex(1 if self.ranks['hairs'] else 0)
+        self.beard_box.setCurrentIndex(0)  # a new face: the moustache / beard from its hair again
+        for i in range(self.beard_box.count() - 1, 0, -1):
+            self.beard_box.removeItem(i)
         self.queue[:0] = self._generate_steps()
 
     def _generate_steps(self):
@@ -1743,6 +1765,8 @@ class Main(QMainWindow):
         args = ['fit.py', self.base_box.currentData(), self.photo, WORK, pid, self.lib.text()]
         if self.hair_box.currentData():
             args.append(self.hair_box.currentData())
+        if self.beard_box.currentData() and self.beard_box.isEnabled():
+            args += ['--beard', self.beard_box.currentData()]
         for p in self.extra_photos:  # 3/4 / side views: depth + side texture
             args += ['--extra', p]
         if self.slider_values():

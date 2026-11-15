@@ -6,6 +6,7 @@ Writes by patching position floats in place, so every other byte stays untouched
 """
 import struct
 import sys
+import numpy as np
 
 S0_SIZES = {0: 48, 1: 8, 2: 32, 3: 48, 4: 16, 5: 68, 6: 4, 7: 4, 8: 4, 9: 8,
             10: 8, 11: 4, 12: 8, 13: 32, 14: 16, 16: 16, 17: 8, 18: 8, 20: 128}
@@ -156,6 +157,240 @@ class Fmdl:
                 for a, b, c in self.faces(m):
                     f.write(f'f {a + base} {b + base} {c + base}\n')
                 base += len(vs)
+
+
+
+# ---- whole-file rewrite: meshes of one FMDL appended to another -----------------------------------------
+def _container(data):
+    """(version, {block: [record bytes]}, {block: bytes}) of an FMDL."""
+    magic, ver, desc_off, _, _, n0, n1, s0_off, _, s1_off, _ = struct.unpack_from('<4sIQQQIIIIII', data, 0)
+    if magic != b'FMDL':
+        raise ValueError('not an FMDL file')
+    s0, s1, p = {}, {}, desc_off
+    for _ in range(n0):
+        bid, count, off = struct.unpack_from('<HHI', data, p)
+        p += 8
+        size = S0_SIZES[bid]
+        s0[bid] = [bytes(data[s0_off + off + i * size:s0_off + off + (i + 1) * size]) for i in range(count)]
+    descs = []
+    for _ in range(n1):
+        descs.append(struct.unpack_from('<III', data, p))
+        p += 12
+    for bid, off, length in descs:
+        end = len(data) if bid == 3 else min(len(data), s1_off + off + length)  # lengths are sometimes a bit off
+        s1[bid] = bytes(data[s1_off + off:end])
+    return ver, s0, s1
+
+
+def _write(ver, s0, s1):
+    """FMDL bytes from blocks (header, descriptors, 16-byte padded section 0, section 1)."""
+    d0, b0, off, bm0 = [], [], 0, 0
+    for bid in sorted(s0):
+        blk = b''.join(s0[bid])
+        blk += bytes(-len(blk) % 16)
+        d0.append(struct.pack('<HHI', bid, len(s0[bid]), off))
+        b0.append(blk)
+        bm0 |= 1 << bid
+        off += len(blk)
+    len0 = off
+    d1, b1, off, bm1 = [], [], 0, 0
+    for bid in sorted(s1):
+        d1.append(struct.pack('<III', bid, off, len(s1[bid])))
+        b1.append(s1[bid])
+        bm1 |= 1 << bid
+        off += len(s1[bid])
+    desc = b''.join(d0 + d1)
+    desc += bytes(-len(desc) % 16)
+    o0 = 64 + len(desc)
+    head = struct.pack('<4sIQQQIIIIIIQ', b'FMDL', ver, 64, bm0, bm1, len(d0), len(d1), o0, len0, o0 + len0, off, 0)
+    return head + desc + b''.join(b0) + b''.join(b1)
+
+
+def append_meshes(a_bytes, b_bytes, mesh_ids, rename=None):
+    """FMDL a with meshes mesh_ids of FMDL b added (vertices, faces with every LOD entry, vertex format,
+    material instance with its textures and parameters, bone group; bones b has and a lacks are added by
+    name with their parents). rename: {texture file name in b: name in the result}, so b's textures can sit
+    next to a's of the same name. The new meshes join a's last mesh group, whose bounding box grows to them.
+    Written by hand from the format (pes-fmdl-blender's FmdlFile.py as the reference)."""
+    rename = rename or {}
+    ver, A, A1 = _container(a_bytes)
+    _, B, B1 = _container(b_bytes)
+    A = {k: list(v) for k, v in A.items()}
+    A1 = {k: bytearray(v) for k, v in A1.items()}
+
+    def strings(blocks, s1):
+        out = []
+        for r in blocks.get(12, []):
+            _, ln, off = struct.unpack('<HHI', r)
+            out.append(s1[3][off:off + ln].decode('utf-8', 'replace'))
+        return out
+    a_str, b_str = strings(A, A1), strings(B, B1)
+    a_idx = {t: i for i, t in enumerate(a_str)}
+
+    def string(t):
+        if t not in a_idx:
+            raw = t.encode('utf-8')
+            A.setdefault(12, []).append(struct.pack('<HHI', 3, len(raw), len(A1[3])))
+            A1[3] += raw + b'\0'
+            a_idx[t] = len(A[12]) - 1
+        return a_idx[t]
+
+    def buffers(blocks, s1):
+        return [bytearray(s1[2][off:off + ln]) for _, ln, off, _ in (struct.unpack('<IIII', r) for r in blocks[14])]
+    a_buf, b_buf = buffers(A, A1), buffers(B, B1)
+    b_vec = B1.get(0, b'')
+
+    # bones by name
+    a_bone = {a_str[struct.unpack_from('<H', r)[0]]: i for i, r in enumerate(A.get(0, []))}
+    b_bones = B.get(0, [])
+    b_bone_blk1 = B1.get(1, b'')
+
+    def bone(bi):
+        r = b_bones[bi]
+        name = b_str[struct.unpack_from('<H', r)[0]]
+        if name in a_bone:
+            return a_bone[name]
+        _, parent, bbox = struct.unpack_from('<HhH', r)
+        par = bone(parent) if parent >= 0 else -1
+        A.setdefault(13, []).append(B[13][bbox])
+        A.setdefault(0, []).append(struct.pack('<HhH', string(name), par, len(A[13]) - 1) + r[6:])
+        if 1 in A1 and len(b_bone_blk1) >= 64 * len(b_bones):
+            A1[1] += b_bone_blk1[64 * bi:64 * bi + 64]
+        a_bone[name] = len(A[0]) - 1
+        return a_bone[name]
+
+    n_lod = struct.unpack_from('<I', A[16][0])[0] if A.get(16) else 1
+    n_lod_b = struct.unpack_from('<I', B[16][0])[0] if B.get(16) else 1
+    lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+    new_ids = []
+    for mi in mesh_ids:
+        alpha, shadow, mat, bgrp, fmt, vcount, first_fv, fv_count, first_lod = \
+            struct.unpack('<BB2xHHHH4xIIQ16x', B[3][mi])
+        # vertex format + data
+        n_mf, n_vf, uv0, uvn, first_mf, first_vf = struct.unpack('<BBBBHH', B[9][fmt])
+        mf_start, vf_start = len(A.get(10, [])), len(A.get(11, []))
+        for k in range(n_mf):
+            buf, n_el, stride, typ, off = struct.unpack('<BBBBI', B[10][first_mf + k])
+            chunk = b_buf[buf][off:off + vcount * stride]
+            a_buf[buf] += bytes(-len(a_buf[buf]) % 16)
+            A.setdefault(10, []).append(struct.pack('<BBBBI', buf, n_el, stride, typ, len(a_buf[buf])))
+            a_buf[buf] += chunk
+            if buf == 0:  # positions: 3 floats first
+                p = np.frombuffer(chunk, np.float32).reshape(vcount, stride // 4)[:, :3]
+                lo, hi = np.minimum(lo, p.min(0)), np.maximum(hi, p.max(0))
+        A.setdefault(11, []).extend(B[11][first_vf:first_vf + n_vf])
+        A.setdefault(9, []).append(struct.pack('<BBBBHH', n_mf, n_vf, uv0, uvn, mf_start, vf_start))
+        # faces, all LOD entries (relative to the mesh's first face vertex)
+        a_buf[2] += bytes(-len(a_buf[2]) % 2)
+        new_first_fv = len(a_buf[2]) // 2
+        a_buf[2] += b_buf[2][first_fv * 2:(first_fv + fv_count) * 2]
+        lods = B[17][first_lod:first_lod + n_lod_b]
+        lods = (lods + [lods[-1]] * n_lod)[:n_lod]
+        new_lod = len(A.get(17, []))
+        A.setdefault(17, []).extend(lods)
+        # material instance: material (shader), textures, parameters
+        name, _, mat_id, n_tex, n_par, first_tex, first_par, _ = struct.unpack('<HHHBBHHI', B[4][mat])
+        shader, tech = struct.unpack('<HH', B[8][mat_id])
+        key = struct.pack('<HH', string(b_str[shader]), string(b_str[tech]))
+        if key not in A.setdefault(8, []):
+            A[8].append(key)
+        new_tex = len(A.get(7, []))
+        for k in range(n_tex):
+            role, ref = struct.unpack('<HH', B[7][first_tex + k])
+            fn, folder = struct.unpack('<HH', B[6][ref])
+            fname = rename.get(b_str[fn], b_str[fn])
+            A.setdefault(6, []).append(struct.pack('<HH', string(fname), string(b_str[folder])))
+            A.setdefault(7, []).append(struct.pack('<HH', string(b_str[role]), len(A[6]) - 1))
+        new_par = len(A[7])
+        for k in range(n_par):
+            role, ref = struct.unpack('<HH', B[7][first_par + k])
+            A1.setdefault(0, bytearray())
+            A1[0] += b_vec[ref * 16:ref * 16 + 16]
+            A[7].append(struct.pack('<HH', string(b_str[role]), len(A1[0]) // 16 - 1))
+        A.setdefault(4, []).append(struct.pack('<HHHBBHHI', string(b_str[name]), 0, A[8].index(key),
+                                               n_tex, n_par, new_tex, new_par, 0))
+        # bone group (vertex bone indices are local to it: unchanged)
+        g = B[5][bgrp]
+        _, cnt = struct.unpack_from('<HH', g)
+        ids = [bone(struct.unpack_from('<H', g, 4 + 2 * k)[0]) for k in range(min(cnt, 32))]
+        grp = bytearray(g)
+        for k, i in enumerate(ids):
+            struct.pack_into('<H', grp, 4 + 2 * k, i)
+        A.setdefault(5, []).append(bytes(grp))
+        A[3].append(struct.pack('<BB2xHHHH4xIIQ16x', alpha, shadow, len(A[4]) - 1, len(A[5]) - 1, len(A[9]) - 1,
+                                vcount, new_first_fv, fv_count, new_lod))
+        new_ids.append(len(A[3]) - 1)
+    # mesh group: the new meshes join the group of a's last mesh, its box grows to them
+    if new_ids:
+        last = len(A[3]) - len(new_ids) - 1
+        for i, r in enumerate(A[2]):
+            grp_id, count, first, bbox = struct.unpack_from('<HHHH', r, 4)
+            if first <= last < first + count:
+                if first + count == new_ids[0]:
+                    rec = bytearray(r)
+                    struct.pack_into('<H', rec, 6, count + len(new_ids))
+                    A[2][i] = bytes(rec)
+                else:
+                    rec = bytearray(r)
+                    struct.pack_into('<HH', rec, 6, len(new_ids), new_ids[0])
+                    A[2].append(bytes(rec))
+                if np.isfinite(lo).all():
+                    mx, mn = np.array(struct.unpack_from('<4f', A[13][bbox])), np.array(struct.unpack_from('<4f', A[13][bbox], 16))
+                    mx[:3], mn[:3] = np.maximum(mx[:3], hi), np.minimum(mn[:3], lo)
+                    A[13][bbox] = struct.pack('<8f', *mx, *mn)
+                break
+    # buffers back into section 1 block 2
+    blob, recs = bytearray(), []
+    for i, b in enumerate(a_buf):
+        b = b + bytes(-len(b) % 16)
+        recs.append(struct.pack('<IIII', 1 if i == len(a_buf) - 1 else 0, len(b), len(blob), 0))
+        blob += b
+    A[14] = recs
+    A1[2] = blob
+    return _write(ver, A, {k: bytes(v) for k, v in A1.items()})
+
+
+
+def plain_hair_material(data, mesh_ids):
+    """Meshes on a hair-transfer material (shader *_nrmuv: colour from the face texture under the card,
+    Base_Tex_2 by UV1) drawn with a new plain strand material instead: same textures but Base_Tex_2, same
+    parameters, the plain hair shader. For a beard base's cards when no plain material of their atlas
+    exists to borrow (fit.beard_cards_plain). -> FMDL bytes."""
+    ver, A, A1 = _container(data)
+    A = {k: list(v) for k, v in A.items()}
+    A1 = {k: bytearray(v) for k, v in A1.items()}
+    names = []
+    for r in A[12]:
+        _, ln, off = struct.unpack('<HHI', r)
+        names.append(A1[3][off:off + ln].decode('utf-8', 'replace'))
+    idx = {t: i for i, t in enumerate(names)}
+
+    def string(t):
+        if t not in idx:
+            raw = t.encode('utf-8')
+            A[12].append(struct.pack('<HHI', 3, len(raw), len(A1[3])))
+            A1[3] += raw + b'\0'
+            idx[t] = len(A[12]) - 1
+        return idx[t]
+    plain = lambda t: t.replace('_nrmuv', '').replace('_NrmUV', '')  # noqa: E731
+    for mi in mesh_ids:
+        rec = bytearray(A[3][mi])
+        mat = struct.unpack_from('<H', rec, 4)[0]
+        name, _, mat_id, n_tex, n_par, first_tex, first_par, _ = struct.unpack('<HHHBBHHI', A[4][mat])
+        sh, te = struct.unpack('<HH', A[8][mat_id])
+        key = struct.pack('<HH', string(plain(names[sh])), string(plain(names[te])))
+        if key not in A[8]:
+            A[8].append(key)
+        new_tex = len(A[7])
+        for k in range(n_tex):
+            role, ref = struct.unpack('<HH', A[7][first_tex + k])
+            if not names[role].startswith('Base_Tex_2'):
+                A[7].append(A[7][first_tex + k])
+        A[4].append(struct.pack('<HHHBBHHI', string('fox_hair_mat'), 0, A[8].index(key), len(A[7]) - new_tex,
+                                n_par, new_tex, first_par, 0))
+        struct.pack_into('<H', rec, 4, len(A[4]) - 1)
+        A[3][mi] = bytes(rec)
+    return _write(ver, A, {k: bytes(v) for k, v in A1.items()})
 
 
 if __name__ == '__main__':

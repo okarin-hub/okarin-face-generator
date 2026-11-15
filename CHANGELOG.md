@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Pilihan base kumis & jenggot 3D** (tab 02, baris *Kumis & jenggot 3D*, dengan pratinjau): bawaan *Dari rambut
+  (hair base)* seperti sebelumnya; bila dipilih base lain (manual, base ber-UV template), kartu kumis & jenggot 3D
+  base itu dipindah ke kepala (seperti rambut) dan menggantikan kumis/jenggot 3D hair base. On/off kumis & jenggot
+  3D dan *Warna kumis & jenggot* di tab 03 → Rambut berlaku untuk keduanya. Teksturnya ditulis sebagai `beard_*`
+  (tidak bentrok dengan tekstur rambut, otomatis memakai warna kumis & jenggot). `fit.py --beard <folder face>`.
+  - FMDL kini bisa ditulis ulang utuh: `fmdl.append_meshes` menambah mesh dari FMDL lain (vertex, wajah + LOD,
+    format vertex, material + tekstur + parameter, grup tulang; tulang dipetakan per nama), diuji: tulis ulang tanpa
+    perubahan identik, mesh tambahan sama persis dengan sumbernya.
+  - Kartu kumis/jenggot ber-material *transfer* (warna dari kulit di game) yang diberi warna kini selalu dapat
+    material helai biasa: bila tidak ada yang bisa dipinjam, dibuat (`fmdl.plain_hair_material`).
+
 - **Jenggot tekstur bertekstur helai seperti library & tidak lagi melebar sampai telinga**:
   - Donor pola dipilih dari jenggot library yang helainya paling terlihat (keriting, helai berkilau, tepi alami;
     bukan sekadar yang terluas). Detail helainya (terang relatif terhadap sekitarnya) dipakai di seluruh jenggot:

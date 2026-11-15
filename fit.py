@@ -266,11 +266,12 @@ def save_debug(d, fit, photo, b, new_verts, new_tex, weight):
 
 
 def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sliders=None, tex_opts=None,
-         tex_edit=None, extra=()):
+         tex_edit=None, extra=(), beard_dir=None):
     rgb = np.asarray(Image.open(photo).convert('RGB'))
     extra_rgbs = [np.asarray(Image.open(p).convert('RGB')) for p in extra]
     if base_dir != 'auto':
-        return make(base_dir, rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo, extra_rgbs)
+        return make(base_dir, rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo, extra_rgbs,
+                    beard_dir)
     import library
     # the target player's own folder may already hold a face we generated: never use it as a base
     cands = library.rank(lib, rgb, top=5, exclude={player_id}, template_only=hair_dir is not None)
@@ -279,7 +280,7 @@ def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sli
     for c in cands:
         try:
             return make(c['path'], rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo,
-                        extra_rgbs)
+                        extra_rgbs, beard_dir)
         except (AssertionError, ValueError) as e:  # landmarks off the mesh, odd texture, ...
             print(f"base {c['id']} skipped: {e}")
     raise SystemExit('no usable base among the top candidates')
@@ -312,7 +313,7 @@ def closed_mouth(rgb, i):
 
 
 def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', sliders=None, tex_opts=None,
-         tex_edit=None, photo=None, extra_rgbs=()):
+         tex_edit=None, photo=None, extra_rgbs=(), beard_dir=None):
     print('base', Path(base_dir).name)
     if texproj.options(tex_opts)['close_mouth']:  # a face in game stands with its mouth shut
         rgb = closed_mouth(rgb, 1)
@@ -367,6 +368,24 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
             fpk_files['hair_high.fmdl'] = hair_bytes
         except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
             print(f'hair transplant skipped ({e}); keeping the base hair')
+    if beard_dir:  # a beard base: its 3D moustache / beard instead of the hair base's
+        try:
+            src = fpk_files.get('hair_high.fmdl')
+            if src is None:  # no hair donor: the base's own hair, on the reshaped head
+                own = Fmdl(fpk.files((Path(base_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+                for m in own.meshes:
+                    pts = np.array(own.positions(m))
+                    own.set_positions(m, [tuple(p) for p in pts + field(pts)])
+                src = bytes(own.data)
+            grafted, beard_tex, n = hair.beard_graft(src, beard_dir, base.load(beard_dir), new_verts, b, P)
+            if n:
+                fpk_files['hair_high.fmdl'] = grafted
+                extra_tex = extra_tex | beard_tex
+                print('3D moustache / beard from', Path(beard_dir).name, f'({n} card meshes)')
+            else:
+                print('beard base', Path(beard_dir).name, 'has no 3D moustache / beard: kept the hair base\'s')
+        except AssertionError as e:  # non-template head on either side
+            print(f'beard base skipped ({e})')
     Path(out_root).mkdir(parents=True, exist_ok=True)
     Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png')  # GUI recolors this live
     Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png')  # "kulit base" brush
@@ -456,7 +475,7 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
     texdir = Path(out) / 'sourceimages' / '#windx11'
     split = split_atlas(hair_m, beard, Fmdl(files['face_high.fmdl']), texdir) if beard else set()
     colored = any(texproj.part_opts(texproj.options(tex_opts), 'beard').values())
-    moved = beard_cards_plain(hair_m, beard) if beard and colored else 0
+    moved, hair_m = beard_cards_plain(hair_m, beard) if beard and colored else (0, hair_m)
     if keys or dropped or split or moved:
         fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
     names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
@@ -493,10 +512,12 @@ def beard_cards_plain(hair_m, beard):
     """Kept moustache / beard cards on a hair-transfer material get the plain strand material of the same
     atlas: the transfer shader colors a card from the face texture under its root (Base_Tex_2, UV1), so a
     colored beard came out skin-colored in game while the preview showed the beard color. Only meshes that
-    are all moustache / beard (hairline fuzz stays a transfer card). -> number of meshes changed."""
+    are all moustache / beard (hairline fuzz stays a transfer card). No plain material of that atlas (a
+    beard base's own atlas, a hair base with transfer cards only): a plain one is made for them
+    (fmdl.plain_hair_material). -> (meshes changed, hair_m)."""
     plain = {m['textures'].get('Base_Tex_SRGB'): m['mat_id'] for m in hair_m.meshes
              if m['material'].startswith('fox_hair_mat')}
-    n = 0
+    n, make = 0, []
     for m in hair_m.meshes:
         if not m['material'].startswith('fox_hair_transfer') or m['index'] not in beard:
             continue
@@ -504,12 +525,19 @@ def beard_cards_plain(hair_m, beard):
         f = f[~((f[:, 0] == f[:, 1]) & (f[:, 1] == f[:, 2]))]
         k = beard[m['index']][0][f].max(1) if len(f) else np.zeros(0)
         mat = plain.get(m['textures'].get('Base_Tex_SRGB'))
-        if len(k) and (k > 0).all() and mat is not None:
+        if not (len(k) and (k > 0).all()):
+            continue
+        if mat is not None:
             hair_m.set_material(m, mat)
-            n += 1
+        else:
+            make.append(m['index'])
+        n += 1
+    if make:
+        from fmdl import plain_hair_material
+        hair_m = Fmdl(plain_hair_material(bytes(hair_m.data), make))
     if n:
         print('moustache / beard cards drawn with the strand material (their own color, not the skin under them):', n)
-    return n
+    return n, hair_m
 
 
 UV_ROLES_SKIP = ('CubeMap', 'Base_Tex_2')  # cube maps have no UVs; Base_Tex_2 (face_bsm on transfer cards) is UV1
@@ -670,6 +698,11 @@ if __name__ == '__main__':
         tex_edit = args[i + 1]
         args = args[:i] + args[i + 2:]
     extra = []
+    beard_arg = None
+    if '--beard' in args:  # --beard <face folder>: the 3D moustache / beard from this base
+        i = args.index('--beard')
+        beard_arg = args[i + 1]
+        args = args[:i] + args[i + 2:]
     while '--extra' in args:  # --extra <photo>, repeatable: 3/4 or side views of the same person
         i = args.index('--extra')
         extra.append(args[i + 1])
@@ -684,4 +717,5 @@ if __name__ == '__main__':
     elif args[0] == 'prep':  # fit.py prep <out dir> <photo>...
         prep(args[1], args[2:])
     else:
-        main(*args[:6], sliders=opt.get('--sliders'), tex_opts=opt.get('--tex'), tex_edit=tex_edit, extra=extra)
+        main(*args[:6], sliders=opt.get('--sliders'), tex_opts=opt.get('--tex'), tex_edit=tex_edit, extra=extra,
+             beard_dir=beard_arg)

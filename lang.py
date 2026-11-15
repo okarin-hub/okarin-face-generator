@@ -81,6 +81,10 @@ EN = {
     'Helai rambut': 'Hair strands', 'Salinan kumis & jenggot': 'Moustache & beard copy',
     'Helai rambut (dipakai banyak helai sekaligus)': 'Hair strands (each spot used by many strands)',
     'Tampilkan panduan posisi': 'Show position guide',
+    'Dari rambut (hair base)': 'From the hair (hair base)', 'Kumis & jenggot 3D': '3D moustache & beard',
+    'Kumis & jenggot terpilih': 'Chosen moustache & beard', 'Pilih kumis & jenggot 3D (donor)': 'Choose a 3D moustache & beard (donor)',
+    'Kumis & jenggot 3D diambil dari base ini (kumis / jenggot 3D rambut base diganti). On / off dan warnanya tetap di tab 03 → Rambut.':
+        "The 3D moustache & beard come from this base (the hair base's are replaced). On / off and colour stay in tab 03 → Hair.",
     'Jenggot foto sampai rahang & bawah dagu (%)': "Photo's beard onto jaw & under chin (%)",
     'Paksa jenggot tekstur (walau foto terbaca tidak berjenggot)': 'Force a texture beard (even if the photo reads clean-shaven)',
     'Biasanya otomatis: kumis / jenggot dibuat di tekstur hanya bila foto berjenggot (dagu / rahang jelas lebih gelap dari pipi). Centang untuk stubble tipis yang tidak terdeteksi.':

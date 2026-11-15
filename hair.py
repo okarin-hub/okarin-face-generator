@@ -162,3 +162,53 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm):
     d_nrm = cv2.resize(d_nrm, (n, n), interpolation=cv2.INTER_AREA).astype(np.float32)
     nrm = np.clip(nrm * (1 - wn) + d_nrm * wn, 0, 255).astype(np.uint8)
     return bytes(hair.data), donor_textures(donor_dir, hair), tex, nrm
+
+
+def _beard_off(fm, skin, P, keep_beard):
+    """Per fox_hair mesh of fm: degenerate the triangles that are (keep_beard False) or are not (True)
+    moustache / beard. -> indices of the meshes that had beard."""
+    had = []
+    for m in fm.meshes:
+        if not m['material'].startswith('fox_hair'):
+            continue
+        f = np.array(fm.faces(m))
+        k = beard_faces(np.array(fm.positions(m)), f, skin, P)
+        if not k.any():
+            continue
+        had.append(m['index'])
+        drop = (k == 0) if keep_beard else (k > 0)
+        if drop.any():
+            f[drop] = f[drop][:, :1]
+            fm.set_faces(m, f)
+    return had
+
+
+def beard_graft(hair_bytes, beard_dir, beard_b, target_verts, target_b, P):
+    """A separate beard base: its 3D moustache / beard cards, moved onto the target head like the hair
+    (head_field), go into hair_high (hair_bytes: the hair base's, already on the target) in place of the
+    hair base's own (taken off); the beard base's other cards and its head shells stay out. Their strand
+    textures are renamed beard_<name> (no clash with the hair's; and the moustache & beard colours
+    apply to them, texproj.strand_part). -> (hair_high bytes, {ftex name: bytes}, cards meshes added)."""
+    from fmdl import append_meshes
+    field = head_field(beard_b, target_verts, target_b['uvs'])
+    bm = Fmdl(fpk.files((Path(beard_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+    for m in bm.meshes:
+        pts = np.array(bm.positions(m))
+        bm.set_positions(m, [tuple(p) for p in pts + field(pts)])
+    skin = np.asarray(target_verts)
+    picks = _beard_off(bm, skin, P, keep_beard=True)
+    if not picks:
+        return hair_bytes, {}, 0
+    hm = Fmdl(hair_bytes)
+    _beard_off(hm, skin, P, keep_beard=False)
+    si = Path(beard_dir) / 'sourceimages' / '#windx11'
+    rename, textures = {}, {}
+    for m in bm.meshes:
+        if m['index'] not in picks:
+            continue
+        for name in m['textures'].values():
+            f = si / (Path(name).stem + '.ftex')
+            if not name.startswith('face_') and f.exists() and name not in rename:
+                rename[name] = 'beard_' + name
+                textures['beard_' + f.name] = f.read_bytes()
+    return append_meshes(bytes(hm.data), bytes(bm.data), picks, rename), textures, len(picks)

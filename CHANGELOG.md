@@ -6,6 +6,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Model kaki kembali mirror setelah "ambil model" dari folder Data** (mis. FL 2027): yang dibaca adalah model
+  bawaan di CPK Data (kaus kaki pendek/panjang: kedua kaki di setengah kiri, mirror), padahal game menggambar model
+  dari livecpk sider (`New Model_Global`: tiap kaki di setengah teksturnya sendiri, sama di FL dan Garuda). Kini
+  `cpk.root` di `sider.ini` (folder game / SiderAddons di atas folder Data) dibaca dulu, sesuai prioritas sider.
+
 ## 0.1.0-beta — 2026-11-15
 
 ### Ringkasan untuk pengguna

@@ -214,7 +214,9 @@ def fetch_models(data_dir, lib):
     out.mkdir(parents=True, exist_ok=True)
     want = {n for names in MODELS.values() for n in names}
     found, errors = set(), []
-    packs = sorted(Path(data_dir).rglob('common_package.fpk'), key=lambda p: len(p.parts))
+    # the game draws the models of the first sider cpk.root holding them (e.g. livecpk New Model_Global, which
+    # FL and Garuda share: one leg per texture half), not the Data CPKs' (legs mirrored with short / long socks)
+    packs = _sider_packs(data_dir) or sorted(Path(data_dir).rglob('common_package.fpk'), key=lambda p: len(p.parts))
     for pk in packs[:1]:  # the shallowest: the patch's main one (its variants are backups)
         try:
             entries = fpk.files(pk.read_bytes())
@@ -245,6 +247,28 @@ def fetch_models(data_dir, lib):
     if not have:
         raise ValueError('no arm / thigh models in ' + str(data_dir) + (' (' + '; '.join(errors[:3]) + ')' if errors else ''))
     return len(have)
+
+
+def _sider_packs(data_dir):
+    """common_package.fpk of the sider cpk.root folders (sider.ini in the game folder or SiderAddons, next to
+    or above data_dir), in sider's priority order (the first root that has a file wins)."""
+    import re
+    d = Path(data_dir)
+    out = []
+    for base in (d, d.parent):
+        for ini in (base / 'SiderAddons' / 'sider.ini', base / 'sider.ini'):
+            if not ini.is_file():
+                continue
+            for line in ini.read_text(encoding='utf-8', errors='ignore').splitlines():
+                m = re.match(r'\s*cpk\.root\s*=\s*"([^"]+)"', line)
+                if m:
+                    root = Path(m.group(1).replace('\\', '/'))
+                    f = (root if root.is_absolute() else ini.parent / root) / 'Asset/model/character/#Win/common_package.fpk'
+                    if f.is_file():
+                        out.append(f)
+            if out:
+                return out
+    return out
 
 
 def legs_share_half(lib, variant):

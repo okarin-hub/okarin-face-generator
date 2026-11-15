@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Jenggot 3D yang diwarnai tampil warna kulit di game** (laporan 185200): kartu jenggot donor memakai material
+  `fox_hair_transfer_mat`, yang di game mewarnai kartu dari tekstur wajah di akarnya (`Base_Tex_2` = face_bsm_alp,
+  UV kedua); atlasnya sudah hitam tapi jenggot tetap sewarna kulit dagu, sedangkan preview memakai warna atlas.
+  Kini kartu yang seluruhnya kumis/jenggot (dipertahankan dan diberi warna *Warna kumis & jenggot*) memakai material
+  helai biasa dari atlas yang sama, jadi warnanya ikut slider. Tanpa warna jenggot, materialnya tetap bawaan donor.
+- Judul grup berisi "&" (mis. *Warna kumis & jenggot*, *Rahang & dagu*) tampil "_" di Qt; kini tampil benar.
+
 - **"no face found" saat memilih base & rambut**: detektor MediaPipe hanya menemukan wajah yang cukup besar di foto
   (gagal untuk foto badan penuh / foto besar dengan wajah kecil, ±5–15% lebar foto). Kini bila tidak ketemu, foto diberi
   bingkai (wajah terpotong di tepi) lalu dicari per jendela (60 / 40 / 25% ukuran foto) dan titik wajah dihitung ulang

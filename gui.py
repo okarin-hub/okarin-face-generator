@@ -1066,7 +1066,7 @@ class Main(QMainWindow):
         self.tex, groups = {}, {}
         for key, (group, label, lo, hi) in self.TEX_CONTROLS.items():
             if group not in groups:
-                box = QGroupBox(group)
+                box = QGroupBox(group.replace('&', '&&'))  # a lone & is a Qt mnemonic marker
                 col.addWidget(box)
                 groups[group] = QFormLayout(box)
             s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi)
@@ -1157,7 +1157,7 @@ class Main(QMainWindow):
                  lambda: [v.set_sliders(self.slider_values()) for v in self.views()])] + [
                 (title, {f'{part}_{k}': v for k, v in self.COLOR_SLIDERS.items()}, self.tex, color)
                 for part, title in self.COLOR_PARTS.items()]:
-            box = QGroupBox(title)
+            box = QGroupBox(title.replace('&', '&&'))
             form = QFormLayout(box)
             for key, (label, lo, hi) in items.items():
                 s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi, value=0)
@@ -1173,7 +1173,7 @@ class Main(QMainWindow):
                 form.addRow(label, row)
                 store[key] = s
             col.addWidget(box)
-        beard = QGroupBox('Kumis & jenggot 3D (diterapkan saat TERAPKAN)')
+        beard = QGroupBox('Kumis && jenggot 3D (diterapkan saat TERAPKAN)')
         bl = QVBoxLayout(beard)
         for key, label in (('donor_moustache', 'Pakai kumis 3D dari donor rambut / base'),
                            ('donor_beard', 'Pakai jenggot 3D dari donor rambut / base')):

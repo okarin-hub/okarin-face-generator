@@ -444,7 +444,9 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
         print('hair shape', keys)
     texdir = Path(out) / 'sourceimages' / '#windx11'
     split = split_atlas(hair_m, beard, Fmdl(files['face_high.fmdl']), texdir) if beard else set()
-    if keys or dropped or split:
+    colored = any(texproj.part_opts(texproj.options(tex_opts), 'beard').values())
+    moved = beard_cards_plain(hair_m, beard) if beard and colored else 0
+    if keys or dropped or split or moved:
         fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
     names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
              if hairshape.is_hair(m['material'], tex_of(m))} - {'', 'face_bsm_alp'}
@@ -474,6 +476,29 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             print('hair texture', name, '(edited)' if edited else '', '(color)' if recolor else '',
                   '(split for moustache / beard)' if name in split else '')
     return {**pack_beard(beard, hair_m), 'beard_split': np.array(sorted(split), dtype='U64')}
+
+
+def beard_cards_plain(hair_m, beard):
+    """Kept moustache / beard cards on a hair-transfer material get the plain strand material of the same
+    atlas: the transfer shader colors a card from the face texture under its root (Base_Tex_2, UV1), so a
+    colored beard came out skin-colored in game while the preview showed the beard color. Only meshes that
+    are all moustache / beard (hairline fuzz stays a transfer card). -> number of meshes changed."""
+    plain = {m['textures'].get('Base_Tex_SRGB'): m['mat_id'] for m in hair_m.meshes
+             if m['material'].startswith('fox_hair_mat')}
+    n = 0
+    for m in hair_m.meshes:
+        if not m['material'].startswith('fox_hair_transfer') or m['index'] not in beard:
+            continue
+        f = np.array(hair_m.faces(m))
+        f = f[~((f[:, 0] == f[:, 1]) & (f[:, 1] == f[:, 2]))]
+        k = beard[m['index']][0][f].max(1) if len(f) else np.zeros(0)
+        mat = plain.get(m['textures'].get('Base_Tex_SRGB'))
+        if len(k) and (k > 0).all() and mat is not None:
+            hair_m.set_material(m, mat)
+            n += 1
+    if n:
+        print('moustache / beard cards drawn with the strand material (their own color, not the skin under them):', n)
+    return n
 
 
 UV_ROLES_SKIP = ('CubeMap', 'Base_Tex_2')  # cube maps have no UVs; Base_Tex_2 (face_bsm on transfer cards) is UV1

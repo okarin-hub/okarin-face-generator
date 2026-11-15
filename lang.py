@@ -282,6 +282,8 @@ def T(s):
     """English for an Indonesian UI string when the language is English; anything else as is."""
     if LANG != 'en' or not isinstance(s, str) or not s:
         return s
+    if '&&' in s and s not in EN:  # a widget title / button escapes & (Qt mnemonic): translate the plain text
+        return T(s.replace('&&', '&')).replace('&', '&&')
     if s in EN:
         return EN[s]
     for rx, tmpl in _PATTERNS:

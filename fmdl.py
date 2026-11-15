@@ -77,7 +77,7 @@ class Fmdl:
                 for k in range(ntex):  # slot name -> texture file, e.g. Base_Tex_SRGB -> face_bsm_alp.dds
                     role, ref = struct.unpack('<HH', self.s0[7][ftex_id + k])
                     textures[self.strings[role]] = self.strings[struct.unpack('<HH', self.s0[6][ref])[0]]
-            self.meshes.append({'index': i, 'material': name, 'textures': textures, 'vcount': vcount,
+            self.meshes.append({'index': i, 'material': name, 'textures': textures, 'vcount': vcount, 'mat_id': mat_id,
                                 'pos': pos, 'uv': uv, 'face_off': face_off, 'face_count': lod_count})
 
     def positions(self, m):
@@ -100,6 +100,11 @@ class Fmdl:
         base, stride, fmt = m['uv']
         for v, uv in enumerate(uvs):
             struct.pack_into(fmt, self.data, base + v * stride, *uv)
+
+    def set_material(self, m, mat_id):
+        """Draw mesh m with another material instance of this file (block 4 index), in place."""
+        struct.pack_into('<H', self.data, self.s0_abs[3] + m['index'] * S0_SIZES[3] + 4, mat_id)
+        m['mat_id'] = mat_id
 
     def faces(self, m):
         idx = struct.unpack_from(f"<{m['face_count']}H", self.data, m['face_off'])

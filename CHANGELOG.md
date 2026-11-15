@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Jambang dari foto** (laporan: setelah perbaikan "melebar sampai telinga", jambang hilang padahal di foto ada):
+  pita tepat di dalam tepi wajah di depan tiap telinga (tragus sampai daun telinga bawah) dinilai per sisi (gelap +
+  butiran, seperti zona jenggot; jambang tipis pun terbaca: Rabiot 0,40 / 0,26, 185200 0,89 / 0,98). Bila ada
+  (> 0,2) dan foto berjenggot, jambang dibuat sebagai pita sempit (±1,4 cm) di depan telinga, paling padat di dekat
+  telinga dan menipis ke pipi & ke atas (sampai setengah jalan ke pelipis), hanya di permukaan depan telinga (tidak
+  merembet ke telinga). Bila tidak terbaca, tidak dipaksakan.
+
 - **Jenggot terang (coklat muda / kemerahan) terdeteksi & dibuat sampai sisi** (laporan: foto hanya menghadap depan,
   jenggot cuma di depan, area jambang kosong): jenggot terang di kulit terang hampir tidak lebih gelap dari pipi
   (0,15–0,20), jadi tidak terbaca dan hanya proyeksi foto yang tampil. Kini butiran helai ikut dihitung (jenggot

@@ -6,6 +6,23 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.1.1-beta — 2026-11-15
+
+Patch perbaikan untuk 0.1.0-beta.
+
+### Ringkasan untuk pengguna
+- **Model kaki tidak lagi mirror** setelah *Ambil model lengan & paha* dari folder Data (mis. FL 2027): model diambil
+  dari patch yang dipasang lewat Sider (yang digambar game), dan aplikasi menyebut sumbernya.
+- **Tab 07** lebih jelas: boleh isi folder game atau folder Data-nya; tombol tampil "Ambil model lengan & paha".
+
+### Untuk pengguna versi sebelumnya
+- Salin **`library\` dan `work\` saja** (bukan `gui_settings.json`); library 0.0.5–0.1.0 langsung bisa dipakai.
+- Dari 0.1.0-beta: bila kaki di tab 04 berlabel *Both legs (mirrored)*, klik sekali **Ambil model lengan & paha** di
+  tab 07 (folder yang sama boleh).
+- Tato kaki (`thigh_bsm`) hanya tampil di game bila patch-nya memuat tekstur paha per pemain (FL 2027: ya; di
+  Garuda PES 2026 belum terlihat tampil).
+
+### Detail
 - **Model kaki kembali mirror setelah "ambil model" dari folder Data** (mis. FL 2027): yang dibaca adalah model
   bawaan di CPK Data (kaus kaki pendek/panjang: kedua kaki di setengah kiri, mirror), padahal game menggambar model
   dari livecpk sider (`New Model_Global`: tiap kaki di setengah teksturnya sendiri, sama di FL dan Garuda). Kini

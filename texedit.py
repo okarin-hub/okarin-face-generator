@@ -198,8 +198,11 @@ def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None, back
     down = np.cross(n0, right)
     if down @ gy < 0:                                              # keep the texture's handedness
         down = -down
-    # wrapped round the limb, not projected on a plane (that cut off whatever reached round the side):
-    # a cylinder along the texture's down direction, its radius from how fast the normal turns sideways
+    # wrapped round the limb, not projected on a plane (that cut off whatever reached round the side).
+    # The cylinder: its radius first from how fast the normal turns sideways (a fallback), then the limb's
+    # own - circles fitted to cross-sections of the model at the click and 2.5 cm either side give the
+    # centre, the radius and the axis (through the section centres), so an angled forearm or a sloping
+    # throat is wrapped along itself, not along the texture's local down (that bent the wrap at an elbow)
     dn = None
     for d in (4, 2, 1):
         a, b = nrm[yi, np.clip(xi - d, 0, w - 1)], nrm[yi, np.clip(xi + d, 0, w - 1)]
@@ -209,30 +212,50 @@ def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None, back
     radius = float(np.clip(texel / max(dn or 0, 1e-9), 0.02, 0.5))   # metres; flat parts -> wide cylinder
     centre = p0 - n0 * radius
     e0, e1 = n0, right                                              # angle 0 at the click, + to the right
-    if back:  # a full ring needs the real girth: the local bend under-reads it (a throat is sharper than a neck)
-        # the limb's axis: the world axis nearest the texture's down (game models stand in one pose: neck and
-        # thighs upright, arms out sideways); a sloping throat tilts the texture's own down
-        i = int(np.argmax(np.abs(down)))
-        down = np.eye(3)[i] * np.sign(down[i])
-        P = pos[~np.isnan(pos[..., 0])].astype(np.float64)
-        slab = P[np.abs((P - p0) @ down) < 0.005]                    # the cross-section at the click
-        b1 = n0 - down * (n0 @ down)
-        b1 /= np.linalg.norm(b1) + 1e-12
-        b2 = np.cross(down, b1)
-        r = max(radius, 0.04)
-        c = np.array([-r, 0.0])                                      # centre in the section, the click at 0
-        a, b = (slab - p0) @ b1, (slab - p0) @ b2
-        for reach_ in (1.6, 1.4, 1.4, 1.4):  # circle fit to what lies round that centre (not the other leg)
-            sel = np.hypot(a - c[0], b - c[1]) < reach_ * r
+    P = pos[~np.isnan(pos[..., 0])].astype(np.float64)
+    if len(P) > 300000:
+        P = P[::len(P) // 300000 + 1]
+
+    def section(point, axis, seed, r):
+        """Circle through the model's cross-section at `point` (plane normal = axis), fitted round `seed`
+        (not the other leg / arm) -> (centre, radius) or None."""
+        slab = P[np.abs((P - point) @ axis) < 0.005]
+        b1 = (point - seed) - axis * ((point - seed) @ axis)
+        if np.linalg.norm(b1) < 1e-6:
+            return None
+        b1 /= np.linalg.norm(b1)
+        b2 = np.cross(axis, b1)
+        u, v = (slab - seed) @ b1, (slab - seed) @ b2
+        c, ok = np.zeros(2), False
+        for reach_ in (1.6, 1.4, 1.4, 1.4):
+            sel = np.hypot(u - c[0], v - c[1]) < reach_ * r
             if sel.sum() < 30:
                 break
-            D, E, F = np.linalg.lstsq(np.stack([a[sel], b[sel], np.ones(sel.sum())], 1),
-                                      -(a[sel] ** 2 + b[sel] ** 2), rcond=None)[0]
+            D, E, F = np.linalg.lstsq(np.stack([u[sel], v[sel], np.ones(sel.sum())], 1), -(u[sel] ** 2 + v[sel] ** 2),
+                                      rcond=None)[0]
             r_new = float(np.sqrt(max(D * D / 4 + E * E / 4 - F, 0)))
-            if not 0.02 < r_new < 0.3:
+            if not 0.015 < r_new < 0.3:
                 break
-            c, r = np.array([-D / 2, -E / 2]), r_new
-        centre, radius = p0 + b1 * c[0] + b2 * c[1], r
+            c, r, ok = np.array([-D / 2, -E / 2]), r_new, True
+        return (seed + b1 * c[0] + b2 * c[1], r) if ok else None
+    i = int(np.argmax(np.abs(down)))
+    axis = np.eye(3)[i] * np.sign(down[i])                          # start: the world axis nearest down
+    here = section(p0, axis, p0 - n0 * max(radius, 0.04), max(radius, 0.04))
+    if here:
+        for _ in range(3):  # the axis through the section centres either side (one side at a wrist / chin)
+            c0, r0 = here
+            ends = [section(p0 + axis * s, axis, c0 + axis * s, r0) for s in (-0.025, 0.025)]
+            pts = [e[0] for e in ends if e] + ([c0] if None in ends else [])
+            if len(pts) < 2:
+                break
+            new = pts[-1] - pts[0]
+            if np.linalg.norm(new) < 1e-6:
+                break
+            new /= np.linalg.norm(new)
+            axis = new if new @ axis > 0 else -new
+            here = section(p0, axis, c0, r0) or here
+        centre, radius = here
+        down = axis if axis @ down > 0 else -axis
         e0 = (p0 - centre) - down * ((p0 - centre) @ down)
         e0 /= np.linalg.norm(e0) + 1e-12
         e1 = np.cross(down, e0)

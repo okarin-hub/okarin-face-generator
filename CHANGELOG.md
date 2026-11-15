@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Bungkus tato mengikuti sumbu anggota tubuh — 2026-11-15
+- Dulu sumbu silinder = arah "bawah" tekstur di titik klik dan jari-jari dari lengkung setempat: di siku / lekukan
+  arah itu miring, jadi pusat bungkus terasa di lipatan siku dan tato harus diulang-ulang. Kini (`texedit.decal`)
+  lingkaran dicocokkan ke penampang model di titik klik dan 2,5 cm di kedua sisinya; sumbu = garis melalui pusat-pusat
+  penampang (diulang 3×, satu sisi saja di pergelangan / dagu), jari-jari & pusat dari penampang di titik klik, untuk
+  semua tempel 3D (bukan hanya lingkar penuh). Diuji: tiga tato di lengan atas, dekat siku & lengan bawah sejajar
+  arah lengan; gelang lingkar penuh mengikuti kemiringan lengan bawah; paha tegak; leher lingkar penuh rapi.
+
 ### Tempel tato dengan klik di preview 3D; varian kaki = panjang kaus kaki — 2026-11-15
 - **Klik di model 3D (tanpa menyeret) menempel tato di titik itu** (alat *Tempel gambar*): wajah/leher di view wajah,
   lengan & kaki di view tubuh. `viewport.pick` mencari segitiga terdepan di bawah kursor (pakai posisi verteks

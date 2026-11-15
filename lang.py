@@ -93,9 +93,11 @@ EN = {
     'Klik di bagian yang sedang diedit (pilih teksturnya dulu).': 'Click on the part being edited (choose its texture first).',
     'Muat gambar tato dulu.': 'Load a tattoo image first.', 'Tato tidak bisa ditempel di titik itu.': 'The tattoo cannot be placed there.',
     'Kedua kaki (dicerminkan)': 'Both legs (mirrored)', 'Tidak dipakai kaus kaki ini': 'Not used with these socks',
-    'Kaus kaki standar (kiri & kanan terpisah)': 'Standard socks (left & right separate)',
-    'Kaus kaki pendek (kedua kaki = separuh kiri)': 'Short socks (both legs = left half)',
-    'Kaus kaki panjang (kedua kaki = separuh kiri)': 'Long socks (both legs = left half)',
+    'Kaus kaki standar': 'Standard socks', 'Kaus kaki pendek': 'Short socks', 'Kaus kaki panjang': 'Long socks',
+    'Model kaki di preview & untuk tempel tato; di game mengikuti Panjang Kaus Kaki. Label di tekstur menunjukkan kaki mana yang memakai tiap separuh (dari model game).':
+        "Leg model for the preview & tattoo placing; in game it follows the sock length. The labels on the texture show which leg uses each half (from the game's model).",
+    'Isi folder Data game, atau folder livecpk patch (berisi common_package.fpk): model dari patch dipakai lebih dulu karena itu yang digambar game.':
+        "Set the game Data folder, or the patch's livecpk folder (with common_package.fpk): the patch's models come first, they are what the game draws.",
     'Model kaki di preview & untuk tempel tato. Di game modelnya mengikuti Panjang Kaus Kaki: tato di separuh kiri tekstur tampil di semua varian. Tato kaki per pemain hanya terbaca di game dengan Thighmod.':
         "Leg model for the preview & tattoo placing. In game it follows the sock length: tattoos on the texture's left half show in every variant. Per-player leg tattoos only show in game with Thighmod.",
     '🔗 Lebar-tinggi terkunci': '🔗 Width-height locked', '⛓ Lebar-tinggi bebas': '⛓ Width-height free',

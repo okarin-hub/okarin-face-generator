@@ -487,13 +487,11 @@ class Main(QMainWindow):
         # which thigh model the game shows depends on the socks (in game: Panjang Kaus Kaki): one leg each on
         # the texture's halves (standard) or both legs on its left half (short socks: most leg, long: least)
         self.thigh_box = QComboBox()
-        for label, f in (('Kaus kaki standar (kiri & kanan terpisah)', 'thigh_middle.fmdl'),
-                         ('Kaus kaki pendek (kedua kaki = separuh kiri)', 'thigh_short.fmdl'),
-                         ('Kaus kaki panjang (kedua kaki = separuh kiri)', 'thigh_long.fmdl')):
+        for label, f in (('Kaus kaki standar', 'thigh_middle.fmdl'), ('Kaus kaki pendek', 'thigh_short.fmdl'),
+                         ('Kaus kaki panjang', 'thigh_long.fmdl')):
             self.thigh_box.addItem(label, f)
-        self.thigh_box.setToolTip('Model kaki di preview & untuk tempel tato. Di game modelnya mengikuti Panjang Kaus '
-                                  'Kaki: tato di separuh kiri tekstur tampil di semua varian. Tato kaki per pemain '
-                                  'hanya terbaca di game dengan Thighmod.')
+        self.thigh_box.setToolTip('Model kaki di preview & untuk tempel tato; di game mengikuti Panjang Kaus Kaki. '
+                                  'Label di tekstur menunjukkan kaki mana yang memakai tiap separuh (dari model game).')
         self.thigh_box.currentIndexChanged.connect(
             lambda _i: self.edit_target == 'thigh' and (self._stash_edit(), self._show_edit('thigh')))
         self.thigh_box.hide()
@@ -763,7 +761,7 @@ class Main(QMainWindow):
             # the layout is the player seen from the front: the texture's left half is his right side
             # (hand_l sits at +x and uses the right half); short / long shorts put both legs on the left half
             limb = lang.T('Lengan') if target == 'arm' else lang.T('Kaki')
-            if variant in ('thigh_short.fmdl', 'thigh_long.fmdl'):
+            if variant and body.legs_share_half(self.lib.text(), variant):  # this game's model mirrors the legs
                 self.canvas.labels = [(lang.T('Kedua kaki (dicerminkan)'), 0.25, 0.02),
                                       (lang.T('Tidak dipakai kaus kaki ini'), 0.75, 0.02)]
             else:
@@ -1283,6 +1281,8 @@ class Main(QMainWindow):
         self.game_data = self._path_row(cl, 'Folder Data game (model 3D lengan & paha untuk tab 04), mis. '
                                             'Football Life/Data', 'game_data')
         fetch = QPushButton('Ambil model lengan & paha')
+        fetch.setToolTip('Isi folder Data game, atau folder livecpk patch (berisi common_package.fpk): model dari '
+                         'patch dipakai lebih dulu karena itu yang digambar game.')
         fetch.clicked.connect(self._fetch_body_models)
         cl.addWidget(fetch)
         cl.addWidget(QLabel('Bahasa / Language'))

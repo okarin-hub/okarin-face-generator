@@ -191,14 +191,28 @@ SKIN_MATS = {'arm': 'arm_mat', 'thigh': 'thigh_mat'}
 
 
 def fetch_models(data_dir, lib):
-    """Copy the arm / hand / thigh models out of the game's Data folder (CPK, read only) into
-    <lib>/body_models, once. -> number of models there now; ValueError when none could be read
-    (encrypted archives: the approximate preview stays)."""
+    """Copy the arm / hand / thigh models into <lib>/body_models (read only from the game). First from a
+    patch's own common_package.fpk anywhere under data_dir (a livecpk / Sider folder: the models the game
+    really draws, e.g. legs on separate texture halves), then from the game's Data CPKs for what is still
+    missing. -> number of models there now; ValueError when none could be read (encrypted archives)."""
     import cpk
+    import fpk
     out = Path(lib) / MODEL_DIR
     out.mkdir(parents=True, exist_ok=True)
     want = {n for names in MODELS.values() for n in names}
     found, errors = set(), []
+    packs = sorted(Path(data_dir).rglob('common_package.fpk'), key=lambda p: len(p.parts))
+    for pk in packs[:1]:  # the shallowest: the patch's main one (its variants are backups)
+        try:
+            entries = fpk.files(pk.read_bytes())
+        except (ValueError, OSError, KeyError) as e:
+            errors.append(f'{pk.name}: {e}')
+            continue
+        for path, data in entries.items():
+            name = path.rsplit('/', 1)[-1]
+            if '/model/character/common/' in path and name in want and data[:4] == b'FMDL':
+                (out / name).write_bytes(data)
+                found.add(name)
     for c in sorted(Path(data_dir).glob('*.cpk')):
         if want <= found:
             break
@@ -220,6 +234,17 @@ def fetch_models(data_dir, lib):
     return len(have)
 
 
+def legs_share_half(lib, variant):
+    """True when both legs of this thigh model read the same texture half (mirrored), False when each
+    leg has its own half, None without the model."""
+    meshes = model_parts(lib, 'thigh', variant)
+    if not meshes:
+        return None
+    u_l = np.concatenate([uv[v[:, 0] < 0, 0] % 1 for v, uv, _t in meshes])
+    u_r = np.concatenate([uv[v[:, 0] > 0, 0] % 1 for v, uv, _t in meshes])
+    return bool(len(u_l) and len(u_r) and abs(np.median(u_l) - np.median(u_r)) < 0.25)
+
+
 def model_parts(lib, part, only=None):
     """[(verts, uvs, tris)] of the skin meshes of the game's models for this part (only: one model file,
     e.g. one thigh variant), or [] when they are not in the library."""
@@ -233,7 +258,7 @@ def model_parts(lib, part, only=None):
             continue
         fm = Fmdl(f.read_bytes())
         for m in fm.meshes:
-            if m['material'] == SKIN_MATS[part] and m['uv']:
+            if m['material'].startswith(SKIN_MATS[part]) and m['uv']:  # patches rename: thigh_mat.001
                 out.append((np.array(fm.positions(m)), np.array(fm.uvs(m)), np.array(fm.faces(m))))
     return out
 

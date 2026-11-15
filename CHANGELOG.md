@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Model kaki dari patch sendiri (common_package.fpk) — 2026-11-15
+- Dibedah face 128281 (Enzo Fernández, punya tato kaki): tidak ada trik khusus — hanya `thigh_bsm.ftex` DXT5 2048²,
+  alpha penuh, tata letak sama; tatonya di separuh **kanan** tekstur. Model paha per pemain di patch (mis.
+  `face/real/<id>/#Win/thigh_*.fmdl` dari addon "Extra Curved Legs") juga tidak merujuk `thigh_bsm`: teksturnya
+  diberikan game per pemain, sama seperti lengan.
+- Model paha patch Garuda (`New Model_Global/common_package.fpk`) memakai separuh kiri untuk satu kaki dan separuh
+  kanan untuk kaki lain di **semua** varian; model Football Life mencerminkan kedua kaki pada kaus kaki pendek &
+  panjang. Label tetap "kedua kaki = separuh kiri" salah untuk patch seperti ini.
+- `body.fetch_models` kini memakai lebih dulu `common_package.fpk` dari folder yang diisi (folder livecpk patch),
+  baru CPK game untuk sisanya; label kaki dihitung dari model (`body.legs_share_half`); material yang dinamai ulang
+  patch (`thigh_mat.001`/`.002`) dikenali. Diuji: model Garuda terbaca (6 model), ketiga varian = kaki terpisah.
+- Face 60447 pengguna: `thigh_bsm` yang terpasang di livecpk masih versi lama (belum di-export/install ulang).
+
 ### Bayangan tato di 3D, kontrol mouse 3D, panel bisa diperlebar, tangan & kaki di tab 05 — 2026-11-15
 - **Bayangan tato saat hover**: dengan alat *Tempel gambar*, kursor yang diam sebentar (120 ms) di model 3D
   menampilkan tato di titik itu (salinan layer, `Viewport.hovered` → `_hover_3d`), jadi bentuk bungkusnya terlihat

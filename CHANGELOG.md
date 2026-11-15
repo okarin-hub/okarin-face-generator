@@ -6,12 +6,6 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
-- **Perbaikan "Building face failed ... 'None\#Win\face.fpk'" (base None)**: pilihan otomatis hanya mengambil base
-  bertanda UV template; di library tanpa tanda itu (langkah *Menandai base template UV* belum selesai / library lama /
-  isinya base bermesh khusus saja) daftar base kosong dan GUI mengirim `None` sebagai folder base. Kini kalau tidak ada
-  base template, semua base dinilai (rambut bawaan base dipakai); kalau library benar-benar kosong, muncul pesan untuk
-  membangun ulang library di tab 07.
-
 ## 0.1.0-beta — 2026-11-15
 
 ### Ringkasan untuk pengguna
@@ -39,6 +33,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - **Bayangan tato di 3D mengikuti kursor**: dihitung di setengah resolusi (seperempat kerja, lalu diperbesar; tempel
   tetap resolusi penuh) dan diperbarui tiap ±40 ms selama mouse bergerak (dulu baru muncul setelah kursor diam 120 ms,
   lalu 0,2–0,4 s). Kaki: ±80 ms per update.
+- **Perbaikan "Building face failed ... 'None\#Win\face.fpk'" (base None)**: pilihan otomatis hanya mengambil base
+  bertanda UV template; di library tanpa tanda itu (langkah *Menandai base template UV* belum selesai / library lama /
+  isinya base bermesh khusus saja) daftar base kosong dan GUI mengirim `None` sebagai folder base. Kini kalau tidak ada
+  base template, semua base dinilai (rambut bawaan base dipakai); kalau library benar-benar kosong, muncul pesan untuk
+  membangun ulang library di tab 07.
 - **Base bermesh kepala khusus** (±23% library): tab 02 kini menjelaskan bahwa rambut donor tidak bisa dipindahkan ke
   base itu (dulu pilihan rambut diam-diam diabaikan).
 

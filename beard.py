@@ -311,7 +311,28 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     cut[ys, xs] = np.clip((top_y - pos[:, 1]) / 0.012 + 0.5, 0, 1) * \
         np.clip((ear - np.abs(pos[:, 0] - cx)) / 0.015, 0, 1)
     cut = cv2.GaussianBlur(cut, (0, 0), 2 * scale)
-    ext = ext * cut
+    if pattern is not None and len(pattern) > 2:  # the library's usual beard outline (a sideburn is a right
+        # triangle: along the ear, its long side from the ear down to the mouth) instead of a straight cut
+        usual = np.clip((pattern[2] - 0.3) / 0.3, 0, 1)
+        # along the ear the outline is only grey (many library beards have no sideburn): a lower bar there; the
+        # sideburn part is kept only where the photo shows one (below)
+        near_ear = np.zeros_like(zone_w)
+        near_ear[ys, xs] = np.clip((np.abs(pos[:, 0] - cx) - (ear - 0.02)) / 0.006, 0, 1)
+        near_ear = cv2.GaussianBlur(near_ear, (0, 0), 2 * scale)
+        usual = usual * (1 - near_ear) + np.clip((pattern[2] - 0.15) / 0.25, 0, 1) * near_ear
+        for key, (chain, _top) in zip(('sideburn_r', 'sideburn_l'), SIDEBURN):
+            if stats.get(key, 0.0) > SIDEBURN_MIN or force:
+                report[key] = round(stats.get(key, 0.0), 3)
+                continue
+            # no sideburn in the photo on this side: above the ear lobe the plain cut stays
+            sgn = np.sign(L3[chain[0], 0] - cx)
+            hi_side = np.zeros_like(zone_w)
+            hi_side[ys, xs] = ((pos[:, 0] - cx) * sgn > half) * np.clip((pos[:, 1] - L3[chain[-1], 1]) / 0.01 + 0.5, 0, 1)
+            hi_side = cv2.GaussianBlur(hi_side, (0, 0), 2 * scale)
+            usual = usual * (1 - hi_side) + np.minimum(usual, cut) * hi_side
+        ext = ext * usual
+    else:
+        ext = ext * cut
     # below the jaw line (chin up to the jaw angle) only what faces down: under the chin, not the neck
     jaw_y = L3[CHIN, 1] + (np.mean(L3[list(JAW_ANGLE), 1]) - L3[CHIN, 1]) * side
     below = np.clip((jaw_y - pos[:, 1]) / 0.01, 0, 1)
@@ -323,7 +344,22 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         mou = cv2.GaussianBlur(cv2.dilate(mou, np.ones((3, 3), np.uint8), iterations=max(1, int(4 * scale))), (0, 0), 2 * scale)
         part = part * (mou if moustache_on else 1 - mou)
     dens = np.clip(K * smooth + (1 - K) * ext, 0, 1) * part
-    if beard_on:  # sideburns the photo shows (even thin ones): a band up in front of the ear, never onto it
+    if pattern is not None and len(pattern) > 2 and beard_on:
+        # unseen: the usual outline filled as densely as the photo's own beard (carried density alone thinned
+        # out in the narrow sideburn strip along the ear and vanished)
+        seen_beard = (K > 0.5) & (smooth > 0.2)
+        level = float(np.clip(np.percentile(smooth[seen_beard], 60), 0.4, 0.9)) if seen_beard.sum() > 50 else 0.6
+        # the sideburn strip runs up along the ear, past the beard zone (which stops at the ear's line): there
+        # too, in front of the ear only and below the eyes (the usual outline is empty on the ear itself)
+        eye_y = np.mean(L3[list(EYE_OUTER), 1])
+        strip = np.zeros_like(zone_w)
+        strip[ys, xs] = ((np.abs(pos[:, 0] - cx) > half) * (np.abs(pos[:, 0] - cx) < ear + 0.012)
+                         * np.clip((pos[:, 2] - (min(L3[EAR_L, 2], L3[EAR_R, 2]) - 0.012)) / 0.006, 0, 1)
+                         * np.clip((eye_y - 0.005 - pos[:, 1]) / 0.01, 0, 1))
+        allow = np.maximum(part, cv2.GaussianBlur(strip, (0, 0), 2 * scale))
+        dens = np.maximum(dens, (1 - K) * usual * level * allow)
+    if beard_on and not (pattern is not None and len(pattern) > 2):
+        # no library outline (own-mesh base): sideburns the photo shows as a band in front of the ear
         for key, (chain, top) in zip(('sideburn_r', 'sideburn_l'), SIDEBURN):
             score = stats.get(key, 0.0)
             if score <= SIDEBURN_MIN and not force:
@@ -423,7 +459,9 @@ def _tile(detail, src_mask, patch, rng):
 def library_pattern(lib, size, limit=800):
     """(strand detail HxW: ~1 = the hair's own darkness, < 1 darker strands / gaps, > 1 lit strands; beard
     alpha HxW 0..1) from the library's template-UV face whose beard shows its strands best (curls, lit hairs,
-    a natural edge: the artists' own), resized to size; None when the library has no beard. Where that face
+    a natural edge: the artists' own; and the usual beard outline: on how many of the library's bearded faces
+    a texel is beard - sideburns along the ear, the cheek line down to the mouth), resized to size; None when
+    the library has no beard. Where that face
     has no beard, its dense beard is laid on in overlapping patches, so the whole texture has strands.
     Found once and kept as <lib>/beard_pattern.npz."""
     from pathlib import Path
@@ -432,7 +470,7 @@ def library_pattern(lib, size, limit=800):
     f = Path(lib) / PATTERN
     if f.exists():
         with np.load(f) as z:
-            old = 'detail' not in z.files
+            old = 'shape' not in z.files
         if old:  # an older cache (plain strand map)
             f.unlink()
     if not f.exists():
@@ -442,7 +480,7 @@ def library_pattern(lib, size, limit=800):
         paths = sorted(p for p, ok in json.loads(tf.read_text()).items() if ok)
         np.random.default_rng(0).shuffle(paths)
         u0, u1, v0, v1 = PATTERN_BOX
-        best = None
+        best, shape_sum, shape_n = None, np.zeros((512, 512), np.float32), 0
         for p in paths[:limit]:
             try:
                 im = np.asarray(ftex.to_image((Path(p) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex').read_bytes())
@@ -462,6 +500,8 @@ def library_pattern(lib, size, limit=800):
             dense[:int(0.55 * hh)] = False
             if dense.mean() < 0.05:
                 continue
+            shape_sum += cv2.resize(im[..., 3], (512, 512), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+            shape_n += 1
             Lf = cv2.cvtColor(np.ascontiguousarray(im[..., :3]), cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
             hp = Lf - cv2.GaussianBlur(Lf, (0, 0), 2.5 * hh / 1024)
             seen = float(hp[dense].std())                          # visible strands, not a flat dark area
@@ -480,9 +520,11 @@ def library_pattern(lib, size, limit=800):
             inside = cv2.erode((alpha > 0.8).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(1, hh // 128))
             inside = cv2.GaussianBlur(inside.astype(np.float32), (0, 0), 4 * hh / 1024)
             detail = inside * detail + (1 - inside) * tiled
-        np.savez_compressed(f, detail=np.clip(detail * 100, 0, 255).astype(np.uint8), alpha=im[..., 3], source=str(p))
+        shape = shape_sum / max(shape_n, 1)       # how often a texel is beard on the library's bearded faces
+        np.savez_compressed(f, detail=np.clip(detail * 100, 0, 255).astype(np.uint8), alpha=im[..., 3], source=str(p),
+                            shape=(shape * 255).astype(np.uint8), shape_n=shape_n)
         print('beard pattern from the library:', Path(p).name, f'(strand detail {score:.1f})')
     with np.load(f) as z:
-        det, alp = z['detail'], z['alpha']
+        det, alp, shp = z['detail'], z['alpha'], z['shape']
     rs = lambda x: cv2.resize(x.astype(np.float32), (size, size), interpolation=cv2.INTER_AREA)  # noqa: E731
-    return rs(det) / 100, rs(alp) / 255
+    return rs(det) / 100, rs(alp) / 255, rs(shp) / 255

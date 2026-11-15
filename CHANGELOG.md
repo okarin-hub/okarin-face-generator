@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Bentuk jambang seperti tekstur Konami (segitiga siku)** (laporan: penempatan jambang kurang realistis): dari
+  rata-rata alpha jenggot ±100 base berjenggot di library (disimpan di `libraryeard_pattern.npz`, dibuat ulang
+  otomatis), bentuk jenggot standar dipakai di bagian yang tidak terlihat foto: sisi tegak menempel di depan telinga
+  naik menyambung ke rambut pelipis, sisi miring (garis pipi) turun ke sudut mulut; telinga sendiri kosong di peta
+  itu. Bagian jambang di atas daun telinga hanya dipakai di sisi yang jambangnya terbaca di foto; selain itu
+  potongan rendah seperti sebelumnya. Pita jambang buatan hanya untuk base bermesh khusus.
+
 - **Jambang dari foto** (laporan: setelah perbaikan "melebar sampai telinga", jambang hilang padahal di foto ada):
   pita tepat di dalam tepi wajah di depan tiap telinga (tragus sampai daun telinga bawah) dinilai per sisi (gelap +
   butiran, seperti zona jenggot; jambang tipis pun terbaca: Rabiot 0,40 / 0,26, 185200 0,89 / 0,98). Bila ada

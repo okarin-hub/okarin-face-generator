@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Tempel tato dengan klik di preview 3D; varian kaki = panjang kaus kaki — 2026-11-15
+- **Klik di model 3D (tanpa menyeret) menempel tato di titik itu** (alat *Tempel gambar*): wajah/leher di view wajah,
+  lengan & kaki di view tubuh. `viewport.pick` mencari segitiga terdepan di bawah kursor (pakai posisi verteks
+  seperti yang digambar, termasuk slider bentuk) → UV → texel, lalu `TexCanvas.place_tattoo` (decal 3D yang sama
+  dengan klik di kanvas 2D). Menyeret tetap memutar model. Diuji: UV hasil pick = UV verteks yang diklik (lengan &
+  wajah), tato tertempel.
+- Uji di game pengguna: tato lengan terbaca; **tato kaki tidak** — model paha game hanya merujuk tekstur umum
+  `character/common` (patch memakai `thigh_1..4_bsm` per warna kulit); `thigh_bsm` per pemain perlu Thighmod. Label
+  target kini "perlu Thighmod di game".
+- Varian kaki ternyata mengikuti **Panjang Kaus Kaki** di game (screenshot pengguna), bukan celana: pilihan kini
+  *Kaus kaki standar / pendek / panjang*.
+
 ### Tato: leher dari foto, alat tempel tato, lengan & paha — 2026-11-15
 - **Leher dari foto (tato leher)**: slider baru *Leher dari foto, mis. tato leher (%)* (tab 03 → Tekstur, Penempelan
   foto; bawaan 0). Foto utama kini juga boleh mengisi leher (kulit badan dari segmentasi, baju tidak), makin ke bawah

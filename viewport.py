@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import numpy as np
 from PIL import Image
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QImage, QMatrix4x4, QVector2D, QVector3D, QVector4D
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
@@ -83,7 +84,44 @@ def normals(v, t):
     return (n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-20)).astype(np.float32)
 
 
+def pick(parts, mvp, size, x, y):
+    """The opaque surface under widget pixel (x, y): (texture name, u, v) of the front-most triangle there,
+    or None. mvp: 4x4 numpy (world -> clip), size: (width, height) of the widget. Parts use their 'cur'
+    vertices (as drawn) when set."""
+    w, h = size
+    best = None
+    for p in parts:
+        if not p.get('opaque'):
+            continue
+        v = np.asarray(p.get('cur', p['v']), np.float64)
+        c = np.hstack([v, np.ones((len(v), 1))]) @ mvp.T
+        ok = c[:, 3] > 1e-6
+        ndc = c[:, :3] / np.where(ok, c[:, 3], 1)[:, None]
+        sx, sy, z = (ndc[:, 0] + 1) / 2 * w, (1 - ndc[:, 1]) / 2 * h, ndc[:, 2]
+        t = p['t']
+        ax, bx, cx = sx[t[:, 0]], sx[t[:, 1]], sx[t[:, 2]]
+        ay, by, cy = sy[t[:, 0]], sy[t[:, 1]], sy[t[:, 2]]
+        near = ok[t].all(1) & (np.minimum(np.minimum(ax, bx), cx) <= x) & (np.maximum(np.maximum(ax, bx), cx) >= x) \
+            & (np.minimum(np.minimum(ay, by), cy) <= y) & (np.maximum(np.maximum(ay, by), cy) >= y)
+        for k in np.nonzero(near)[0]:
+            det = (by[k] - cy[k]) * (ax[k] - cx[k]) + (cx[k] - bx[k]) * (ay[k] - cy[k])
+            if abs(det) < 1e-12:
+                continue
+            l1 = ((by[k] - cy[k]) * (x - cx[k]) + (cx[k] - bx[k]) * (y - cy[k])) / det
+            l2 = ((cy[k] - ay[k]) * (x - cx[k]) + (ax[k] - cx[k]) * (y - cy[k])) / det
+            l3 = 1 - l1 - l2
+            if min(l1, l2, l3) < -1e-6:
+                continue
+            a, b, cc = t[k]
+            depth = l1 * z[a] + l2 * z[b] + l3 * z[cc]
+            if best is None or depth < best[0]:
+                uv = l1 * p['uv'][a] + l2 * p['uv'][b] + l3 * p['uv'][cc]
+                best = (depth, p['tex_name'], float(uv[0] % 1), float(uv[1] % 1))
+    return None if best is None else best[1:]
+
+
 class Viewport(QOpenGLWidget):
+    picked = Signal(str, float, float)  # a click (no drag) on the model: texture name, u, v (tattoo placing)
     def __init__(self):
         super().__init__()
         self.setMinimumSize(420, 420)
@@ -256,6 +294,7 @@ class Viewport(QOpenGLWidget):
                 v = v + hairshape.displacement(p['v'], p['material'], sliders, self.hair_params, p['tex_name'], p.get('beard')) \
                       - hairshape.displacement(p['v'], p['material'], self.built_with, self.hair_params, p['tex_name'], p.get('beard'))
             v = v.astype(np.float32)
+            p['cur'] = v  # as drawn: picking (tattoo placing) hits what is on screen
             i += n
             g['vbo'].bind()
             g['vbo'].write(0, self._interleave(v, p).tobytes(), g['size'])
@@ -352,6 +391,7 @@ class Viewport(QOpenGLWidget):
             mv.rotate(self.yaw, 0, 1, 0)
             mv.translate(-self.center)
             mvp = proj * mv
+        self._mvp = None if compare else np.array(mvp.data(), np.float64).reshape(4, 4).T  # for pick()
         self.prog.bind()
         self.prog.setUniformValue('mvp', mvp)
         self.prog.setUniformValue('mv', mv)
@@ -400,18 +440,24 @@ class Viewport(QOpenGLWidget):
     # ---- mouse --------------------------------------------------------------------------
     def mousePressEvent(self, e):
         self.last = e.position()
+        self.press, self.dragged = e.position(), 0.0
 
     def mouseMoveEvent(self, e):
         if self.last is None:
             return
         d = e.position() - self.last
         self.last = e.position()
+        self.dragged = getattr(self, 'dragged', 0.0) + abs(d.x()) + abs(d.y())
         self.yaw += d.x() * 0.5
         self.pitch = max(-80.0, min(80.0, self.pitch + d.y() * 0.5))
         self.update()
 
     def mouseReleaseEvent(self, e):
         self.last = None
+        if getattr(self, 'dragged', 99) < 4 and getattr(self, '_mvp', None) is not None and self.receivers(self.picked):
+            hit = pick(self.parts, self._mvp, (self.width(), self.height()), e.position().x(), e.position().y())
+            if hit:
+                self.picked.emit(*hit)
 
     def mouseDoubleClickEvent(self, e):
         self.yaw = self.pitch = 0.0

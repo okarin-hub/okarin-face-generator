@@ -412,15 +412,16 @@ class Main(QMainWindow):
         self.edit_box.addItem('Wajah (face_bsm_alp)', 'face')
         self.edit_box.currentIndexChanged.connect(self._switch_edit)
         pl.addWidget(self.edit_box)
-        # which thigh model the game shows depends on the shorts: one leg each on the texture's halves
-        # (middle) or both legs on its left half (short, long)
+        # which thigh model the game shows depends on the socks (in game: Panjang Kaus Kaki): one leg each on
+        # the texture's halves (standard) or both legs on its left half (short socks: most leg, long: least)
         self.thigh_box = QComboBox()
-        for label, f in (('Celana sedang (kiri & kanan terpisah)', 'thigh_middle.fmdl'),
-                         ('Celana pendek (kedua kaki = separuh kiri)', 'thigh_short.fmdl'),
-                         ('Celana panjang (kedua kaki = separuh kiri)', 'thigh_long.fmdl')):
+        for label, f in (('Kaus kaki standar (kiri & kanan terpisah)', 'thigh_middle.fmdl'),
+                         ('Kaus kaki pendek (kedua kaki = separuh kiri)', 'thigh_short.fmdl'),
+                         ('Kaus kaki panjang (kedua kaki = separuh kiri)', 'thigh_long.fmdl')):
             self.thigh_box.addItem(label, f)
-        self.thigh_box.setToolTip('Model paha di preview & untuk tempel tato. Di game modelnya mengikuti panjang '
-                                  'celana: tato di separuh kiri tekstur tampil di semua varian.')
+        self.thigh_box.setToolTip('Model kaki di preview & untuk tempel tato. Di game modelnya mengikuti Panjang Kaus '
+                                  'Kaki: tato di separuh kiri tekstur tampil di semua varian. Tato kaki per pemain '
+                                  'hanya terbaca di game dengan Thighmod.')
         self.thigh_box.currentIndexChanged.connect(
             lambda _i: self.edit_target == 'thigh' and (self._stash_edit(), self._show_edit('thigh')))
         self.thigh_box.hide()
@@ -554,6 +555,8 @@ class Main(QMainWindow):
         right.addLayout(self._compare_bar(self.edit_view))
         # arm / thigh: an approximate preview (body.preview_mesh) in place of the face view
         self.body_view = viewport.Viewport()
+        self.edit_view.picked.connect(self._picked_3d)  # a click on the model places the tattoo there
+        self.body_view.picked.connect(self._picked_3d)
         self.edit_stack = QStackedWidget()
         self.edit_stack.addWidget(self.edit_view)
         self.edit_stack.addWidget(self.body_view)
@@ -627,7 +630,7 @@ class Main(QMainWindow):
         self.edit_box.blockSignals(False)
         self._show_edit(target)
 
-    BODY = {'arm': 'Lengan (arm_bsm) - tato lengan', 'thigh': 'Paha (thigh_bsm) - perlu Thighmod'}
+    BODY = {'arm': 'Lengan (arm_bsm) - tato lengan', 'thigh': 'Paha (thigh_bsm) - perlu Thighmod di game'}
 
     def _show_edit(self, target):
         pid = self.pid.text()
@@ -649,7 +652,7 @@ class Main(QMainWindow):
             limb = lang.T('Lengan') if target == 'arm' else lang.T('Kaki')
             if variant in ('thigh_short.fmdl', 'thigh_long.fmdl'):
                 self.canvas.labels = [(lang.T('Kedua kaki (dicerminkan)'), 0.25, 0.02),
-                                      (lang.T('Tidak dipakai celana ini'), 0.75, 0.02)]
+                                      (lang.T('Tidak dipakai kaus kaki ini'), 0.75, 0.02)]
             else:
                 self.canvas.labels = [(f"{limb} {lang.T('KANAN pemain')}", 0.25, 0.02),
                                       (f"{limb} {lang.T('KIRI pemain')}", 0.75, 0.02)]
@@ -722,6 +725,21 @@ class Main(QMainWindow):
         if self.edit_target != 'face' and self.canvas.raw is not None and (WORK / f'hairraw_{pid}_{self.edit_target}.png').exists():
             self.canvas.set_raw(self._hair_colored(pid, self.edit_target))
         self._push_hair_edits()
+
+    def _picked_3d(self, tex_name, u, v):
+        """Click on the 3D model (no drag) with the tattoo tool: place it at that point of the texture being
+        edited (face skin, arms, thighs)."""
+        if self.canvas.tool != 'tattoo' or self.canvas.raw is None:
+            return
+        want = 'face_bsm_alp.ftex' if self.edit_target == 'face' else f'{self.edit_target}.ftex'
+        if tex_name != want:
+            self.statusBar().showMessage(lang.T('Klik di bagian yang sedang diedit (pilih teksturnya dulu).'))
+            return
+        h, w = self.canvas.raw.shape[:2]
+        if self.canvas.stamp_img is None:
+            self.statusBar().showMessage(lang.T('Muat gambar tato dulu.'))
+        elif not self.canvas.place_tattoo(u * w, v * h):
+            self.statusBar().showMessage(lang.T('Tato tidak bisa ditempel di titik itu.'))
 
     def _body_preview(self, part, mask, models=()):
         """The game's arm / hand / thigh models (body.model_parts) with the canvas texture, or without

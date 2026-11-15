@@ -223,19 +223,7 @@ class TexCanvas(QWidget):
             self.color_picked.emit(self.color)
             return
         if self.tool == 'tattoo':  # one click, one tattoo
-            if self.stamp_img is None:
-                return
-            self._push_undo()
-            if self.tmap is not None:  # on the model: carries on across the panel seams
-                box = texedit.decal(self.layer, self.vis, self.stamp_img, x, y, (self.stamp_w, self.stamp_h), self.stamp_angle,
-                                    self.opacity, self.tmap, self.clip, self.stamp_back)
-            else:
-                box = texedit.stamp(self.layer, self.vis, self.stamp_img, x, y, (self.stamp_w, self.stamp_h), self.stamp_angle,
-                                    self.opacity, self.clip)
-            if box:
-                self._refresh(box)
-                self.dirty = True
-                self.edited.emit()
+            self.place_tattoo(x, y)
             return
         if self.tool == 'clone':
             if self.src is None:
@@ -245,6 +233,26 @@ class TexCanvas(QWidget):
         self._push_undo()
         self.last = (x, y)
         self._dab(x, y)
+
+    def place_tattoo(self, x, y):
+        """The loaded tattoo at texel (x, y): on the 3D surface when there is a texel map, else flat. Also
+        called for a click on the 3D view (Viewport.picked)."""
+        if self.stamp_img is None or self.vis is None:
+            return False
+        self._push_undo()
+        if self.tmap is not None:  # on the model: carries on across the panel seams
+            box = texedit.decal(self.layer, self.vis, self.stamp_img, x, y, (self.stamp_w, self.stamp_h), self.stamp_angle,
+                                self.opacity, self.tmap, self.clip, self.stamp_back)
+        else:
+            box = texedit.stamp(self.layer, self.vis, self.stamp_img, x, y, (self.stamp_w, self.stamp_h), self.stamp_angle,
+                                self.opacity, self.clip)
+        if box:
+            self._refresh(box)
+            self.dirty = True
+            self.edited.emit()
+        else:
+            self.undo.pop()  # nothing placed: no empty undo step
+        return bool(box)
 
     def mouseMoveEvent(self, e):
         self.cursor = e.position()

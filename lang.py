@@ -81,12 +81,14 @@ EN = {
     'Helai rambut': 'Hair strands', 'Salinan kumis & jenggot': 'Moustache & beard copy',
     'Helai rambut (dipakai banyak helai sekaligus)': 'Hair strands (each spot used by many strands)',
     'Tampilkan panduan posisi': 'Show position guide',
-    'Kedua kaki (dicerminkan)': 'Both legs (mirrored)', 'Tidak dipakai celana ini': 'Not used with these shorts',
-    'Celana sedang (kiri & kanan terpisah)': 'Medium shorts (left & right separate)',
-    'Celana pendek (kedua kaki = separuh kiri)': 'Short shorts (both legs = left half)',
-    'Celana panjang (kedua kaki = separuh kiri)': 'Long shorts (both legs = left half)',
-    'Model paha di preview & untuk tempel tato. Di game modelnya mengikuti panjang celana: tato di separuh kiri tekstur tampil di semua varian.':
-        "Thigh model for the preview & tattoo placing. In game the model follows the shorts' length: tattoos on the texture's left half show in every variant.",
+    'Klik di bagian yang sedang diedit (pilih teksturnya dulu).': 'Click on the part being edited (choose its texture first).',
+    'Muat gambar tato dulu.': 'Load a tattoo image first.', 'Tato tidak bisa ditempel di titik itu.': 'The tattoo cannot be placed there.',
+    'Kedua kaki (dicerminkan)': 'Both legs (mirrored)', 'Tidak dipakai kaus kaki ini': 'Not used with these socks',
+    'Kaus kaki standar (kiri & kanan terpisah)': 'Standard socks (left & right separate)',
+    'Kaus kaki pendek (kedua kaki = separuh kiri)': 'Short socks (both legs = left half)',
+    'Kaus kaki panjang (kedua kaki = separuh kiri)': 'Long socks (both legs = left half)',
+    'Model kaki di preview & untuk tempel tato. Di game modelnya mengikuti Panjang Kaus Kaki: tato di separuh kiri tekstur tampil di semua varian. Tato kaki per pemain hanya terbaca di game dengan Thighmod.':
+        "Leg model for the preview & tattoo placing. In game it follows the sock length: tattoos on the texture's left half show in every variant. Per-player leg tattoos only show in game with Thighmod.",
     '🔗 Lebar & tinggi terkunci': '🔗 Width & height locked', '⛓ Lebar & tinggi bebas': '⛓ Width & height free',
     'Terkunci: lebar dan tinggi berubah bersama (proporsi tetap). Lepas untuk ukuran bebas.': 'Locked: width and height change together (proportion kept). Unlock for any size.',
     'Ulang di belakang (lingkar penuh)': 'Repeat on the back (full ring)',
@@ -106,7 +108,7 @@ EN = {
     'Isi folder Data game dan folder library dulu.': 'Set the game Data folder and the library folder first.',
     'Membaca data game…': 'Reading the game data…',
     'Preview perkiraan: tiap panel dibungkus jadi tabung (model lengan / paha asli ada di data game yang terenkripsi). Seret = putar.':
-        "Approximate preview: each panel wrapped into a tube (the real arm / leg models are in the game's encrypted data). Drag = rotate.", 'Paha (thigh_bsm) - perlu Thighmod': 'Thighs (thigh_bsm) - needs Thighmod',
+        "Approximate preview: each panel wrapped into a tube (the real arm / leg models are in the game's encrypted data). Drag = rotate.", 'Paha (thigh_bsm) - perlu Thighmod di game': 'Thighs (thigh_bsm) - needs Thighmod in game',
     'Warna kulit keseluruhan (langsung)': 'Overall skin color (live)', 'Kecerahan': 'Brightness', 'Kontras (%)': 'Contrast (%)',
     'Saturasi (%)': 'Saturation (%)', 'Hangat / dingin': 'Warm / cool',
     'Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). Hapus bayangan meratakan '

@@ -6,17 +6,6 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
-- **Tato kaki tidak tampil di game** (laporan 60447, padahal tato kaki pack Enzo 128281 tampil): `thigh_bsm.ftex`
-  ditulis dengan header template library (1 mip, v2.03, byte 0x14 = 0). Kini paha memakai header yang terbukti tampil
-  (v2.04, rantai mip penuh 12, byte 0x14 = 1, identik dengan file Enzo). Lengan tidak diubah (sudah tampil).
-  Perlu simpan ulang tab 04 + install ulang, lalu game dibuka ulang.
-- **Tato nyasar ke sisi dalam paha**: tebakan awal jari-jari silinder (dari perubahan normal) di resolusi penuh bisa
-  0,14 m, sehingga lingkaran penampang mencakup kedua kaki dan berpusat di antaranya; tato ikut tergambar di sisi
-  dalam paha. Tebakan awal kini dibatasi 4–8 cm (ukuran lengan/kaki/leher), lalu disesuaikan ke penampang asli.
-- **Bayangan tato di 3D mengikuti kursor**: dihitung di setengah resolusi (seperempat kerja, lalu diperbesar; tempel
-  tetap resolusi penuh) dan diperbarui tiap ±40 ms selama mouse bergerak (dulu baru muncul setelah kursor diam 120 ms,
-  lalu 0,2–0,4 s). Kaki: ±80 ms per update.
-
 ## 0.1.0-beta — 2026-11-15
 
 ### Ringkasan untuk pengguna
@@ -34,6 +23,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   dengan grid ruang 2 cm, dan perhitungan hanya untuk titik di sekitar kursor (bukan 4 juta texel); bayangan hover hanya
   menyusun area tato di atas tekstur yang disimpan. Hasil identik; tempel 2–4× lebih cepat (lengan ±0,09 s, kaki
   ±0,14 s untuk ukuran tato biasa).
+- **Tato kaki tidak tampil di game** (laporan 60447, padahal tato kaki pack Enzo 128281 tampil): `thigh_bsm.ftex`
+  ditulis dengan header template library (1 mip, v2.03, byte 0x14 = 0). Kini paha memakai header yang terbukti tampil
+  (v2.04, rantai mip penuh 12, byte 0x14 = 1, identik dengan file Enzo). Lengan tidak diubah (sudah tampil).
+  Perlu simpan ulang tab 04 + install ulang, lalu game dibuka ulang.
+- **Tato nyasar ke sisi dalam paha**: tebakan awal jari-jari silinder (dari perubahan normal) di resolusi penuh bisa
+  0,14 m, sehingga lingkaran penampang mencakup kedua kaki dan berpusat di antaranya; tato ikut tergambar di sisi
+  dalam paha. Tebakan awal kini dibatasi 4–8 cm (ukuran lengan/kaki/leher), lalu disesuaikan ke penampang asli.
+- **Bayangan tato di 3D mengikuti kursor**: dihitung di setengah resolusi (seperempat kerja, lalu diperbesar; tempel
+  tetap resolusi penuh) dan diperbarui tiap ±40 ms selama mouse bergerak (dulu baru muncul setelah kursor diam 120 ms,
+  lalu 0,2–0,4 s). Kaki: ±80 ms per update.
 - **Base bermesh kepala khusus** (±23% library): tab 02 kini menjelaskan bahwa rambut donor tidak bisa dipindahkan ke
   base itu (dulu pilihan rambut diam-diam diabaikan).
 

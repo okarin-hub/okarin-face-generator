@@ -9,7 +9,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from PySide6.QtCore import QProcess, Qt
+from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtGui import QIntValidator, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
@@ -200,7 +200,9 @@ class Main(QMainWindow):
         split = QSplitter(Qt.Vertical)
         split.addWidget(self.tabs)
         split.addWidget(self.log)
-        split.setSizes([620, 180])
+        split.setSizes([800, 110])
+        split.setStretchFactor(0, 1)  # extra height goes to the work area, not the log
+        split.setStretchFactor(1, 0)
         self.setCentralWidget(split)
         self.statusBar().showMessage('Siap. Tambahkan foto depan untuk memulai.')
 
@@ -280,13 +282,61 @@ class Main(QMainWindow):
         note = QLabel('Otomatis: 5 kandidat terbaik dari library. Manual: cari ID di seluruh library '
                       '(dengan pratinjau) atau ambil folder face mana pun, lalu Generate ulang.')
         note.setWordWrap(True)
+        note.setObjectName('hint')
+        # the chosen base and hair donor, side by side, so the choice can be checked before generating
+        prev = QHBoxLayout()
+        self.pick_views = {}
+        for kind, title in (('base', 'Base face terpilih'), ('hair', 'Rambut terpilih')):
+            col = QVBoxLayout()
+            cap = QLabel(title)
+            cap.setAlignment(Qt.AlignCenter)
+            img = FitLabel('—')
+            img.setMinimumSize(200, 200)
+            img.setStyleSheet('background: #46484f; border-radius: 6px;')
+            col.addWidget(cap)
+            col.addWidget(img, 1)
+            prev.addLayout(col, 1)
+            self.pick_views[kind] = img
+        self.base_box.currentIndexChanged.connect(lambda _i: self._pick_preview('base'))
+        self.hair_box.currentIndexChanged.connect(lambda _i: self._pick_preview('hair'))
         lay.addWidget(info)
         lay.addWidget(self.btn_auto)
         lay.addLayout(form)
         lay.addLayout(row)
         lay.addWidget(note)
-        lay.addStretch()
+        lay.addLayout(prev, 1)
         return w
+
+    def _pick_preview(self, kind):
+        """Front render of the chosen base / hair donor (the picker's cached thumbnail; made in the
+        background the first time). Hair "bawaan base" shows the base's own."""
+        box = self.base_box if kind == 'base' else self.hair_box
+        path = box.currentData() or (self.base_box.currentData() if kind == 'hair' else '')
+        view = self.pick_views[kind]
+        if not path:
+            view.src = None
+            view.setText('—')
+            return
+        thumbs = Path(self.lib.text()) / 'thumbs'
+        thumb = thumbs / f'{Path(path).name}.jpg'
+        if thumb.exists():
+            view.set_image(thumb)
+            return
+        import picker
+        thumbs.mkdir(parents=True, exist_ok=True)
+        view.src = None
+        view.setText(lang.T('Merender pratinjau…'))
+        job = picker.pool().submit(picker.make_thumb, path, str(thumb))
+
+        def done():
+            if not job.done():
+                return QTimer.singleShot(300, done)
+            if box.currentData() == path or (kind == 'hair' and not box.currentData()):
+                if thumb.exists():
+                    view.set_image(thumb)
+                else:
+                    view.setText(lang.T('Pratinjau tidak tersedia'))
+        QTimer.singleShot(300, done)
 
     def pick_manual(self, kind):
         import library
@@ -397,16 +447,38 @@ class Main(QMainWindow):
     def views(self):
         return [v for v in (getattr(self, 'view', None), getattr(self, 'edit_view', None)) if v is not None]
 
+    @staticmethod
+    def _val_slider(lo, hi, val, unit='', scale=1):
+        """Slider + its value shown beside it -> (row widget, slider). scale: value shown = slider / scale."""
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi, value=val)
+        lab = QLabel()
+        lab.setFixedWidth(52)
+        lab.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        show = lambda x: lab.setText(f'{x / scale:g}{unit}')  # noqa: E731
+        s.valueChanged.connect(show)
+        show(val)
+        h.addWidget(s, 1)
+        h.addWidget(lab)
+        return row, s
+
     def _tab_editor(self):
-        """Photoshop-style texture editing on an edit layer (tex_editor.TexCanvas)."""
-        from PySide6.QtWidgets import QButtonGroup, QColorDialog
+        """Photoshop-style texture editing on an edit layer (tex_editor.TexCanvas). Left: what is edited, the
+        tools, the active tool's settings (brush or tattoo), actions; middle: the texture; right: 3D."""
+        from PySide6.QtWidgets import QButtonGroup, QColorDialog, QGridLayout
         import tex_editor
         w = QWidget()
         outer = QHBoxLayout(w)
+        outer.setContentsMargins(4, 4, 4, 4)
         tools = QVBoxLayout()
+        tools.setSpacing(8)
         self.canvas = tex_editor.TexCanvas()
         self.edit_target, self.edit_layers, self.edit_dirty = 'face', {}, set()
-        pick = QGroupBox('Tekstur yang diedit')
+
+        # -- what is edited
+        pick = QGroupBox('Tekstur')
         pl = QVBoxLayout(pick)
         self.edit_box = QComboBox()
         self.edit_box.addItem('Wajah (face_bsm_alp)', 'face')
@@ -430,31 +502,40 @@ class Main(QMainWindow):
         guide.setChecked(True)
         guide.toggled.connect(lambda on: (setattr(self.canvas, 'show_labels', on), self.canvas.update()))
         pl.addWidget(guide)
-        note = QLabel('Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua '
-                      'helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut). Bila kumis / jenggot '
-                      '3D dipakai, separuh kanan atlas adalah salinan khusus kumis & jenggot.')
-        note.setWordWrap(True)
-        pl.addWidget(note)
+        self.hair_note = QLabel('Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua '
+                                'helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut). Bila kumis / '
+                                'jenggot 3D dipakai, separuh kanan atlas adalah salinan khusus kumis & jenggot.')
+        self.hair_note.setWordWrap(True)
+        self.hair_note.setObjectName('hint')
+        self.hair_note.hide()
+        pl.addWidget(self.hair_note)
         tools.addWidget(pick)
+
+        # -- tools: a compact grid; the settings below follow the tool
         group = QButtonGroup(w)
         box = QGroupBox('Alat')
-        bl = QVBoxLayout(box)
+        grid = QGridLayout(box)
+        grid.setSpacing(4)
+        self.tool_buttons = {}
         for i, (key, label) in enumerate(tex_editor.TOOLS.items()):
             b = QPushButton(label, checkable=True)
             b.setChecked(i == 0)
-            b.clicked.connect(lambda _c=False, key=key: setattr(self.canvas, 'tool', key))
-            self.tool_buttons = getattr(self, 'tool_buttons', {})
+            b.clicked.connect(lambda _c=False, key=key: self._set_tool(key))
             self.tool_buttons[key] = b
             group.addButton(b)
-            bl.addWidget(b)
+            grid.addWidget(b, i // 2, i % 2)
         tools.addWidget(box)
-        brush = QGroupBox('Kuas')
-        fl = QFormLayout(brush)
-        for label, attr, lo, hi, val, scale in (('Ukuran', 'radius', 2, 150, 18, 1), ('Kekerasan', 'hardness', 0, 100, 50, 100),
-                                                ('Opacity', 'opacity', 5, 100, 80, 100)):
-            s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi, value=val)
+
+        self.brush_box = QGroupBox('Kuas')
+        fl = QFormLayout(self.brush_box)
+        for label, attr, lo, hi, val, scale, unit in (('Ukuran', 'radius', 2, 150, 18, 1, ' px'),
+                                                      ('Kekerasan', 'hardness', 0, 100, 50, 100, ''),
+                                                      ('Opacity', 'opacity', 5, 100, 80, 100, '')):
+            row, s = self._val_slider(lo, hi, val, '%' if scale == 100 else unit)
             s.valueChanged.connect(lambda x, attr=attr, scale=scale: setattr(self.canvas, attr, x / scale if scale > 1 else x))
-            fl.addRow(label, s)
+            fl.addRow(label, row)
+            if attr == 'opacity':
+                self.opacity_slider = s
         self.swatch = QPushButton('Warna kuas')
         self.swatch.setStyleSheet('background: rgb(180,140,120); color: #17181b;')
 
@@ -465,9 +546,10 @@ class Main(QMainWindow):
         self.swatch.clicked.connect(pick_color)
         self.canvas.color_picked.connect(self._set_swatch)
         fl.addRow(self.swatch)
-        tools.addWidget(brush)
-        tat = QGroupBox('Tato (alat Tempel gambar)')
-        tl = QFormLayout(tat)
+        tools.addWidget(self.brush_box)
+
+        self.tat_box = QGroupBox('Tato')
+        tl = QFormLayout(self.tat_box)
         load = QPushButton('Muat gambar tato…')
 
         def load_tattoo():
@@ -487,16 +569,16 @@ class Main(QMainWindow):
         load.clicked.connect(load_tattoo)
         tl.addRow(load)
         self.tat_sliders = {}
-        for label, attr, lo, hi, val in (('Lebar tato', 'stamp_w', 16, 2048, 256), ('Tinggi tato', 'stamp_h', 16, 2048, 256),
-                                         ('Putar tato', 'stamp_angle', -180, 180, 0)):
-            s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi, value=val)
+        for label, attr, lo, hi, val, unit in (('Lebar', 'stamp_w', 16, 2048, 256, ' px'), ('Tinggi', 'stamp_h', 16, 2048, 256, ' px'),
+                                               ('Putar', 'stamp_angle', -180, 180, 0, '°')):
+            row, s = self._val_slider(lo, hi, val, unit)
             s.valueChanged.connect(lambda x, attr=attr: (setattr(self.canvas, attr, x), self.canvas.update()))
-            tl.addRow(label, s)
+            tl.addRow(label, row)
             self.tat_sliders[attr] = s
-        self.tat_chain = QPushButton('🔗 Lebar & tinggi terkunci', checkable=True, checked=True)
+        self.tat_chain = QPushButton('🔗 Lebar-tinggi terkunci', checkable=True, checked=True)
         self.tat_chain.setToolTip('Terkunci: lebar dan tinggi berubah bersama (proporsi tetap). Lepas untuk ukuran bebas.')
         self.tat_chain.toggled.connect(lambda on: self.tat_chain.setText(
-            lang.T('🔗 Lebar & tinggi terkunci') if on else lang.T('⛓ Lebar & tinggi bebas')))
+            lang.T('🔗 Lebar-tinggi terkunci') if on else lang.T('⛓ Lebar-tinggi bebas')))
         tl.addRow(self.tat_chain)
         self._tat_ratio = 1.0  # height / width while chained
 
@@ -510,66 +592,90 @@ class Main(QMainWindow):
         self.tat_sliders['stamp_h'].valueChanged.connect(lambda _x: chained('stamp_h', 'stamp_w', lambda v: v / self._tat_ratio))
         self.tat_chain.toggled.connect(lambda on: on and setattr(  # lock the proportion it has now
             self, '_tat_ratio', self.tat_sliders['stamp_h'].value() / max(self.tat_sliders['stamp_w'].value(), 1)))
+        row, s = self._val_slider(5, 100, 80, '%')  # the brush opacity, mirrored here for the tattoo
+        s.valueChanged.connect(lambda x: self.opacity_slider.value() != x and self.opacity_slider.setValue(x))
+        self.opacity_slider.valueChanged.connect(lambda x: s.value() != x and s.setValue(x))
+        tl.addRow('Opacity', row)
         ring = QCheckBox('Ulang di belakang (lingkar penuh)')
         ring.setToolTip('Wajah/leher, lengan, paha: tato depan diulang di sisi belakang, lebar otomatis setengah keliling '
                         'di titik klik (tinggi mengikuti rasio Lebar/Tinggi), jadi depan & belakang bertemu di samping.')
         ring.toggled.connect(lambda on: setattr(self.canvas, 'stamp_back', on))
         tl.addRow(ring)
-        hint = QLabel('PNG transparan, atau gambar di latar polos (warna latar diambil dari tepi gambar dan '
-                      'dibuang otomatis). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di '
-                      'pilihan tekstur di atas.')
+        hint = QLabel('Klik di tekstur atau langsung di model 3D untuk menempel. PNG transparan, atau gambar di latar '
+                      'polos (latar dibuang otomatis).')
         hint.setWordWrap(True)
+        hint.setObjectName('hint')
         tl.addRow(hint)
-        tools.addWidget(tat)
-        undo = QHBoxLayout()
-        for label, fn in (('Undo', self.canvas.do_undo), ('Redo', self.canvas.do_redo)):
+        self.tat_box.hide()
+        tools.addWidget(self.tat_box)
+
+        # -- actions
+        acts = QGridLayout()
+        acts.setSpacing(4)
+        for i, (label, fn) in enumerate((('↶  Undo', self.canvas.do_undo), ('↷  Redo', self.canvas.do_redo),
+                                         ('Hapus semua editan', self.canvas.clear_edits), ('Lihat seluruh tekstur', self.canvas.fit))):
             b = QPushButton(label)
             b.clicked.connect(fn)
-            undo.addWidget(b)
-        tools.addLayout(undo)
-        clear = QPushButton('Hapus semua editan')
-        clear.clicked.connect(self.canvas.clear_edits)
-        fit = QPushButton('Tampilkan seluruh tekstur')
-        fit.clicked.connect(self.canvas.fit)
+            acts.addWidget(b, i // 2, i % 2)
+        tools.addLayout(acts)
         self.btn_save_edit = QPushButton('SIMPAN EDITAN', objectName='primary')
         self.btn_save_edit.clicked.connect(self.save_edits)
-        help_ = QLabel('Stamp: Alt+klik titik sumber, lalu sapukan di area yang cacat. Kuas warna: '
-                       'Alt+klik = pipet. Kulit base: hapus foto di area itu. Kembalikan: hapus '
-                       'editan. Klik kanan/tengah + seret = geser, roda = zoom, [ ] = ukuran kuas, '
-                       'Ctrl+Z / Ctrl+Y. Editan ikut dipakai saat TERAPKAN bentuk.')
+        tools.addWidget(self.btn_save_edit)
+        tips = QToolButton(text='Tips dan pintasan', checkable=True)
+        tips.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        help_ = QLabel('Stamp: Alt+klik titik sumber, lalu sapukan di area yang cacat. Kuas warna: Alt+klik = pipet. '
+                       'Kulit base: hapus foto di area itu. Kembalikan: hapus editan. Klik kanan/tengah + seret = geser, '
+                       'roda = zoom, [ ] = ukuran kuas, Ctrl+Z / Ctrl+Y. Editan ikut dipakai saat TERAPKAN bentuk.')
         help_.setWordWrap(True)
-        for wdg in (clear, fit, self.btn_save_edit, help_):
-            tools.addWidget(wdg)
+        help_.setObjectName('hint')
+        help_.hide()
+        tips.toggled.connect(help_.setVisible)
+        tools.addWidget(tips)
+        tools.addWidget(help_)
         tools.addStretch()
         inner = QWidget()
         inner.setLayout(tools)
-        for b in inner.findChildren(QPushButton):
-            b.setMinimumHeight(32)  # keep labels readable on short windows; the panel scrolls instead
         panel = QScrollArea(widgetResizable=True)
         panel.setWidget(inner)
-        panel.setFixedWidth(310)
+        panel.setMinimumWidth(280)
+        panel.setMaximumWidth(360)
+
+        # -- texture | 3D, resizable against each other; both grow with the window
         self.edit_view = viewport.Viewport()
-        self.edit_view.setMinimumSize(320, 320)
+        self.edit_view.setMinimumSize(280, 280)
         self.canvas.edited.connect(self._edited)
-        right = QVBoxLayout()
-        right.addLayout(self._compare_bar(self.edit_view))
-        # arm / thigh: an approximate preview (body.preview_mesh) in place of the face view
-        self.body_view = viewport.Viewport()
+        right = QWidget()
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.addLayout(self._compare_bar(self.edit_view))
+        self.body_view = viewport.Viewport()  # arms / thighs (game models or the approximate tubes)
         self.edit_view.picked.connect(self._picked_3d)  # a click on the model places the tattoo there
         self.body_view.picked.connect(self._picked_3d)
         self.edit_stack = QStackedWidget()
         self.edit_stack.addWidget(self.edit_view)
         self.edit_stack.addWidget(self.body_view)
-        right.addWidget(self.edit_stack, 1)
-        self.body_note = QLabel('Preview perkiraan: tiap panel dibungkus jadi tabung (model lengan / paha asli '
-                                'ada di data game yang terenkripsi). Seret = putar.')
+        rl.addWidget(self.edit_stack, 1)
+        self.body_note = QLabel('')
         self.body_note.setWordWrap(True)
+        self.body_note.setObjectName('hint')
         self.body_note.hide()
-        right.addWidget(self.body_note)
+        rl.addWidget(self.body_note)
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(self.canvas)
+        split.addWidget(right)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        split.setChildrenCollapsible(False)
         outer.addWidget(panel)
-        outer.addWidget(self.canvas, 3)
-        outer.addLayout(right, 2)
+        outer.addWidget(split, 1)
         return w
+
+    def _set_tool(self, key):
+        """Pick a tool; its settings show (brush settings, or the tattoo box for Tempel gambar)."""
+        self.canvas.tool = key
+        self.brush_box.setVisible(key != 'tattoo')
+        self.tat_box.setVisible(key == 'tattoo')
+        self.canvas.update()
 
     def _set_swatch(self, rgb):
         self.canvas.color = tuple(rgb)
@@ -688,6 +794,7 @@ class Main(QMainWindow):
                 self.canvas.labels = [(lang.T('Helai rambut (dipakai banyak helai sekaligus)'), 0.5, 0.02)]
         self.edit_target = target
         body_part = target in self.BODY
+        self.hair_note.setVisible(target not in self.BODY and target != 'face')
         self.edit_stack.setCurrentWidget(self.body_view if body_part else self.edit_view)
         self.body_note.setVisible(body_part)
         self.thigh_box.setVisible(target == 'thigh')
@@ -746,7 +853,7 @@ class Main(QMainWindow):
         them the layout's panels wrapped as tubes (body.preview_mesh)."""
         import numpy as np
         import body
-        self.body_note.setText(lang.T('Model lengan / paha dari data game. Seret = putar, roda = zoom.') if models else
+        self.body_note.setText(lang.T('Model lengan / paha dari data game. Seret = putar, roda = zoom, klik = tempel tato.') if models else
                                lang.T('Preview perkiraan: tiap panel dibungkus jadi tabung. Untuk model asli, isi '
                                       'folder Data game di tab 07 lalu klik "Ambil model lengan & paha".'))
         if models:

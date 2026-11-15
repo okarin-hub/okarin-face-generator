@@ -194,7 +194,8 @@ class Viewport(QOpenGLWidget):
         self.parts = [dict(p, material='fox_skin_mat', opaque=True) for p in parts]
         self.shaper, self.cam, self.photo, self.masks, self.split, self.final_tex = None, None, None, {}, set(), set()
         self.center, self.dist, self.yaw, self.pitch = QVector3D(*center), dist, 0.0, 0.0
-        self.home_dist = dist
+        self.home_dist, self.fit_dist, self.user_zoom = dist, dist, False
+        self._fit_aspect()
         if self.isValid():
             self.makeCurrent()
             self._upload()
@@ -202,6 +203,15 @@ class Viewport(QOpenGLWidget):
         else:
             self.pending = True
         self.update()
+
+    def _fit_aspect(self):
+        """Wide models (arms held out) in a narrow view: back the camera off so they fit across too."""
+        if getattr(self, 'fit_dist', None) and not getattr(self, 'user_zoom', False):
+            self.dist = self.home_dist = self.fit_dist / min(1.0, self.width() / max(self.height(), 1))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit_aspect()
 
     def set_compare(self, mode, photo_alpha=None):
         """'free' (orbit), 'overlay' (photo over the model, both through the photo's camera) or
@@ -466,5 +476,6 @@ class Viewport(QOpenGLWidget):
 
     def wheelEvent(self, e):
         home = getattr(self, 'home_dist', 0.62)
+        self.user_zoom = True
         self.dist = max(0.4 * home, min(3.2 * home, self.dist * (0.9 if e.angleDelta().y() > 0 else 1.1)))
         self.update()

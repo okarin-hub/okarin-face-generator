@@ -18,6 +18,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Varian kaki ternyata mengikuti **Panjang Kaus Kaki** di game (screenshot pengguna), bukan celana: pilihan kini
   *Kaus kaki standar / pendek / panjang*.
 
+### Tampilan tab 02 & 04 dirapikan — 2026-11-15
+- **Tab 04 lebih ringkas**: grup *Tekstur* (pilihan + varian kaus kaki + panduan; catatan rambut hanya untuk tekstur
+  rambut), *Alat* jadi grid 2 kolom, lalu pengaturan **mengikuti alat**: *Kuas* (ukuran, kekerasan, opacity, warna)
+  atau *Tato* (muat, lebar, tinggi, putar, rantai, opacity, lingkar penuh) saat *Tempel gambar* aktif. Undo/Redo/Hapus/
+  Lihat seluruh tekstur dalam grid 2×2; bantuan dilipat di *Tips dan pintasan*.
+- **Semua slider tab 04 menampilkan nilainya** (px, %, °).
+- **Responsif saat di-maximize**: kanvas & 3D dalam splitter yang bisa digeser dan ikut membesar; kanvas menyesuaikan
+  ukuran sendiri sampai pengguna zoom/geser; jarak kamera preview lengan/kaki mengikuti rasio view (lengan tidak
+  terpotong di view sempit); log di bawah lebih pendek dan tidak ikut membesar.
+- **Tab 02: pratinjau base & rambut terpilih berdampingan** (render depan dari cache thumbnail picker; dibuat di
+  latar belakang bila belum ada; "Bawaan base" menampilkan rambut base).
+
 ### Tato: leher dari foto, alat tempel tato, lengan & paha — 2026-11-15
 - **Leher dari foto (tato leher)**: slider baru *Leher dari foto, mis. tato leher (%)* (tab 03 → Tekstur, Penempelan
   foto; bawaan 0). Foto utama kini juga boleh mengisi leher (kulit badan dari segmentasi, baju tidak), makin ke bawah

@@ -81,6 +81,13 @@ EN = {
     'Helai rambut': 'Hair strands', 'Salinan kumis & jenggot': 'Moustache & beard copy',
     'Helai rambut (dipakai banyak helai sekaligus)': 'Hair strands (each spot used by many strands)',
     'Tampilkan panduan posisi': 'Show position guide',
+    'Tekstur': 'Texture', 'Alat': 'Tools', 'Kuas': 'Brush', 'Tato': 'Tattoo', 'Lebar': 'Width', 'Tinggi': 'Height',
+    'Putar': 'Rotate', 'Ukuran': 'Size', 'Kekerasan': 'Hardness', '↶  Undo': '↶  Undo', '↷  Redo': '↷  Redo',
+    'Lihat seluruh tekstur': 'Fit whole texture', 'Tips dan pintasan': 'Tips and shortcuts',
+    'Klik di tekstur atau langsung di model 3D untuk menempel. PNG transparan, atau gambar di latar polos (latar dibuang otomatis).':
+        'Click on the texture or right on the 3D model to place. Transparent PNG, or a picture on a plain background (taken out automatically).',
+    'Base face terpilih': 'Chosen base face', 'Rambut terpilih': 'Chosen hair',
+    'Merender pratinjau…': 'Rendering preview…', 'Pratinjau tidak tersedia': 'No preview',
     'Klik di bagian yang sedang diedit (pilih teksturnya dulu).': 'Click on the part being edited (choose its texture first).',
     'Muat gambar tato dulu.': 'Load a tattoo image first.', 'Tato tidak bisa ditempel di titik itu.': 'The tattoo cannot be placed there.',
     'Kedua kaki (dicerminkan)': 'Both legs (mirrored)', 'Tidak dipakai kaus kaki ini': 'Not used with these socks',
@@ -89,7 +96,7 @@ EN = {
     'Kaus kaki panjang (kedua kaki = separuh kiri)': 'Long socks (both legs = left half)',
     'Model kaki di preview & untuk tempel tato. Di game modelnya mengikuti Panjang Kaus Kaki: tato di separuh kiri tekstur tampil di semua varian. Tato kaki per pemain hanya terbaca di game dengan Thighmod.':
         "Leg model for the preview & tattoo placing. In game it follows the sock length: tattoos on the texture's left half show in every variant. Per-player leg tattoos only show in game with Thighmod.",
-    '🔗 Lebar & tinggi terkunci': '🔗 Width & height locked', '⛓ Lebar & tinggi bebas': '⛓ Width & height free',
+    '🔗 Lebar-tinggi terkunci': '🔗 Width-height locked', '⛓ Lebar-tinggi bebas': '⛓ Width-height free',
     'Terkunci: lebar dan tinggi berubah bersama (proporsi tetap). Lepas untuk ukuran bebas.': 'Locked: width and height change together (proportion kept). Unlock for any size.',
     'Ulang di belakang (lingkar penuh)': 'Repeat on the back (full ring)',
     'Wajah/leher, lengan, paha: tato depan diulang di sisi belakang, lebar otomatis setengah keliling di titik klik (tinggi mengikuti rasio Lebar/Tinggi), jadi depan & belakang bertemu di samping.':
@@ -100,7 +107,7 @@ EN = {
     'PNG transparan, atau gambar hitam di latar putih (putih jadi transparan). Klik untuk menempel; Opacity kuas berlaku. Lengan & paha ada di pilihan tekstur di atas.':
         'Transparent PNG, or a black drawing on white (white turns transparent). Click to place; the brush Opacity applies. Arms & thighs are in the texture choice above.',
     'Lengan (arm_bsm) - tato lengan': 'Arms (arm_bsm) - arm tattoos',
-    'Model lengan / paha dari data game. Seret = putar, roda = zoom.': "Arm / thigh models from the game data. Drag = rotate, wheel = zoom.",
+    'Model lengan / paha dari data game. Seret = putar, roda = zoom, klik = tempel tato.': "Arm / thigh models from the game data. Drag = rotate, wheel = zoom, click = place tattoo.",
     'Preview perkiraan: tiap panel dibungkus jadi tabung. Untuk model asli, isi folder Data game di tab 07 lalu klik "Ambil model lengan & paha".':
         'Approximate preview: each panel wrapped into a tube. For the real models, set the game Data folder in tab 07 and click "Fetch arm & thigh models".',
     'Folder Data game (model 3D lengan & paha untuk tab 04), mis. Football Life/Data': 'Game Data folder (3D arm & thigh models for tab 04), e.g. Football Life/Data',

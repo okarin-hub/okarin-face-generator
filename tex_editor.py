@@ -86,7 +86,13 @@ class TexCanvas(QWidget):
         self.edited.emit()
 
     # ---- view ---------------------------------------------------------------------------
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if not getattr(self, 'user_view', False):  # keep the whole texture in view as the window grows
+            self.fit()
+
     def fit(self):
+        self.user_view = False
         if self.vis is None:
             return
         h, w = self.vis.shape[:2]
@@ -258,6 +264,7 @@ class TexCanvas(QWidget):
         self.cursor = e.position()
         if self.drag is not None:
             self.pan += e.position() - self.drag
+            self.user_view = True
             self.drag = e.position()
         elif self.last is not None:
             self._stroke_to(*self.to_tex(e.position()))
@@ -278,6 +285,7 @@ class TexCanvas(QWidget):
 
     def wheelEvent(self, e):
         f = 1.15 if e.angleDelta().y() > 0 else 1 / 1.15
+        self.user_view = True
         c = e.position()
         self.pan = c - (c - self.pan) * f
         self.scale *= f

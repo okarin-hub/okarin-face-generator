@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Perbaikan "Building face failed ... 'None\#Win\face.fpk'" (base None)**: pilihan otomatis hanya mengambil base
+  bertanda UV template; di library tanpa tanda itu (langkah *Menandai base template UV* belum selesai / library lama /
+  isinya base bermesh khusus saja) daftar base kosong dan GUI mengirim `None` sebagai folder base. Kini kalau tidak ada
+  base template, semua base dinilai (rambut bawaan base dipakai); kalau library benar-benar kosong, muncul pesan untuk
+  membangun ulang library di tab 07.
+
 ## 0.1.0-beta — 2026-11-15
 
 ### Ringkasan untuk pengguna

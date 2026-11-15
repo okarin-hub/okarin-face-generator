@@ -618,6 +618,8 @@ def rank_json(photo, player_id, lib='library', top=5):
     import library
     rgb = np.asarray(Image.open(photo).convert('RGB'))
     bases = library.rank(lib, rgb, top=top, exclude={player_id}, template_only=True)  # GUI moves a donor's hair by default
+    if not bases:  # no base flagged template UV (library not flagged, or own-mesh heads only): any base, own hair
+        bases = library.rank(lib, rgb, top=top, exclude={player_id})
     hairs, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=top, exclude={player_id})
     print('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs}), flush=True)
 

@@ -1705,6 +1705,10 @@ class Main(QMainWindow):
     def _ranked(self, out):
         line = next(l for l in out.splitlines() if l.startswith('RANK_JSON'))
         self.ranks = json.loads(line[len('RANK_JSON '):])
+        if not self.ranks['bases']:  # fit.py would get 'None' as the base folder
+            QMessageBox.warning(self, 'Library', lang.T('Tidak ada base yang bisa dipakai di library. Buka tab 07 '
+                                                        'PENGATURAN lalu klik "Bangun / perbarui library".'))
+            return
         self.base_box.clear()
         for i, b in enumerate(self.ranks['bases'], 1):
             self.base_box.addItem(f"#{i}  base {b['id']}  ·  bentuk {b['shape_score']}  ·  kulit {b['skin_dist']}", b['path'])

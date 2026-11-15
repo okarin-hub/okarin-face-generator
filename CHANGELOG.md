@@ -10,6 +10,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   bawaan di CPK Data (kaus kaki pendek/panjang: kedua kaki di setengah kiri, mirror), padahal game menggambar model
   dari livecpk sider (`New Model_Global`: tiap kaki di setengah teksturnya sendiri, sama di FL dan Garuda). Kini
   `cpk.root` di `sider.ini` (folder game / SiderAddons di atas folder Data) dibaca dulu, sesuai prioritas sider.
+  Setelah mengambil model, aplikasi menyebut sumbernya (patch Sider, atau peringatan bila hanya CPK Data bawaan).
+  Tab 07: label kini "Folder game atau Data-nya"; tombol tampil "Ambil model lengan & paha" (dulu "&" jadi garis
+  bawah: "Fetch arm _thigh models").
+  **Untuk pengguna:** bila kaki di tab 04 berlabel *Both legs (mirrored)* padahal patch-nya memakai
+  `New Model_Global`, klik sekali lagi *Ambil model lengan & paha* di tab 07 (folder yang sama boleh).
 
 ## 0.1.0-beta — 2026-11-15
 

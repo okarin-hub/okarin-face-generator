@@ -1342,11 +1342,11 @@ class Main(QMainWindow):
         else:
             self.py = self._path_row(cl, 'Python pipeline (venv dengan MediaPipe)', 'python', file=True)
         self.lib = self._path_row(cl, 'Folder library (index.jsonl, hair_index.jsonl)', 'library')
-        self.game_data = self._path_row(cl, 'Folder Data game (model 3D lengan & paha untuk tab 04), mis. '
-                                            'Football Life/Data', 'game_data')
-        fetch = QPushButton('Ambil model lengan & paha')
-        fetch.setToolTip('Isi folder Data game, atau folder livecpk patch (berisi common_package.fpk): model dari '
-                         'patch dipakai lebih dulu karena itu yang digambar game.')
+        self.game_data = self._path_row(cl, 'Folder game atau Data-nya (model 3D lengan & paha untuk tab 04), mis. '
+                                            'Football Life 2027/Data', 'game_data')
+        fetch = QPushButton('Ambil model lengan && paha')  # && : a single & would be a shortcut underline
+        fetch.setToolTip('Model diambil dari patch yang dipasang lewat Sider (sider.ini: cpk.root, mis. New Model_Global) '
+                         'karena itu yang digambar game; hanya bila tidak ada, dari CPK di folder Data.')
         fetch.clicked.connect(self._fetch_body_models)
         cl.addWidget(fetch)
         cl.addWidget(QLabel('Bahasa / Language'))
@@ -1372,12 +1372,19 @@ class Main(QMainWindow):
         self.statusBar().showMessage('Membaca data game…')
         QApplication.processEvents()
         try:
-            n = body.fetch_models(self.game_data.text(), self.lib.text())
+            n, src = body.fetch_models(self.game_data.text(), self.lib.text())
         except (ValueError, OSError) as e:
             QMessageBox.warning(self, 'Model lengan & paha', f'Model tidak bisa diambil: {e}\n\n'
                                 'Data game ini mungkin terenkripsi; preview perkiraan tetap dipakai.')
             return
         self.statusBar().showMessage(f'{n} model lengan / tangan / paha disalin ke library.')
+        if src:
+            QMessageBox.information(self, lang.T('Model lengan & paha'), lang.T(
+                'Model diambil dari patch Sider (yang digambar game):') + '\n' + str(src))
+        else:
+            QMessageBox.warning(self, lang.T('Model lengan & paha'), lang.T(
+                'Tidak ada patch Sider (sider.ini / common_package.fpk) di folder ini: model diambil dari CPK Data '
+                'bawaan. Bila game memakai patch model, kaki di tab 04 bisa berbeda dari di game (mis. mirror).'))
         if self.edit_target in self.BODY:
             self._show_edit(self.edit_target)
 

@@ -207,7 +207,8 @@ def fetch_models(data_dir, lib):
     """Copy the arm / hand / thigh models into <lib>/body_models (read only from the game). First from a
     patch's own common_package.fpk anywhere under data_dir (a livecpk / Sider folder: the models the game
     really draws, e.g. legs on separate texture halves), then from the game's Data CPKs for what is still
-    missing. -> number of models there now; ValueError when none could be read (encrypted archives)."""
+    missing. -> (number of models there now, the common_package.fpk they came from or None = Data CPKs);
+    ValueError when none could be read (encrypted archives)."""
     import cpk
     import fpk
     out = Path(lib) / MODEL_DIR
@@ -228,6 +229,7 @@ def fetch_models(data_dir, lib):
             if '/model/character/common/' in path and name in want and data[:4] == b'FMDL':
                 (out / name).write_bytes(data)
                 found.add(name)
+    from_pack = packs[0] if packs and found else None
     for c in sorted(Path(data_dir).glob('*.cpk')):
         if want <= found:
             break
@@ -246,7 +248,7 @@ def fetch_models(data_dir, lib):
     have = [n for n in want if (out / n).exists()]
     if not have:
         raise ValueError('no arm / thigh models in ' + str(data_dir) + (' (' + '; '.join(errors[:3]) + ')' if errors else ''))
-    return len(have)
+    return len(have), from_pack
 
 
 def _sider_packs(data_dir):

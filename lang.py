@@ -120,6 +120,14 @@ EN = {
         'Approximate preview: each panel wrapped into a tube. For the real models, set the game Data folder in tab 07 and click "Fetch arm & thigh models".',
     'Folder Data game (model 3D lengan & paha untuk tab 04), mis. Football Life/Data': 'Game Data folder (3D arm & thigh models for tab 04), e.g. Football Life/Data',
     'Ambil model lengan & paha': 'Fetch arm & thigh models', 'Model lengan & paha': 'Arm & thigh models',
+    'Ambil model lengan && paha': 'Fetch arm && thigh models',
+    'Folder game atau Data-nya (model 3D lengan & paha untuk tab 04), mis. Football Life 2027/Data':
+        'Game folder or its Data folder (3D arm & thigh models for tab 04), e.g. Football Life 2027/Data',
+    'Model diambil dari patch Sider (yang digambar game):': 'Models taken from the Sider patch (what the game draws):',
+    'Tidak ada patch Sider (sider.ini / common_package.fpk) di folder ini: model diambil dari CPK Data bawaan. Bila game memakai patch model, kaki di tab 04 bisa berbeda dari di game (mis. mirror).':
+        'No Sider patch (sider.ini / common_package.fpk) in this folder: models taken from the stock Data CPKs. If the game uses a model patch, the legs in tab 04 can differ from the game (e.g. mirrored).',
+    'Model diambil dari patch yang dipasang lewat Sider (sider.ini: cpk.root, mis. New Model_Global) karena itu yang digambar game; hanya bila tidak ada, dari CPK di folder Data.':
+        'Models come from the patch loaded through Sider (sider.ini: cpk.root, e.g. New Model_Global), as that is what the game draws; only without one, from the Data folder CPKs.',
     'Isi folder Data game dan folder library dulu.': 'Set the game Data folder and the library folder first.',
     'Membaca data game…': 'Reading the game data…',
     'Preview perkiraan: tiap panel dibungkus jadi tabung (model lengan / paha asli ada di data game yang terenkripsi). Seret = putar.':

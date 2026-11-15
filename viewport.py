@@ -464,7 +464,7 @@ class Viewport(QOpenGLWidget):
 
     def mouseReleaseEvent(self, e):
         self.last = None
-        if getattr(self, 'dragged', 99) < 4 and getattr(self, '_mvp', None) is not None and self.receivers(self.picked):
+        if getattr(self, 'dragged', 99) < 4 and getattr(self, '_mvp', None) is not None:
             hit = pick(self.parts, self._mvp, (self.width(), self.height()), e.position().x(), e.position().y())
             if hit:
                 self.picked.emit(*hit)

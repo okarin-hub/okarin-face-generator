@@ -12,6 +12,9 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   seperti yang digambar, termasuk slider bentuk) → UV → texel, lalu `TexCanvas.place_tattoo` (decal 3D yang sama
   dengan klik di kanvas 2D). Menyeret tetap memutar model. Diuji: UV hasil pick = UV verteks yang diklik (lengan &
   wajah), tato tertempel.
+  Perbaikan: klik di 3D tidak menempel apa pun karena `QObject.receivers` dipanggil dengan sinyal (PySide6 hanya
+  menerima string) dan error di setiap lepas klik; pemeriksaan itu dibuang. Diuji dengan klik mouse sungguhan
+  (QTest) di jendela GL: tato tertempel.
 - Uji di game pengguna: tato lengan terbaca; **tato kaki tidak** — model paha game hanya merujuk tekstur umum
   `character/common` (patch memakai `thigh_1..4_bsm` per warna kulit); `thigh_bsm` per pemain perlu Thighmod. Label
   target kini "perlu Thighmod di game".

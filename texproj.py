@@ -24,6 +24,8 @@ DEFAULTS = {
     'side_limit': 10,   # photo fades out where the surface turns this far from the camera (cos x100)
     'seam': 100,        # %, seam blending: boundary color carried inward + multi-band blend (0 = plain feather)
     'photo_beard': 0,   # %, the photo's own moustache / beard / stubble taken off (beard.remove on the result)
+    'beard_fill': 100,  # %, a beard / moustache seen in the photo painted on the whole beard zone (beard.paint)
+    'beard_force': 0,   # 1 = paint a beard even when the photo shows none
     'photo_neck': 0,    # %, how far down the main photo paints the neck (neck tattoos); 0 = upper neck only
     'donor_beard': 0,   # 1 = keep the 3D beard cards of the hair donor / base (fit.post_hair)
     'donor_moustache': 0,  # 1 = keep its 3D moustache cards
@@ -207,15 +209,26 @@ def delight(photo, w, strength):
 
 
 def match_tone(src, ref, w, amount):
-    """Shift src's Lab mean/std (over weight w) toward ref's by `amount` (0..1)."""
+    """Shift src's skin tone (Lab, over weight w) toward ref's by `amount` (0..1). Statistics of the skin
+    only, and L by a ratio: with mean / spread of everything, the photo's dark brows, moustache and beard
+    (gone from the cleaned base) made its spread look far wider and were squeezed to grey."""
     s = cv2.cvtColor(src.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     r = cv2.cvtColor(ref.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     sel = w > 0.5
     if sel.sum() < 50:
         return src
-    ms, ss = s[sel].mean(0), s[sel].std(0) + 1e-6
-    mr, sr = r[sel].mean(0), r[sel].std(0) + 1e-6
-    out = (s - ms) * (1 + amount * (sr / ss - 1)) + ms + amount * (mr - ms)
+    skin_s = sel & (s[..., 0] > np.median(s[..., 0][sel]) - 12)     # not hair / eyes / nostrils
+    skin_r = sel & (r[..., 0] > np.median(r[..., 0][sel]) - 12)
+    if skin_s.sum() < 50 or skin_r.sum() < 50:
+        return src
+    ms, ss = s[skin_s].mean(0), s[skin_s].std(0) + 1e-6
+    mr, sr = r[skin_r].mean(0), r[skin_r].std(0) + 1e-6
+    g = 1 + amount * (sr / ss - 1)
+    out = (s - ms) * g + ms + amount * (mr - ms)
+    # L: skin shading scaled like the base's, but past 1.5 skin spreads below the skin (brows, moustache,
+    # beard) at full depth: they stay as dark as in the photo
+    d, t = s[..., 0] - ms[0], 1.5 * ss[0]
+    out[..., 0] = ms[0] + amount * (mr[0] - ms[0]) + np.where(d > -t, d * g[0], -t * g[0] + (d + t))
     return np.clip(cv2.cvtColor(out, cv2.COLOR_LAB2RGB) * 255, 0, 255)
 
 

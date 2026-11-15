@@ -152,3 +152,151 @@ def remove(tex_rgba, nrm_rgba, w, skin, strength=1.0, pores=()):
     wn = cv2.resize(w[..., 0], n.shape[1::-1], interpolation=cv2.INTER_AREA)[..., None]
     nrm = np.clip(n * (1 - wn) + flat * wn, 0, 255).astype(np.uint8)
     return out, nrm
+
+
+# ---- the photo's own beard, carried onto the whole beard zone ----------------------------------------
+JAW_EDGE, MOUTH_CORNERS, UPPER_LIP, LOWER_LIP = (234, 454), (61, 291), 0, 17
+JAW_ANGLE = (172, 397)                  # where the jaw turns up to the ear
+# how much darker than the cheeks (share of its lightness) a zone is on average to count as a beard /
+# moustache: bearded photos 0.30-0.44, clean-shaven / light stubble 0.03-0.17 (shadow under the lip)
+BEARD_MIN = MOUSTACHE_MIN = 0.2
+
+
+def _score(lab, ref):
+    """Beard-ness score of Lab pixels against the cheek's Lab (remove()'s test: darker or greyer, not redder)."""
+    chroma = np.hypot(lab[..., 1] - 128, lab[..., 2] - 128)
+    ref_c = np.hypot(ref[1] - 128, ref[2] - 128)
+    return (ref[0] - lab[..., 0]) * 100 / 255 + 1.2 * np.maximum(ref_c - chroma, 0) - 0.6 * np.maximum(chroma - ref_c, 0)
+
+
+def photo_beard(rgb, lm):
+    """How bearded the face in a frontal photo is. -> (hair HxW 0..1 on the lower face, {'moustache', 'chin',
+    'jaw': how much darker than the cheek, share of its lightness}, beard tone (L share of the cheek's, Lab a, b), moustache zone HxW bool,
+    lower face HxW bool: where hair was looked for)."""
+    import texproj
+    h, w = rgb.shape[:2]
+    face_w = abs(lm[JAW_EDGE[0], 0] - lm[JAW_EDGE[1], 0])
+    lab = cv2.cvtColor(cv2.GaussianBlur(rgb, (0, 0), max(0.8, face_w / 300)), cv2.COLOR_RGB2LAB).astype(np.float32)
+    yy, xx = np.mgrid[0:h, 0:w]
+    near = np.zeros((h, w), bool)
+    for i in CHEEK_SAMPLE:
+        near |= np.hypot(xx - lm[i, 0], yy - lm[i, 1]) < 0.04 * face_w
+    ref = np.median(lab[near], axis=0)
+    hair = np.clip((_score(lab, ref) - 4) / 12, 0, 1)
+    oval = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(oval, [np.round(lm[texproj.FACE_OVAL, :2]).astype(np.int32)], 1)
+    lips = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(lips, [np.round(lm[LIPS_OUTER, :2]).astype(np.int32)], 1)
+    lips = cv2.dilate(lips, np.ones((3, 3), np.uint8), iterations=max(1, int(0.015 * face_w)))
+    lower = (oval > 0) & (yy > lm[NOSE_BOTTOM, 1] + 0.01 * face_w) & (lips == 0)
+    top = np.clip((yy - lm[NOSE_BOTTOM, 1]) / (0.08 * face_w), 0, 1)   # fades in below the nose: no hard line
+    hair = hair * lower * top
+    cx = (lm[MOUTH_CORNERS[0], 0] + lm[MOUTH_CORNERS[1], 0]) / 2
+    half = abs(lm[MOUTH_CORNERS[0], 0] - lm[MOUTH_CORNERS[1], 0]) / 2
+    zones = {'moustache': lower & (yy < lm[UPPER_LIP, 1]) & (np.abs(xx - cx) < 1.1 * half),
+             'chin': lower & (yy > lm[LOWER_LIP, 1]) & (np.abs(xx - cx) < 1.2 * half),
+             'jaw': lower & (np.abs(xx - cx) > 1.2 * half)}
+    lab0 = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    cheek = np.median(lab0[near], axis=0)
+    stats = {k: float((cheek[0] - lab0[..., 0][z]).mean() / max(cheek[0], 1)) if z.any() else 0.0
+             for k, z in zones.items()}
+    dense = hair > 0.6
+    col = np.median(lab0[dense], axis=0) if dense.sum() > 50 else cheek * [0.45, 1, 1] + [0, 0, 0]
+    # beard colour: L as a share of the cheek's (on the texture's skin tone, pulled to the base, it stays as
+    # dark), its own a / b (shifts against the cheek turned it green on a paler skin)
+    tone = np.array([np.clip(col[0] / max(cheek[0], 1), 0.15, 1.0), col[1], col[2]], np.float32)
+    return hair.astype(np.float32), stats, tone, zones['moustache'], lower
+
+
+def strands(size, density, scale):
+    """0..1 hair cover with about `density` (HxW) of the texels in short vertical strands (stubble look);
+    the same pattern every run."""
+    from math import sqrt
+    n = np.random.default_rng(11).standard_normal((size, size)).astype(np.float32)
+    n = cv2.GaussianBlur(n, (0, 0), sigmaX=0.5 * scale, sigmaY=1.6 * scale) - cv2.GaussianBlur(n, (0, 0), 4 * scale)
+    n /= n.std() + 1e-6
+    u = 0.5 * (1 + cv2.GaussianBlur(np.tanh(n * sqrt(2 / np.pi) * 1.2), (0, 0), 0.3))  # ~uniform 0..1
+    t = 1 - np.clip(density, 0, 1)
+    return np.clip((u - t) / 0.25 + 0.5, 0, 1) * (density > 0.01)
+
+
+def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount=1.0, force=False):
+    """The photo's moustache / beard on the whole beard zone of the face texture (the photo only reaches
+    the front: the jaw sides and under the chin were the base's clean skin, and the projected beard came
+    out faint). Where the photo sees the face, its own beard pattern darkens the skin; elsewhere the
+    density next to it is carried on (push_pull) as short strands, also as bumps in the normal map.
+    Nothing is painted when the photo shows no beard (unless force). cover = texproj.project coverage,
+    zone_w = zone(), photo = the main fit photo ('rgb', 'lm', 'vis', 'points'), verts = reshaped mesh.
+    L3 = the landmarks on the reshaped mesh (468 x 3): below the jaw line only the surface facing down (under
+    the chin / jaw) takes the beard, not the neck; where the photo cannot see, the beard's top runs from the
+    mouth corner up to the sideburn.
+    -> (bsm RGBA, nrm RGBA, report dict)."""
+    import texproj
+    hair, stats, tone, mou_photo, lower = photo_beard(photo['rgb'], photo['lm'])
+    beard_on = force or max(stats['chin'], stats['jaw']) > BEARD_MIN
+    moustache_on = force or stats['moustache'] > MOUSTACHE_MIN
+    report = {**{k: round(v, 3) for k, v in stats.items()}, 'has_beard': bool(beard_on), 'has_moustache': bool(moustache_on)}
+    if amount <= 0 or not (beard_on or moustache_on):
+        return tex_rgba, nrm_rgba, report
+    if np.isnan(L3[[CHIN, EAR_L, EAR_R, NOSE_BOTTOM, *MOUTH_CORNERS, *JAW_ANGLE]]).any():
+        report['skipped'] = 'landmarks off the mesh'
+        return tex_rgba, nrm_rgba, report
+    size = tex_rgba.shape[0]
+    tri_id, bary = raster.uv_bake(uvs, tris, size)
+    ys, xs = np.nonzero(tri_id >= 0)
+    t, W = tri_id[ys, xs], bary[ys, xs][:, :, None]
+    pos = (W * verts[tris[t]]).sum(1)
+    up = (W * texproj.vertex_normals(verts, tris)[tris[t]]).sum(1)[:, 1]
+    M, _ = texproj.fit_camera(photo['points'], photo['lm'][photo['vis']])
+    pix = np.hstack([pos, np.ones((len(pos), 1))]) @ M.T
+    mx = np.full((size, size), -1, np.float32)
+    my = np.full((size, size), -1, np.float32)
+    mx[ys, xs], my[ys, xs] = pix[:, 0], pix[:, 1]
+    H = cv2.remap(hair, mx, my, cv2.INTER_LINEAR, borderValue=0)
+    scale = size / 1024
+    seen = cv2.remap(lower.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)  # hair looked for here
+    K = np.clip((cover - 0.35) / 0.4, 0, 1) * seen                 # the photo is trusted here
+    known = K * (zone_w > 0.05)
+    g = cv2.GaussianBlur(seen, (0, 0), 6 * scale)
+    smooth = cv2.GaussianBlur(H, (0, 0), 6 * scale) / np.maximum(g, 0.05) * (g > 0.02)  # no fading at its edge
+    ext = push_pull(np.dstack([smooth, smooth]), known)[..., 0]     # density carried round the jaw / chin (2 ch: cv2 drops 1)
+    # unseen cheeks: the beard's top from the mouth corner (centre) up to the nose line at the ear (sideburn)
+    cx = (L3[EAR_L, 0] + L3[EAR_R, 0]) / 2
+    half = abs(L3[MOUTH_CORNERS[0], 0] - L3[MOUTH_CORNERS[1], 0]) / 2
+    ear = abs(L3[EAR_L, 0] - L3[EAR_R, 0]) / 2
+    corner_y = (L3[MOUTH_CORNERS[0], 1] + L3[MOUTH_CORNERS[1], 1]) / 2
+    side = np.clip((np.abs(pos[:, 0] - cx) - half) / max(ear - half, 1e-3), 0, 1)
+    top_y = corner_y + (L3[NOSE_BOTTOM, 1] + 0.01 - corner_y) * side
+    cut = np.zeros_like(zone_w)
+    cut[ys, xs] = np.clip((top_y - pos[:, 1]) / 0.012 + 0.5, 0, 1)
+    ext = ext * cv2.GaussianBlur(cut, (0, 0), 2 * scale)
+    if force:
+        ext = np.maximum(ext, 0.55)
+    # below the jaw line (chin up to the jaw angle) only what faces down: under the chin, not the neck
+    jaw_y = L3[CHIN, 1] + (np.mean(L3[list(JAW_ANGLE), 1]) - L3[CHIN, 1]) * side
+    below = np.clip((jaw_y - pos[:, 1]) / 0.01, 0, 1)
+    neck = np.zeros_like(zone_w)
+    neck[ys, xs] = (1 - below) + below * np.clip((-up - 0.3) / 0.3, 0, 1)
+    part = zone_w * cv2.GaussianBlur(neck, (0, 0), 2 * scale)
+    if not (moustache_on and beard_on):  # only the part the photo has: moustache, or beard without one
+        mou = cv2.remap(mou_photo.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        mou = cv2.GaussianBlur(cv2.dilate(mou, np.ones((3, 3), np.uint8), iterations=max(1, int(4 * scale))), (0, 0), 2 * scale)
+        part = part * (mou if moustache_on else 1 - mou)
+    dens = np.clip((K * smooth + (1 - K) * ext) * amount, 0, 1) * part
+    hairs = strands(size, dens, scale)
+    full = np.clip((dens - 0.05) / 0.6, 0, 1)
+    a = full * full * (3 - 2 * full) * (0.55 + 0.45 * hairs)       # a tint as dense as the beard + strands in it
+    lab = cv2.cvtColor(tex_rgba[:, :, :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+    keep = 0.75 * np.sqrt(tone[0])                                  # (not orange: hair shows less colour than skin)
+    target = np.dstack([lab[..., 0] * tone[0], 128 + (lab[..., 1] * 0 + tone[1] - 128) * keep + 0 * a,
+                        128 + (tone[2] - 128) * keep + 0 * a])
+    lab = lab + (target - lab) * a[..., None]
+    out = tex_rgba.copy()
+    out[:, :, :3] = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+    n = nrm_rgba.astype(np.float32)
+    an = cv2.resize(a, n.shape[1::-1], interpolation=cv2.INTER_AREA)
+    hg = cv2.resize(cv2.GaussianBlur(hairs, (0, 0), 0.7 * scale), n.shape[1::-1], interpolation=cv2.INTER_AREA)
+    for c, g in enumerate((cv2.Sobel(hg, cv2.CV_32F, 1, 0), -cv2.Sobel(hg, cv2.CV_32F, 0, 1))):
+        n[..., c] += g / (g.std() + 1e-6) * 6 * an * (1 - cv2.resize(K, n.shape[1::-1]))
+    report['painted'] = round(float(a.sum() / max(zone_w.sum(), 1)), 3)
+    return out, np.clip(n, 0, 255).astype(np.uint8), report

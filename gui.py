@@ -1048,6 +1048,7 @@ class Main(QMainWindow):
         'side_limit': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Batas sisi wajah', 0, 60),
         'seam':       ('Penempelan foto (diterapkan saat TERAPKAN)', 'Sambungan halus otomatis (%)', 0, 100),
         'photo_beard': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Hapus kumis & jenggot foto (%)', 0, 100),
+        'beard_fill': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Jenggot foto sampai rahang & bawah dagu (%)', 0, 150),
         'photo_neck': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Leher dari foto, mis. tato leher (%)', 0, 100),
         'brightness': ('Warna kulit keseluruhan (langsung)', 'Kecerahan', -40, 40),
         'contrast':   ('Warna kulit keseluruhan (langsung)', 'Kontras (%)', -50, 50),
@@ -1090,6 +1091,12 @@ class Main(QMainWindow):
         cm.setValue(texproj.DEFAULTS['close_mouth'])
         groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(cm)
         self.tex['close_mouth'] = cm
+        bf = CheckValue('Paksa jenggot tekstur (walau foto terbaca tidak berjenggot)')
+        bf.setValue(texproj.DEFAULTS['beard_force'])
+        bf.setToolTip('Biasanya otomatis: kumis / jenggot dibuat di tekstur hanya bila foto berjenggot (dagu / rahang '
+                      'jelas lebih gelap dari pipi). Centang untuk stubble tipis yang tidak terdeteksi.')
+        groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(bf)
+        self.tex['beard_force'] = bf
         note = QLabel('Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). '
                       'Hapus bayangan meratakan gelap-terang dari lampu foto; naikkan bila wajah tampak '
                       'belang dengan leher. Kehalusan sambungan melebarkan gradasi tepi foto.')

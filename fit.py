@@ -345,6 +345,12 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     if amount:  # clean shaven: the photo's own moustache / beard, same zone and fill as the base's
         tex, nrm = beard.remove(tex, nrm, zone, beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, tex[:, :, :3], size),
                                 strength=amount, pores=pores)
+    o = texproj.options(tex_opts)
+    fill = o['beard_fill'] / 100 * (1 - amount)
+    if fill > 0:  # a bearded photo: its beard on the jaw sides and under the chin too, at full strength
+        tex, nrm, rep = beard.paint(tex, nrm, weight, zone, fit['photos'][0], new_verts, b['uvs'], b['tris'],
+                                    P + field(P), fill, bool(o['beard_force']))
+        print('photo beard', rep)
 
     fpk_files, extra_tex = {}, {}
     if hair_dir == 'auto':

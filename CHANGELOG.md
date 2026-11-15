@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Alis, kumis & jenggot dari foto tidak lagi pudar jadi abu-abu** (laporan 185200: alis tebal hitam di foto jadi
+  abu-abu di tekstur). Penyamaan warna kulit foto ke base (*Warna kulit ikut base*) memakai rata-rata & sebaran seluruh
+  area foto; base yang jenggotnya sudah dihapus mulus, foto penuh alis/kumis/jenggot gelap, jadi kontras foto
+  dipadatkan. Kini statistiknya hanya dari kulit, dan bagian yang jauh lebih gelap dari kulit tetap sedalam di foto
+  (alis 185200: 0,74 → 0,40 × terang kulit; foto 0,24, sisanya karena resolusi foto).
+- **Jenggot & kumis foto dibuat di tekstur wajah** (tab 03 → Penempelan foto): foto dibaca per zona (kumis, dagu,
+  rahang: seberapa gelap dibanding pipi; berjenggot 0,30–0,44, klimis/stubble tipis 0,03–0,17). Bila berjenggot,
+  pola jenggot foto dipetakan ke tekstur dan dilanjutkan ke sisi rahang, cambang dan bawah dagu (yang tidak terlihat
+  dari depan) sebagai helai pendek dengan warna & kegelapan jenggot foto, berhenti di garis leher; juga sebagai
+  tekstur halus di peta normal. Hanya kumis / hanya jenggot ikut terbaca. Slider *Jenggot foto sampai rahang & bawah
+  dagu* (0–150%, 0 = mati) dan centang *Paksa jenggot tekstur*; *Hapus kumis & jenggot foto* tetap mematikannya.
+  Slider *Warna kumis & jenggot* ikut mewarnai jenggot tekstur ini.
+
 - **Jenggot 3D yang diwarnai tampil warna kulit di game** (laporan 185200): kartu jenggot donor memakai material
   `fox_hair_transfer_mat`, yang di game mewarnai kartu dari tekstur wajah di akarnya (`Base_Tex_2` = face_bsm_alp,
   UV kedua); atlasnya sudah hitam tapi jenggot tetap sewarna kulit dagu, sedangkan preview memakai warna atlas.

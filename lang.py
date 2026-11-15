@@ -81,6 +81,10 @@ EN = {
     'Helai rambut': 'Hair strands', 'Salinan kumis & jenggot': 'Moustache & beard copy',
     'Helai rambut (dipakai banyak helai sekaligus)': 'Hair strands (each spot used by many strands)',
     'Tampilkan panduan posisi': 'Show position guide',
+    'Jenggot foto sampai rahang & bawah dagu (%)': "Photo's beard onto jaw & under chin (%)",
+    'Paksa jenggot tekstur (walau foto terbaca tidak berjenggot)': 'Force a texture beard (even if the photo reads clean-shaven)',
+    'Biasanya otomatis: kumis / jenggot dibuat di tekstur hanya bila foto berjenggot (dagu / rahang jelas lebih gelap dari pipi). Centang untuk stubble tipis yang tidak terdeteksi.':
+        'Normally automatic: a moustache / beard is made on the texture only when the photo has one (chin / jaw clearly darker than the cheeks). Tick for light stubble that is not detected.',
     'Wajah tidak ditemukan di foto utama. Pakai foto wajah dari depan yang jelas dan terang, tanpa kacamata hitam / masker; foto yang dipotong di sekitar kepala paling aman.':
         'No face found in the main photo. Use a clear, well-lit front photo of the face, without sunglasses / mask; a photo cropped around the head is safest.',
     'Tidak ada base yang bisa dipakai di library. Buka tab 07 PENGATURAN lalu klik "Bangun / perbarui library".':

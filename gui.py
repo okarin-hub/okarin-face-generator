@@ -1680,7 +1680,12 @@ class Main(QMainWindow):
             self.queue = []
             self._busy(False)
             self.statusBar().showMessage(f'{label} gagal (lihat log).')
-            QMessageBox.critical(self, 'Gagal', f'{label} gagal. Detail ada di log bawah.')
+            if any('no face found' in line for line in self.out):  # the commonest one: say what to do
+                QMessageBox.critical(self, 'Gagal', lang.T(
+                    'Wajah tidak ditemukan di foto utama. Pakai foto wajah dari depan yang jelas dan terang, tanpa '
+                    'kacamata hitam / masker; foto yang dipotong di sekitar kepala paling aman.'))
+            else:
+                QMessageBox.critical(self, 'Gagal', f'{label} gagal. Detail ada di log bawah.')
             return
         if on_done:
             on_done('\n'.join(self.out))

@@ -81,6 +81,8 @@ EN = {
     'Helai rambut': 'Hair strands', 'Salinan kumis & jenggot': 'Moustache & beard copy',
     'Helai rambut (dipakai banyak helai sekaligus)': 'Hair strands (each spot used by many strands)',
     'Tampilkan panduan posisi': 'Show position guide',
+    'Wajah tidak ditemukan di foto utama. Pakai foto wajah dari depan yang jelas dan terang, tanpa kacamata hitam / masker; foto yang dipotong di sekitar kepala paling aman.':
+        'No face found in the main photo. Use a clear, well-lit front photo of the face, without sunglasses / mask; a photo cropped around the head is safest.',
     'Tidak ada base yang bisa dipakai di library. Buka tab 07 PENGATURAN lalu klik "Bangun / perbarui library".':
         'No usable base in the library. Open tab 07 SETTINGS and click "Build / update library".',
     'Base ini memakai mesh kepala khusus (bukan template Konami): rambut donor tidak bisa dipindahkan ke base ini, jadi rambut bawaan base yang dipakai. Pilih base lain untuk memakai rambut donor.':

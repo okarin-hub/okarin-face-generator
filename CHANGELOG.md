@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **"no face found" saat memilih base & rambut**: detektor MediaPipe hanya menemukan wajah yang cukup besar di foto
+  (gagal untuk foto badan penuh / foto besar dengan wajah kecil, ±5–15% lebar foto). Kini bila tidak ketemu, foto diberi
+  bingkai (wajah terpotong di tepi) lalu dicari per jendela (60 / 40 / 25% ukuran foto) dan titik wajah dihitung ulang
+  di sekitar wajahnya (selisih rata-rata 0,7 px dari foto asli; foto tanpa wajah ditolak dalam ±0,2 s). Bila memang
+  tidak ada wajah, GUI menjelaskan foto seperti apa yang dipakai (bukan hanya "lihat log").
+
 ## 0.1.1-beta — 2026-11-15
 
 Patch perbaikan untuk 0.1.0-beta.

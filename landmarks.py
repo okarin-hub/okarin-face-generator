@@ -7,7 +7,7 @@ MODEL = Path(__file__).with_name('models') / 'face_landmarker.task'
 _detector = None
 
 
-def detect(rgb):
+def _detect(rgb):
     global _detector
     import mediapipe as mp
     from mediapipe.tasks.python import BaseOptions, vision
@@ -17,9 +17,44 @@ def detect(rgb):
     rgb = np.ascontiguousarray(rgb[:, :, :3], dtype=np.uint8)
     res = _detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
     if not res.face_landmarks:
-        raise ValueError('no face found')
+        return None
     h, w = rgb.shape[:2]
     return np.array([(p.x * w, p.y * h, p.z * w) for p in res.face_landmarks[0][:468]])
+
+
+def detect(rgb):
+    """(468, 3) landmarks of the face in the photo; ValueError('no face found') when there is none.
+    The detector only finds faces that fill a fair part of the picture: a small face (full-body shot, a big
+    photo) is looked for in windows of the photo, a face cut at the edges gets a border first."""
+    import cv2
+    rgb = np.ascontiguousarray(np.asarray(rgb)[:, :, :3], dtype=np.uint8)
+    lm = _detect(rgb)
+    if lm is not None:
+        return lm
+    h, w = rgb.shape[:2]
+    p = max(h, w) // 4
+    lm = _detect(cv2.copyMakeBorder(rgb, p, p, p, p, cv2.BORDER_REPLICATE))
+    if lm is not None:
+        return lm - [p, p, 0]
+    for f in (0.6, 0.4, 0.25):
+        s = int(min(h, w) * f)
+        if s < 96:
+            break
+        ys = np.unique(np.r_[np.arange(0, h - s + 1, s // 2), h - s])
+        xs = np.unique(np.r_[np.arange(0, w - s + 1, s // 2), w - s])
+        for y in ys:
+            for x in xs:
+                lm = _detect(rgb[y:y + s, x:x + s])
+                if lm is None:
+                    continue
+                lm = lm + [x, y, 0]
+                # once more on the face with a margin round it: the landmarks at the face's own scale
+                (x0, y0), (x1, y1) = lm[:, :2].min(0), lm[:, :2].max(0)
+                m = max(x1 - x0, y1 - y0)
+                X0, Y0, X1, Y1 = int(max(0, x0 - m)), int(max(0, y0 - m)), int(min(w, x1 + m)), int(min(h, y1 + m))
+                again = _detect(rgb[Y0:Y1, X0:X1])
+                return again + [X0, Y0, 0] if again is not None else lm
+    raise ValueError('no face found')
 
 
 def draw(rgb, lm):

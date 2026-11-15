@@ -637,8 +637,7 @@ class Main(QMainWindow):
         inner.setLayout(tools)
         panel = QScrollArea(widgetResizable=True)
         panel.setWidget(inner)
-        panel.setMinimumWidth(280)
-        panel.setMaximumWidth(360)
+        panel.setMinimumWidth(240)
 
         # -- texture | 3D, resizable against each other; both grow with the window
         self.edit_view = viewport.Viewport()
@@ -651,6 +650,8 @@ class Main(QMainWindow):
         self.body_view = viewport.Viewport()  # arms / thighs (game models or the approximate tubes)
         self.edit_view.picked.connect(self._picked_3d)  # a click on the model places the tattoo there
         self.body_view.picked.connect(self._picked_3d)
+        self.edit_view.hovered.connect(self._hover_3d)  # ... and resting on it shows where it would go
+        self.body_view.hovered.connect(self._hover_3d)
         self.edit_stack = QStackedWidget()
         self.edit_stack.addWidget(self.edit_view)
         self.edit_stack.addWidget(self.body_view)
@@ -660,19 +661,25 @@ class Main(QMainWindow):
         self.body_note.setObjectName('hint')
         self.body_note.hide()
         rl.addWidget(self.body_note)
-        split = QSplitter(Qt.Horizontal)
+        split = QSplitter(Qt.Horizontal)  # panel | texture | 3D: every border can be dragged
+        split.addWidget(panel)
         split.addWidget(self.canvas)
         split.addWidget(right)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 3)
+        split.setStretchFactor(2, 2)
+        split.setSizes([320, 900, 600])
         split.setChildrenCollapsible(False)
-        outer.addWidget(panel)
         outer.addWidget(split, 1)
         return w
 
     def _set_tool(self, key):
         """Pick a tool; its settings show (brush settings, or the tattoo box for Tempel gambar)."""
         self.canvas.tool = key
+        for v in (self.edit_view, self.body_view):
+            v.hover_pick = key == 'tattoo'
+        if key != 'tattoo':
+            self._hover_3d('', 0.0, 0.0)
         self.brush_box.setVisible(key != 'tattoo')
         self.tat_box.setVisible(key == 'tattoo')
         self.canvas.update()
@@ -833,6 +840,31 @@ class Main(QMainWindow):
             self.canvas.set_raw(self._hair_colored(pid, self.edit_target))
         self._push_hair_edits()
 
+    def _hover_3d(self, tex_name, u, v):
+        """Tattoo tool resting on the 3D model: the tattoo shown there (a throw-away copy of the layer), so
+        its wrap can be judged before the click. Off the model / another part: the real texture back."""
+        c = self.canvas
+        want = 'face_bsm_alp.ftex' if self.edit_target == 'face' else f'{self.edit_target}.ftex'
+        view = self.body_view if self.edit_target in self.BODY else self.edit_view
+        final = self.edit_target != 'face'
+        if c.tool != 'tattoo' or c.stamp_img is None or c.raw is None or tex_name != want:
+            if getattr(self, '_ghost', False):
+                self._ghost = False
+                view.set_texture(want, c.composite_rgba(), final=final)
+            return
+        import texedit
+        h, w = c.raw.shape[:2]
+        layer = {'rgb': c.layer['rgb'].copy(), 'mask': c.layer['mask'].copy()}
+        size = (c.stamp_w, c.stamp_h)
+        if c.tmap is not None:
+            box = texedit.decal(layer, c.vis, c.stamp_img, u * w, v * h, size, c.stamp_angle, c.opacity, c.tmap, c.clip,
+                                c.stamp_back)
+        else:
+            box = texedit.stamp(layer, c.vis, c.stamp_img, u * w, v * h, size, c.stamp_angle, c.opacity, c.clip)
+        if box:
+            self._ghost = True
+            view.set_texture(want, texedit.composite(c.raw, layer), final=final)
+
     def _picked_3d(self, tex_name, u, v):
         """Click on the 3D model (no drag) with the tattoo tool: place it at that point of the texture being
         edited (face skin, arms, thighs)."""
@@ -847,6 +879,8 @@ class Main(QMainWindow):
             self.statusBar().showMessage(lang.T('Muat gambar tato dulu.'))
         elif not self.canvas.place_tattoo(u * w, v * h):
             self.statusBar().showMessage(lang.T('Tato tidak bisa ditempel di titik itu.'))
+        else:
+            self._ghost = False  # the placed tattoo is the texture now (pushed by _edited)
 
     def _body_preview(self, part, mask, models=()):
         """The game's arm / hand / thigh models (body.model_parts) with the canvas texture, or without
@@ -1154,10 +1188,63 @@ class Main(QMainWindow):
         note.setObjectName('hint')
         box.addWidget(note)
         box.addStretch()
-        row.addWidget(self.preview, 1)
+        views = QVBoxLayout()
+        views.addWidget(self.preview, 3)
+        self.body_preview = FitLabel(lang.T('Tangan & kaki muncul di sini setelah Generate (perlu model lengan / '
+                                            'paha di tab 07).'))
+        self.body_preview.setMinimumHeight(160)
+        views.addWidget(self.body_preview, 2)
+        row.addLayout(views, 1)
         row.addLayout(box)
         lay.addLayout(row)
         return w
+
+    def _render_body_preview(self, pid):
+        """Arms + hands and legs (the game's models, tab 07) with this build's arm / thigh texture and its
+        tattoos, front and back, into tab 05. Without the models nothing is shown."""
+        import numpy as np
+        import body
+        import portrait
+        import texedit
+        from PIL import Image as PImage
+        out = WORK / f'bodyprev_{pid}.png'
+        rows = []
+        for part, variant in (('arm', None), ('thigh', 'thigh_middle.fmdl')):
+            raw = WORK / f'{part}raw_{pid}.png'
+            meshes = body.model_parts(self.lib.text(), part, variant)
+            if not raw.exists() or not meshes:
+                continue
+            img = self._rgba(raw)
+            layer = self.edit_layers.get(part) if self.edit_layers else None
+            layer = layer if layer is not None else texedit.load_layer(texedit.hair_layer_path(WORK, pid, part), img)
+            tex = texedit.composite(img, layer)
+            # arms stand out sideways in the model: each arm turned to hang down, front view; legs front + back
+            if part == 'arm':
+                views = [(np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]], float), lambda v: v[:, 0] < 0),
+                         (np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]], float), lambda v: v[:, 0] > 0)]
+            else:
+                views = [(np.eye(3), None), (np.diag([-1.0, 1.0, -1.0]), None)]
+            for rot, side in views:
+                parts = []
+                for v, uv, t in meshes:
+                    keep = np.ones(len(t), bool) if side is None else side(v)[t].all(1)
+                    if keep.any():
+                        parts.append({'v': v @ rot.T, 'uv': uv, 't': t[keep], 'tex': tex, 'tex_name': part,
+                                      'material': 'fox_skin_mat', 'opaque': True})
+                if not parts:
+                    continue
+                used = np.vstack([p['v'][np.unique(p['t'])] for p in parts])
+                c = (used.min(0) + used.max(0)) / 2
+                sc = 640 * 0.92 / float(np.ptp(used[:, :2], axis=0).max())
+                im, _ = portrait.render(parts, np.eye(3), size=640, frame=(np.array([c[0], c[1] + 320 / sc]), sc))
+                rows.append(portrait.to_image(im, 320))
+        if not rows:
+            return
+        sheet = PImage.new('RGB', (320 * len(rows), 320), (70, 72, 78))
+        for i, im in enumerate(rows):
+            sheet.paste(im, (320 * i, 0), im.getchannel('A'))
+        sheet.save(out)
+        self.body_preview.set_image(out)
 
     def _tab_install(self):
         w = QWidget()
@@ -1609,6 +1696,10 @@ class Main(QMainWindow):
                 v.set_color(self.tex_values())
             self._load_editor(pid)
         self.preview.set_image(WORK / f'preview_{pid}.png')
+        try:
+            self._render_body_preview(pid)
+        except Exception as e:  # a preview only: never break the build's display
+            self.log.appendPlainText(f'body preview: {e}')
         self._eye_preview()
         self.mini.setPixmap(QPixmap(str(WORK / f'mini_{pid}.png')))
         photo_mini = WORK / f'miniphoto_{pid}.png'

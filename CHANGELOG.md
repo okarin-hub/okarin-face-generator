@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Bayangan tato di 3D, kontrol mouse 3D, panel bisa diperlebar, tangan & kaki di tab 05 — 2026-11-15
+- **Bayangan tato saat hover**: dengan alat *Tempel gambar*, kursor yang diam sebentar (120 ms) di model 3D
+  menampilkan tato di titik itu (salinan layer, `Viewport.hovered` → `_hover_3d`), jadi bentuk bungkusnya terlihat
+  sebelum klik; keluar dari model / bagian lain → tekstur asli kembali. Bayangan ini juga jadi "garis bantu" bungkus.
+- **Kontrol mouse 3D**: klik kiri + seret = putar (orbit), klik tengah (scroll) + seret = putar bebas (roll &
+  tanpa batas kemiringan), klik kanan + seret = geser X/Y; roda = zoom; klik ganda = reset. Hanya klik kiri tanpa
+  seret yang menempel tato.
+- **Panel kiri tab 04 bisa diperlebar**: panel, kanvas dan 3D kini satu splitter, semua batas bisa diseret (tombol
+  tidak terpotong lagi).
+- **Tab 05 menampilkan tangan & kaki** di bawah preview kepala: tiap lengan (tegak, depan) dan kaki depan & belakang,
+  dengan tekstur lengan/paha build + tatonya (perlu model lengan/paha dari tab 07). Diuji: tato lengan tampil, ±1 s.
+- Diuji dengan event mouse sungguhan di jendela GL: hover → bayangan tampil, layer asli tetap kosong; keluar → hilang;
+  klik → tertempel; seret kanan → geser; seret tengah → roll 20°.
+
 ### Bungkus tato mengikuti sumbu anggota tubuh — 2026-11-15
 - Dulu sumbu silinder = arah "bawah" tekstur di titik klik dan jari-jari dari lengkung setempat: di siku / lekukan
   arah itu miring, jadi pusat bungkus terasa di lipatan siku dan tato harus diulang-ulang. Kini (`texedit.decal`)

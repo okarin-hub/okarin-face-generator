@@ -81,6 +81,8 @@ EN = {
     'Helai rambut': 'Hair strands', 'Salinan kumis & jenggot': 'Moustache & beard copy',
     'Helai rambut (dipakai banyak helai sekaligus)': 'Hair strands (each spot used by many strands)',
     'Tampilkan panduan posisi': 'Show position guide',
+    'Tangan & kaki muncul di sini setelah Generate (perlu model lengan / paha di tab 07).':
+        'Arms & legs show here after Generate (needs the arm / thigh models, tab 07).',
     'Tekstur': 'Texture', 'Alat': 'Tools', 'Kuas': 'Brush', 'Tato': 'Tattoo', 'Lebar': 'Width', 'Tinggi': 'Height',
     'Putar': 'Rotate', 'Ukuran': 'Size', 'Kekerasan': 'Hardness', '↶  Undo': '↶  Undo', '↷  Redo': '↷  Redo',
     'Lihat seluruh tekstur': 'Fit whole texture', 'Tips dan pintasan': 'Tips and shortcuts',

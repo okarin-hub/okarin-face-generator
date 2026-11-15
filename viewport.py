@@ -122,6 +122,7 @@ def pick(parts, mvp, size, x, y):
 
 class Viewport(QOpenGLWidget):
     picked = Signal(str, float, float)  # a click (no drag) on the model: texture name, u, v (tattoo placing)
+    hovered = Signal(str, float, float)  # with hover_pick on: the point under the resting cursor ('' = none)
     def __init__(self):
         super().__init__()
         self.setMinimumSize(420, 420)
@@ -137,6 +138,13 @@ class Viewport(QOpenGLWidget):
         self.photo, self.cam = None, None
         self.new_skin = None  # texture waiting for upload (set_skin_texture before GL init)
         self.new_tex = {}     # hair strand textures waiting for upload (set_texture), by ftex name
+        self.roll, self.pan_x, self.pan_y = 0.0, 0.0, 0.0  # middle drag turns freely, right drag pans
+        self.hover_pick = False  # tattoo tool: report the point under the cursor (hovered) for a preview
+        from PySide6.QtCore import QTimer
+        self._hover_timer = QTimer(self, singleShot=True, interval=120)
+        self._hover_timer.timeout.connect(self._hover_now)
+        self._hover_pos = None
+        self.setMouseTracking(True)
 
     # ---- scene ------------------------------------------------------------------------
     def load(self, face_dir, cache_path, texraw=None, hairraw_prefix=None):
@@ -396,7 +404,8 @@ class Viewport(QOpenGLWidget):
             f.glViewport(0, 0, int(self.width() * self.devicePixelRatioF()), int(self.height() * self.devicePixelRatioF()))
             proj = QMatrix4x4()
             proj.perspective(28.0, self.width() / max(self.height(), 1), 0.05, 10.0)
-            mv.translate(0, 0, -self.dist)
+            mv.translate(self.pan_x, self.pan_y, -self.dist)
+            mv.rotate(self.roll, 0, 0, 1)
             mv.rotate(self.pitch, 1, 0, 0)
             mv.rotate(self.yaw, 0, 1, 0)
             mv.translate(-self.center)
@@ -450,27 +459,54 @@ class Viewport(QOpenGLWidget):
     # ---- mouse --------------------------------------------------------------------------
     def mousePressEvent(self, e):
         self.last = e.position()
-        self.press, self.dragged = e.position(), 0.0
+        self.press, self.dragged, self.button = e.position(), 0.0, e.button()
 
     def mouseMoveEvent(self, e):
+        from PySide6.QtCore import Qt
         if self.last is None:
+            if self.hover_pick:  # rest a moment, then report the point (the preview is not free)
+                self._hover_pos = e.position()
+                self._hover_timer.start()
             return
         d = e.position() - self.last
         self.last = e.position()
         self.dragged = getattr(self, 'dragged', 0.0) + abs(d.x()) + abs(d.y())
-        self.yaw += d.x() * 0.5
-        self.pitch = max(-80.0, min(80.0, self.pitch + d.y() * 0.5))
+        b = getattr(self, 'button', Qt.LeftButton)
+        if b == Qt.RightButton:  # pan in the view plane, at the model's distance
+            k = self.dist * 0.0016
+            self.pan_x += d.x() * k
+            self.pan_y -= d.y() * k
+        elif b == Qt.MiddleButton:  # free: roll with sideways moves, no limit on tilting over
+            self.roll += d.x() * 0.5
+            self.pitch += d.y() * 0.5
+        else:
+            self.yaw += d.x() * 0.5
+            self.pitch = max(-80.0, min(80.0, self.pitch + d.y() * 0.5))
         self.update()
 
+    def _hover_now(self):
+        p = self._hover_pos
+        if p is None or getattr(self, '_mvp', None) is None:
+            return
+        hit = pick(self.parts, self._mvp, (self.width(), self.height()), p.x(), p.y())
+        self.hovered.emit(*(hit or ('', 0.0, 0.0)))
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self._hover_timer.stop()
+        if self.hover_pick:
+            self.hovered.emit('', 0.0, 0.0)
+
     def mouseReleaseEvent(self, e):
+        from PySide6.QtCore import Qt
         self.last = None
-        if getattr(self, 'dragged', 99) < 4 and getattr(self, '_mvp', None) is not None:
+        if e.button() == Qt.LeftButton and getattr(self, 'dragged', 99) < 4 and getattr(self, '_mvp', None) is not None:
             hit = pick(self.parts, self._mvp, (self.width(), self.height()), e.position().x(), e.position().y())
             if hit:
                 self.picked.emit(*hit)
 
     def mouseDoubleClickEvent(self, e):
-        self.yaw = self.pitch = 0.0
+        self.yaw = self.pitch = self.roll = self.pan_x = self.pan_y = 0.0
         self.dist = getattr(self, 'home_dist', 0.62)
         self.update()
 

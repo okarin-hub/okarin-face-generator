@@ -141,7 +141,7 @@ class Viewport(QOpenGLWidget):
         self.roll, self.pan_x, self.pan_y = 0.0, 0.0, 0.0  # middle drag turns freely, right drag pans
         self.hover_pick = False  # tattoo tool: report the point under the cursor (hovered) for a preview
         from PySide6.QtCore import QTimer
-        self._hover_timer = QTimer(self, singleShot=True, interval=120)
+        self._hover_timer = QTimer(self, singleShot=True, interval=40)
         self._hover_timer.timeout.connect(self._hover_now)
         self._hover_pos = None
         self.setMouseTracking(True)
@@ -466,7 +466,8 @@ class Viewport(QOpenGLWidget):
         if self.last is None:
             if self.hover_pick:  # rest a moment, then report the point (the preview is not free)
                 self._hover_pos = e.position()
-                self._hover_timer.start()
+                if not self._hover_timer.isActive():  # follows the moving cursor (a restart waited for a stop)
+                    self._hover_timer.start()
             return
         d = e.position() - self.last
         self.last = e.position()

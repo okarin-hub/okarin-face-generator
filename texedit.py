@@ -282,7 +282,10 @@ def decal(layer, visible, img, x, y, size, angle, opacity, tmap, clip=None, back
         return (seed + b1 * c[0] + b2 * c[1], r) if ok else None
     i = int(np.argmax(np.abs(down)))
     axis = np.eye(3)[i] * np.sign(down[i])                          # start: the world axis nearest down
-    here = section(p0, axis, p0 - n0 * max(radius, 0.04), max(radius, 0.04))
+    # the fit starts from a limb-sized circle: the normal-turn guess comes out far too wide on a thigh at full
+    # resolution (0.14 m: the circle took in both legs, centred between them, and inked the inner thigh too)
+    r0 = float(np.clip(radius, 0.04, 0.08))
+    here = section(p0, axis, p0 - n0 * r0, r0)
     if here:
         for _ in range(3):  # the axis through the section centres either side (one side at a wrist / chin)
             c0, r0 = here

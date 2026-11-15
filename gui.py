@@ -889,6 +889,7 @@ class Main(QMainWindow):
                 self._ghost = False
                 view.set_texture(want, c.composite_rgba(), final=final)
             return
+        import cv2
         import numpy as np
         import texedit
         h, w = c.raw.shape[:2]
@@ -897,12 +898,26 @@ class Main(QMainWindow):
         key = (id(c.layer), int(c.layer['mask'].sum()), id(c.raw))
         if getattr(self, '_ghost_base_key', None) != key:
             self._ghost_base, self._ghost_base_key = c.composite_rgba(), key
-        layer = texedit.new_layer(h, w)
         size = (c.stamp_w, c.stamp_h)
         if c.tmap is not None:
-            box = texedit.decal(layer, c.vis, c.stamp_img, u * w, v * h, size, c.stamp_angle, c.opacity, c.tmap, c.clip,
+            # a preview only: on every 2nd texel (a quarter of the work), scaled back up; the click places it
+            # at full resolution. The half texel map is kept: decal caches its points per map object
+            if getattr(self, '_tmap_lo_src', None) is not c.tmap[0]:
+                self._tmap_lo_src, self._tmap_lo = c.tmap[0], (c.tmap[0][::2, ::2], c.tmap[1][::2, ::2])
+            lo = texedit.new_layer(*self._tmap_lo[0].shape[:2])
+            box = texedit.decal(lo, c.vis[::2, ::2], c.stamp_img, u * w / 2, v * h / 2, (size[0] / 2, size[1] / 2),
+                                c.stamp_angle, c.opacity, self._tmap_lo, None if c.clip is None else c.clip[::2, ::2],
                                 c.stamp_back)
+            layer = texedit.new_layer(h, w)
+            if box:
+                x0, y0, x1, y1 = box
+                X0, Y0, X1, Y1 = 2 * x0, 2 * y0, min(w, 2 * x1), min(h, 2 * y1)
+                for k in ('rgb', 'mask'):
+                    up = cv2.resize(lo[k][y0:y1, x0:x1], (2 * (x1 - x0), 2 * (y1 - y0)), interpolation=cv2.INTER_LINEAR)
+                    layer[k][Y0:Y1, X0:X1] = up[:Y1 - Y0, :X1 - X0]
+                box = X0, Y0, X1, Y1
         else:
+            layer = texedit.new_layer(h, w)
             box = texedit.stamp(layer, c.vis, c.stamp_img, u * w, v * h, size, c.stamp_angle, c.opacity, c.clip)
         if box:
             x0, y0, x1, y1 = box

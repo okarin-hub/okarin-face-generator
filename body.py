@@ -178,9 +178,22 @@ def prepare(out, tex_rgba, out_root, player_id, lib):
         src[part] = best['path']
         layer = texedit.load_layer(texedit.hair_layer_path(out_root, player_id, part), raw)
         if layer is not None and layer['mask'].any():
-            (texdir / name).write_bytes(ftex.write_like(data, Image.fromarray(texedit.composite(raw, layer)), convert=True))
+            (texdir / name).write_bytes(_encode(part, data, texedit.composite(raw, layer)))
             print(f'{part} texture with tattoos written ({name})')
     return src
+
+
+def _encode(part, template, rgba):
+    """The part's texture as DXT5 FTEX on the template's header. A thigh gets the header of a per-player
+    thigh_bsm that shows in game (Enzo pack: v2.04, full mip chain, 1 at 20): the library's 1-mip thigh
+    headers were written fine but the legs in game stayed bare."""
+    import struct
+    import ftex
+    if part == 'thigh':
+        w = struct.unpack_from('<H', template, 10)[0]
+        template = (template[:4] + struct.pack('<f', 2.04) + template[8:16] + bytes([w.bit_length()])
+                    + template[17:20] + b'' + template[21:])
+    return ftex.write_like(template, Image.fromarray(rgba), convert=True)
 
 
 # the game's own arm / hand / thigh models (character common package), read from the user's game data
@@ -400,5 +413,5 @@ def bake(face_dir, raw_png, layer_path, part, fitcache):
         f.unlink(missing_ok=True)
         return f
     src = json.loads(str(np.load(fitcache)['body_src']))[part]
-    f.write_bytes(ftex.write_like(Path(src).read_bytes(), Image.fromarray(texedit.composite(raw, layer)), convert=True))
+    f.write_bytes(_encode(part, Path(src).read_bytes(), texedit.composite(raw, layer)))
     return f

@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Jenggot tekstur lebih alami & deteksi lebih teliti**:
+  - Deteksi: hanya yang jelas lebih gelap dari pipi **dan** berbutir seperti rambut (bayangan di bawah bibir, bayangan
+    dagu dan garis tepi wajah di foto tidak lagi terbaca jenggot); bagian yang jauh lebih gelap tetap terbaca walau
+    halus (inti jenggot lebat). Tepi oval wajah tidak dihitung, masker bibir diperlebar.
+  - Dipelajari dari tekstur berjenggot di library: jenggot Konami padat di dalam, tepinya menipis berserabut, dan
+    **alpha** wajah menandai jenggot (shell kepala menggambar "bulu"-nya dari situ). Kini jenggot tekstur: bentuk dari
+    foto (dihaluskan, padat di dalam), helai menipis di tepi, variasi bagian dalam dari jenggot terlengkap di library
+    (dicari sekali, disimpan `libraryeard_pattern.npz`; hanya untuk base ber-UV template), alpha ikut diisi.
+  - Helai selalu gelap; jenggot yang di foto tampak terang berarti helai lebih jarang (stubble = bayangan gelap
+    berbutir halus, bukan noda terang). Gelapnya dihitung dari kulit di sekitar jenggot (pita terang di batas foto
+    hilang).
+  - *Paksa jenggot tekstur* memakai bentuk jenggot library (bukan seluruh zona sampai hidung).
+
 - **Alis, kumis & jenggot dari foto tidak lagi pudar jadi abu-abu** (laporan 185200: alis tebal hitam di foto jadi
   abu-abu di tekstur). Penyamaan warna kulit foto ke base (*Warna kulit ikut base*) memakai rata-rata & sebaran seluruh
   area foto; base yang jenggotnya sudah dihapus mulus, foto penuh alis/kumis/jenggot gelap, jadi kontras foto

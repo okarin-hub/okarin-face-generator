@@ -182,12 +182,22 @@ def photo_beard(rgb, lm):
     for i in CHEEK_SAMPLE:
         near |= np.hypot(xx - lm[i, 0], yy - lm[i, 1]) < 0.04 * face_w
     ref = np.median(lab[near], axis=0)
-    hair = np.clip((_score(lab, ref) - 4) / 12, 0, 1)
+    # hair: clearly darker / greyer than the cheek AND grainy (fine detail as strong as hair, not a smooth
+    # shadow: under the lower lip, under the chin, the face's own outline gave false beards)
+    L = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
+    s = max(0.7, face_w / 250)
+    hp = L - cv2.GaussianBlur(L, (0, 0), 2.5 * s)
+    grain = np.sqrt(cv2.GaussianBlur(hp * hp, (0, 0), 3 * s))
+    grain /= np.median(grain[near]) + 1e-6
+    sc = _score(lab, ref)
+    # a dense beard is dark and smooth: far darker than any shadow counts without grain
+    hair = np.clip((sc - 8) / 12, 0, 1) * np.maximum(np.clip((grain - 1.1) / 0.8, 0, 1), np.clip((sc - 18) / 8, 0, 1))
     oval = np.zeros((h, w), np.uint8)
     cv2.fillPoly(oval, [np.round(lm[texproj.FACE_OVAL, :2]).astype(np.int32)], 1)
+    oval = cv2.erode(oval, np.ones((3, 3), np.uint8), iterations=max(1, int(0.03 * face_w)))  # not its outline
     lips = np.zeros((h, w), np.uint8)
     cv2.fillPoly(lips, [np.round(lm[LIPS_OUTER, :2]).astype(np.int32)], 1)
-    lips = cv2.dilate(lips, np.ones((3, 3), np.uint8), iterations=max(1, int(0.015 * face_w)))
+    lips = cv2.dilate(lips, np.ones((3, 3), np.uint8), iterations=max(1, int(0.035 * face_w)))
     lower = (oval > 0) & (yy > lm[NOSE_BOTTOM, 1] + 0.01 * face_w) & (lips == 0)
     top = np.clip((yy - lm[NOSE_BOTTOM, 1]) / (0.08 * face_w), 0, 1)   # fades in below the nose: no hard line
     hair = hair * lower * top
@@ -208,19 +218,19 @@ def photo_beard(rgb, lm):
     return hair.astype(np.float32), stats, tone, zones['moustache'], lower
 
 
-def strands(size, density, scale):
+def strands(size, density, scale, width=0.5, length=1.6):
     """0..1 hair cover with about `density` (HxW) of the texels in short vertical strands (stubble look);
     the same pattern every run."""
     from math import sqrt
     n = np.random.default_rng(11).standard_normal((size, size)).astype(np.float32)
-    n = cv2.GaussianBlur(n, (0, 0), sigmaX=0.5 * scale, sigmaY=1.6 * scale) - cv2.GaussianBlur(n, (0, 0), 4 * scale)
+    n = cv2.GaussianBlur(n, (0, 0), sigmaX=width * scale, sigmaY=length * scale) - cv2.GaussianBlur(n, (0, 0), 4 * scale)
     n /= n.std() + 1e-6
     u = 0.5 * (1 + cv2.GaussianBlur(np.tanh(n * sqrt(2 / np.pi) * 1.2), (0, 0), 0.3))  # ~uniform 0..1
     t = 1 - np.clip(density, 0, 1)
     return np.clip((u - t) / 0.25 + 0.5, 0, 1) * (density > 0.01)
 
 
-def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount=1.0, force=False):
+def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount=1.0, force=False, pattern=None):
     """The photo's moustache / beard on the whole beard zone of the face texture (the photo only reaches
     the front: the jaw sides and under the chin were the base's clean skin, and the projected beard came
     out faint). Where the photo sees the face, its own beard pattern darkens the skin; elsewhere the
@@ -230,6 +240,8 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     L3 = the landmarks on the reshaped mesh (468 x 3): below the jaw line only the surface facing down (under
     the chin / jaw) takes the beard, not the neck; where the photo cannot see, the beard's top runs from the
     mouth corner up to the sideburn.
+    pattern = library_pattern() (same UV layout only): the inside of the beard varies like a Konami beard.
+    The alpha (hair mask; head shells draw their fuzz from it) is set over the beard as on Konami's faces.
     -> (bsm RGBA, nrm RGBA, report dict)."""
     import texproj
     hair, stats, tone, mou_photo, lower = photo_beard(photo['rgb'], photo['lm'])
@@ -269,9 +281,8 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     top_y = corner_y + (L3[NOSE_BOTTOM, 1] + 0.01 - corner_y) * side
     cut = np.zeros_like(zone_w)
     cut[ys, xs] = np.clip((top_y - pos[:, 1]) / 0.012 + 0.5, 0, 1)
-    ext = ext * cv2.GaussianBlur(cut, (0, 0), 2 * scale)
-    if force:
-        ext = np.maximum(ext, 0.55)
+    cut = cv2.GaussianBlur(cut, (0, 0), 2 * scale)
+    ext = ext * cut
     # below the jaw line (chin up to the jaw angle) only what faces down: under the chin, not the neck
     jaw_y = L3[CHIN, 1] + (np.mean(L3[list(JAW_ANGLE), 1]) - L3[CHIN, 1]) * side
     below = np.clip((jaw_y - pos[:, 1]) / 0.01, 0, 1)
@@ -282,21 +293,111 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         mou = cv2.remap(mou_photo.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
         mou = cv2.GaussianBlur(cv2.dilate(mou, np.ones((3, 3), np.uint8), iterations=max(1, int(4 * scale))), (0, 0), 2 * scale)
         part = part * (mou if moustache_on else 1 - mou)
-    dens = np.clip((K * smooth + (1 - K) * ext) * amount, 0, 1) * part
-    hairs = strands(size, dens, scale)
-    full = np.clip((dens - 0.05) / 0.6, 0, 1)
-    a = full * full * (3 - 2 * full) * (0.55 + 0.45 * hairs)       # a tint as dense as the beard + strands in it
+    dens = np.clip(K * smooth + (1 - K) * ext, 0, 1) * part
+    if force:  # no beard read from the photo: a usual beard's outline (the library beard's, else the zone's)
+        dens = np.maximum(dens, 0.6 * (pattern[1] if pattern is not None else cut) * part)
+    # a beard is solid inside: its outline from the density (smoothed, thresholded), single strands where
+    # it thins out at the edge; following the density's own ups and downs left blotches (a small photo)
+    dens = cv2.GaussianBlur(dens, (0, 0), 6 * scale)
+    shape = np.clip((dens - 0.08) / 0.4, 0, 1)
+    shape = shape * shape * (3 - 2 * shape)
+    # hairs are dark; a light beard in the photo is fewer of them, not lighter ones: stubble is sparse dark
+    # strands (a lighter tint looked like a stain), a full beard hides nearly all the skin
+    hair_l = min(float(tone[0]), 0.4)
+    cover = float(np.clip((1 - tone[0]) / (1 - hair_l), 0.15, 1.0))
+    hairs = strands(size, shape * cover, scale)
+    grain = strands(size, np.full((size, size), 0.5, np.float32), scale, 0.35, 1.0)   # fine: single dots read as freckles
+    if pattern is not None:  # the inside varies like a library beard (its detail only, not its darkness)
+        p_str, p_alpha = pattern
+        inside = cv2.erode((p_alpha > 0.8).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(1, int(8 * scale)))
+        inside = cv2.GaussianBlur(inside.astype(np.float32), (0, 0), 4 * scale)   # well inside its beard only
+        detail = p_str - cv2.GaussianBlur(p_str, (0, 0), 3 * scale)
+    else:
+        inside, detail = 0.0, 0.0
+    clumps = cv2.GaussianBlur(np.random.default_rng(5).standard_normal((size, size)).astype(np.float32), (0, 0), 5 * scale)
+    clumps /= clumps.std() + 1e-6                                   # thicker / thinner patches, as on a real beard
+    # a dark shade as dense as the beard hides the skin, with fine grain in it; the edge thins out in strands
+    a = shape * cover * (0.8 + 0.4 * (grain - 0.5)) + (1 - shape) * hairs * 0.6
+    a = np.clip(a * (1 + inside * 0.8 * detail + 0.05 * clumps) * min(amount, 1.0), 0, 1)
+    if amount > 1:  # over 100 %: darker than the photo's beard
+        hair_l /= amount
+    full = shape ** 1.5 * cover
     lab = cv2.cvtColor(tex_rgba[:, :, :3], cv2.COLOR_RGB2LAB).astype(np.float32)
-    keep = 0.75 * np.sqrt(tone[0])                                  # (not orange: hair shows less colour than skin)
-    target = np.dstack([lab[..., 0] * tone[0], 128 + (lab[..., 1] * 0 + tone[1] - 128) * keep + 0 * a,
+    keep = 0.75 * np.sqrt(hair_l)                                   # (not orange: hair shows less colour than skin)
+    # as dark against the skin around it, not against the texel (where the photo's faint beard already is,
+    # the beard came out darker than where the base's skin was: a band where the photo ends)
+    known = 1 - np.clip(cv2.dilate(shape, np.ones((3, 3), np.uint8), iterations=max(1, int(6 * scale))) * 4, 0, 1)
+    skin_l = cv2.GaussianBlur(push_pull(np.dstack([lab[..., 0], lab[..., 0]]), known)[..., 0], (0, 0), 8 * scale)
+    target = np.dstack([skin_l * hair_l, 128 + (lab[..., 1] * 0 + tone[1] - 128) * keep + 0 * a,
                         128 + (tone[2] - 128) * keep + 0 * a])
     lab = lab + (target - lab) * a[..., None]
     out = tex_rgba.copy()
     out[:, :, :3] = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+    hair_a = np.clip(full * 1.2 + hairs * 0.5, 0, 1) * 255
+    out[:, :, 3] = np.maximum(tex_rgba[:, :, 3], hair_a).astype(np.uint8)
     n = nrm_rgba.astype(np.float32)
     an = cv2.resize(a, n.shape[1::-1], interpolation=cv2.INTER_AREA)
-    hg = cv2.resize(cv2.GaussianBlur(hairs, (0, 0), 0.7 * scale), n.shape[1::-1], interpolation=cv2.INTER_AREA)
+    hg = cv2.resize(cv2.GaussianBlur(a, (0, 0), 0.7 * scale),
+                    n.shape[1::-1], interpolation=cv2.INTER_AREA)
     for c, g in enumerate((cv2.Sobel(hg, cv2.CV_32F, 1, 0), -cv2.Sobel(hg, cv2.CV_32F, 0, 1))):
         n[..., c] += g / (g.std() + 1e-6) * 6 * an * (1 - cv2.resize(K, n.shape[1::-1]))
     report['painted'] = round(float(a.sum() / max(zone_w.sum(), 1)), 3)
     return out, np.clip(n, 0, 255).astype(np.uint8), report
+
+
+# ---- strand pattern from the library's own beards ---------------------------------------------------
+PATTERN = 'beard_pattern.npz'          # cache in the library folder
+PATTERN_BOX = (0.12, 0.88, 0.55, 0.90)  # UV (u0, u1, v0, v1) of the beard on the Konami template layout
+
+
+def _skin_ratio(rgb, hair_mask):
+    """1 - L / (L of the skin around): how much darker than its own skin each texel is (0 = skin)."""
+    L = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
+    known = (1 - cv2.dilate(hair_mask, np.ones((5, 5), np.uint8), iterations=3)).astype(np.float32)
+    skin = push_pull(np.dstack([L, L]), known)[..., 0]
+    return np.clip(1 - L / np.maximum(cv2.GaussianBlur(skin, (0, 0), 4), 1), 0, 1)
+
+
+def library_pattern(lib, size, limit=800):
+    """(strands HxW 0..1, alpha HxW 0..1) of the fullest beard among the library's template-UV faces (the
+    artists' own strands: dense middle, wisps at the edges, growing the right way), resized to size; None
+    when the library has none. Found once and kept as <lib>/beard_pattern.npz."""
+    from pathlib import Path
+    import json
+    import ftex
+    f = Path(lib) / PATTERN
+    if not f.exists():
+        tf = Path(lib) / 'uv_template.json'
+        if not tf.exists():
+            return None
+        paths = sorted(p for p, ok in json.loads(tf.read_text()).items() if ok)
+        np.random.default_rng(0).shuffle(paths)
+        u0, u1, v0, v1 = PATTERN_BOX
+        best = None
+        for p in paths[:limit]:
+            try:
+                im = np.asarray(ftex.to_image((Path(p) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex').read_bytes())
+                                .convert('RGBA'))
+            except (OSError, ValueError):
+                continue
+            if im.shape[0] != im.shape[1]:
+                continue
+            t = cv2.resize(im, (128, 128), interpolation=cv2.INTER_AREA)
+            box = t[int(v0 * 128):int(v1 * 128), int(u0 * 128):int(u1 * 128)]
+            cheek = np.median(cv2.cvtColor(np.ascontiguousarray(t[58:90, 45:83, :3]), cv2.COLOR_RGB2LAB)[..., 0])
+            L = cv2.cvtColor(np.ascontiguousarray(box[..., :3]), cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
+            full = float(((box[..., 3] > 128) & (L < 0.75 * cheek)).mean())   # share of the box that is beard
+            if best is None or full > best[0]:
+                best = (full, p, im)
+        if best is None or best[0] < 0.25:
+            return None
+        _, p, im = best
+        a = (im[..., 3] > 40).astype(np.uint8)
+        strands = _skin_ratio(np.ascontiguousarray(im[..., :3]), a)
+        ref = np.percentile(strands[im[..., 3] > 200], 97) if (im[..., 3] > 200).any() else 0.5
+        strands = np.clip(strands / max(ref, 0.05), 0, 1)
+        np.savez_compressed(f, strands=(strands * 255).astype(np.uint8), alpha=im[..., 3], source=str(p))
+        print('beard pattern from the library:', Path(p).name, f'(beard {best[0]:.0%} of the box)')
+    z = np.load(f)
+    rs = lambda x: cv2.resize(x.astype(np.float32) / 255, (size, size), interpolation=cv2.INTER_AREA)  # noqa: E731
+    return rs(z['strands']), rs(z['alpha'])

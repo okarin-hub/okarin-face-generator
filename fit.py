@@ -348,8 +348,13 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     o = texproj.options(tex_opts)
     fill = o['beard_fill'] / 100 * (1 - amount)
     if fill > 0:  # a bearded photo: its beard on the jaw sides and under the chin too, at full strength
+        import hairmatch
+        import library
+        tpl = hairmatch.template_paths(lib)
+        pattern = beard.library_pattern(lib, size) if tpl and library.norm(base_dir) in tpl else None
         tex, nrm, rep = beard.paint(tex, nrm, weight, zone, fit['photos'][0], new_verts, b['uvs'], b['tris'],
-                                    P + field(P), fill, bool(o['beard_force']))
+                                    P + field(P), fill, bool(o['beard_force']), pattern)
+        rep['library_pattern'] = pattern is not None
         print('photo beard', rep)
 
     fpk_files, extra_tex = {}, {}

@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Jenggot terang (coklat muda / kemerahan) terdeteksi & dibuat sampai sisi** (laporan: foto hanya menghadap depan,
+  jenggot cuma di depan, area jambang kosong): jenggot terang di kulit terang hampir tidak lebih gelap dari pipi
+  (0,15–0,20), jadi tidak terbaca dan hanya proyeksi foto yang tampil. Kini butiran helai ikut dihitung (jenggot
+  terang 3,5–3,9× butiran pipi; stubble / klimis 0,8–1,8×). Helai jenggot terang dibuat lebih terang & berwarna
+  (sebelumnya selalu helai gelap: abu-abu kecoklatan).
+
 - **Pilihan base kumis & jenggot 3D** (tab 02, baris *Kumis & jenggot 3D*, dengan pratinjau): bawaan *Dari rambut
   (hair base)* seperti sebelumnya; bila dipilih base lain (manual, base ber-UV template), kartu kumis & jenggot 3D
   base itu dipindah ke kepala (seperti rambut) dan menggantikan kumis/jenggot 3D hair base. On/off kumis & jenggot

@@ -157,8 +157,8 @@ def remove(tex_rgba, nrm_rgba, w, skin, strength=1.0, pores=()):
 # ---- the photo's own beard, carried onto the whole beard zone ----------------------------------------
 JAW_EDGE, MOUTH_CORNERS, UPPER_LIP, LOWER_LIP = (234, 454), (61, 291), 0, 17
 JAW_ANGLE = (172, 397)                  # where the jaw turns up to the ear
-# how much darker than the cheeks (share of its lightness) a zone is on average to count as a beard /
-# moustache: bearded photos 0.30-0.44, clean-shaven / light stubble 0.03-0.17 (shadow under the lip)
+# beard-ness of a zone (photo_beard: darkness against the cheeks + strand grain) that counts as a beard /
+# moustache: bearded photos 0.30-0.44 (a light beard 0.35-0.39), clean-shaven / light stubble 0.03-0.17
 BEARD_MIN = MOUSTACHE_MIN = 0.2
 
 
@@ -208,7 +208,10 @@ def photo_beard(rgb, lm):
              'jaw': lower & (np.abs(xx - cx) > 1.2 * half)}
     lab0 = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
     cheek = np.median(lab0[near], axis=0)
-    stats = {k: float((cheek[0] - lab0[..., 0][z]).mean() / max(cheek[0], 1)) if z.any() else 0.0
+    # how bearded each zone is: its darkness against the cheek, plus its grain over twice the cheek's (a light
+    # beard on light skin is barely darker but full of strands: 3.5-3.9; stubble / shadow / clean 0.8-1.8)
+    stats = {k: float((cheek[0] - lab0[..., 0][z]).mean() / max(cheek[0], 1)
+                      + 0.08 * max(float(np.median(grain[z])) - 2, 0)) if z.any() else 0.0
              for k, z in zones.items()}
     dense = hair > 0.6
     col = np.median(lab0[dense], axis=0) if dense.sum() > 50 else cheek * [0.45, 1, 1] + [0, 0, 0]
@@ -305,7 +308,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     shape = shape * shape * (3 - 2 * shape)
     # hairs are dark; a light beard in the photo is fewer of them, not lighter ones: stubble is sparse dark
     # strands (a lighter tint looked like a stain), a full beard hides nearly all the skin
-    hair_l = min(float(tone[0]), 0.4)
+    hair_l = float(np.clip(tone[0] - 0.15, 0.25, 0.7))             # a light (ginger, blond) beard has light hairs
     cover = float(np.clip((1 - tone[0]) / (1 - hair_l), 0.15, 1.0))
     hairs = strands(size, shape * cover, scale)
     if pattern is not None:  # a library beard's strands: curls, lit hairs, dark gaps
@@ -320,7 +323,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         hair_l /= amount
     full = shape ** 1.5 * cover
     lab = cv2.cvtColor(tex_rgba[:, :, :3], cv2.COLOR_RGB2LAB).astype(np.float32)
-    keep = 0.75 * np.sqrt(hair_l)                                   # (not orange: hair shows less colour than skin)
+    keep = 0.85 * np.sqrt(hair_l)                                   # (not orange: dark hair shows less colour)
     # as dark against the skin around it, not against the texel (where the photo's faint beard already is,
     # the beard came out darker than where the base's skin was: a band where the photo ends)
     known = 1 - np.clip(cv2.dilate(shape, np.ones((3, 3), np.uint8), iterations=max(1, int(6 * scale))) * 4, 0, 1)

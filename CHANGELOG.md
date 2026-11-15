@@ -6,6 +6,33 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.1.0-beta — 2026-11-15
+
+### Ringkasan untuk pengguna
+- **Tato**: alat *Tempel gambar* di tab 04 untuk wajah/leher, lengan dan kaki. Tempel dengan klik di tekstur **atau
+  langsung di model 3D** (bayangan tato tampil saat kursor diam di model), tato membungkus mengikuti lengan / leher /
+  kaki dan bisa melingkar penuh (*Ulang di belakang*). Lebar & tinggi terpisah dengan kunci proporsi, latar gambar
+  dibuang otomatis. Tato leher juga bisa diambil dari foto (*Leher dari foto*).
+- **Lengan & kaki**: tekstur `arm_bsm` (lengan, terbaca game) dan `thigh_bsm` (kaki) per pemain, dengan kulit bersih
+  sewarna wajah; model 3D lengan/kaki asli diambil dari game atau patch (tab 07), label kaki/lengan KANAN-KIRI pemain,
+  pilihan varian kaus kaki. Tab 05 menampilkan tangan & kaki. Tato lengan base tidak lagi ikut terbawa.
+- **Tampilan**: tab 04 ringkas (pengaturan mengikuti alat, nilai slider tampil, panel bisa diperlebar), kanvas & 3D
+  ikut membesar saat jendela di-maximize, kontrol mouse 3D (kiri putar, tengah bebas, kanan geser), panduan posisi
+  di semua tekstur; tab 02 menampilkan pratinjau base & rambut terpilih.
+- **Base bermesh kepala khusus** (±23% library): tab 02 kini menjelaskan bahwa rambut donor tidak bisa dipindahkan ke
+  base itu (dulu pilihan rambut diam-diam diabaikan).
+
+### Untuk pengguna versi sebelumnya
+- Seperti biasa: salin **`library\` dan `work\` saja**, bukan `gui_settings.json`. Library 0.0.5–0.0.7 langsung bisa
+  dipakai; build pertama memindai library sekali (±1,5 menit) untuk kulit lengan/kaki.
+- Untuk preview & tato lengan/kaki yang tepat: tab 07 → *Folder Data game* (atau folder livecpk patch yang berisi
+  `common_package.fpk`) → **Ambil model lengan & paha**.
+- Tato kaki per pemain tampil di game bila patch mendukung `thigh_bsm` per pemain (mis. Garuda; dicek dengan face
+  Enzo Fernández 128281).
+
+### Rilis & pengemasan
+- Versi melompat ke 0.1.0 (banyak fitur baru). README publik diperbarui (tato, lengan & kaki, tab 07 model).
+
 ### Base dengan mesh kepala khusus: pilihan rambut dikunci & dijelaskan — 2026-11-15
 - Laporan pengguna: dengan base 100159 rambut apa pun yang dipilih, hasilnya tetap rambut bawaan base. Penyebab: 100159
   memakai mesh kepala sendiri (2374 verteks, UV bukan template Konami); pemindahan rambut butuh UV yang sama (kulit

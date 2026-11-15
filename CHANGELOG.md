@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Jenggot tekstur bertekstur helai seperti library & tidak lagi melebar sampai telinga**:
+  - Donor pola dipilih dari jenggot library yang helainya paling terlihat (keriting, helai berkilau, tepi alami;
+    bukan sekadar yang terluas). Detail helainya (terang relatif terhadap sekitarnya) dipakai di seluruh jenggot:
+    di posisi aslinya di mana donor berjenggot (arah tumbuh benar), dan sebagai tumpukan potongan jenggot padat
+    donor di tempat lain. Cache lama `libraryeard_pattern.npz` dibuat ulang otomatis.
+  - Batas sisi: di bagian yang tidak terlihat foto, jenggot memudar sampai titik kontur wajah di depan telinga
+    dan batas atasnya di sisi lebih rendah (laporan: jenggot menutup sampai depan telinga).
+
 - **Jenggot tekstur lebih alami & deteksi lebih teliti**:
   - Deteksi: hanya yang jelas lebih gelap dari pipi **dan** berbutir seperti rambut (bayangan di bawah bibir, bayangan
     dagu dan garis tepi wajah di foto tidak lagi terbaca jenggot); bagian yang jauh lebih gelap tetap terbaca walau

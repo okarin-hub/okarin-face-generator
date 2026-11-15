@@ -278,9 +278,11 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     ear = abs(L3[EAR_L, 0] - L3[EAR_R, 0]) / 2
     corner_y = (L3[MOUTH_CORNERS[0], 1] + L3[MOUTH_CORNERS[1], 1]) / 2
     side = np.clip((np.abs(pos[:, 0] - cx) - half) / max(ear - half, 1e-3), 0, 1)
-    top_y = corner_y + (L3[NOSE_BOTTOM, 1] + 0.01 - corner_y) * side
+    top_y = corner_y + 0.6 * (L3[NOSE_BOTTOM, 1] - corner_y) * side
     cut = np.zeros_like(zone_w)
-    cut[ys, xs] = np.clip((top_y - pos[:, 1]) / 0.012 + 0.5, 0, 1)
+    # ... and it stops short of the ear (it spread right up to it)
+    cut[ys, xs] = np.clip((top_y - pos[:, 1]) / 0.012 + 0.5, 0, 1) * \
+        np.clip((ear - np.abs(pos[:, 0] - cx)) / 0.015, 0, 1)
     cut = cv2.GaussianBlur(cut, (0, 0), 2 * scale)
     ext = ext * cut
     # below the jaw line (chin up to the jaw angle) only what faces down: under the chin, not the neck
@@ -306,19 +308,14 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     hair_l = min(float(tone[0]), 0.4)
     cover = float(np.clip((1 - tone[0]) / (1 - hair_l), 0.15, 1.0))
     hairs = strands(size, shape * cover, scale)
-    grain = strands(size, np.full((size, size), 0.5, np.float32), scale, 0.35, 1.0)   # fine: single dots read as freckles
-    if pattern is not None:  # the inside varies like a library beard (its detail only, not its darkness)
-        p_str, p_alpha = pattern
-        inside = cv2.erode((p_alpha > 0.8).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(1, int(8 * scale)))
-        inside = cv2.GaussianBlur(inside.astype(np.float32), (0, 0), 4 * scale)   # well inside its beard only
-        detail = p_str - cv2.GaussianBlur(p_str, (0, 0), 3 * scale)
+    if pattern is not None:  # a library beard's strands: curls, lit hairs, dark gaps
+        det = np.clip(pattern[0], 0.3, 2.5) ** 0.6           # softened: lit strands on a dark beard read as relief
     else:
-        inside, detail = 0.0, 0.0
-    clumps = cv2.GaussianBlur(np.random.default_rng(5).standard_normal((size, size)).astype(np.float32), (0, 0), 5 * scale)
-    clumps /= clumps.std() + 1e-6                                   # thicker / thinner patches, as on a real beard
-    # a dark shade as dense as the beard hides the skin, with fine grain in it; the edge thins out in strands
-    a = shape * cover * (0.8 + 0.4 * (grain - 0.5)) + (1 - shape) * hairs * 0.6
-    a = np.clip(a * (1 + inside * 0.8 * detail + 0.05 * clumps) * min(amount, 1.0), 0, 1)
+        det = 1 + 0.5 * (strands(size, np.full((size, size), 0.5, np.float32), scale, 0.35, 1.0) - 0.5)
+    # a dark shade as dense as the beard hides the skin (more on a strand, less in a gap), the edge thins out
+    # in single strands
+    a = shape * cover * np.clip(1.15 - 0.3 * det, 0.6, 1.0) + (1 - shape) * hairs * 0.6
+    a = np.clip(a * min(amount, 1.0), 0, 1)
     if amount > 1:  # over 100 %: darker than the photo's beard
         hair_l /= amount
     full = shape ** 1.5 * cover
@@ -328,7 +325,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     # the beard came out darker than where the base's skin was: a band where the photo ends)
     known = 1 - np.clip(cv2.dilate(shape, np.ones((3, 3), np.uint8), iterations=max(1, int(6 * scale))) * 4, 0, 1)
     skin_l = cv2.GaussianBlur(push_pull(np.dstack([lab[..., 0], lab[..., 0]]), known)[..., 0], (0, 0), 8 * scale)
-    target = np.dstack([skin_l * hair_l, 128 + (lab[..., 1] * 0 + tone[1] - 128) * keep + 0 * a,
+    target = np.dstack([skin_l * hair_l * np.clip(det, 0.4, 2.2), 128 + (lab[..., 1] * 0 + tone[1] - 128) * keep + 0 * a,
                         128 + (tone[2] - 128) * keep + 0 * a])
     lab = lab + (target - lab) * a[..., None]
     out = tex_rgba.copy()
@@ -337,7 +334,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     out[:, :, 3] = np.maximum(tex_rgba[:, :, 3], hair_a).astype(np.uint8)
     n = nrm_rgba.astype(np.float32)
     an = cv2.resize(a, n.shape[1::-1], interpolation=cv2.INTER_AREA)
-    hg = cv2.resize(cv2.GaussianBlur(a, (0, 0), 0.7 * scale),
+    hg = cv2.resize(cv2.GaussianBlur(a * (2 - np.clip(det, 0, 2)), (0, 0), 0.7 * scale),
                     n.shape[1::-1], interpolation=cv2.INTER_AREA)
     for c, g in enumerate((cv2.Sobel(hg, cv2.CV_32F, 1, 0), -cv2.Sobel(hg, cv2.CV_32F, 0, 1))):
         n[..., c] += g / (g.std() + 1e-6) * 6 * an * (1 - cv2.resize(K, n.shape[1::-1]))
@@ -358,14 +355,41 @@ def _skin_ratio(rgb, hair_mask):
     return np.clip(1 - L / np.maximum(cv2.GaussianBlur(skin, (0, 0), 4), 1), 0, 1)
 
 
+def _tile(detail, src_mask, patch, rng):
+    """detail (HxW) everywhere, from overlapping patches taken at random inside src_mask (feathered)."""
+    h, w = detail.shape
+    step = patch * 2 // 3
+    win = np.outer(np.hanning(patch), np.hanning(patch)).astype(np.float32) + 1e-3
+    cy, cx = np.nonzero(cv2.erode(src_mask.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=patch // 2 + 1))
+    if not len(cy):
+        return None
+    acc = np.zeros((h + 2 * patch, w + 2 * patch), np.float32)
+    wt = np.zeros_like(acc)
+    for y in range(0, h + patch, step):
+        for x in range(0, w + patch, step):
+            k = rng.integers(len(cy))
+            sy, sx = cy[k] - patch // 2, cx[k] - patch // 2
+            acc[y:y + patch, x:x + patch] += detail[sy:sy + patch, sx:sx + patch] * win
+            wt[y:y + patch, x:x + patch] += win
+    out = acc / np.maximum(wt, 1e-6)
+    return out[patch // 2:patch // 2 + h, patch // 2:patch // 2 + w]
+
+
 def library_pattern(lib, size, limit=800):
-    """(strands HxW 0..1, alpha HxW 0..1) of the fullest beard among the library's template-UV faces (the
-    artists' own strands: dense middle, wisps at the edges, growing the right way), resized to size; None
-    when the library has none. Found once and kept as <lib>/beard_pattern.npz."""
+    """(strand detail HxW: ~1 = the hair's own darkness, < 1 darker strands / gaps, > 1 lit strands; beard
+    alpha HxW 0..1) from the library's template-UV face whose beard shows its strands best (curls, lit hairs,
+    a natural edge: the artists' own), resized to size; None when the library has no beard. Where that face
+    has no beard, its dense beard is laid on in overlapping patches, so the whole texture has strands.
+    Found once and kept as <lib>/beard_pattern.npz."""
     from pathlib import Path
     import json
     import ftex
     f = Path(lib) / PATTERN
+    if f.exists():
+        with np.load(f) as z:
+            old = 'detail' not in z.files
+        if old:  # an older cache (plain strand map)
+            f.unlink()
     if not f.exists():
         tf = Path(lib) / 'uv_template.json'
         if not tf.exists():
@@ -380,24 +404,40 @@ def library_pattern(lib, size, limit=800):
                                 .convert('RGBA'))
             except (OSError, ValueError):
                 continue
-            if im.shape[0] != im.shape[1]:
+            hh = im.shape[0]
+            if im.shape[1] != hh:
                 continue
             t = cv2.resize(im, (128, 128), interpolation=cv2.INTER_AREA)
             box = t[int(v0 * 128):int(v1 * 128), int(u0 * 128):int(u1 * 128)]
             cheek = np.median(cv2.cvtColor(np.ascontiguousarray(t[58:90, 45:83, :3]), cv2.COLOR_RGB2LAB)[..., 0])
             L = cv2.cvtColor(np.ascontiguousarray(box[..., :3]), cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
-            full = float(((box[..., 3] > 128) & (L < 0.75 * cheek)).mean())   # share of the box that is beard
-            if best is None or full > best[0]:
-                best = (full, p, im)
-        if best is None or best[0] < 0.25:
+            if ((box[..., 3] > 128) & (L < 0.75 * cheek)).mean() < 0.15:   # not a real beard
+                continue
+            dense = im[..., 3] > 200
+            dense[:int(0.55 * hh)] = False
+            if dense.mean() < 0.05:
+                continue
+            Lf = cv2.cvtColor(np.ascontiguousarray(im[..., :3]), cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
+            hp = Lf - cv2.GaussianBlur(Lf, (0, 0), 2.5 * hh / 1024)
+            seen = float(hp[dense].std())                          # visible strands, not a flat dark area
+            if best is None or seen > best[0]:
+                best = (seen, p, im, Lf)
+        if best is None:
             return None
-        _, p, im = best
-        a = (im[..., 3] > 40).astype(np.uint8)
-        strands = _skin_ratio(np.ascontiguousarray(im[..., :3]), a)
-        ref = np.percentile(strands[im[..., 3] > 200], 97) if (im[..., 3] > 200).any() else 0.5
-        strands = np.clip(strands / max(ref, 0.05), 0, 1)
-        np.savez_compressed(f, strands=(strands * 255).astype(np.uint8), alpha=im[..., 3], source=str(p))
-        print('beard pattern from the library:', Path(p).name, f'(beard {best[0]:.0%} of the box)')
-    z = np.load(f)
-    rs = lambda x: cv2.resize(x.astype(np.float32) / 255, (size, size), interpolation=cv2.INTER_AREA)  # noqa: E731
-    return rs(z['strands']), rs(z['alpha'])
+        score, p, im, Lf = best
+        hh = im.shape[0]
+        detail = np.clip(Lf / np.maximum(cv2.GaussianBlur(Lf, (0, 0), 4 * hh / 1024), 1), 0.2, 2.5)
+        alpha = im[..., 3].astype(np.float32) / 255
+        dense = alpha > 0.9
+        dense[:int(0.5 * hh)] = False
+        tiled = _tile(detail, dense, int(96 * hh / 1024), np.random.default_rng(1))
+        if tiled is not None:  # its own strands where it has a beard (growing the right way), patches elsewhere
+            inside = cv2.erode((alpha > 0.8).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(1, hh // 128))
+            inside = cv2.GaussianBlur(inside.astype(np.float32), (0, 0), 4 * hh / 1024)
+            detail = inside * detail + (1 - inside) * tiled
+        np.savez_compressed(f, detail=np.clip(detail * 100, 0, 255).astype(np.uint8), alpha=im[..., 3], source=str(p))
+        print('beard pattern from the library:', Path(p).name, f'(strand detail {score:.1f})')
+    with np.load(f) as z:
+        det, alp = z['detail'], z['alpha']
+    rs = lambda x: cv2.resize(x.astype(np.float32), (size, size), interpolation=cv2.INTER_AREA)  # noqa: E731
+    return rs(det) / 100, rs(alp) / 255

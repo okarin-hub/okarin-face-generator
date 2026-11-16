@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Pemilihan rambut (Tahap 2 audit), dinilai dengan set uji 16 foto**:
+  - Pilihan baru **Jenis rambut** di tab 02 (*Otomatis* / *Lurus, bergelombang* / *Keriting, kepang, gimbal*) untuk
+    foto yang jenis rambutnya terbaca salah; ranking lalu mendahulukan donor jenis itu (`fit.py rank ... --hairtype`).
+    Contoh: foto gimbal 701961 dengan *Keriting* → donor gimbal 157041 di posisi 1.
+  - Foto dianggap berambut lurus hanya bila keselarasan helainya > 0,75 (dulu 0,65): rambut gimbal / keriting yang
+    terbaca 0,66 tidak lagi menurunkan donor keriting. Benchmark: MRR 0,274 → 0,334, hit@1 4 → 5 dari 16; uji
+    leave-one-out (`dev	une_rank.py`) memberi angka sama, jadi bukan hasil menyetel ke 16 foto ini.
+  - Catatan: bobot zona siluet dan warna diuji (384 kombinasi) dan hampir tidak berpengaruh; untuk separuh foto,
+    donor pilihan manusia ada di luar 60 besar dengan setelan apa pun. Siluet saja tidak cukup; langkah berikutnya
+    kategori donor (panjang / gaya).
 - **Sculpt rambut 3D lebih lengkap (Tahap 3 audit)** (laporan: titik yang bisa digerakkan sebaiknya ditampilkan):
   - Titik yang bisa digerakkan tampil biru; yang kena kuas pink (sisi simetri oranye), dihitung ulang saat kursor
     bergerak, jadi terlihat persis apa yang akan bergeser.

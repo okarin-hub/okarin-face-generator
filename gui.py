@@ -282,6 +282,15 @@ class Main(QMainWindow):
             r.addWidget(box, 1)
             r.addWidget(pick)
             form.addRow(label, r)
+        # the photo's hair type read wrong (curls in a small photo, slicked-back hair): say it, and the ranking
+        # keeps donors of that kind first (hairmatch.rank hair_type)
+        self.hair_type = QComboBox()
+        for label, key in (('Otomatis (dari foto)', ''), ('Lurus / bergelombang', 'straight'),
+                           ('Keriting / kepang / gimbal', 'curly')):
+            self.hair_type.addItem(label, key)
+        self.hair_type.setToolTip('Bila rambut foto terbaca salah (mis. gimbal terbaca lurus), pilih jenisnya lalu klik '
+                                  'BUAT FACE OTOMATIS lagi.')
+        form.addRow('Jenis rambut', self.hair_type)
         row = QHBoxLayout()
         row.addWidget(self.btn_regen)
         row.addWidget(self.btn_next)
@@ -1945,8 +1954,10 @@ class Main(QMainWindow):
         for f in [WORK / f'texedit_{self.pid.text()}.npz'] + list(WORK.glob(f'texedit_{self.pid.text()}_*.npz')):
             f.unlink(missing_ok=True)
         self.canvas.layer, self.edit_layers, self.edit_dirty = None, {}, set()
+        kind = self.hair_type.currentData()
         self.run([('Memilih base & rambut dari library',
-                   ['fit.py', 'rank', self.photo, self.pid.text(), self.lib.text()], self._ranked)])
+                   ['fit.py', 'rank', self.photo, self.pid.text(), self.lib.text()] + (['--hairtype', kind] if kind else []),
+                   self._ranked)])
 
     def _ranked(self, out):
         line = next(l for l in out.splitlines() if l.startswith('RANK_JSON'))

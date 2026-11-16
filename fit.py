@@ -856,6 +856,11 @@ if __name__ == '__main__':
         tex_edit = args[i + 1]
         args = args[:i] + args[i + 2:]
     extra = []
+    if '--hairtype' in args:  # --hairtype straight|curly: the photo's hair type, when the reading is wrong
+        i = args.index('--hairtype')
+        import hairmatch
+        hairmatch.HAIR_TYPE = args[i + 1]
+        args = args[:i] + args[i + 2:]
     beard_arg = None
     if '--beard' in args:  # --beard <face folder>: the 3D moustache / beard from this base
         i = args.index('--beard')

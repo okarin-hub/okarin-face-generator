@@ -304,7 +304,7 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
     rows.sort(reverse=True)
     # hair type: straight in the photo -> curly / braided / twisted donors drop back, and the other way round
     # (the silhouette alone took braids for long straight hair pulled back)
-    ph = photo_straightness(rgb, lm)
+    ph = {'straight': 1.0, 'curly': 0.0}.get(HAIR_TYPE) if HAIR_TYPE else photo_straightness(rgb, lm)
     cache = _type_cache(lib)
     typed = []
     for total, s, cd, key in rows[:max(40, top)]:
@@ -321,10 +321,11 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
 # straightness = how aligned the strands are (structure-tensor coherence, 0..1). Donors (their strand atlas):
 # curls, braids, twists 0.33-0.41, cornrows 0.55, straight 0.69-0.94. Photos of straight hair read 0.72-0.86;
 # shortcut: no curly photo was at hand to set CURLY_PHOTO, it is a guess - check it on curly / afro photos.
-STRAIGHT_PHOTO, CURLY_PHOTO = 0.65, 0.55
+STRAIGHT_PHOTO, CURLY_PHOTO = 0.75, 0.55  # 0.75: dev/tune_rank.py, leave-one-out MRR 0.27 -> 0.33
 STRAIGHT_DONOR, CURLY_DONOR = 0.7, 0.5
 TYPE_PENALTY = 0.15
 TYPE_CACHE = 'hair_type.json'
+HAIR_TYPE = None  # 'straight' / 'curly' set by hand (fit.py --hairtype): the photo's own reading is not used
 
 
 def _coherence(gray, mask, sigma=2.0):

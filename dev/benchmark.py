@@ -116,7 +116,8 @@ def main():
     print(f"\nRAMBUT  hit@1 {summary['hit1']}/{summary['n']}  hit@3 {summary['hit3']}/{summary['n']}  "
           f"hit@10 {summary['hit10']}/{summary['n']}  MRR {summary['mrr']}")
     for x in hair:
-        st = 'lurus' if (x['straightness'] or 0) > 0.65 else 'keriting?'
+        sv = x['straightness'] or 0
+        st = 'lurus' if sv > 0.75 else ('keriting' if sv < 0.55 else 'tidak pasti')
         print(f"  {x['foto'][:34]:34s} posisi donor benar: {x['rank_of_ok'] or '-':>3}   foto terbaca {st} "
               f"({x['straightness'] and round(x['straightness'], 2)})   top5 {' '.join(x['top5'])}")
     print('\nJENGGOT (label manusia -> terbaca)')

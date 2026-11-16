@@ -40,11 +40,16 @@ def load_layer(path, raw=None):
     z = np.load(path)
     if raw is not None and 'key' in z and str(z['key']) != fingerprint(raw):
         return None
-    return {'rgb': z['rgb'], 'mask': z['mask']}
+    layer = {'rgb': z['rgb'], 'mask': z['mask']}
+    if 'alpha' in z:
+        layer['alpha'] = z['alpha']
+    return layer
 
 
 def save_layer(path, layer, raw=None):
     extra = {} if raw is None else {'key': fingerprint(raw)}
+    if 'alpha' in layer:  # a beard preset sets the hair mask too (the game's shells draw beard fuzz from it)
+        extra['alpha'] = layer['alpha']
     np.savez_compressed(path, rgb=layer['rgb'], mask=layer['mask'], **extra)
 
 
@@ -86,7 +91,81 @@ def composite(raw_rgba, layer):
     w = m[..., None].astype(np.float32) / 255
     out = raw_rgba.copy()
     out[:, :, :3] = np.clip(raw_rgba[:, :, :3] * (1 - w) + rgb * w + 0.5, 0, 255).astype(np.uint8)
+    if 'alpha' in layer and raw_rgba.shape[2] == 4:
+        a = layer['alpha']
+        if a.shape != (h, w_):
+            a = cv2.resize(a, (w_, h), interpolation=cv2.INTER_AREA)
+        out[:, :, 3] = np.clip(raw_rgba[:, :, 3] * (1 - w[..., 0]) + a * w[..., 0] + 0.5, 0, 255).astype(np.uint8)
     return out
+
+
+def push_pull(val, wt):
+    """Fill val (HxWxC) everywhere from the texels where wt (0..1) is set: weighted pyramid down to
+    a few texels, then back up, each level keeping its own data where it has weight. A smooth
+    membrane-like fill that meets the known texels exactly at their border."""
+    h, w = wt.shape
+    if min(h, w) <= 4:
+        tot = wt.sum()
+        return np.broadcast_to((val * wt[..., None]).sum((0, 1)) / max(tot, 1e-6), val.shape).copy()
+    half = (max(1, w // 2), max(1, h // 2))
+    ws = cv2.resize(wt, half, interpolation=cv2.INTER_AREA)
+    vs = cv2.resize(val * wt[..., None], half, interpolation=cv2.INTER_AREA) / np.maximum(ws, 1e-6)[..., None]
+    coarse = cv2.resize(push_pull(vs, np.clip(ws * 4, 0, 1)), (w, h), interpolation=cv2.INTER_LINEAR)
+    k = np.clip(wt, 0, 1)[..., None]
+    return val * k + coarse * (1 - k)
+
+
+def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None):
+    """A library beard (beard.build_presets) put on the face layer in place of the face's own beard.
+    donor: RGBA crop of the donor's face_bsm_alp (alpha = its beard only) and region: 0..1 beard area of the
+    template layout, both for the UV box (u0, v0, u1, v1); amount: thickness (1 = as on the donor, up to 1.5).
+    Inside the region the face's own hair mask (its painted / photo beard) gives way to its skin, filled in
+    from around it; the donor's strands go on as their darkness relative to the donor's own skin, so the
+    beard takes this face's tone. base_rgba (the base face's own, beard-free skin): the skin under the old
+    beard is that, in this face's colour, so it keeps pores. Changes the layer in place; returns the touched
+    box (x0, y0, x1, y1)."""
+    h, w = layer['mask'].shape
+    x0, y0, x1, y1 = (int(round(box[0] * w)), int(round(box[1] * h)), int(round(box[2] * w)), int(round(box[3] * h)))
+    size = (x1 - x0, y1 - y0)
+    d = cv2.resize(donor, size, interpolation=cv2.INTER_AREA).astype(np.float32)
+    reg = cv2.resize(region, size, interpolation=cv2.INTER_LINEAR).astype(np.float32)
+    raw = raw_rgba if raw_rgba.shape[:2] == (h, w) else cv2.resize(raw_rgba, (w, h), interpolation=cv2.INTER_AREA)
+    if 'alpha' not in layer:  # untouched texels keep the generated hair mask (brows, scalp)
+        layer['alpha'] = raw[:, :, 3].copy() if raw.shape[2] == 4 else np.zeros((h, w), np.uint8)
+    m0 = layer['mask'][y0:y1, x0:x1].astype(np.float32)[..., None] / 255
+    r = raw[y0:y1, x0:x1].astype(np.float32)
+    vis = r[..., :3] * (1 - m0) + layer['rgb'][y0:y1, x0:x1] * m0                 # as it shows now
+    alpha_now = r[..., 3] * (1 - m0[..., 0]) + layer['alpha'][y0:y1, x0:x1] * m0[..., 0] if r.shape[2] == 4 \
+        else np.zeros(size[::-1], np.float32)
+    a_d = d[..., 3] / 255
+    # the face's own beard: its hair mask, or clearly darker than the cheeks (a photo beard is not always marked)
+    lum = vis @ np.array([0.299, 0.587, 0.114], np.float32)
+    cheek = (reg < 0.05) & (lum > 40)
+    ref = np.percentile(lum[cheek], 60) if cheek.sum() > 100 else np.percentile(lum, 80)
+    dark = np.clip((0.92 * ref - lum) / (0.2 * ref), 0, 1)
+    own = reg * np.maximum(alpha_now / 255, cv2.GaussianBlur(dark, (0, 0), 1.5))
+    sw = np.clip(1 - 3 * own, 0, 1) * (1 - reg * (a_d > 0.1))                    # trusted skin
+    skin = push_pull(vis, sw)
+    if base_rgba is not None:  # the base's pores, in this face's colour (low frequencies from around)
+        b = base_rgba if base_rgba.shape[:2] == (h, w) else cv2.resize(base_rgba, (w, h), interpolation=cv2.INTER_AREA)
+        b = b[y0:y1, x0:x1, :3].astype(np.float32)
+        sig = max(h / 128, 2)
+        low = lambda x: cv2.GaussianBlur(push_pull(x, sw), (0, 0), sig)  # noqa: E731
+        skin = b * low(vis) / np.maximum(low(b), 1)
+    d_skin = push_pull(d[..., :3], (a_d < 0.15).astype(np.float32))
+    ratio = np.clip(d[..., :3] / np.maximum(d_skin, 1), 0.03, 1.5) ** float(amount)
+    target = skin * (1 + (ratio - 1) * a_d[..., None])
+    mn = np.clip(np.maximum(a_d, np.clip(own * 2, 0, 1) * reg), 0, 1)              # where the layer takes over
+    M = np.maximum(m0[..., 0], mn)
+    shown = vis * (1 - mn[..., None]) + target * mn[..., None]
+    # composite = raw * (1 - M) + layer * M  ->  layer = (shown - raw * (1 - M)) / M
+    lay = (shown - r[..., :3] * (1 - M[..., None])) / np.maximum(M, 1e-3)[..., None]
+    layer['rgb'][y0:y1, x0:x1] = np.where(M[..., None] > 1e-3, np.clip(lay + 0.5, 0, 255), layer['rgb'][y0:y1, x0:x1])
+    a_new = alpha_now * (1 - reg) + reg * 255 * a_d * min(float(amount), 1.0)
+    a_lay = (a_new - (r[..., 3] if r.shape[2] == 4 else 0) * (1 - M)) / np.maximum(M, 1e-3)
+    layer['alpha'][y0:y1, x0:x1] = np.where(M > 1e-3, np.clip(a_lay + 0.5, 0, 255), layer['alpha'][y0:y1, x0:x1])
+    layer['mask'][y0:y1, x0:x1] = np.clip(M * 255 + 0.5, 0, 255).astype(np.uint8)
+    return x0, y0, x1, y1
 
 
 # ---- brushes: all take the dab centre (x, y) in texels and return the touched box -------------

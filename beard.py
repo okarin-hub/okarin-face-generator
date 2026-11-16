@@ -5,10 +5,12 @@ zone built from landmarks (lips excluded), hair specks are closed away, dense be
 toward clean cheek skin, and the alpha hair mask is cleared. face_nrm gets its stubble bumps
 flattened in the same zone.
 """
+import sys
 import cv2
 import numpy as np
 from matplotlib.path import Path as Poly
 import raster
+from texedit import push_pull
 
 LIPS_OUTER = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
 NOSE_BOTTOM, CHIN, EAR_L, EAR_R = 2, 152, 234, 454
@@ -88,22 +90,6 @@ def cheek_roughness(img, centers, hairy, sigma):
     p = img[cy - 2 * r:cy + 2 * r, cx - 2 * r:cx + 2 * r].astype(np.float32)
     hp = p - cv2.GaussianBlur(p, (0, 0), sigma)
     return hp[r:-r, r:-r].reshape(-1, img.shape[2]).std(0)
-
-
-def push_pull(val, wt):
-    """Fill val (HxWxC) everywhere from the texels where wt (0..1) is set: weighted pyramid down to
-    a few texels, then back up, each level keeping its own data where it has weight. A smooth
-    membrane-like fill that meets the known texels exactly at their border."""
-    h, w = wt.shape
-    if min(h, w) <= 4:
-        tot = wt.sum()
-        return np.broadcast_to((val * wt[..., None]).sum((0, 1)) / max(tot, 1e-6), val.shape).copy()
-    half = (max(1, w // 2), max(1, h // 2))
-    ws = cv2.resize(wt, half, interpolation=cv2.INTER_AREA)
-    vs = cv2.resize(val * wt[..., None], half, interpolation=cv2.INTER_AREA) / np.maximum(ws, 1e-6)[..., None]
-    coarse = cv2.resize(push_pull(vs, np.clip(ws * 4, 0, 1)), (w, h), interpolation=cv2.INTER_LINEAR)
-    k = np.clip(wt, 0, 1)[..., None]
-    return val * k + coarse * (1 - k)
 
 
 def remove(tex_rgba, nrm_rgba, w, skin, strength=1.0, pores=()):
@@ -528,3 +514,83 @@ def library_pattern(lib, size, limit=800):
         det, alp, shp = z['detail'], z['alpha'], z['shape']
     rs = lambda x: cv2.resize(x.astype(np.float32), (size, size), interpolation=cv2.INTER_AREA)  # noqa: E731
     return rs(det) / 100, rs(alp) / 255, rs(shp) / 255
+
+
+PRESETS = 'beard_presets'  # folder in the library: index.json + one crop per beard (tab 04 Janggut)
+
+
+def preset_region(shape):
+    """0..1 beard area of the template layout from the library's usual beard (library_pattern's shape: how
+    often a texel is beard - which also counts scalp hair, as the alpha marks it): the part joined to the
+    chin, below the temples and in front of the ears, softened."""
+    h, w = shape.shape
+    yy, xx = np.mgrid[0:h, 0:w] / np.array([h, w], np.float32)[:, None, None]
+    keep = (shape > 0.12) & (yy > 0.36) & (xx > 0.15) & (xx < 0.85)
+    n, lab = cv2.connectedComponents(keep.astype(np.uint8))
+    chin = lab[int(0.75 * h), w // 2]
+    reg = ((lab == chin) & (chin > 0)).astype(np.float32)
+    reg = cv2.dilate(reg, np.ones((3, 3), np.uint8), iterations=max(1, h // 128))
+    return cv2.GaussianBlur(reg, (0, 0), h / 256)
+
+
+def build_presets(lib, limit=800, size=1024):
+    """Library template faces with a real beard, moustache or goatee, one per look (many players share a
+    Konami beard texture): <lib>/beard_presets/<n>.png = their face_bsm_alp inside the beard area's box at
+    `size` (alpha = beard only), region.png = that area, index.json {'box': (u0, v0, u1, v1), 'presets':
+    [{'file', 'source', 'amount'}]} densest first."""
+    from pathlib import Path
+    import json
+    import ftex
+    out = Path(lib) / PRESETS
+    if (out / 'index.json').exists():
+        return json.loads((out / 'index.json').read_text())
+    if library_pattern(lib, 512) is None:
+        return None
+    with np.load(Path(lib) / PATTERN) as z:
+        region = preset_region(cv2.resize(z['shape'].astype(np.float32) / 255, (size, size),
+                                          interpolation=cv2.INTER_AREA))
+    ys, xs = np.nonzero(region > 0.02)
+    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    reg = region[y0:y1, x0:x1]
+    paths = sorted(p for p, ok in json.loads((Path(lib) / 'uv_template.json').read_text()).items() if ok)
+    np.random.default_rng(0).shuffle(paths)
+    out.mkdir(exist_ok=True)
+    found, sigs = [], []
+    for p in paths[:limit]:
+        try:
+            im = np.asarray(ftex.to_image((Path(p) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex').read_bytes())
+                            .convert('RGBA'))
+        except (OSError, ValueError):
+            continue
+        if im.shape[0] != im.shape[1]:
+            continue
+        im = cv2.resize(im, (size, size), interpolation=cv2.INTER_AREA)[y0:y1, x0:x1]
+        lab = cv2.cvtColor(np.ascontiguousarray(im[..., :3]), cv2.COLOR_RGB2LAB).astype(np.float32)
+        skin = np.median(lab[..., 0][(reg < 0.05) & (im[..., 3] < 60)]) if ((reg < 0.05) & (im[..., 3] < 60)).any() else 0
+        a = im[..., 3].astype(np.float32) / 255 * reg
+        hair = a * (lab[..., 0] < 0.8 * skin)                          # marked beard that is also darker
+        amount = float(hair.sum() / reg.sum())
+        if amount < 0.03:
+            continue
+        sig = cv2.resize(hair, (32, 24), interpolation=cv2.INTER_AREA)
+        if any(np.abs(sig - s).mean() < 0.03 for s in sigs):           # the same beard texture again
+            continue
+        sigs.append(sig)
+        crop = im.copy()
+        crop[..., 3] = np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8)
+        found.append((amount, p, crop))
+    found.sort(key=lambda t: -t[0])
+    from PIL import Image
+    presets = []
+    for i, (amount, p, crop) in enumerate(found):
+        Image.fromarray(crop).save(out / f'{i:03d}.png')
+        presets.append({'file': f'{i:03d}.png', 'source': p, 'amount': round(amount, 3)})
+    Image.fromarray(np.clip(reg * 255 + 0.5, 0, 255).astype(np.uint8)).save(out / 'region.png')
+    index = {'box': [x0 / size, y0 / size, x1 / size, y1 / size], 'presets': presets}
+    (out / 'index.json').write_text(json.dumps(index))
+    print(f'beard presets: {len(presets)} from the library')
+    return index
+
+
+if __name__ == '__main__' and len(sys.argv) > 2 and sys.argv[1] == 'presets':  # beard.py presets <library>
+    build_presets(sys.argv[2])

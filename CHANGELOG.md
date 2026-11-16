@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Janggut (preset) di tab 04** (rujukan: tab Janggut PK Face Rebuilder): alat baru *Janggut (preset)* menampilkan
+  grid jenggot dari tekstur library (jenggot lebat, tipis, kambing, kumis saja; 211 dari library pengembangan,
+  duplikat tekstur Konami dibuang). Klik satu: jenggot wajah ini diganti, langsung tampil di 3D. Kulit di bawah
+  jenggot lama memakai kulit base (berpori) dengan warna wajah ini, lalu helai jenggot donor ditempel sebagai
+  gelap-terangnya terhadap kulit donor, jadi warnanya ikut kulit (dan slider *Warna kumis & jenggot*). *Ketebalan*
+  0–150% diterapkan ulang langsung; *Tanpa jenggot (kulit bersih)*; Ctrl+Z membatalkan. Alpha wajah ikut diisi
+  (shell kepala di game menggambar bulu jenggot dari situ). Disimpan di lapisan editan tab 04, jadi ikut
+  SIMPAN EDITAN / TERAPKAN / EXPORT. Hanya untuk base ber-UV template (base ber-UV sendiri: grid nonaktif).
+  - Preset dibuat sekali oleh pipeline (`beard.py presets <library>`, ±30 detik) ke `library\beard_presets\`.
+  - Lapisan editan kini bisa membawa alpha; `push_pull` pindah ke `texedit.py` (GUI tidak memuat matplotlib).
+  - `fitcache_<id>.npz` menyimpan `base_dir` (untuk cek UV template).
+
 - **Tekstur one-click lebih bersih: warna besar dari base, detail dari foto** (rujukan: PK Face Rebuilder, yang
   memakai *Hapus bayangan foto* 0,51 dan *Kekuatan warna base* 0,70). Sebelumnya warna kulit foto hanya disamakan
   ke base secara rata-rata, jadi terang-gelap per bagian dari lampu foto ikut terbawa (hidung kemerahan, bercak pink

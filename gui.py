@@ -665,6 +665,39 @@ class Main(QMainWindow):
         self.tat_box.hide()
         tools.addWidget(self.tat_box)
 
+        # -- Janggut (preset): the library's beards in a grid; a click puts one on the face, live in 3D
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QListView, QListWidget
+        self.beard_box = QGroupBox('Janggut')
+        bl = QVBoxLayout(self.beard_box)
+        self.beard_list = QListWidget()
+        self.beard_list.setViewMode(QListView.IconMode)
+        self.beard_list.setIconSize(QSize(104, 78))
+        self.beard_list.setResizeMode(QListView.Adjust)
+        self.beard_list.setMovement(QListView.Static)
+        self.beard_list.setSpacing(3)
+        self.beard_list.setMinimumHeight(380)
+        self.beard_list.itemClicked.connect(lambda it: self._beard_apply(it.data(Qt.UserRole)))
+        bl.addWidget(self.beard_list)
+        bf = QFormLayout()
+        row, self.beard_thick = self._val_slider(0, 150, 100, '%')
+        bf.addRow('Ketebalan', row)
+        bl.addLayout(bf)
+        self._beard_timer = QTimer(self, singleShot=True, interval=150)  # re-apply once the slider rests
+        self._beard_timer.timeout.connect(lambda: self._beard_apply(None))
+        self.beard_thick.valueChanged.connect(lambda _x: self._beard_timer.start())
+        bare = QPushButton('Tanpa jenggot (kulit bersih)')
+        bare.clicked.connect(lambda: self._beard_apply(''))
+        bl.addWidget(bare)
+        self.beard_hint = QLabel('Klik salah satu jenggot dari library: jenggot wajah ini diganti, warnanya mengikuti kulit '
+                                 '(dan slider Warna kumis & jenggot di tab 03). Ketebalan mengatur kepekatan. Ctrl+Z '
+                                 'membatalkan; SIMPAN EDITAN (atau TERAPKAN / EXPORT) memakainya di game.')
+        self.beard_hint.setWordWrap(True)
+        self.beard_hint.setObjectName('hint')
+        bl.addWidget(self.beard_hint)
+        self.beard_box.hide()
+        tools.addWidget(self.beard_box)
+
         # -- actions
         acts = QGridLayout()
         acts.setSpacing(4)
@@ -736,9 +769,82 @@ class Main(QMainWindow):
             v.hover_pick = key == 'tattoo'
         if key != 'tattoo':
             self._hover_3d('', 0.0, 0.0)
-        self.brush_box.setVisible(key != 'tattoo')
+        self.brush_box.setVisible(key not in ('tattoo', 'beard'))
         self.tat_box.setVisible(key == 'tattoo')
+        self.beard_box.setVisible(key == 'beard')
+        if key == 'beard':
+            if self.edit_target != 'face':  # presets are for the face texture
+                self.edit_box.setCurrentIndex(self.edit_box.findData('face'))
+            self._beard_presets()
         self.canvas.update()
+
+    def _beard_presets(self):
+        """Fill the Janggut grid from <library>/beard_presets (built once by the pipeline: beard.py presets),
+        and say when this build's base has its own UV layout (the presets would land in the wrong place)."""
+        import numpy as np
+        folder = Path(self.lib.text()) / 'beard_presets'
+        if not (folder / 'index.json').exists():
+            label = 'Membuat preset jenggot dari library (sekali saja)'
+            step = (label, ['beard.py', 'presets', self.lib.text()], lambda _o: self._beard_presets())
+            if self.proc and self.proc.state() != QProcess.NotRunning:
+                if all(q[0] != label for q in self.queue):
+                    self.queue.append(step)
+            else:
+                self.run([step])
+            return
+        if getattr(self, '_beard_folder', None) != folder:  # (re)load: first time, or another library
+            from PySide6.QtGui import QIcon
+            from PySide6.QtWidgets import QListWidgetItem
+            from PIL import Image as PImage
+            self._beard_folder, self._beard_index = folder, json.loads((folder / 'index.json').read_text())
+            self._beard_region = np.asarray(PImage.open(folder / 'region.png')).astype(np.float32) / 255
+            self.beard_list.clear()
+            for p in self._beard_index['presets']:
+                pm = QPixmap(str(folder / p['file']))
+                pm = pm.copy(0, pm.height() // 4, pm.width(), pm.height() * 3 // 4)  # mouth and chin
+                item = QListWidgetItem(QIcon(pm.scaled(self.beard_list.iconSize(), Qt.KeepAspectRatio,
+                                                       Qt.SmoothTransformation)), '')
+                item.setData(Qt.UserRole, p['file'])
+                item.setToolTip(lang.T('Dari base') + ' ' + Path(p['source']).name)
+                self.beard_list.addItem(item)
+        ok = True
+        try:
+            base = str(np.load(WORK / f'fitcache_{self.pid.text()}.npz')['base_dir'])
+            import hairmatch
+            import library
+            tpl = hairmatch.template_paths(self.lib.text())
+            ok = tpl is None or library.norm(base) in tpl
+        except (OSError, KeyError):
+            pass  # an older build: assume the usual layout
+        self.beard_list.setEnabled(ok)
+        if not ok:
+            self.statusBar().showMessage(lang.T('Base face ini memakai UV sendiri: preset jenggot tidak pas di sini.'))
+
+    def _beard_apply(self, file):
+        """Put a beard preset on the face layer. file '' = no beard (the face's own cleared to skin); None =
+        the last pick again (thickness changed): re-applied to the layer it was first put on, no new undo."""
+        import numpy as np
+        import texedit
+        from PIL import Image as PImage
+        c = self.canvas
+        if self.edit_target != 'face' or c.raw is None or getattr(self, '_beard_index', None) is None:
+            return
+        st = getattr(self, '_beard_state', None)
+        again = st is not None and c.layer is st['made']
+        if file is None:
+            if not again:
+                return
+            file = st['file']
+        keep = st['keep'] if again else {k: v.copy() for k, v in c.layer.items()}
+        if file:
+            donor = np.asarray(PImage.open(self._beard_folder / file).convert('RGBA'))
+        else:
+            donor = np.zeros(self._beard_region.shape + (4,), np.uint8)
+        layer = {k: v.copy() for k, v in keep.items()}
+        texedit.beard_preset(layer, c.raw, donor, self._beard_region, self._beard_index['box'],
+                             self.beard_thick.value() / 100, c.base)
+        c.set_layer(layer, undo=not again)
+        self._beard_state = {'keep': keep, 'made': layer, 'file': file}
 
     def _set_swatch(self, rgb):
         self.canvas.color = tuple(rgb)

@@ -419,10 +419,11 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     fit['cache']['body_src'] = json.dumps(body.prepare(out, tex, out_root, player_id, lib))
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
-    # photo's own camera (Bandingkan foto); tex_opts tells it which hair color is baked in
+    # photo's own camera (Bandingkan foto); tex_opts tells it which hair color is baked in; base_dir: whether
+    # tab 04's beard presets fit its UV layout
     np.savez(Path(out_root) / f'fitcache_{player_id}.npz', sliders=json.dumps(sliders or {}),
              tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
-             **fit['cache'])
+             base_dir=str(base_dir), **fit['cache'])
     print('written', out)
 
 

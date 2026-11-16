@@ -101,7 +101,7 @@ def match_skin(d_rgba, t_rgba, d_hair, t_hair, on):
     broad colour of the target skin around each texel (the photo's forehead, the base's neck),
     filled in over the scalp, replaces the donor's; the donor keeps its fine detail. One mean
     shift for the whole zone left a paler or darker band across the upper forehead."""
-    from beard import push_pull
+    from texedit import push_pull
     def lab(a):
         return cv2.cvtColor(np.clip(a[:, :, :3], 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
     size = d_rgba.shape[0]

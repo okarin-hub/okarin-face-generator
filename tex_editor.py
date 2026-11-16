@@ -14,7 +14,7 @@ import texedit
 
 TOOLS = {'clone': 'Stamp / clone', 'smooth': 'Haluskan', 'color': 'Kuas warna',
          'base': 'Kulit base (hapus foto)', 'restore': 'Kembalikan (hapus editan)',
-         'tattoo': 'Tempel gambar (tato)'}
+         'tattoo': 'Tempel gambar (tato)', 'beard': 'Janggut (preset)'}
 
 
 class TexCanvas(QWidget):
@@ -68,6 +68,16 @@ class TexCanvas(QWidget):
         self.stamp_q = QImage(self.stamp_img.data, rgba.shape[1], rgba.shape[0], 4 * rgba.shape[1],
                               QImage.Format_RGBA8888).copy()
         self.update()
+
+    def set_layer(self, layer, undo=True):
+        """A whole new layer (a beard preset), one undo step unless undo is False (the same preset re-applied)."""
+        if undo:
+            self._push_undo()
+        self.layer = layer
+        self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
+        self.dirty = True
+        self._refresh()
+        self.edited.emit()
 
     def composite_rgba(self):
         return texedit.composite(self.raw, self.layer)
@@ -149,7 +159,7 @@ class TexCanvas(QWidget):
             p.setOpacity(0.6)
             p.drawImage(QPointF(-iw / 2, -ih / 2), self.stamp_q)
             p.restore()
-        elif self.cursor is not None:
+        elif self.cursor is not None and self.tool != 'beard':
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(230, 60, 156), 1.5))
             p.drawEllipse(self.cursor, self.radius * self.scale, self.radius * self.scale)
@@ -177,14 +187,14 @@ class TexCanvas(QWidget):
 
     # ---- painting -----------------------------------------------------------------------
     def _push_undo(self):
-        self.undo.append({'rgb': self.layer['rgb'].copy(), 'mask': self.layer['mask'].copy()})
+        self.undo.append({k: v.copy() for k, v in self.layer.items()})
         self.undo = self.undo[-20:]
         self.redo.clear()
 
     def _restore(self, src, dst):
         if not src:
             return
-        dst.append({'rgb': self.layer['rgb'].copy(), 'mask': self.layer['mask'].copy()})
+        dst.append({k: v.copy() for k, v in self.layer.items()})
         self.layer = src.pop()
         self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
         self.dirty = True
@@ -227,6 +237,8 @@ class TexCanvas(QWidget):
             xi, yi = int(np.clip(x, 0, self.vis.shape[1] - 1)), int(np.clip(y, 0, self.vis.shape[0] - 1))
             self.color = tuple(int(c) for c in self.vis[yi, xi])
             self.color_picked.emit(self.color)
+            return
+        if self.tool == 'beard':  # presets are picked in the panel, not painted
             return
         if self.tool == 'tattoo':  # one click, one tattoo
             self.place_tattoo(x, y)

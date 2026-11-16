@@ -6,8 +6,28 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.1.2-beta — 2026-11-16
+
+Jenggot, kumis & alis dari foto, serta pilihan base kumis & jenggot 3D.
+
+### Ringkasan untuk pengguna
+- **Jenggot & kumis dari foto dibuat di tekstur wajah**: terdeteksi otomatis (gelap maupun terang), dilanjutkan ke
+  rahang, bawah dagu dan jambang dengan helai seperti tekstur library; jambang hanya bila terbaca di foto, tidak
+  sampai telinga. Slider *Jenggot foto sampai rahang & bawah dagu* dan centang *Paksa jenggot tekstur* (tab 03).
+- **Alis, kumis & jenggot tidak lagi pudar jadi abu-abu**.
+- **Pilihan base kumis & jenggot 3D** (tab 02): bawaan dari hair base, atau dari base lain; on/off dan warnanya tetap
+  di tab 03 → Rambut.
+- **Jenggot 3D yang diwarnai** kini tampil dengan warnanya di game (bukan warna kulit).
+- **"no face found"** jarang terjadi lagi: wajah kecil di foto badan penuh kini ditemukan.
+
+### Untuk pengguna versi sebelumnya
+- Salin **`library\` dan `work\` saja** (bukan `gui_settings.json`); library 0.0.5–0.1.1 langsung bisa dipakai.
+  Generate pertama membuat `library\beard_pattern.npz` sekali (beberapa detik).
+
+### Detail
+
 - **Bentuk jambang seperti tekstur Konami (segitiga siku)** (laporan: penempatan jambang kurang realistis): dari
-  rata-rata alpha jenggot ±100 base berjenggot di library (disimpan di `libraryeard_pattern.npz`, dibuat ulang
+  rata-rata alpha jenggot ±100 base berjenggot di library (disimpan di `library\beard_pattern.npz`, dibuat ulang
   otomatis), bentuk jenggot standar dipakai di bagian yang tidak terlihat foto: sisi tegak menempel di depan telinga
   naik menyambung ke rambut pelipis, sisi miring (garis pipi) turun ke sudut mulut; telinga sendiri kosong di peta
   itu. Bagian jambang di atas daun telinga hanya dipakai di sisi yang jambangnya terbaca di foto; selain itu
@@ -41,7 +61,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   - Donor pola dipilih dari jenggot library yang helainya paling terlihat (keriting, helai berkilau, tepi alami;
     bukan sekadar yang terluas). Detail helainya (terang relatif terhadap sekitarnya) dipakai di seluruh jenggot:
     di posisi aslinya di mana donor berjenggot (arah tumbuh benar), dan sebagai tumpukan potongan jenggot padat
-    donor di tempat lain. Cache lama `libraryeard_pattern.npz` dibuat ulang otomatis.
+    donor di tempat lain. Cache lama `library\beard_pattern.npz` dibuat ulang otomatis.
   - Batas sisi: di bagian yang tidak terlihat foto, jenggot memudar sampai titik kontur wajah di depan telinga
     dan batas atasnya di sisi lebih rendah (laporan: jenggot menutup sampai depan telinga).
 
@@ -52,7 +72,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   - Dipelajari dari tekstur berjenggot di library: jenggot Konami padat di dalam, tepinya menipis berserabut, dan
     **alpha** wajah menandai jenggot (shell kepala menggambar "bulu"-nya dari situ). Kini jenggot tekstur: bentuk dari
     foto (dihaluskan, padat di dalam), helai menipis di tepi, variasi bagian dalam dari jenggot terlengkap di library
-    (dicari sekali, disimpan `libraryeard_pattern.npz`; hanya untuk base ber-UV template), alpha ikut diisi.
+    (dicari sekali, disimpan `library\beard_pattern.npz`; hanya untuk base ber-UV template), alpha ikut diisi.
   - Helai selalu gelap; jenggot yang di foto tampak terang berarti helai lebih jarang (stubble = bayangan gelap
     berbutir halus, bukan noda terang). Gelapnya dihitung dari kulit di sekitar jenggot (pita terang di batas foto
     hilang).

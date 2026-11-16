@@ -1,4 +1,4 @@
-# Okarin Face Generator 0.1.1-beta — foto → face PES 2021
+# Okarin Face Generator 0.1.2-beta — foto → face PES 2021
 
 Membuat face pemain PES 2021 dari foto: memilih base yang paling mirip, membentuk wajah mengikuti foto
 (depan, ¾ dan samping), menempelkan tekstur foto, memindah rambut, lalu memasangnya ke game lewat Sider.
@@ -73,7 +73,7 @@ roda = zoom, klik ganda = reset. Dengan alat *Tempel gambar*, klik kiri tanpa se
 **Update dari versi lama**: ekstrak versi baru ke folder baru, lalu salin **`library\` dan `work\` saja**
 dari versi lama. **Jangan salin `gui_settings.json`** — isinya menunjuk ke folder versi lama, sehingga versi
 baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ulang tab 06/07 (sekali saja).
-- Library dari **0.0.5-beta** – **0.1.0-beta**: langsung bisa dipakai. Dari 0.1.0-beta: bila kaki di tab 04
+- Library dari **0.0.5-beta** – **0.1.1-beta**: langsung bisa dipakai. Dari 0.1.0-beta: bila kaki di tab 04
   berlabel *Both legs (mirrored)*, klik sekali **Ambil model lengan & paha** di tab 07.
 - Library dari **0.0.4-beta**: klik **Bangun / perbarui library** sekali; indeks rambut dibangun ulang (bisa
   dihentikan dan dilanjutkan).

@@ -302,8 +302,83 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
             cd = float(np.linalg.norm(d) / 100)
         rows.append((score - color_weight * cd, score, cd, key))
     rows.sort(reverse=True)
+    # hair type: straight in the photo -> curly / braided / twisted donors drop back, and the other way round
+    # (the silhouette alone took braids for long straight hair pulled back)
+    ph = photo_straightness(rgb, lm)
+    cache = _type_cache(lib)
+    typed = []
+    for total, s, cd, key in rows[:max(40, top)]:
+        st = strand_straightness(paths[key]['path'], cache)
+        clash = st is not None and ph is not None and ((ph > STRAIGHT_PHOTO and st < CURLY_DONOR) or
+                                                       (ph < CURLY_PHOTO and st > STRAIGHT_DONOR))
+        typed.append((total - TYPE_PENALTY * clash, s, cd, key))
+    _type_cache(lib, cache)
+    rows = sorted(typed, reverse=True) + rows[len(typed):]
     return [{'id': paths[k]['id'], 'path': paths[k]['path'], 'iou': round(float(s), 3),
              'color_dist': round(cd * 100, 1)} for _, s, cd, k in rows[:top]], mask
+
+
+# straightness = how aligned the strands are (structure-tensor coherence, 0..1). Donors (their strand atlas):
+# curls, braids, twists 0.33-0.41, cornrows 0.55, straight 0.69-0.94. Photos of straight hair read 0.72-0.86;
+# shortcut: no curly photo was at hand to set CURLY_PHOTO, it is a guess - check it on curly / afro photos.
+STRAIGHT_PHOTO, CURLY_PHOTO = 0.65, 0.55
+STRAIGHT_DONOR, CURLY_DONOR = 0.7, 0.5
+TYPE_PENALTY = 0.15
+TYPE_CACHE = 'hair_type.json'
+
+
+def _coherence(gray, mask, sigma=2.0):
+    g = gray.astype(np.float32)
+    gx, gy = cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)
+    jxx, jyy, jxy = (cv2.GaussianBlur(a, (0, 0), sigma) for a in (gx * gx, gy * gy, gx * gy))
+    tr = jxx + jyy
+    coh = np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2) / np.maximum(tr, 1e-6)
+    w = tr * mask
+    return float((coh * w).sum() / w.sum()) if w.sum() > 1e-6 else None
+
+
+def photo_straightness(rgb, lm):
+    """Strand coherence of the photo's hair at a fixed scale (outer eye corners 90 px apart); None: too little."""
+    k = 90 / max(np.linalg.norm(lm[33, :2] - lm[263, :2]), 1)
+    small = cv2.resize(rgb, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    m = cv2.erode((segment_hair(small) > 0.6).astype(np.uint8), np.ones((5, 5), np.uint8))
+    if m.sum() < 300:
+        return None
+    return _coherence(cv2.cvtColor(small, cv2.COLOR_RGB2GRAY), m.astype(np.float32))
+
+
+def strand_straightness(face_dir, cache):
+    """Strand coherence of a donor's hair-card atlas (None: no cards - painted hair). Cached per folder."""
+    import fpk
+    from fmdl import Fmdl
+    key = str(face_dir)
+    if key not in cache:
+        vals = []
+        try:
+            hm = Fmdl(fpk.files((Path(face_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+            for n in {m['textures'].get('Base_Tex_SRGB', '') for m in hm.meshes if m['material'].startswith('fox_hair')}:
+                f = Path(face_dir) / 'sourceimages' / '#windx11' / (Path(n).stem + '.ftex')
+                if f.exists():
+                    import ftex
+                    im = np.asarray(ftex.to_image(f.read_bytes()).convert('RGBA'))
+                    im = cv2.resize(im, (512, max(int(512 * im.shape[0] / im.shape[1]), 1)), interpolation=cv2.INTER_AREA)
+                    c = _coherence(cv2.cvtColor(np.ascontiguousarray(im[..., :3]), cv2.COLOR_RGB2GRAY),
+                                   (im[..., 3] > 128).astype(np.float32))
+                    if c is not None:
+                        vals.append(c)
+        except (OSError, KeyError, ValueError, AssertionError):
+            pass
+        cache[key] = round(float(np.mean(vals)), 3) if vals else None
+    return cache[key]
+
+
+def _type_cache(lib, data=None):
+    """Read (data None) or write <lib>/hair_type.json."""
+    f = Path(lib) / TYPE_CACHE
+    if data is None:
+        return json.loads(f.read_text()) if f.exists() else {}
+    f.write_text(json.dumps(data))
+    return data
 
 
 if __name__ == '__main__':

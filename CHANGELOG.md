@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Pemilihan rambut membedakan lurus vs keriting / kepang** (laporan: foto rambut lurus dapat rambut kepang):
+  keselarasan arah helai diukur di foto dan di tekstur helai tiap donor (keriting / kepang / twist 0,33–0,41,
+  lurus 0,69–0,94; disimpan di `library\hair_type.json`). Foto lurus → donor keriting / kepang turun peringkat, dan
+  sebaliknya. Uji: foto pemain berambut panjang lurus & fotoku kini dapat rambut lurus (42402, 63677).
+  Ambang untuk foto keriting masih tebakan (belum ada foto keriting untuk diuji).
+
 - **Rambut panjang yang diikat / disisir ke belakang terbaca panjang** (laporan: foto rambut panjang ditarik ke
   belakang dapat rambut cepak): rambut yang menjuntai di samping leher / mengembang di dekat telinga (ikal, tipis)
   hanya diberi keyakinan rendah oleh segmentasi, sehingga terbuang dan zona samping dianggap "tidak ada rambut =

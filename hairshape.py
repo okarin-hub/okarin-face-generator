@@ -2,7 +2,8 @@
 
 Head measurements come from the built skin meshes (same function in the pipeline and the GUI
 viewport, so both agree). Roots near the scalp barely move; tips / outer parts move most.
-Cards = fox_hair_mat* (strands); the % scale and the shifts also move fox_hair_transfer / fox_head_shell.
+Cards = fox_hair_mat* and fox_hair_transfer* (strands; some donors draw all their hair with the transfer
+material); the % scale and the shifts also move fox_head_shell.
 """
 from pathlib import PurePath
 import numpy as np
@@ -46,7 +47,7 @@ def skin_hair(material, tex):
 
 
 def is_card(material, tex=''):
-    return material.startswith('fox_hair_mat') or skin_hair(material, tex)
+    return material.startswith(('fox_hair_mat', 'fox_hair_transfer')) or skin_hair(material, tex)
 
 
 def is_hair(material, tex=''):

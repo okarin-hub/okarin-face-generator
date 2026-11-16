@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Rambut lebih mengikuti foto** (laporan: tebal rambut & garis rambut dahi beda dari foto):
+  - Pemilihan rambut kini juga menilai **dahi** (di antara mata, di atas alis: garis rambut / poni) sebagai zona
+    tersendiri; sebelumnya kalah oleh area atas kepala yang luas, sehingga rambut cepak berdahi terbuka bisa menang
+    atas foto berponi rendah (185200: dulu 116048, kini rambut yang turun ke dahi / lebat seperti foto).
+  - Tinggi & volume rambut disesuaikan otomatis: rambut build dirender lewat kamera foto (kartu dengan alpha +
+    rambut lukisan kulit kepala) dibandingkan dengan rambut hasil segmentasi foto, lalu slider *Jambul* dan
+    *Volume* diatur (maks. +10 mm, diulang 3x; slider yang tidak berpengaruh, mis. samping yang hanya lukisan,
+    dikembalikan ke 0). Masuk ke build, slider di tab 03 tetap 0 untuk penyesuaian manual. Log `hair fit n`.
+  - Slider bentuk rambut kini juga menggerakkan kartu `fox_hair_transfer` (sebagian donor menggambar seluruh
+    rambutnya dengan material itu; dulu slider poni / jambul / samping tidak berpengaruh pada rambut seperti itu).
+- **Tanpa tambalan rambut base di pelipis** (laporan CR: tambalan rambut terang di samping mata): rambut / jambang
+  yang dilukis di base di pelipis & jalur depan telinga tidak lagi tertinggal di bawah rambut donor (foto tanpa
+  jenggot: sampai 3 cm di bawah mata; foto berjenggot: mulai 1,2 cm di atas mata, jambang tidak disentuh).
+
 - **Tanpa sisa garis rambut base di dahi** (laporan: potongan lama dari base face di batas rambut dahi): saat
   rambut dipindah, kulit base yang tidak tertutup foto di area kepala (anak rambut tipis terang di garis rambut
   lama, kerutan dahi base; tidak terbaca sebagai rambut karena lebih terang dari kulit) kini diganti kulit donor

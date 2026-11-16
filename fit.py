@@ -392,6 +392,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     o = texproj.options(tex_opts)
     fill = o['beard_fill'] / 100 * (1 - amount)
     fit['cache']['beard_preset'] = ''
+    bearded = False
     if fill > 0:  # a bearded photo: its beard on the jaw sides and under the chin too, at full strength
         import hairmatch
         import library
@@ -403,6 +404,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                                     P + field(P), fill, bool(o['beard_force']), pattern)
         rep['library_pattern'] = pattern is not None
         print('photo beard', rep)
+        bearded = bool(rep['has_beard'] or rep['has_moustache'] or o['beard_force'])
         # the closest library beard (a Konami texture, as in tab 04 Janggut) in place of the painted one
         if o['beard_preset'] and template and (rep['has_beard'] or rep['has_moustache']):
             pick = beard.pick_preset(lib, projected, weight)
@@ -422,7 +424,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         print('hair from', Path(hair_dir).name)
         try:
             hair_bytes, extra_tex, tex, nrm = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex, nrm,
-                                                              cover=weight)
+                                                              cover=weight, bearded=bearded)
             fpk_files['hair_high.fmdl'] = hair_bytes
         except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
             print(f'hair transplant skipped ({e}); keeping the base hair')
@@ -470,12 +472,15 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 # same channel layout as Konami's DXT5 ones: X in R, Y in G)
                 textures=extra_tex | {'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
                                       'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True)})
+    import hairmatch
+    photo_hair = hairmatch.segment_hair(rgb)
+    cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
+    fit_hair_shape(out, photo_hair, fit, P)
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
     eye_color(out, tex_opts, out_root, player_id, lib)
     import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
     import json
     fit['cache']['body_src'] = json.dumps(body.prepare(out, tex, out_root, player_id, lib))
-    cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
     # photo's own camera (Bandingkan foto); tex_opts tells it which hair color is baked in; base_dir: whether
     # tab 04's beard presets fit its UV layout
@@ -483,6 +488,47 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
              tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
              base_dir=str(base_dir), **fit['cache'])
     print('written', out)
+
+
+def fit_hair_shape(out, photo_hair, fit, P):
+    """The hair's outline matched to the photo's (hairfit.py: fringe line, top, temples) and baked into the
+    built hair_high.fmdl, before and apart from the user's hair sliders (post_hair)."""
+    import hairfit
+    import portrait
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    raw = fpk_path.read_bytes()
+    files = fpk.files(raw)
+    face, hair_m = Fmdl(files['face_high.fmdl']), Fmdl(files['hair_high.fmdl'])
+    tex_of = lambda m: m['textures'].get('Base_Tex_SRGB', '')  # noqa: E731
+    skin = np.array([v for fm in (face, hair_m) for m in fm.meshes if m['material'].startswith('fox_skin_mat')
+                     and not hairshape.skin_hair(m['material'], tex_of(m)) for v in fm.positions(m)])
+    head = hairshape.head_params(skin)
+    keep = {}  # per hair_high mesh: 3D moustache / beard vertices, which the hair sliders never move
+    for m in hair_m.meshes:
+        if m['material'].startswith('fox_hair'):
+            f = np.array(hair_m.faces(m))
+            kind_t = hair.beard_faces(np.array(hair_m.positions(m)), f, skin, P)
+            if kind_t.any():
+                k = np.zeros(len(hair_m.positions(m)), bool)
+                k[f[kind_t > 0].ravel()] = True
+                keep[m['index']] = k
+    parts = portrait.load_scene(out)
+    cards = {i for i, p in enumerate(parts) if p['fmdl'] == 'hair_high.fmdl' and hairshape.is_hair(p['material'], p['tex_name'])}
+    beard_keep = {i: keep[parts[i]['index']] for i in cards if parts[i]['index'] in keep}
+    M, toward = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
+    sl, log = hairfit.fit(parts, cards, head, fit['lm_photo'], M, toward, photo_hair, beard_keep)
+    for line in log:
+        print(line)
+    if not sl:
+        return
+    for m in hair_m.meshes:
+        pts = np.array(hair_m.positions(m))
+        d = hairshape.displacement(pts, m['material'], sl, head, tex_of(m))
+        d[keep.get(m['index'], np.zeros(len(pts), bool))] = 0
+        if d.any():
+            hair_m.set_positions(m, [tuple(q) for q in pts + d])
+    fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
+    print('hair shape fitted to the photo', sl)
 
 
 def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):

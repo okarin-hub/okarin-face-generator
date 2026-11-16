@@ -32,6 +32,9 @@ INDEX_VERSION = 3
 # sides): one IoU over the whole frame is ruled by the big top area, so a buzz cut beat a photo's
 # side hair
 BROW_Y = int(EYE_MID[1] - 0.35 * EYE_GAP)
+# ... and a third over the forehead between the eyes, up from the brows: where the hairline / fringe is. Inside
+# the top area it is too small to count, so a buzz cut with an open forehead beat a photo's low fringe
+FOREHEAD = (BROW_Y - int(0.9 * EYE_GAP), BROW_Y, int(EYE_MID[0] - 0.6 * EYE_GAP), int(EYE_MID[0] + 0.6 * EYE_GAP))
 # shortcut: lit photo hair reads a little brighter than unlit strand textures; fixed offset
 # (OpenCV Lab 0-255) from two photos vs look-alike bases (L 52 strands already render black in
 # game). Re-estimate if light/dark picks drift. Lightness is the main hair-color cue, so it
@@ -271,7 +274,10 @@ def rank(lib, rgb, lm, top=10, color_weight=1.0, exclude=()):
     v = valid > 0.5  # ignore canonical pixels outside the photo (cropped hair)
     upper = v.copy()
     upper[BROW_Y:] = False
-    zones = (upper, v & ~upper)
+    fore = np.zeros_like(v)
+    y0, y1, x0, x1 = FOREHEAD
+    fore[y0:y1, x0:x1] = v[y0:y1, x0:x1]
+    zones = (upper, v & ~upper, fore)
 
     def iou(a, b, z):
         u = ((a | b) & z).sum()

@@ -17,6 +17,7 @@ from fmdl import Fmdl
 BROWS, CHIN, EAR_L, EAR_R, NOSE_BASE = (105, 334), 152, 234, 454, 2
 LIP_SEAM_MID, MOUTH_L, MOUTH_R = 13, 61, 291
 BEARD, MOUSTACHE = 1, 2
+EYES_OUT = (33, 263)  # outer eye corners
 
 
 def card_ids(faces, nv):
@@ -79,16 +80,24 @@ def head_field(donor_b, target_verts, target_uvs):
     return rbf_field(src, dst[keep] - src)
 
 
-def hair_zone(verts, uvs, tris, P, size, feather=8.0):
+def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
     """Scalp + back-of-head area in UV space (0..1), starting ~2 cm above the brows; the back of
     the head starts behind the ears (2 cm behind the tragus landmark), so a bearded donor's
     sideburns and jaw beard in front of the ears don't come along with its scalp paint. Texels the
-    face mesh doesn't use are the scalp of hair_high's skin mesh (the donor's now): all donor."""
+    face mesh doesn't use are the scalp of hair_high's skin mesh (the donor's now): all donor. The temples
+    too (beside the eyes, in front of the ears): the base's hair painted there would otherwise stay under the
+    donor's (a light-tipped patch beside each eye). bearded: the photo's beard and sideburns are on the texture,
+    so the temples start 1.2 cm above the eyes; without one, the base's sideburn strip in front of the ear goes
+    too, down to 3 cm below the eyes."""
     import beard
     ys, xs, pos = beard.texel_positions(verts, uvs, tris, size)
     brow_y = P[list(BROWS), 1].mean()
     ear_z = min(P[EAR_L, 2], P[EAR_R, 2])
-    z = (pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.02) & (pos[:, 1] > P[CHIN, 1]))
+    eye = P[list(EYES_OUT)]
+    cx, half = eye[:, 0].mean(), np.abs(eye[:, 0] - eye[:, 0].mean()).max()
+    low, back = (0.012, 0.0) if bearded else (-0.03, 0.025)
+    temple = (pos[:, 1] > eye[:, 1].mean() + low) & (np.abs(pos[:, 0] - cx) > half + 0.008) & (pos[:, 2] > ear_z - back)
+    z = (pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.02) & (pos[:, 1] > P[CHIN, 1])) | temple
     m = np.ones((size, size), np.float32)
     m[ys, xs] = z
     on = np.zeros((size, size), bool)
@@ -131,10 +140,12 @@ def donor_textures(donor_dir, hair_fmdl):
     return out
 
 
-def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=None):
+def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=None, bearded=False):
     """-> (deformed donor hair_high.fmdl bytes, {ftex name: bytes}, tex, nrm) for the target. cover (0..1, the
     photo's coverage of tex): in the hair zone, skin the photo didn't paint is the base's own - its old hairline
-    (fine light wisps the hair mask can't see), creases - so it is the donor's skin there, in the photo's colour."""
+    (fine light wisps the hair mask can't see), creases - so it is the donor's skin there, in the photo's colour.
+    bearded: the photo's beard is on the texture (sideburns up to the temples): the temple part
+    of the zone starts higher, above them."""
     field = head_field(donor_b, target_verts, target_b['uvs'])
     files = fpk.files((Path(donor_dir) / '#Win' / 'face.fpk').read_bytes())
     hair = Fmdl(files['hair_high.fmdl'])
@@ -147,7 +158,7 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
     # (the base) has hair the donor doesn't; the scalp (off the face mesh) is all donor.
     import texproj
     size = tex.shape[0]
-    zone, on = hair_zone(target_verts, target_b['uvs'], target_b['tris'], P, size)
+    zone, on = hair_zone(target_verts, target_b['uvs'], target_b['tris'], P, size, bearded=bearded)
     d_tex = cv2.resize(donor_b['tex'], (size, size), interpolation=cv2.INTER_AREA)
     d_hair, t_hair = texproj.hair_mask(d_tex), texproj.hair_mask(tex)
     take = np.maximum(d_hair, t_hair)

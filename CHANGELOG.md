@@ -16,6 +16,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   - Catatan: bobot zona siluet dan warna diuji (384 kombinasi) dan hampir tidak berpengaruh; untuk separuh foto,
     donor pilihan manusia ada di luar 60 besar dengan setelan apa pun. Siluet saja tidak cukup; langkah berikutnya
     kategori donor (panjang / gaya).
+- **Base kumis & jenggot 3D kini juga membawa tekstur jenggotnya** (ide dari plople_): dulu memilih base jenggot
+  di tab 02 hanya memindah kartu 3D; tekstur jenggot tetap dari foto / preset otomatis. Kini jenggot di tekstur
+  base itu dipotong seperti preset tab 04 dan ditempel (warna mengikuti kulit, alpha ikut), menggantikan preset
+  otomatis. Hanya bila base wajah dan base jenggot sama-sama ber-UV template. Uji: fotoku + base jenggot 100135 →
+  jenggot penuh berbentuk milik 100135 (dulu tetap kumis + dagu dari foto).
 - **Sculpt rambut 3D lebih lengkap (Tahap 3 audit)** (laporan: titik yang bisa digerakkan sebaiknya ditampilkan):
   - Titik yang bisa digerakkan tampil biru; yang kena kuas pink (sisi simetri oranye), dihitung ulang saat kursor
     bergerak, jadi terlihat persis apa yang akan bergeser.

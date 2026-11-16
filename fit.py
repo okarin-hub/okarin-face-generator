@@ -420,8 +420,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         rep['library_pattern'] = pattern is not None
         print('photo beard', rep)
         bearded = bool((rep['has_beard'] and not rep.get('goatee')) or o['beard_force'])  # sideburns on the texture
-        # the closest library beard (a Konami texture, as in tab 04 Janggut) in place of the painted one
-        if o['beard_preset'] and template and (rep['has_beard'] or rep['has_moustache']):
+        # the closest library beard (a Konami texture, as in tab 04 Janggut) in place of the painted one; not when
+        # a beard base was chosen (its own texture beard goes on below)
+        if o['beard_preset'] and template and not beard_dir and (rep['has_beard'] or rep['has_moustache']):
             pick = beard.pick_preset(lib, projected, weight)
             if pick:
                 file, entry, diff, thick = pick
@@ -440,6 +441,24 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                     fit['cache']['beard_preset'] = file.name
                 print(f'beard preset {file.name} from {Path(entry["source"]).name} (difference {diff:.3f}, '
                       f'thickness {thick:.2f})')
+
+    if beard_dir:  # an explicitly chosen beard base: its painted beard too, not only its 3D cards (plople_'s idea)
+        import hairmatch
+        import library  # (texedit is imported at the top: a local import here made it local to all of make())
+        tpl = hairmatch.template_paths(lib)
+        if tpl and library.norm(base_dir) in tpl and library.norm(beard_dir) in tpl:
+            cut = beard.face_beard(lib, beard_dir)
+            if cut is not None:
+                crop, reg, box = cut
+                layer = texedit.new_layer(*tex.shape[:2])
+                texedit.beard_preset(layer, tex, crop, reg, box, 1.0, base_tex)
+                with_beard = texedit.composite(tex, layer)
+                if texture_ok('beard base texture', tex, with_beard, 0.35):
+                    tex = with_beard
+                    fit['cache']['beard_preset'] = ''
+                    print('texture beard from beard base', Path(beard_dir).name)
+        else:
+            print('beard base texture skipped: base or beard base is not a template-UV face')
 
     fpk_files, extra_tex = {}, {}
     if hair_dir == 'auto':

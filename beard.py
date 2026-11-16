@@ -680,6 +680,31 @@ def pick_preset(lib, tex_rgba, cover):
     return folder / idx['presets'][best]['file'], idx['presets'][best], float(diff[best]), thick
 
 
+def face_beard(lib, face_dir, size=1024):
+    """A library face's own painted beard cut out like a preset (build_presets: the beard area's box of its
+    face_bsm_alp at `size`, alpha = beard only) -> (RGBA crop, region, box) or None (no presets / not square).
+    For an explicitly chosen beard base: its texture beard comes along with its 3D cards."""
+    from pathlib import Path
+    import json
+    import ftex
+    idx = build_presets(lib)
+    if not idx:
+        return None
+    folder = Path(lib) / PRESETS
+    from PIL import Image
+    reg = np.asarray(Image.open(folder / 'region.png')).astype(np.float32) / 255
+    im = np.asarray(ftex.to_image((Path(face_dir) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex').read_bytes())
+                    .convert('RGBA'))
+    if im.shape[0] != im.shape[1]:
+        return None
+    u0, v0, u1, v1 = idx['box']
+    x0, y0, x1, y1 = (int(round(u0 * size)), int(round(v0 * size)), int(round(u1 * size)), int(round(v1 * size)))
+    crop = cv2.resize(im, (size, size), interpolation=cv2.INTER_AREA)[y0:y1, x0:x1].copy()
+    crop = cv2.resize(crop, reg.shape[::-1], interpolation=cv2.INTER_AREA)
+    crop[..., 3] = np.clip(crop[..., 3].astype(np.float32) * reg + 0.5, 0, 255).astype(np.uint8)
+    return crop, reg, idx['box']
+
+
 def put_preset(tex_rgba, base_rgba, lib, file, amount=1.0, guide=None):
     """tex with the preset beard file put on (texedit.beard_preset: the old beard in the beard area
     cleared to the base's skin in this face's colour, the preset's strands and hair mask on; guide: the

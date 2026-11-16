@@ -9,5 +9,9 @@ adrien-rabiot-beard.jpg,Rambut panjang (terurai dan diikat / disisir ke belakang
 227081-1724826843.webp,Rambut lurus pendek / cepak,tidak ada,102311;102481;100934,,rambut dibuang (102369): tidak ada di library / UV bukan template
 cisse.png,Rambut keriting pendek,janggu di dagu,104091;106493,,rambut dibuang (104540): tidak ada di library / UV bukan template | jenggot dibuang (104617 106234): tidak ada di library / UV bukan template
 p270039.png,Kepang Gimbal,tipis,112012;119721,,rambut dibuang (118573 119630): tidak ada di library / UV bukan template | jenggot dibuang (100196 100159): tidak ada di library / UV bukan template
-nicola.jpg,Hampir Bota,Lebat,,,rambut dibuang (112742 119017): tidak ada di library / UV bukan template | jenggot dibuang (118928 118996 119009): tidak ada di library / UV bukan template | PERLU donor rambut ber-UV template
-6cb9ed81-b8bd-4857-a3d8-2c87813ee326.png,Rambut sedang bergelombang,Stubble tipis,,,"baris baru: label dari foto, cek lagi | PERLU donor rambut ber-UV template"
+nicola.jpg,Hampir Bota,Lebat,113370,,"rambut dibuang (112742 119017): tidak ada di library / UV bukan template | jenggot dibuang (118928 118996 119009): tidak ada di library / UV bukan template | usulan Claude dari render kandidat, cek | hanya 1 donor hampir botak yang cocok di library"
+6cb9ed81-b8bd-4857-a3d8-2c87813ee326.png,Rambut sedang bergelombang,Stubble tipis,162987;102496;159704,,"baris baru: label dari foto, cek lagi | usulan Claude dari render kandidat, cek"
+16497807.png,Rambut lurus sedang berponi,Stubble tipis + kumis,16530;115666;16862,,"baris baru: label dari foto | usulan Claude dari render kandidat, cek"
+238282.png,Rambut keriting pendek / twist,Kambing + kumis,117804;129094;137352,,"baris baru: label dari foto | usulan Claude dari render kandidat, cek"
+701961-1668460158_upscayl_4x_realesrgan-x4plus.png,"Kepang Gimbal (pendek, ujung diwarnai)",Hampir klimis (tipis di dagu),157041;147011,,"baris baru: label dari foto | usulan Claude dari render kandidat, cek | deteksi membaca rambut ini lurus (0,664): kasus uji keriting/gimbal"
+simon graves_upscayl_4x_realesrgan-x4plus.png,"Rambut lurus pendek pirang, disisir ke samping",Stubble terang (pirang) + kumis,140881;100412;152749,,"baris baru: label dari foto | usulan Claude dari render kandidat, cek | kelompok jenggot terang"

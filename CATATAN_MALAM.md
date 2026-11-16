@@ -73,3 +73,22 @@ Bagaimana memeriksa singkatnya:
 
 **Yang perlu kamu cek:** tab 03 → Rambut → Sculpt: aktifkan, lihat titiknya, coba tiap kuas & simetri,
 TERAPKAN, lalu cek di game.
+
+## Tahap 4 — Persiapan rilis 0.1.3-beta (TIDAK dirilis, menunggu kamu)
+
+Belum ada tag, versi masih 0.1.2-beta di `version.py`. Sebelum rilis, tolong cek di game (build uji ID 99999 atau
+pemain uji), lalu bilang "rilis 0.1.3" dan aku jalankan alur rilis seperti 0.1.2 (bump versi, pindahkan "Belum
+dirilis" ke bagian 0.1.3, tag, build, uji exe).
+
+Daftar cek di game:
+1. **Sculpt**: rambut yang digeser / dihaluskan / dikembungkan, dengan dan tanpa simetri, lalu TERAPKAN → cek di game.
+2. **Slider pelipis** (tab 03 → Rambut) menutup lukisan rambut di pelipis.
+3. **Jenggot preset otomatis** (penuh: 185200; kambing: fotomu) dan **base jenggot 3D** (fotomu + 100135):
+   bulu jenggot dari alpha tampil wajar di game.
+4. **Warna kulit baru** (Kekuatan warna base 70%, Hapus bayangan 51%) di pencahayaan game.
+5. **Rambut pilihan baru** (panjang diikat 39926, lurus 63677, gimbal 157041).
+
+Untuk pengguna versi sebelumnya (nanti masuk catatan rilis):
+- Warna kulit pemain yang dibuat ulang bisa sedikit bergeser (bawaan baru: warna base 70%, hapus bayangan 51%);
+  untuk tampilan lama setel keduanya ke 0.
+- Langkah baru di **Bangun / perbarui library**: kategori donor & preset jenggot (sekali, beberapa menit).

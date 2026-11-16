@@ -40,6 +40,7 @@ FOREHEAD = (BROW_Y - int(0.9 * EYE_GAP), BROW_Y, int(EYE_MID[0] - 0.6 * EYE_GAP)
 # game). Re-estimate if light/dark picks drift. Lightness is the main hair-color cue, so it
 # keeps full weight.
 PHOTO_HAIR_L_BIAS = 5.0
+DARK_L = 45.0  # (OpenCV Lab) hair this dark or darker counts as the same black / near-black
 _seg = None
 
 
@@ -270,10 +271,12 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
     paths = {library.norm(r['path']): r for r in library.load(lib)
              if r['id'] not in exclude and (ok is None or library.norm(r['path']) in ok)}
     mask, valid, color = photo_features(rgb, lm)
-    pm = mask > 0.5
     v = valid > 0.5  # ignore canonical pixels outside the photo (cropped hair)
     upper = v.copy()
     upper[BROW_Y:] = False
+    # long hair hanging beside the face / neck (often pulled back, curly, thin) gets low confidence from the
+    # segmenter: below the brows a lower bar, or it was dropped and a buzz cut matched "no hair there"
+    pm = np.where(upper, mask > 0.5, mask > 0.25)
     fore = np.zeros_like(v)
     y0, y1, x0, x1 = FOREHEAD
     fore[y0:y1, x0:x1] = v[y0:y1, x0:x1]
@@ -281,7 +284,9 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
 
     def iou(a, b, z):
         u = ((a | b) & z).sum()
-        return 1.0 if u < 20 else (a & b & z).sum() / u  # no hair there on either side: a match
+        if u < 20 and (a & z).sum() < 6:  # no hair there on either side: a match (not when the photo has some:
+            return 1.0                    # a little hair by the ears is long hair pulled back)
+        return (a & b & z).sum() / max(u, 1)
     rows = []
     latest = {library.norm(r['path']): r for r in library._read(Path(lib) / 'hair_index.jsonl')}  # re-indexed: last wins
     for key, r in latest.items():
@@ -291,7 +296,9 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
         score = np.mean([iou(pm, bm, z) for z in zones])
         cd = 0.0
         if color is not None and r['color_lab']:
-            d = np.array(r['color_lab']) - (color - [PHOTO_HAIR_L_BIAS, 0, 0])
+            d = np.array(r['color_lab'], float) - (color - [PHOTO_HAIR_L_BIAS, 0, 0])
+            # dark hair is dark: black strands (L ~17) and lit black hair in a photo (L ~40) are one colour
+            d[0] = max(r['color_lab'][0], DARK_L) - max(color[0] - PHOTO_HAIR_L_BIAS, DARK_L)
             cd = float(np.linalg.norm(d) / 100)
         rows.append((score - color_weight * cd, score, cd, key))
     rows.sort(reverse=True)

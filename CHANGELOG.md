@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Rambut panjang yang diikat / disisir ke belakang terbaca panjang** (laporan: foto rambut panjang ditarik ke
+  belakang dapat rambut cepak): rambut yang menjuntai di samping leher / mengembang di dekat telinga (ikal, tipis)
+  hanya diberi keyakinan rendah oleh segmentasi, sehingga terbuang dan zona samping dianggap "tidak ada rambut =
+  cocok" - rambut cepak menang. Kini di bawah alis ambangnya lebih rendah, dan zona itu hanya dianggap cocok bila
+  foto memang tanpa rambut di sana. Warna: rambut hitam & hitam yang terkena cahaya di foto dihitung satu warna
+  (rambut lurus belah samping ditimpa lampu tidak lagi dihukum). Uji: foto rambut panjang diikat → rambut panjang
+  terikat (39926); fotoku → rambut panjang (176045).
+
 - **Jenggot kambing: tanpa garis kumis tipis di pipi** (laporan: garis dari sudut mulut turun ke rahang masih
   ada): lipatan pipi di foto terbaca sebagai helai tipis di bagian yang terlihat foto (batas dagu sebelumnya hanya
   untuk bagian yang tidak terlihat). Kini seluruh lukisan jenggot kambing dibatasi ke dagu di bawah bibir

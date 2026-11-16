@@ -131,14 +131,17 @@ def darkness(rgb, reg, seen=None):
     return np.clip((0.92 - relative_light(rgb, reg, seen)) / 0.25, 0, 1)
 
 
-def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None):
+def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, guide=None):
     """A library beard (beard.build_presets) put on the face layer in place of the face's own beard.
     donor: RGBA crop of the donor's face_bsm_alp (alpha = its beard only) and region: 0..1 beard area of the
     template layout, both for the UV box (u0, v0, u1, v1); amount: thickness (1 = as on the donor, up to 1.5).
     Inside the region the face's own hair mask (its painted / photo beard) gives way to its skin, filled in
     from around it; the donor's strands go on as their darkness relative to the donor's own skin, so the
     beard takes this face's tone. base_rgba (the base face's own, beard-free skin): the skin under the old
-    beard is that, in this face's colour, so it keeps pores. Changes the layer in place; returns the touched
+    beard is that, in this face's colour, so it keeps pores. guide (photo rgb, photo coverage, strand detail
+    or None; full texture size): where the photo sees the face, the beard's shape and darkness are the photo's
+    and only the strands (and their colour) come from the donor - from the library strand detail where the
+    donor has no beard there; elsewhere the donor's beard. Changes the layer in place; returns the touched
     box (x0, y0, x1, y1)."""
     h, w = layer['mask'].shape
     x0, y0, x1, y1 = (int(round(box[0] * w)), int(round(box[1] * h)), int(round(box[2] * w)), int(round(box[3] * h)))
@@ -155,8 +158,9 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None):
         else np.zeros(size[::-1], np.float32)
     # the donor's beard: its hair mask, or clearly darker than its cheeks (Konami's mask often covers only
     # part of the painted beard, e.g. just the jaw line)
-    d_dark = darkness(d[..., :3], reg) * reg
-    a_d = np.maximum(d[..., 3] / 255, cv2.GaussianBlur(d_dark, (0, 0), 1.0))
+    reg_soft = cv2.GaussianBlur(reg, (0, 0), max(h / 100, 2))  # the donor's strands fade out, never cut on a line
+    d_dark = darkness(d[..., :3], reg) * reg_soft
+    a_d = np.maximum(d[..., 3] / 255 * reg_soft, cv2.GaussianBlur(d_dark, (0, 0), 1.0))
     hair_a = np.maximum(d[..., 3] / 255, np.clip((d_dark - 0.3) / 0.4, 0, 1))    # fuzz only where clearly beard
     # the face's own beard, the same way (a photo beard is not always marked)
     own = reg * np.maximum(alpha_now / 255, cv2.GaussianBlur(darkness(vis, reg), (0, 0), 1.5))
@@ -169,10 +173,38 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None):
         low = lambda x: cv2.GaussianBlur(push_pull(x, sw), (0, 0), sig)  # noqa: E731
         skin = b * low(vis) / np.maximum(low(b), 1)
     d_skin = push_pull(d[..., :3], (a_d < 0.15).astype(np.float32))
-    ratio = np.clip(d[..., :3] / np.maximum(d_skin, 1), 0.03, 1.5) ** float(amount)
-    target = skin * (1 + (ratio - 1) * a_d[..., None])
+    ratio = np.clip(d[..., :3] / np.maximum(d_skin, 1), 0.03, 1.5)
+    cover = a_d
+    if guide is None:
+        ratio = ratio ** float(amount)
+    else:  # the photo's beard (shape, darkness) where it sees the face, with the donor's strands
+        def part(x):
+            x = x if x.shape[:2] == (h, w) else cv2.resize(x.astype(np.float32), (w, h), interpolation=cv2.INTER_AREA)
+            return x[y0:y1, x0:x1].astype(np.float32)
+        g_rgb, g_seen = part(guide[0][..., :3]), part(guide[1])
+        sig = max(h / 170, 2)
+        blur = lambda x: cv2.GaussianBlur(x, (0, 0), sig)  # noqa: E731
+        # the photo's beard may reach higher up the cheek than the library's usual outline: a wider, soft area
+        grow = max(int(h / 60), 1)
+        wide = cv2.GaussianBlur(cv2.dilate(reg, np.ones((2 * grow + 1, 2 * grow + 1), np.float32)), (0, 0), max(h / 100, 2))
+        seen = np.clip((g_seen - 0.4) / 0.4, 0, 1) * wide
+        s_photo = np.clip((1 - relative_light(g_rgb, reg, g_seen)) / 0.7, 0, 1) * wide
+        lum_r = ratio @ np.array([0.299, 0.587, 0.114], np.float32)
+        s_donor = np.clip((1 - blur(lum_r)) / 0.7 * float(amount), 0, 1) * reg_soft
+        S = seen * blur(s_photo) + (1 - seen) * s_donor                            # how dark the beard is
+        strong = np.clip(blur(a_d) / 0.3, 0, 1)                                   # the donor has beard here
+        detail = lum_r / np.maximum(blur(lum_r), 0.05)                             # its strands, around 1
+        if guide[2] is not None:  # the library's clearest strands too: a fine stubble donor alone looks smudged
+            lib_d = np.clip(part(guide[2]), 0.3, 2.5)
+            detail = np.where(strong > 0, detail, 1) ** strong * lib_d ** (1 - 0.5 * strong)
+        detail = np.clip(detail, 0.2, 2.5) ** (0.6 + 0.8 * S)                     # crisper where the beard is dense
+        chroma = 1 + (cv2.GaussianBlur(ratio / np.maximum(lum_r, 0.03)[..., None], (0, 0), sig) - 1) * strong[..., None]
+        ratio = np.clip(chroma * ((1 - 0.7 * S) * detail)[..., None], 0.03, 1.5)
+        cover = np.clip(S / 0.12, 0, 1)
+        hair_a = np.maximum(hair_a * (1 - seen), np.clip((S - 0.25) / 0.3, 0, 1))
+    target = skin * (1 + (ratio - 1) * cover[..., None])
     clear = cv2.GaussianBlur(np.clip(own * 2, 0, 1), (0, 0), max(h / 160, 2)) * reg   # soft edge: no patch on the cheek
-    mn = np.clip(np.maximum(a_d, clear), 0, 1)                                    # where the layer takes over
+    mn = np.clip(np.maximum(cover, clear), 0, 1)                                  # where the layer takes over
     M = np.maximum(m0[..., 0], mn)
     shown = vis * (1 - mn[..., None]) + target * mn[..., None]
     # composite = raw * (1 - M) + layer * M  ->  layer = (shown - raw * (1 - M)) / M

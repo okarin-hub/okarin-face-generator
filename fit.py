@@ -408,7 +408,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
             pick = beard.pick_preset(lib, projected, weight)
             if pick:
                 file, entry, diff, thick = pick
-                tex = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5))
+                # shape & darkness from the photo where it sees the face, strands from the preset
+                tex = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5),
+                                       guide=(projected, weight, pattern[0] if pattern is not None else None))
                 fit['cache']['beard_preset'] = file.name
                 print(f'beard preset {file.name} from {Path(entry["source"]).name} (difference {diff:.3f}, '
                       f'thickness {thick:.2f})')

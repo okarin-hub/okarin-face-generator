@@ -14,6 +14,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   diganti). Centang *Jenggot foto diganti preset library yang paling mirip* (tab 03, bawaan aktif) untuk mematikan.
   - Penempelan preset kini juga memakai bagian jenggot donor yang tidak tertandai di alpha Konami (sering hanya
     garis rahang): yang jelas lebih gelap dari pipinya di area jenggot. Tepi pembersihan jenggot lama dihaluskan.
+  - **Bentuk & gelap dari foto, helai dari preset** (laporan: jenggot kurang akurat dibanding foto, kumis tebal
+    hilang, tepi jenggot bergerigi seperti sisir): di bagian yang terlihat foto, bentuk dan kegelapan jenggot
+    diambil dari foto (juga bila naik lebih tinggi di pipi dari garis jenggot standar); helai dan warnanya dari
+    preset, ditambah pola helai library di bagian yang presetnya kosong, makin tegas makin lebat jenggotnya.
+    Bagian yang tidak terlihat (sisi, bawah dagu) memakai jenggot preset. Helai donor memudar di tepi area jenggot
+    (tidak terpotong garis).
 - **Pencocokan presisi bentuk** (rujukan: PK "Pencocokan presisi"): setelah bentuk dicocokkan, kepala hasil dirender
   ulang, landmark-nya dicari lagi dan selisih dengan foto dikoreksi, diulang selama membaik (maks. 3 kali).
   Log `precision pass n: landmark gap x mm`; uji: 0,55 → 0,39 mm (185200), 0,60 → 0,43 mm; bila tidak membaik,

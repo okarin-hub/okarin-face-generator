@@ -652,9 +652,10 @@ def pick_preset(lib, tex_rgba, cover):
     return folder / idx['presets'][best]['file'], idx['presets'][best], float(diff[best]), thick
 
 
-def put_preset(tex_rgba, base_rgba, lib, file, amount=1.0):
+def put_preset(tex_rgba, base_rgba, lib, file, amount=1.0, guide=None):
     """tex with the preset beard file put on (texedit.beard_preset: the old beard in the beard area
-    cleared to the base's skin in this face's colour, the preset's strands and hair mask on)."""
+    cleared to the base's skin in this face's colour, the preset's strands and hair mask on; guide: the
+    photo's own beard where it sees the face, see there)."""
     import json
     from PIL import Image
     import texedit
@@ -663,7 +664,7 @@ def put_preset(tex_rgba, base_rgba, lib, file, amount=1.0):
     reg = np.asarray(Image.open(folder / 'region.png')).astype(np.float32) / 255
     layer = texedit.new_layer(*tex_rgba.shape[:2])
     texedit.beard_preset(layer, tex_rgba, np.asarray(Image.open(file).convert('RGBA')), reg, idx['box'], amount,
-                         base_rgba)
+                         base_rgba, guide)
     return texedit.composite(tex_rgba, layer)
 
 

@@ -92,3 +92,18 @@ Untuk pengguna versi sebelumnya (nanti masuk catatan rilis):
 - Warna kulit pemain yang dibuat ulang bisa sedikit bergeser (bawaan baru: warna base 70%, hapus bayangan 51%);
   untuk tampilan lama setel keduanya ke 0.
 - Langkah baru di **Bangun / perbarui library**: kategori donor & preset jenggot (sekali, beberapa menit).
+
+## Hasil akhir malam ini (benchmark dengan semua perubahan)
+
+- Lembar kontak 16 foto: `dev\testset\hasil\lembar_20261117_011037.jpg` (foto kiri, hasil generate otomatis kanan,
+  di bawahnya base / jenggot preset / rambut yang dipilih). Semua 16 generate sukses, **0 peringatan pengaman**.
+- Rambut: hit@1 5/16, hit@3 5/16, hit@10 6/16, MRR 0,334 (awal malam 0,274).
+- Bagus: gimbal 701961 → rambut gimbal otomatis; fotomu (adi) → rambut lurus sedang + kumis & jenggot dagu;
+  nicola → cepak + jenggot lebat; 16497807 & 6cb9ed81 → rambut dengan bentuk yang mirip.
+- Masih meleset (kandidat perbaikan berikutnya): rabiot & 635336 (rambut panjang disisir / diikat ke belakang)
+  dapat rambut pendek; simon graves (pendek pirang) dapat rambut panjang; camarda (cepak) dapat rambut pendek
+  bervolume. Untuk kasus seperti ini, pakai picker manual dengan filter kategori baru (mis. *Panjang*).
+- Smoke test GUI: 9/9 lolos. Cek sculpt tanpa layar: lolos.
+- Dev GUI sudah kubuka ulang dengan semua perubahan.
+
+Daftar commit malam ini (lama → baru): `git log --oneline 0f67604..HEAD`.

@@ -66,7 +66,7 @@ EN = {
         '[ ] = brush size, Ctrl+Z / Ctrl+Y. Edits are kept when you APPLY shape changes.',
     'Editan belum disimpan: klik SIMPAN EDITAN (atau TERAPKAN / EXPORT).': 'Edits not saved yet: click SAVE EDITS (or APPLY / EXPORT).',
     'Penempelan foto (diterapkan saat TERAPKAN)': 'Photo projection (applied on APPLY)',
-    'Hapus bayangan foto (%)': 'Remove photo shading (%)', 'Warna kulit ikut base (%)': 'Skin color follows base (%)',
+    'Hapus bayangan foto (%)': 'Remove photo shading (%)', 'Kekuatan warna base (%)': 'Base color strength (%)', 'Warna kulit ikut base (%)': 'Skin color follows base (%)',
     'Kehalusan sambungan': 'Seam softness', 'Perkecil area foto': 'Shrink photo area', 'Batas dahi (tinggi)': 'Forehead limit (height)',
     'Batas sisi wajah': 'Face side limit', 'Sambungan halus otomatis (%)': 'Automatic seam blending (%)',
     'Hapus kumis & jenggot foto (%)': "Remove the photo's moustache & beard (%)",

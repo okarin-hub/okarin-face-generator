@@ -17,7 +17,8 @@ FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365
 BROWS, CHIN = (105, 334), 152
 DEFAULTS = {
     'skin_match': 100,  # %, photo skin tone pulled to the base ("warna kulit ikut base")
-    'delight': 0,       # %, flatten the photo's low-frequency lighting (studio shading)
+    'delight': 51,      # %, flatten the photo's low-frequency lighting (studio shading)
+    'base_color': 70,   # %, large-scale skin colour & shading from the base, the photo's detail on top
     'feather': 3,       # seam softness, % of brow-to-chin height
     'shrink': 6,        # face-oval erosion, % of brow-to-chin height
     'forehead': 40,     # upper limit of the forehead above the brows, % of brow-to-chin height (hair is cut by segmentation)
@@ -206,6 +207,27 @@ def delight(photo, w, strength):
     level = L[w > 0.5].mean() if (w > 0.5).any() else L.mean()
     lab[:, :, 0] = L - strength * (low - level)
     return np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB) * 255, 0, 255)
+
+
+def base_lowfreq(photo, base, cover, amount):
+    """The photo's large-scale skin colour and shading (light falloff, hairline / eye patches) replaced by
+    the base's by `amount` (0..1); the photo's detail (pores, wrinkles, brows, beard) stays on top. Skin
+    only in both averages, so dark features keep their depth instead of being lifted."""
+    if amount <= 0:
+        return photo
+    p = cv2.cvtColor(np.clip(photo, 0, 255).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    b = cv2.cvtColor(np.clip(base, 0, 255).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    sel = cover > 0.5
+    if sel.sum() < 50:
+        return photo
+    skin = sel & (p[..., 0] > np.median(p[..., 0][sel]) - 12) & (b[..., 0] > np.median(b[..., 0][sel]) - 12)
+    w = cover * skin
+    sig = photo.shape[0] / 40
+    den = cv2.GaussianBlur(w, (0, 0), sig) + 1e-4
+    low_p = cv2.GaussianBlur(p * w[..., None], (0, 0), sig) / den[..., None]
+    low_b = cv2.GaussianBlur(b * w[..., None], (0, 0), sig) / den[..., None]
+    out = p + amount * (low_b - low_p) * np.clip(den / 0.3, 0, 1)[..., None]
+    return np.clip(cv2.cvtColor(out, cv2.COLOR_LAB2RGB) * 255, 0, 255)
 
 
 def match_tone(src, ref, w, amount):
@@ -550,6 +572,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
     valid = den > 1e-6
     blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
     blended = match_tone(blended, base, cover, o['skin_match'] / 100)
+    blended = base_lowfreq(blended, base, cover, o['base_color'] / 100)
     base = base + lift_around(blended, base, base_tex_rgba, cover, valid) * (o['seam'] / 100)
     plain = base * (1 - cover[..., None]) + blended * cover[..., None]
     amt = o['seam'] / 100

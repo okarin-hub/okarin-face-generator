@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tekstur one-click lebih bersih: warna besar dari base, detail dari foto** (rujukan: PK Face Rebuilder, yang
+  memakai *Hapus bayangan foto* 0,51 dan *Kekuatan warna base* 0,70). Sebelumnya warna kulit foto hanya disamakan
+  ke base secara rata-rata, jadi terang-gelap per bagian dari lampu foto ikut terbawa (hidung kemerahan, bercak pink
+  di pipi, petak di sekitar mata). Slider baru *Kekuatan warna base* (tab 03 → Penempelan foto, bawaan 70%): warna &
+  gradasi kulit skala besar diambil dari tekstur base, foto hanya menyumbang detail (pori, kerut, alis, kumis,
+  jenggot; rata-rata dihitung dari kulit saja, jadi alis & jenggot tetap segelap foto). *Hapus bayangan foto* kini
+  bawaan 51% (dulu 0). Diuji di 185200 (base 141708) dan foto CR (base 113528).
+
 ## 0.1.2-beta — 2026-11-16
 
 Jenggot, kumis & alis dari foto, serta pilihan base kumis & jenggot 3D.

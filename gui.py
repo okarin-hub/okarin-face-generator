@@ -1061,6 +1061,7 @@ class Main(QMainWindow):
     TEX_CONTROLS = {
         'delight':    ('Penempelan foto (diterapkan saat TERAPKAN)', 'Hapus bayangan foto (%)', 0, 100),
         'skin_match': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Warna kulit ikut base (%)', 0, 100),
+        'base_color': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Kekuatan warna base (%)', 0, 100),
         'feather':    ('Penempelan foto (diterapkan saat TERAPKAN)', 'Kehalusan sambungan', 0, 12),
         'shrink':     ('Penempelan foto (diterapkan saat TERAPKAN)', 'Perkecil area foto', 0, 15),
         'forehead':   ('Penempelan foto (diterapkan saat TERAPKAN)', 'Batas dahi (tinggi)', 0, 40),

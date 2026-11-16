@@ -5,12 +5,19 @@ import queue
 from pathlib import Path
 from PySide6.QtCore import QSize, QThread, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
-                               QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
+                               QLineEdit, QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                                QVBoxLayout)
 
 ICON = 112
 LOADED = Qt.UserRole + 1  # item already shows its real thumbnail
+# donor categories (donorstyle.py, built with the library): label per key, for the hair and the 3D beard picker
+CATEGORIES = {
+    'hair': {'bald': 'Botak', 'buzz': 'Cepak / buzz', 'short': 'Pendek', 'medium': 'Sedang', 'long': 'Panjang',
+             'curly': 'Keriting / kepang / gimbal'},
+    'beard': {'none': 'Tanpa jenggot 3D', 'moustache': 'Kumis', 'goatee': 'Kambing', 'short': 'Jenggot pendek',
+              'full': 'Jenggot penuh', 'long': 'Jenggot panjang'},
+}
 
 
 def make_thumb(face_dir, thumb):
@@ -85,8 +92,10 @@ class Picker(QDialog):
     """records: [{'id', 'path'}]; thumbs: folder for cached front renders (made on first view)."""
     grid_mode = False  # remembered for the session
 
-    def __init__(self, parent, title, records, thumbs):
+    def __init__(self, parent, title, records, thumbs, kind=None):
         super().__init__(parent)
+        self.kind = kind if kind in CATEGORIES else None
+        self.styles, self.overrides = self._load_styles(Path(thumbs).parent) if self.kind else ({}, {})
         self.setWindowTitle(title)
         self.resize(1000, 640)
         self.records, self.thumbs, self.path = records, Path(thumbs), None
@@ -125,6 +134,18 @@ class Picker(QDialog):
 
         bar = QHBoxLayout()
         bar.addWidget(self.search, 1)
+        if self.kind:  # filter by donor category, and correct a wrong one
+            self.category = QComboBox()
+            self.category.addItem('Semua kategori', '')
+            for key, label in CATEGORIES[self.kind].items():
+                n = sum(1 for r in records if self._category(r) == key or (key == 'curly' and self._curly(r)))
+                self.category.addItem(f'{label} ({n})', key)
+            self.category.currentIndexChanged.connect(lambda _i: self._filter(self.search.text()))
+            fix = QPushButton('Koreksi kategori…')
+            fix.setToolTip('Kategori ditebak otomatis; bila salah untuk base terpilih, koreksi di sini (tersimpan).')
+            fix.clicked.connect(self._correct)
+            bar.addWidget(self.category)
+            bar.addWidget(fix)
         bar.addWidget(self.btn_list)
         bar.addWidget(self.btn_grid)
         left = QVBoxLayout()
@@ -172,11 +193,66 @@ class Picker(QDialog):
         super().resizeEvent(e)
         self.vis_timer.start()
 
+    # ---- donor categories --------------------------------------------------------------
+    @staticmethod
+    def _load_styles(lib):
+        import json
+        out = []
+        for name in ('donor_style.json', 'donor_style_overrides.json'):
+            f = Path(lib) / name
+            try:
+                out.append(json.loads(f.read_text()) if f.exists() else {})
+            except (OSError, ValueError):
+                out.append({})
+        return out[0], out[1]
+
+    @staticmethod
+    def _key(path):
+        import library
+        return library.norm(path)
+
+    def _category(self, r):
+        k = self._key(r['path'])
+        fixed = self.overrides.get(k, {}).get(self.kind)
+        return fixed or self.styles.get(k, {}).get('hair' if self.kind == 'hair' else 'beard')
+
+    def _curly(self, r):
+        k = self._key(r['path'])
+        if self.overrides.get(k, {}).get('hair') == 'curly':
+            return True
+        return bool(self.styles.get(k, {}).get('curly'))
+
+    def _wanted(self, r):
+        want = self.category.currentData() if self.kind else ''
+        if not want:
+            return True
+        return self._curly(r) if want == 'curly' else self._category(r) == want
+
+    def _correct(self):
+        import json
+        item = self.list.currentItem()
+        if item is None:
+            return
+        labels = CATEGORIES[self.kind]
+        names = list(labels.values())
+        current = self._category({'path': item.data(Qt.UserRole)})
+        text, ok = QInputDialog.getItem(self, 'Kategori', f'Base {item.text()}:', names,
+                                        names.index(labels[current]) if current in labels else 0, False)
+        if not ok:
+            return
+        key = next(k for k, v in labels.items() if v == text)
+        self.overrides.setdefault(self._key(item.data(Qt.UserRole)), {})[self.kind] = key
+        f = self.thumbs.parent / 'donor_style_overrides.json'
+        tmp = f.with_suffix('.tmp')
+        tmp.write_text(json.dumps(self.overrides, indent=1))
+        os.replace(tmp, f)
+        self._filter(self.search.text())
+
     def _filter(self, text):
         self.list.clear()
         self.items = {}
         for r in self.records:
-            if text.strip() in r['id']:
+            if text.strip() in r['id'] and self._wanted(r):
                 item = QListWidgetItem(QIcon(self.blank), r['id'])
                 item.setData(Qt.UserRole, r['path'])
                 self.list.addItem(item)

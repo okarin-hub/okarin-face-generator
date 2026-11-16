@@ -30,6 +30,38 @@ Bagaimana memeriksa singkatnya:
   klimis), 6cb9ed81 (stubble → klimis), 16497807 (stubble + kumis → jenggot penuh), 238282 (kambing → penuh),
   701961 (hampir klimis → kambing), simon graves (stubble pirang + kumis → kambing).
 
+## Tahap 2 — Perbaiki yang memburuk (dengan set uji sebagai hakim)
+
+**Status:** selesai sebagian besar; lihat "yang tidak dikerjakan" di bawah.
+
+1. **Pilihan Jenis rambut di tab 02** (*Otomatis* / *Lurus, bergelombang* / *Keriting, kepang, gimbal*): untuk foto
+   yang jenis rambutnya terbaca salah. Contoh: foto gimbal 701961 dengan *Keriting* → donor gimbal 157041 di
+   posisi 1. Cara pakai: pilih jenisnya lalu klik BUAT FACE OTOMATIS lagi.
+2. **Ambang foto lurus 0,65 → 0,75**: benchmark MRR 0,274 → 0,334, hit@1 4 → 5 dari 16. Diuji juga leave-one-out
+   (`dev\tune_rank.py`), angkanya sama → bukan sekadar menyetel ke 16 foto.
+3. **Temuan penting**: bobot zona siluet & warna dicoba 384 kombinasi dan hampir tidak berpengaruh. Untuk 8 dari 16
+   foto, donor pilihanmu ada di luar 60 besar dengan setelan apa pun. Siluet tampak depan memang tidak menangkap
+   "gaya" yang kamu nilai mirip. Karena itu dibuat poin 4.
+4. **Kategori donor di picker manual** (ide plople_; `donorstyle.py`): filter rambut *Botak / Cepak / Pendek /
+   Sedang / Panjang / Keriting-kepang-gimbal* dan jenggot 3D *Tanpa / Kumis / Kambing / Pendek / Penuh / Panjang*,
+   dengan tombol **Koreksi kategori…** (tersimpan di `library\donor_style_overrides.json`). Dicek pada 13 donor yang
+   sudah kulihat render-nya: 10 benar (dua rambut sedang yang baru menutup telinga terbaca pendek, satu kepala botak
+   berkartu terbaca pendek). Kategori dibangun otomatis saat **Bangun / perbarui library** (langkah baru), dan
+   sudah kubangun untuk library-mu malam ini.
+5. **Base jenggot 3D (tab 02) kini juga membawa tekstur jenggotnya** (ide plople_): dulu hanya kartu 3D.
+   Uji: fotomu + base jenggot 100135 → jenggot penuh berbentuk milik 100135.
+   **Bug yang sempat kubuat dan sudah kuperbaiki sebelum commit:** sebuah `import` di dalam fungsi membuat semua
+   generate *tanpa* base jenggot gagal; tertangkap saat pengujian.
+
+**Yang tidak dikerjakan / keputusan:**
+- *Bawaan tekstur lama untuk pemain lama*: GUI memang tidak menyimpan slider per pemain, jadi tidak ada "pemain
+  lama" yang bisa dikenali. Cukup dicatat di catatan rilis: untuk tampilan lama, setel *Hapus bayangan* dan
+  *Kekuatan warna base* ke 0.
+- *ID di `daftar.csv` yang tidak terpakai* (dari perubahanmu): 104979 & 104475 (78a0aab0) tidak ada di library;
+  108941 (p270039), 115228 (nicola), 116224 (238282) UV-nya bukan template. Tidak kuubah; benchmark mengabaikannya.
+- Bacaan jenggot foto masih salah di 7/16 foto (daftar di Tahap 1); belum kusentuh karena jenggot dinyatakan
+  final dan perlu keputusanmu dulu.
+
 ## Tahap 3 — Sculpt
 
 **Status:** selesai, dicek tanpa layar (`dev\sculpt_check.py work 185200`). **Belum dicoba dengan mouse.**

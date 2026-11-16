@@ -16,6 +16,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   - Catatan: bobot zona siluet dan warna diuji (384 kombinasi) dan hampir tidak berpengaruh; untuk separuh foto,
     donor pilihan manusia ada di luar 60 besar dengan setelan apa pun. Siluet saja tidak cukup; langkah berikutnya
     kategori donor (panjang / gaya).
+- **Kategori donor di picker manual** (ide dari plople_; `donorstyle.py`): picker rambut punya filter *Botak / Cepak
+  / Pendek / Sedang / Panjang / Keriting, kepang, gimbal*, picker kumis & jenggot 3D punya *Tanpa jenggot 3D / Kumis
+  / Kambing / Jenggot pendek / penuh / panjang*, dengan jumlah per kategori dan tombol **Koreksi kategori…**
+  (tersimpan di `library\donor_style_overrides.json`). Panjang rambut dari siluet tampak depan (bila base punya
+  jenggot 3D: dari helai rambut di samping/depan, karena kartu jenggot ikut ke siluet); cepak dari tebal helai di atas
+  kulit kepala; keriting dari keselarasan helai. Perkiraan: dicek pada sampel render, ±8 dari 10 tepat (mullet dan
+  rambut sedang yang baru menutup telinga paling sering meleset). Dibuat otomatis oleh **Bangun / perbarui library**
+  (langkah baru, juga membuat preset jenggot); library 9.384 donor: pendek 8.220, sedang 366, panjang 293,
+  botak 361, cepak 144.
 - **Base kumis & jenggot 3D kini juga membawa tekstur jenggotnya** (ide dari plople_): dulu memilih base jenggot
   di tab 02 hanya memindah kartu 3D; tekstur jenggot tetap dari foto / preset otomatis. Kini jenggot di tekstur
   base itu dipotong seperti preset tab 04 dan ditempel (warna mengikuti kulit, alpha ikut), menggantikan preset

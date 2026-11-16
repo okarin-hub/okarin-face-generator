@@ -100,6 +100,23 @@ def sliders():
 check('shape / hair sliders and texture defaults', sliders)
 
 
+def picker_categories():
+    import library
+    import picker
+    lib = Path(win.lib.text())
+    if not (lib / 'donor_style.json').exists():
+        return  # categories not built for this library yet: nothing to check
+    recs = [{'id': r['id'], 'path': r['path']} for r in library.load(str(lib))][:400]
+    dlg = picker.Picker(win, 'Rambut', recs, lib / 'thumbs', 'hair')
+    total = dlg.list.count()
+    dlg.category.setCurrentIndex(dlg.category.findData('long'))
+    longs = dlg.list.count()
+    assert 0 < longs < total, (longs, total)
+    assert all(dlg._category({'path': dlg.list.item(i).data(gui.Qt.UserRole)}) == 'long' for i in range(longs))
+    dlg.reject()
+check('picker category filter', picker_categories)
+
+
 def english():
     lang.install('en')
     lang.translate(win)

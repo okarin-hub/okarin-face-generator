@@ -413,7 +413,7 @@ class Main(QMainWindow):
             recs = [r for r in recs if ok is None or library.norm(r['path']) in ok]
         title = {'base': 'Pilih base face', 'hair': 'Pilih rambut (donor)',
                  'beard': 'Pilih kumis & jenggot 3D (donor)'}[kind]
-        dlg = picker.Picker(self, title, sorted(recs, key=lambda r: r['id']), Path(self.lib.text()) / 'thumbs')
+        dlg = picker.Picker(self, title, sorted(recs, key=lambda r: r['id']), Path(self.lib.text()) / 'thumbs', kind)
         if dlg.exec() and dlg.path:
             if self.hair_box.count() == 0:
                 self.hair_box.addItem('Bawaan base (tidak dipindah)', '')
@@ -1737,7 +1737,10 @@ class Main(QMainWindow):
         steps = [(f'Mengindeks base: {src}', ['library.py', 'index', src, lib], None) for src in srcs]
         steps += [('Mengindeks siluet rambut', ['hairmatch.py', 'index', lib], None),
                   ('Menandai base template UV', ['hairmatch.py', 'flag', lib],
-                   lambda _o: self._load_sources())]
+                   lambda _o: self._load_sources()),
+                  # after the flags: categories are made for template-UV donors only
+                  ('Mengelompokkan donor rambut & jenggot', ['donorstyle.py', 'build', lib], None),
+                  ('Membuat preset jenggot', ['beard.py', 'presets', lib], None)]
         self.run(steps)
 
     def _set_lang(self):

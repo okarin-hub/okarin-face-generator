@@ -189,13 +189,19 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
         # the photo's beard may reach higher up the cheek than the library's usual outline: a wider, soft area
         grow = max(int(h / 60), 1)
         wide = cv2.GaussianBlur(cv2.dilate(reg, np.ones((2 * grow + 1, 2 * grow + 1), np.float32)), (0, 0), max(h / 100, 2))
+        yy, xx = np.mgrid[0:wide.shape[0], 0:wide.shape[1]]
+        border = np.minimum.reduce([yy, xx, wide.shape[0] - 1 - yy, wide.shape[1] - 1 - xx])
+        wide *= np.clip(border / (3 * grow), 0, 1)   # zero at the box's edges: nothing is cut along them
         # where the photo stops (towards the ears) it hands over to the donor gradually: a narrow hand-over
         # showed as a straight line down the sideburn
         seen = cv2.GaussianBlur(np.clip((g_seen - 0.4) / 0.4, 0, 1), (0, 0), max(h / 60, 3)) * wide
         s_photo = np.clip((1 - relative_light(g_rgb, reg, g_seen)) / 0.55, 0, 1) * wide
         lum_r = ratio @ np.array([0.299, 0.587, 0.114], np.float32)
         s_donor = np.clip((1 - blur(lum_r)) / 0.7 * float(amount), 0, 1) * reg_soft
-        S = seen * blur(s_photo) + (1 - seen) * s_donor                            # how dark the beard is
+        # out of the photo's sight: the donor's beard, or the beard painted from the photo (beard.paint: the
+        # sideburns it read, the jaw sides) where that is darker - a stubble donor must not drop the sideburns
+        s_paint = np.clip((1 - relative_light(vis, reg)) / 0.55, 0, 1) * reg_soft   # not the scalp hair above
+        S = seen * blur(s_photo) + (1 - seen) * np.maximum(s_donor, blur(s_paint))  # how dark the beard is
         k = max(int(h / 80), 1)  # no light holes inside the beard (a lit jaw edge in the photo), then smooth
         S = cv2.morphologyEx(S, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
         S = cv2.GaussianBlur(S, (0, 0), max(h / 200, 1.5))

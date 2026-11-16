@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Bayangan wajah satu sisi diratakan
+- Foto dengan cahaya dari samping (pipi / sisi hidung gelap sebelah) kini diratakan memakai simetri wajah: pada base
+  ber-UV template, terang kulit tiap titik dibandingkan dengan cerminannya, sisi yang gelap diangkat ke sisi yang
+  terang (hanya mencerahkan, detail kulit tetap). Kekuatannya ikut *Hapus bayangan foto* (bawaan 51% = penuh).
+- Dipasang paling akhir dan hanya di kulit foto yang masih utuh: janggut (preset, panduan gelap, ketebalan), rambut
+  dan kulit kepala tidak tersentuh, pilihan preset janggut sama dengan 0.1.3.
+- Uji 16 foto (`dev/shadow_check.py`, selisih terang kiri-kanan kulit, Lab L): rata-rata 2,75 → 1,16;
+  16497807 5,26 → 2,25, simon graves 5,28 → 1,99, images (1) 5,05 → 1,65.
+- Percobaan yang dibatalkan: statistik kulit baru untuk delight / tone / warna base (tidak menurunkan bayangan, dan
+  menggeser pilihan preset janggut: images (1) jadi tipis berbercak di pipi).
+
 ## 0.1.3-beta — 2026-11-17
 
 Checkpoint setelah audit: kulit lebih bersih, jenggot dari preset library, sculpt rambut 3D, kategori donor,

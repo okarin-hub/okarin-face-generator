@@ -196,6 +196,57 @@ def photo_mask(rgb, lm, o, neck=False):
     return cv2.GaussianBlur(m * ramp, (0, 0), sigma)
 
 
+def skin_mask(rgb, lm):
+    """(H, W) 0..1 bare skin of the face in a frontal photo, lit or in shadow: the segmenter's face skin minus
+    the beard / moustache it also counts as skin (beard.photo_beard), the brows, eyes, lips and nostrils (landmark
+    hulls), and a margin to the hair. Where mirror_gain may lift a shadow."""
+    import beard
+    import hairmatch
+    import shape
+    m = (hairmatch.segment(rgb, 3) > 0.5).astype(np.uint8)
+    face_w = float(np.linalg.norm(lm[234, :2] - lm[454, :2]))
+    k = np.ones((max(3, int(face_w * 0.03)) | 1,) * 2, np.uint8)
+    m[cv2.dilate((hairmatch.segment(rgb, 1) > 0.5).astype(np.uint8), k) > 0] = 0
+    fur, *_ = beard.photo_beard(rgb, lm)
+    m[cv2.dilate((fur > 0.3).astype(np.uint8), k) > 0] = 0
+    out = np.zeros_like(m)
+    brows = list(shape.BROWS)
+    for group in (brows[:10], brows[10:], shape.EYE_R, shape.EYE_L, shape.LIPS, shape.NOSE_WINGS):
+        cv2.fillConvexPoly(out, cv2.convexHull(np.round(lm[group, :2]).astype(np.int32)), 1)
+    m[cv2.dilate(out, k) > 0] = 0
+    return cv2.erode(m, np.ones((3, 3), np.uint8)).astype(np.float32)
+
+
+def mirror_gain(tex, skin, amount):
+    """One-sided light (a hard shadow line down the nose, a darker cheek) evened out with the face's own symmetry:
+    on the Konami template layout the face is mirrored about u = 0.5, so each skin texel's mid-scale lightness is
+    compared with its mirror image's; the darker side gets a gain (>= 1, never darkened) up to the lit one, its own
+    detail kept. Delight and base_lowfreq only even out broad falloff; a sharp shadow edge stayed as a step.
+    tex: (H, W, 3+) the projected face; skin: (H, W) 0..1 from project. Returns the (H, W) gain for relight,
+    1 off the skin. Template layouts only (the caller knows)."""
+    lab = cv2.cvtColor(np.clip(tex[..., :3], 0, 255).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    L = lab[..., 0]
+    w = (skin > 0.5).astype(np.float32)
+    if w.sum() < 500 or amount <= 0:
+        return np.ones_like(L)
+    sig = max(L.shape[0] / 100, 2)                      # shadow shapes and their edges, not pores
+    den = cv2.GaussianBlur(w, (0, 0), sig)
+    low = cv2.GaussianBlur(L * w, (0, 0), sig) / np.maximum(den, 1e-4)
+    good = den > 0.3
+    gain = np.where(good & good[:, ::-1], np.clip(low[:, ::-1] / np.maximum(low, 1e-3), 1.0, 2.0), 1.0)
+    gain = 1 + (gain - 1) * amount * cv2.GaussianBlur(w, (0, 0), sig / 2)   # skin only, soft edge
+    return cv2.GaussianBlur(gain, (0, 0), sig / 2).astype(np.float32)
+
+
+def relight(tex, gain):
+    """tex (H, W, 3+ uint8) with its Lab L multiplied by gain (H, W); other channels kept."""
+    lab = cv2.cvtColor(tex[..., :3].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    lab[..., 0] = np.clip(lab[..., 0] * gain, 0, 100)
+    out = tex.copy()
+    out[..., :3] = np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB) * 255 + 0.5, 0, 255).astype(np.uint8)
+    return out
+
+
 def delight(photo, w, strength):
     """Remove the photo's broad light falloff (in UV space, inside the photo area): L minus its
     weighted large-scale blur, keeping fine detail and the overall level."""
@@ -511,7 +562,8 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
     the ones before it where they overlap (same skin, different exposure), then they are blended,
     favouring the one looking at each texel most directly; the result is pulled to the base skin
     tone once. features: 3D points (reshaped mesh) of the FEATURES landmarks: near them only the
-    main photo paints. base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW)."""
+    main photo paints. base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW,
+    bare photo skin HxW 0..1 for mirror_gain)."""
     o = options(opts)
     size = base_tex_rgba.shape[0]
     tri_id, bary = raster.uv_bake(uvs, tris, size)
@@ -531,6 +583,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
         only_main[ys, xs] = 1 - smoothstep(0.010, 0.024, np.sqrt(d2))
     num = np.zeros_like(base)
     den = np.zeros((size, size), np.float32)
+    skin_num = np.zeros((size, size), np.float32)
     uncovered = np.ones((size, size), np.float32)
     for i, ph in enumerate(photos):
         rgb, lm = ph['rgb'], ph['lm']
@@ -571,6 +624,8 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
         bw = w * (f + 1e-4) * (1 if i == 0 else 1 - only_main)
         num += photo * bw[..., None]
         den += bw
+        if lm is not None:  # bare skin (mirror_gain); side views add none
+            skin_num += cv2.remap(skin_mask(rgb, lm), mx, my, cv2.INTER_LINEAR, borderValue=0) * bw
         uncovered *= 1 - w
     cover = 1 - uncovered
     valid = den > 1e-6
@@ -588,4 +643,4 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
         plain = plain + (mb - plain) * amt
     out = base_tex_rgba.copy()
     out[:, :, :3] = np.clip(plain, 0, 255).astype(np.uint8)
-    return out, cover
+    return out, cover, np.where(valid, skin_num / np.maximum(den, 1e-6), 0).astype(np.float32)

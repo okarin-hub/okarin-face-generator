@@ -6,6 +6,32 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.1.3-beta — 2026-11-17
+
+Checkpoint setelah audit: kulit lebih bersih, jenggot dari preset library, sculpt rambut 3D, kategori donor,
+dan alat uji. Belum dicek menyeluruh di game; rilis sebagai titik simpan sebelum perbaikan bayangan wajah & rambut.
+
+### Ringkasan untuk pengguna
+- **Tekstur kulit lebih bersih**: warna & gradasi kulit skala besar dari base (*Kekuatan warna base*, 70%), hapus
+  bayangan foto bawaan 51%; tanpa sisa garis rambut base di dahi; tepi rambut lukisan halus.
+- **Jenggot otomatis dari preset library**: bentuk & gelap dari foto, helai dari tekstur Konami; jambang, kumis + dagu
+  (kambing) terbaca; tab 04 punya alat **Janggut (preset)**. Base jenggot 3D (tab 02) kini juga membawa tekstur jenggotnya.
+- **Rambut**: pilihan **Jenis rambut** (tab 02), rambut panjang ke belakang lebih terbaca, filter **kategori donor** di
+  picker manual (botak / cepak / pendek / sedang / panjang / keriting, dan jenis jenggot 3D), slider **Pelipis maju &
+  turun**, tinggi & volume rambut otomatis mengikuti foto.
+- **Sculpt rambut 3D** (tab 03 → Rambut): geser, haluskan, kembungkan; simetri; titik terlihat; Ctrl+Z.
+- **Bentuk**: pencocokan presisi (selisih titik wajah ±0,4–0,5 mm).
+- **Keandalan**: error di GUI tidak lagi hilang diam-diam (`work\gui_errors.log`); tekstur rusak (mis. wajah biru) ditolak.
+- Terima kasih kepada **plople_** atas riset dan ekstensi komunitasnya.
+
+### Untuk pengguna versi sebelumnya
+- Salin **`library\` dan `work\` saja** (bukan `gui_settings.json`), lalu klik **Bangun / perbarui library** sekali:
+  langkah baru membuat kategori donor dan preset jenggot (beberapa menit, sekali saja).
+- Warna kulit pemain yang dibuat ulang bisa sedikit bergeser karena bawaan baru (warna base 70%, hapus bayangan 51%);
+  untuk tampilan lama, setel keduanya ke 0 di tab 03.
+
+### Detail
+
 - **Pemilihan rambut (Tahap 2 audit), dinilai dengan set uji 16 foto**:
   - Pilihan baru **Jenis rambut** di tab 02 (*Otomatis* / *Lurus, bergelombang* / *Keriting, kepang, gimbal*) untuk
     foto yang jenis rambutnya terbaca salah; ranking lalu mendahulukan donor jenis itu (`fit.py rank ... --hairtype`).

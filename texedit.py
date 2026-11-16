@@ -192,6 +192,9 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
         lum_r = ratio @ np.array([0.299, 0.587, 0.114], np.float32)
         s_donor = np.clip((1 - blur(lum_r)) / 0.7 * float(amount), 0, 1) * reg_soft
         S = seen * blur(s_photo) + (1 - seen) * s_donor                            # how dark the beard is
+        k = max(int(h / 80), 1)  # no light holes inside the beard (a lit jaw edge in the photo), then smooth
+        S = cv2.morphologyEx(S, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
+        S = cv2.GaussianBlur(S, (0, 0), max(h / 200, 1.5))
         strong = np.clip(blur(a_d) / 0.3, 0, 1)                                   # the donor has beard here
         detail = lum_r / np.maximum(blur(lum_r), 0.05)                             # its strands, around 1
         if guide[2] is not None:  # the library's clearest strands too: a fine stubble donor alone looks smudged
@@ -200,13 +203,19 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
         detail = np.clip(detail, 0.2, 2.5) ** (0.6 + 0.8 * S)                     # crisper where the beard is dense
         chroma = 1 + (cv2.GaussianBlur(ratio / np.maximum(lum_r, 0.03)[..., None], (0, 0), sig) - 1) * strong[..., None]
         ratio = np.clip(chroma * ((1 - 0.7 * S) * detail)[..., None], 0.03, 1.5)
-        cover = np.clip(S / 0.12, 0, 1)
+        cover = np.clip(S / 0.3, 0, 1) ** 0.7                                     # a gentle edge, not a step
         hair_a = np.maximum(hair_a * (1 - seen), np.clip((S - 0.25) / 0.3, 0, 1))
     target = skin * (1 + (ratio - 1) * cover[..., None])
     clear = cv2.GaussianBlur(np.clip(own * 2, 0, 1), (0, 0), max(h / 160, 2)) * reg   # soft edge: no patch on the cheek
     mn = np.clip(np.maximum(cover, clear), 0, 1)                                  # where the layer takes over
-    M = np.maximum(m0[..., 0], mn)
     shown = vis * (1 - mn[..., None]) + target * mn[..., None]
+    if guide is not None:  # where the photo sees: its own skin around the beard (not base skin, not paint)
+        under = vis * (1 - clear[..., None]) + skin * clear[..., None]
+        bg = g_rgb * seen[..., None] + under * (1 - seen[..., None])
+        shown = bg * (1 - cover[..., None]) + target * cover[..., None]
+        mn = np.clip(np.maximum(mn, seen), 0, 1)
+        shown = vis * (1 - mn[..., None]) + shown * mn[..., None]
+    M = np.maximum(m0[..., 0], mn)
     # composite = raw * (1 - M) + layer * M  ->  layer = (shown - raw * (1 - M)) / M
     lay = (shown - r[..., :3] * (1 - M[..., None])) / np.maximum(M, 1e-3)[..., None]
     layer['rgb'][y0:y1, x0:x1] = np.where(M[..., None] > 1e-3, np.clip(lay + 0.5, 0, 255), layer['rgb'][y0:y1, x0:x1])

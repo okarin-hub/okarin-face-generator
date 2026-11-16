@@ -20,6 +20,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
     preset, ditambah pola helai library di bagian yang presetnya kosong, makin tegas makin lebat jenggotnya.
     Bagian yang tidak terlihat (sisi, bawah dagu) memakai jenggot preset. Helai donor memudar di tepi area jenggot
     (tidak terpotong garis).
+  - Tepi jenggot tidak bergerigi lagi & tanpa pita kulit terang di pipi (laporan: tepi bergerigi di pipi, dekat
+    telinga, lubang terang di rahang): tutupan jenggot dari foto dihaluskan dengan gradasi landai (bukan ambang
+    tajam), lubang kecil di dalam jenggot ditutup, dan di bagian yang terlihat foto kulit di sekitar jenggot adalah
+    kulit foto itu sendiri (bukan kulit base, bukan jenggot lukisan yang memberi rumbai seperti sisir).
 - **Pencocokan presisi bentuk** (rujukan: PK "Pencocokan presisi"): setelah bentuk dicocokkan, kepala hasil dirender
   ulang, landmark-nya dicari lagi dan selisih dengan foto dikoreksi, diulang selama membaik (maks. 3 kali).
   Log `precision pass n: landmark gap x mm`; uji: 0,55 → 0,39 mm (185200), 0,60 → 0,43 mm; bila tidak membaik,

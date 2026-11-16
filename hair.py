@@ -118,13 +118,23 @@ def match_skin(d_rgba, t_rgba, d_hair, t_hair, on, photo=None):
     t_known = (on & (t_hair < 0.1)).astype(np.float32)
     if photo is not None and (t_known * (photo > 0.5)).sum() >= 500:
         t_known *= photo > 0.5
-    d_known = (d_hair < 0.1).astype(np.float32)
+    dl = lab(d_rgba)
+    # the donor's hair is also where its paint is clearly darker than its skin: the soft fade and single strands
+    # round a painted hairline have no alpha (Konami's mask is nearly binary, with holes), and recolouring them
+    # as skin lit them up into a jagged edge with light specks inside the hair
+    k = max(int(size / 256), 1)
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))   # a square one left steps
+    alpha_h = cv2.GaussianBlur(cv2.morphologyEx(d_hair.astype(np.float32), cv2.MORPH_CLOSE, disc), (0, 0), k)
+    bare = on & (d_hair < 0.1)
+    skin_l = np.median(dl[..., 0][bare]) if bare.sum() > 500 else np.median(dl[..., 0])
+    dark = np.clip((0.85 * skin_l - dl[..., 0]) / (0.35 * skin_l), 0, 1)
+    hairness = np.maximum(alpha_h, cv2.GaussianBlur(dark, (0, 0), k))
+    d_known = (hairness < 0.1).astype(np.float32)
     if t_known.sum() < 500 or d_known.sum() < 500:
         return d_rgba[:, :, :3]
     sig = size / 48
     low = lambda a, k: cv2.GaussianBlur(push_pull(cv2.GaussianBlur(a, (0, 0), 2), k), (0, 0), sig)
-    dl = lab(d_rgba)
-    out = dl + (low(lab(t_rgba), t_known) - low(dl, d_known)) * (1 - d_hair)[..., None]
+    out = dl + (low(lab(t_rgba), t_known) - low(dl, d_known)) * (1 - hairness)[..., None]
     return cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
 
 
@@ -165,7 +175,8 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
     if cover is not None:
         take = np.maximum(take, np.clip((0.6 - cover) / 0.3, 0, 1))
     take = np.where(on, take, 1.0).astype(np.float32)
-    take = cv2.GaussianBlur(cv2.dilate(take, np.ones((5, 5), np.uint8)), (0, 0), 3)
+    # a wide soft hand-over: the donor's own fade makes the hairline's edge; a narrow one cut it in steps
+    take = cv2.GaussianBlur(cv2.dilate(take, np.ones((5, 5), np.uint8)), (0, 0), max(3, size / 100))
     d_tex = d_tex.astype(np.float32)
     d_tex[:, :, :3] = match_skin(d_tex, tex, d_hair, t_hair, on, cover)
     w = zone[..., None]

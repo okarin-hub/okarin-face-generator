@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tepi rambut lukisan halus, tanpa gerigi & bintik terang** (laporan: rambut lukisan di pelipis bergerigi,
+  tidak senatural jenggot): saat rambut donor dipindah, kulit donor disamakan ke warna kulit foto memakai alpha
+  donor sebagai batas rambut. Alpha Konami hampir hitam-putih dan berlubang, sedangkan rambut lukisannya memudar
+  halus; bagian tipis tanpa alpha ikut dicerahkan jadi warna kulit (tepi bergerigi, bintik terang di dalam
+  rambut). Kini rambut juga dikenali dari gelapnya dibanding kulit donor, lubang alpha ditutup (lembut, bukan
+  kotak), dan peralihan donor ↔ kulit foto dilebarkan. Diuji: fotoku (rambut 60893), 185200, CR.
+
 - **Kumis + jenggot dagu tidak lagi jadi jenggot penuh** (laporan: foto hanya jenggot dagu & kumis, hasil jenggot
   sampai pipi & rahang): rahang yang dicukur tetap terbaca sedikit gelap (bayangan, tekstur kulit: ±0,27), jadi
   dulu dianggap berjenggot dan jenggot preset / library diteruskan ke seluruh rahang. Kini bila rahang < 0,3 dan

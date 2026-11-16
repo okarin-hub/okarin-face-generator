@@ -203,7 +203,8 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
         s_photo = np.clip((0.9 - relative_light(g_rgb, reg, g_seen)) / 0.5, 0, 1) * wide
         lum_r = ratio @ np.array([0.299, 0.587, 0.114], np.float32)
         s_donor = np.clip((1 - blur(lum_r)) / 0.7 * float(amount), 0, 1) * reg_soft
-        if len(guide) > 3 and not guide[3]:  # a goatee: out of sight only what the photo's own reading painted
+        allow = part(guide[3]) if len(guide) > 3 and guide[3] is not None else None
+        if allow is not None:  # a goatee: only where the photo's own reading painted (chin, moustache)
             s_donor = s_donor * 0
         # out of the photo's sight: the donor's beard, or the beard painted from the photo (beard.paint: the
         # sideburns it read, the jaw sides) where that is darker - a stubble donor must not drop the sideburns
@@ -212,6 +213,8 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
         k = max(int(h / 80), 1)  # no light holes inside the beard (a lit jaw edge in the photo), then smooth
         S = cv2.morphologyEx(S, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
         S = cv2.GaussianBlur(S, (0, 0), max(h / 200, 1.5))
+        if allow is not None:  # (cheek creases and acne marks read a little dark too)
+            S = S * allow
         strong = np.clip(blur(a_d) / 0.3, 0, 1)                                   # the donor has beard here
         detail = lum_r / np.maximum(blur(lum_r), 0.05)                             # its strands, around 1
         if guide[2] is not None:  # the library's clearest strands too: a fine stubble donor alone looks smudged

@@ -411,9 +411,14 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
             if pick:
                 file, entry, diff, thick = pick
                 # shape & darkness from the photo where it sees the face, strands from the preset
+                allow = None
+                if rep.get('goatee'):  # what beard.paint put on (chin, moustache), widened a little
+                    d = np.abs(tex[..., :3].astype(np.float32) - projected[..., :3]).max(2) > 12
+                    k = max(int(size / 128), 1)
+                    allow = cv2.GaussianBlur(cv2.dilate(d.astype(np.float32), np.ones((2 * k + 1, 2 * k + 1), np.uint8)),
+                                             (0, 0), k)
                 tex = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5),
-                                       guide=(projected, weight, pattern[0] if pattern is not None else None,
-                                              not rep.get('goatee')))
+                                       guide=(projected, weight, pattern[0] if pattern is not None else None, allow))
                 fit['cache']['beard_preset'] = file.name
                 print(f'beard preset {file.name} from {Path(entry["source"]).name} (difference {diff:.3f}, '
                       f'thickness {thick:.2f})')
@@ -488,18 +493,6 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     np.savez(Path(out_root) / f'fitcache_{player_id}.npz', sliders=json.dumps(sliders or {}),
              tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
              base_dir=str(base_dir), **fit['cache'])
-    # painted hair the (moved) 3D hair no longer covers: back to skin, in texraw and in the build
-    import hairfit
-    import portrait
-    raw_png = Path(out_root) / f'texraw_{player_id}.png'
-    k = np.ones((9, 9), np.uint8)  # brows and the beard zone (sideburns) stay as they are
-    protect = cv2.dilate(((fit['cache']['brows'] > 60) | (fit['cache']['beardzone'] > 30)).astype(np.uint8), k) > 0
-    cleared, n = hairfit.clear_uncovered(portrait.load_scene(out), np.asarray(Image.open(raw_png).convert('RGBA')),
-                                         protect)
-    if n:
-        Image.fromarray(cleared).save(raw_png)
-        texedit.bake(out, raw_png, tex_edit, tex_opts)
-        print(f'painted hair not under the 3D hair cleared: {n} texels')
     print('written', out)
 
 

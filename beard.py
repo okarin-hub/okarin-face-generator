@@ -271,6 +271,16 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     if np.isnan(L3[[CHIN, EAR_L, EAR_R, NOSE_BOTTOM, *MOUTH_CORNERS, *JAW_ANGLE]]).any():
         report['skipped'] = 'landmarks off the mesh'
         return tex_rgba, nrm_rgba, report
+    # sideburn / eye landmarks that missed the mesh (a narrow base): from the ear's, so nothing turns NaN
+    # (a NaN here spread over the whole texture through the blurs: a blue face)
+    L3 = L3.copy()
+    for chain, top in SIDEBURN:
+        for i, dy in [(j, 0.0) for j in chain[1:]] + [(top, 0.03)]:
+            if np.isnan(L3[i]).any():
+                L3[i] = L3[chain[0]] + [0.0, dy, 0.0]
+    for i, j in zip(EYE_OUTER, (EAR_L, EAR_R)):
+        if np.isnan(L3[i]).any():
+            L3[i] = L3[j] + [0.0, 0.035, 0.02]
     size = tex_rgba.shape[0]
     tri_id, bary = raster.uv_bake(uvs, tris, size)
     ys, xs = np.nonzero(tri_id >= 0)
@@ -415,6 +425,9 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     for c, g in enumerate((cv2.Sobel(hg, cv2.CV_32F, 1, 0), -cv2.Sobel(hg, cv2.CV_32F, 0, 1))):
         n[..., c] += g / (g.std() + 1e-6) * 6 * an * (1 - cv2.resize(K, n.shape[1::-1]))
     report['painted'] = round(float(a.sum() / max(zone_w.sum(), 1)), 3)
+    if not (np.isfinite(lab).all() and np.isfinite(n).all()):  # never hand back a broken texture
+        report['skipped'] = 'non-finite result'
+        return tex_rgba, nrm_rgba, report
     return out, np.clip(n, 0, 255).astype(np.uint8), report
 
 

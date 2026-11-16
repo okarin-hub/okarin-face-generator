@@ -12,12 +12,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   jelas lebih tipis dari dagu, dibaca sebagai **jenggot kambing**: dagu (selebar mulut) + kumis saja, jambang dari
   rambut kepala, tidak dari jenggot. Kegelapan tipis (bayangan, bekas jerawat) tidak lagi dihitung jenggot.
   Jenggot penuh (185200) tidak berubah.
-- **Rambut lukisan yang tidak tertutup rambut 3D dihapus** (laporan: bagian pelipis tidak bisa ditutup rambut 3D
-  walau semua slider dicoba): kepala dilihat dari depan & samping; di mana kulit kepala terlihat menembus kartu
-  rambut (tiap kartu setransparan alpha teksturnya), rambut lukisan di dahi / pelipis / depan telinga dikembalikan
-  ke kulit (warna & alpha). Hanya untuk rambut berkartu (rambut cepak yang memang lukisan tidak disentuh) dan hanya
-  setengah depan kepala (lukisan tengkuk di bawah kartu tipis tetap). Alis, jenggot & jambang dilindungi. Juga
-  berlaku setelah TERAPKAN dengan slider rambut.
+- **Slider baru *Pelipis maju & turun (tutup lukisan rambut)*** (tab 03 → Rambut, 0–25 mm; laporan: rambut lukisan
+  di pelipis tidak bisa ditutup rambut 3D walau semua slider dicoba): rambut 3D di atas pelipis dibawa maju, turun
+  dan merapat ke kepala, menutup tambalan rambut lukisan di sana (uji: rambut keriting 104052, 20 mm). Rambut
+  lukisan tidak dihapus (percobaan menghapusnya membuat garis rambut dahi & pelipis jelek, dibatalkan).
+- **Wajah / badan biru** (laporan: foto pemain berjenggot lebat jadi biru): beberapa titik wajah di jalur jambang
+  jatuh di luar mesh base yang sempit (65240), nilainya NaN dan lewat blur menyebar ke seluruh tekstur. Titik itu
+  kini diambil dari titik telinga, dan bila hasil lukisan jenggot tetap tidak valid, tekstur dibiarkan tanpa
+  jenggot lukisan (tidak pernah tekstur rusak).
+- Jenggot kambing: helai preset hanya di area yang dilukis dari foto (dagu & kumis), tidak di garis pipi / bekas
+  jerawat yang sedikit gelap.
 - **Pemilihan rambut lebih mementingkan bentuk daripada warna** (laporan: rambut kepang terpilih untuk rambut lurus
   belah samping): warna rambut kini berbobot separuh (warna bisa diubah lewat slider, bentuk tidak). Foto uji:
   kepang (siluet 0,42, warna sama persis) → rambut pendek (siluet 0,52).

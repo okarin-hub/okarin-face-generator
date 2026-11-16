@@ -24,6 +24,7 @@ SLIDERS = {
     'hair_back':   ('Belakang menonjol', -10, 20),
     'hair_messy':  ('Berantakan / acak', 0, 15),
     'hair_side_fwd': ('Samping maju/mundur', -20, 20),
+    'hair_temple': ('Pelipis maju & turun (tutup lukisan rambut)', 0, 25),
     'hair_x':      ('Geser kiri / kanan', -15, 15),
     'hair_y':      ('Geser naik / turun', -15, 15),
     'hair_z':      ('Geser maju / mundur', -15, 15),
@@ -137,6 +138,13 @@ def _hair(pts, material, s, p, tex, d):
     d[:, 1] -= s['hair_back_len'] / 1000 * hang * back
     d[:, 1] -= s['hair_side_len'] / 1000 * hang * side * (1 - front) * (1 - back)
     d[:, 2] += s['hair_side_fwd'] / 1000 * side * (1 - front) * (1 - back) * tip[:, 0]
+    if s['hair_temple']:  # the hair over the temples brought forward and down over the painted hairline there
+        temple = (_smooth(p['half'] * 0.45, p['half'] * 0.75, np.abs(x - p['c'][0]))
+                  * _smooth(p['top'] - 0.20, p['top'] - 0.14, y) * (1 - _smooth(p['top'] - 0.07, p['top'] - 0.03, y))
+                  * _smooth(p['c'][2] - 0.02, p['c'][2] + 0.02, z))
+        d[:, 2] += s['hair_temple'] / 1000 * temple
+        d[:, 1] -= 0.6 * s['hair_temple'] / 1000 * temple
+        d[:, 0] -= np.sign(x - p['c'][0]) * 0.3 * s['hair_temple'] / 1000 * temple   # hugging the head
     d[:, 0] += s['hair_part'] / 1000 * crown
     d[:, 2] += s['hair_sweep'] / 1000 * crown
     d[:, 2] -= s['hair_back'] / 1000 * back * tip[:, 0]

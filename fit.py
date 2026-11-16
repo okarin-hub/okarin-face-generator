@@ -159,6 +159,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
              'eyes': texproj.eye_mask(v, b['uvs'], P), 'brows': texproj.brow_mask(v, b['uvs'], P)}
     cache['neck_axis'], cache['neck_ring'] = shape.neck_params(v, b['tris'], P)
     fit_outlines(b, cache, lms, rgbs, sides, views, profiles)
+    refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(profiles))
     field, D = shape.build_field(cache, sliders)
 
     stats = {'landmarks_on_mesh': int(ok.sum()), 'pins': len(pins),
@@ -170,6 +171,48 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
     photos += side_views(b, field, P, ok, lms[0], profiles)
     return {'field': field, 'stats': stats, 'render': r, 'lm_base': lm_base, 'cache': cache,
             'lm_photo': lm_photo, 'ok': ok, 'P': P, 'points': P[ok] + field(P[ok]), 'photos': photos}
+
+
+def refine(b, cache, lm_photo, rounds=3, keep_outline=False):
+    """Precision pass: render the reshaped head, find its landmarks again and move the mesh by what is still
+    off from the photo (the first pass assumes a landmark moves as much as the mesh under it, which MediaPipe
+    doesn't quite do), while that keeps improving. keep_outline: the face contour stays as the turned / side
+    photos set it (fit_outlines). Prints the remaining mean landmark gap (mm, in the photo plane)."""
+    P, ok, v = cache['P'], cache['ok'], b['verts']
+    axes = np.array([1.0, 1.0, DEPTH])          # as the frontal photo: depth only weakly
+    movable = ok.copy()
+    if keep_outline:
+        movable[texproj.FACE_OVAL] = False
+    best = None
+    for it in range(rounds + 1):
+        field, _ = shape.build_field(cache, None)
+        verts = v + field(v)
+        r = raster.render(verts, b['uvs'], b['tris'], b['tex'])
+        try:
+            lm = landmarks.detect(r['img'])
+        except (AssertionError, ValueError, RuntimeError) as e:
+            print(f'precision pass {it}: no landmarks on the render ({e})')
+            break
+        Q = back_project(r, lm, verts, b['tris'])
+        use = ok & ~np.isnan(Q[:, 0])
+        Pd = P + field(P)
+        A_p = apply(similarity(to_3d(lm_photo)[use], Pd[use]), to_3d(lm_photo))
+        A_r = apply(similarity(to_3d(lm)[use], Pd[use]), to_3d(lm))
+        R = (A_p - A_r) * axes
+        gap = float(np.linalg.norm(R[use][:, :2], axis=1).mean() * 1000)
+        print(f'precision pass {it}: landmark gap {gap:.2f} mm')
+        if best is not None and gap > best[0] * 0.98:   # no longer improving: keep the best one
+            break
+        best = (gap, cache['D_photo'].copy())
+        if it == rounds:
+            break
+        add = np.zeros((468, 3))
+        sel = use & movable
+        add[sel] = R[sel]
+        cache['D_photo'] = cache['D_photo'] + add[ok]
+    if best is not None:
+        cache['D_photo'] = best[1]
+        cache['landmark_gap_mm'] = best[0]
 
 
 def side_views(b, field, P, ok, lm_front, profiles):
@@ -348,15 +391,27 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                                 strength=amount, pores=pores)
     o = texproj.options(tex_opts)
     fill = o['beard_fill'] / 100 * (1 - amount)
+    fit['cache']['beard_preset'] = ''
     if fill > 0:  # a bearded photo: its beard on the jaw sides and under the chin too, at full strength
         import hairmatch
         import library
         tpl = hairmatch.template_paths(lib)
-        pattern = beard.library_pattern(lib, size) if tpl and library.norm(base_dir) in tpl else None
+        template = bool(tpl) and library.norm(base_dir) in tpl
+        pattern = beard.library_pattern(lib, size) if template else None
+        projected = tex
         tex, nrm, rep = beard.paint(tex, nrm, weight, zone, fit['photos'][0], new_verts, b['uvs'], b['tris'],
                                     P + field(P), fill, bool(o['beard_force']), pattern)
         rep['library_pattern'] = pattern is not None
         print('photo beard', rep)
+        # the closest library beard (a Konami texture, as in tab 04 Janggut) in place of the painted one
+        if o['beard_preset'] and template and (rep['has_beard'] or rep['has_moustache']):
+            pick = beard.pick_preset(lib, projected, weight)
+            if pick:
+                file, entry, diff, thick = pick
+                tex = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5))
+                fit['cache']['beard_preset'] = file.name
+                print(f'beard preset {file.name} from {Path(entry["source"]).name} (difference {diff:.3f}, '
+                      f'thickness {thick:.2f})')
 
     fpk_files, extra_tex = {}, {}
     if hair_dir == 'auto':

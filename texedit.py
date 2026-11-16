@@ -115,6 +115,22 @@ def push_pull(val, wt):
     return val * k + coarse * (1 - k)
 
 
+def relative_light(rgb, reg, seen=None):
+    """Brightness per texel relative to the cheeks (1 = cheek skin): the texels outside the beard area reg
+    (and, with seen, inside the photo's coverage)."""
+    lum = rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+    cheek = (reg < 0.05) & (lum > 40)
+    if seen is not None:
+        cheek &= seen > 0.5
+    ref = np.percentile(lum[cheek], 60) if cheek.sum() > 100 else np.percentile(lum, 80)
+    return lum / max(ref, 1.0)
+
+
+def darkness(rgb, reg, seen=None):
+    """0..1 per texel: how much darker than the cheeks (0 = skin, 1 = a dense dark beard)."""
+    return np.clip((0.92 - relative_light(rgb, reg, seen)) / 0.25, 0, 1)
+
+
 def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None):
     """A library beard (beard.build_presets) put on the face layer in place of the face's own beard.
     donor: RGBA crop of the donor's face_bsm_alp (alpha = its beard only) and region: 0..1 beard area of the
@@ -137,13 +153,13 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None):
     vis = r[..., :3] * (1 - m0) + layer['rgb'][y0:y1, x0:x1] * m0                 # as it shows now
     alpha_now = r[..., 3] * (1 - m0[..., 0]) + layer['alpha'][y0:y1, x0:x1] * m0[..., 0] if r.shape[2] == 4 \
         else np.zeros(size[::-1], np.float32)
-    a_d = d[..., 3] / 255
-    # the face's own beard: its hair mask, or clearly darker than the cheeks (a photo beard is not always marked)
-    lum = vis @ np.array([0.299, 0.587, 0.114], np.float32)
-    cheek = (reg < 0.05) & (lum > 40)
-    ref = np.percentile(lum[cheek], 60) if cheek.sum() > 100 else np.percentile(lum, 80)
-    dark = np.clip((0.92 * ref - lum) / (0.2 * ref), 0, 1)
-    own = reg * np.maximum(alpha_now / 255, cv2.GaussianBlur(dark, (0, 0), 1.5))
+    # the donor's beard: its hair mask, or clearly darker than its cheeks (Konami's mask often covers only
+    # part of the painted beard, e.g. just the jaw line)
+    d_dark = darkness(d[..., :3], reg) * reg
+    a_d = np.maximum(d[..., 3] / 255, cv2.GaussianBlur(d_dark, (0, 0), 1.0))
+    hair_a = np.maximum(d[..., 3] / 255, np.clip((d_dark - 0.3) / 0.4, 0, 1))    # fuzz only where clearly beard
+    # the face's own beard, the same way (a photo beard is not always marked)
+    own = reg * np.maximum(alpha_now / 255, cv2.GaussianBlur(darkness(vis, reg), (0, 0), 1.5))
     sw = np.clip(1 - 3 * own, 0, 1) * (1 - reg * (a_d > 0.1))                    # trusted skin
     skin = push_pull(vis, sw)
     if base_rgba is not None:  # the base's pores, in this face's colour (low frequencies from around)
@@ -155,13 +171,14 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None):
     d_skin = push_pull(d[..., :3], (a_d < 0.15).astype(np.float32))
     ratio = np.clip(d[..., :3] / np.maximum(d_skin, 1), 0.03, 1.5) ** float(amount)
     target = skin * (1 + (ratio - 1) * a_d[..., None])
-    mn = np.clip(np.maximum(a_d, np.clip(own * 2, 0, 1) * reg), 0, 1)              # where the layer takes over
+    clear = cv2.GaussianBlur(np.clip(own * 2, 0, 1), (0, 0), max(h / 160, 2)) * reg   # soft edge: no patch on the cheek
+    mn = np.clip(np.maximum(a_d, clear), 0, 1)                                    # where the layer takes over
     M = np.maximum(m0[..., 0], mn)
     shown = vis * (1 - mn[..., None]) + target * mn[..., None]
     # composite = raw * (1 - M) + layer * M  ->  layer = (shown - raw * (1 - M)) / M
     lay = (shown - r[..., :3] * (1 - M[..., None])) / np.maximum(M, 1e-3)[..., None]
     layer['rgb'][y0:y1, x0:x1] = np.where(M[..., None] > 1e-3, np.clip(lay + 0.5, 0, 255), layer['rgb'][y0:y1, x0:x1])
-    a_new = alpha_now * (1 - reg) + reg * 255 * a_d * min(float(amount), 1.0)
+    a_new = alpha_now * (1 - reg) + reg * 255 * hair_a * min(float(amount), 1.0)
     a_lay = (a_new - (r[..., 3] if r.shape[2] == 4 else 0) * (1 - M)) / np.maximum(M, 1e-3)
     layer['alpha'][y0:y1, x0:x1] = np.where(M > 1e-3, np.clip(a_lay + 0.5, 0, 255), layer['alpha'][y0:y1, x0:x1])
     layer['mask'][y0:y1, x0:x1] = np.clip(M * 255 + 0.5, 0, 255).astype(np.uint8)

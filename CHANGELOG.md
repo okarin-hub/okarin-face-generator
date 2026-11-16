@@ -6,6 +6,21 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Jenggot otomatis dari preset library saat generate**: bila foto berjenggot / berkumis (base ber-UV template),
+  jenggot tekstur Konami yang paling mirip dipilih dari preset tab 04 lalu dipasang menggantikan jenggot lukisan.
+  Pencocokan: seberapa gelap tiap bagian area jenggot dibanding pipi (skala yang tidak jenuh, jadi stubble dan
+  jenggot lebat beda), hanya di bagian yang terlihat foto; ketebalan diatur supaya segelap jenggot foto. Log:
+  `beard preset 143.png from 47051 (difference 0.126, thickness 1.21)`; preset itu ditandai di grid tab 04 (bisa
+  diganti). Centang *Jenggot foto diganti preset library yang paling mirip* (tab 03, bawaan aktif) untuk mematikan.
+  - Penempelan preset kini juga memakai bagian jenggot donor yang tidak tertandai di alpha Konami (sering hanya
+    garis rahang): yang jelas lebih gelap dari pipinya di area jenggot. Tepi pembersihan jenggot lama dihaluskan.
+- **Pencocokan presisi bentuk** (rujukan: PK "Pencocokan presisi"): setelah bentuk dicocokkan, kepala hasil dirender
+  ulang, landmark-nya dicari lagi dan selisih dengan foto dikoreksi, diulang selama membaik (maks. 3 kali).
+  Log `precision pass n: landmark gap x mm`; uji: 0,55 → 0,39 mm (185200), 0,60 → 0,43 mm; bila tidak membaik,
+  hasil awal dipakai. Kontur wajah tetap dari foto ¾ / samping bila ada.
+- **Hapus bayangan foto tidak lagi mencerahkan jenggot lebat & alis tebal**: gelap-terang besar kini dihitung
+  dari kulit saja (bawaan 51% sejak perubahan sebelumnya ikut memudarkan jenggot foto).
+
 - **Janggut (preset) di tab 04** (rujukan: tab Janggut PK Face Rebuilder): alat baru *Janggut (preset)* menampilkan
   grid jenggot dari tekstur library (jenggot lebat, tipis, kambing, kumis saja; 211 dari library pengembangan,
   duplikat tekstur Konami dibuang). Klik satu: jenggot wajah ini diganti, langsung tampil di 3D. Kulit di bawah

@@ -809,7 +809,13 @@ class Main(QMainWindow):
                 self.beard_list.addItem(item)
         ok = True
         try:
-            base = str(np.load(WORK / f'fitcache_{self.pid.text()}.npz')['base_dir'])
+            fc = np.load(WORK / f'fitcache_{self.pid.text()}.npz')
+            auto = str(fc['beard_preset']) if 'beard_preset' in fc else ''
+            for i in range(self.beard_list.count()):  # the one Generate picked for this photo
+                if self.beard_list.item(i).data(Qt.UserRole) == auto:
+                    self.beard_list.setCurrentRow(i)
+                    self.beard_list.scrollToItem(self.beard_list.item(i))
+            base = str(fc['base_dir'])
             import hairmatch
             import library
             tpl = hairmatch.template_paths(self.lib.text())
@@ -1223,6 +1229,12 @@ class Main(QMainWindow):
                       'jelas lebih gelap dari pipi). Centang untuk stubble tipis yang tidak terdeteksi.')
         groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(bf)
         self.tex['beard_force'] = bf
+        bp = CheckValue('Jenggot foto diganti preset library yang paling mirip')
+        bp.setValue(texproj.DEFAULTS['beard_preset'])
+        bp.setToolTip('Bila foto berjenggot / berkumis, jenggot tekstur Konami dari library yang bentuknya paling mirip '
+                      'dipasang (seperti tab 04 → Janggut). Matikan untuk memakai jenggot hasil lukisan dari foto.')
+        groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(bp)
+        self.tex['beard_preset'] = bp
         note = QLabel('Warna kulit hanya mengubah kulit (area rambut pada masker alpha tidak ikut). '
                       'Hapus bayangan meratakan gelap-terang dari lampu foto; naikkan bila wajah tampak '
                       'belang dengan leher. Kehalusan sambungan melebarkan gradasi tepi foto.')

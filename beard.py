@@ -584,12 +584,87 @@ def build_presets(lib, limit=800, size=1024):
     presets = []
     for i, (amount, p, crop) in enumerate(found):
         Image.fromarray(crop).save(out / f'{i:03d}.png')
-        presets.append({'file': f'{i:03d}.png', 'source': p, 'amount': round(amount, 3)})
+        presets.append({'file': f'{i:03d}.png', 'source': p, 'amount': round(amount, 3), 'shade': _sig(crop, reg)})
     Image.fromarray(np.clip(reg * 255 + 0.5, 0, 255).astype(np.uint8)).save(out / 'region.png')
     index = {'box': [x0 / size, y0 / size, x1 / size, y1 / size], 'presets': presets}
     (out / 'index.json').write_text(json.dumps(index))
     print(f'beard presets: {len(presets)} from the library')
     return index
+
+
+SIG = (32, 24)  # beard signature size (w, h) over the preset box
+
+
+def _shade(rgb, reg, seen=None):
+    """How much darker than the cheeks, on a scale that does not saturate early: 0 = cheek skin, ~0.35 light
+    stubble (0.75 x the cheek), 1 = a dense dark beard (0.3 x); in the beard area only."""
+    import texedit
+    return np.clip((1 - texedit.relative_light(rgb, reg, seen)) / 0.7, 0, 1) * reg
+
+
+def _sig(crop, reg):
+    """A preset's beard as a small map (SIG) of _shade - the same measure as the photo's (pick_preset)."""
+    return np.round(cv2.resize(_shade(crop[..., :3], reg), SIG, interpolation=cv2.INTER_AREA), 2).ravel().tolist()
+
+
+def pick_preset(lib, tex_rgba, cover):
+    """The library preset whose beard is most like the photo's, where the photo sees it: the projected
+    texture's beard (clearly darker than its cheeks, inside the beard area) against each preset's, weighted
+    by the photo coverage. -> (preset file path, its index entry, mean difference 0..1, thickness that makes
+    it as dark as the photo's) or None."""
+    from pathlib import Path
+    import json
+    from PIL import Image
+    idx = build_presets(lib)
+    if not idx or not idx['presets']:
+        return None
+    folder = Path(lib) / PRESETS
+    reg = np.asarray(Image.open(folder / 'region.png')).astype(np.float32) / 255
+    if any('shade' not in p for p in idx['presets']):  # presets made before these signatures
+        for p in idx['presets']:
+            for old in ('sig', 'dark', 'tone'):
+                p.pop(old, None)
+            p['shade'] = _sig(np.asarray(Image.open(folder / p['file']).convert('RGBA')), reg)
+        (folder / 'index.json').write_text(json.dumps(idx))
+    h, w = tex_rgba.shape[:2]
+    u0, v0, u1, v1 = idx['box']
+    y0, y1, x0, x1 = int(round(v0 * h)), int(round(v1 * h)), int(round(u0 * w)), int(round(u1 * w))
+    size = reg.shape[::-1]
+    crop = cv2.resize(np.ascontiguousarray(tex_rgba[y0:y1, x0:x1, :3]), size, interpolation=cv2.INTER_AREA)
+    seen = cv2.resize(np.ascontiguousarray(cover[y0:y1, x0:x1]).astype(np.float32), size, interpolation=cv2.INTER_AREA)
+    import texedit
+    sig = cv2.resize(_shade(crop, reg, seen), SIG, interpolation=cv2.INTER_AREA).ravel()
+    vis = cv2.resize((seen > 0.5) * reg, SIG, interpolation=cv2.INTER_AREA).ravel()
+    if vis.sum() < 1:
+        return None
+    sigs = np.array([p['shade'] for p in idx['presets']], np.float32)
+    diff = (np.abs(sigs - sig) * vis).sum(1) / vis.sum()
+    best = int(np.argmin(diff))
+    # thickness: the preset as dark as the photo's beard where both have one and the photo sees it
+    # (texedit.beard_preset darkens by (donor / donor skin) ** thickness)
+    donor = np.asarray(Image.open(folder / idx['presets'][best]['file']).convert('RGB'))
+    d_rel = texedit.relative_light(donor, reg)
+    p_rel = texedit.relative_light(crop, reg, seen)
+    both = (d_rel < 0.8) & (p_rel < 0.92) & (seen > 0.5) & (reg > 0.5)
+    thick = 1.0
+    if both.sum() > 200:
+        thick = float(np.clip(np.log(np.median(p_rel[both])) / min(np.log(np.median(d_rel[both])), -0.05), 0.7, 1.6))
+    return folder / idx['presets'][best]['file'], idx['presets'][best], float(diff[best]), thick
+
+
+def put_preset(tex_rgba, base_rgba, lib, file, amount=1.0):
+    """tex with the preset beard file put on (texedit.beard_preset: the old beard in the beard area
+    cleared to the base's skin in this face's colour, the preset's strands and hair mask on)."""
+    import json
+    from PIL import Image
+    import texedit
+    folder = file.parent
+    idx = json.loads((folder / 'index.json').read_text())
+    reg = np.asarray(Image.open(folder / 'region.png')).astype(np.float32) / 255
+    layer = texedit.new_layer(*tex_rgba.shape[:2])
+    texedit.beard_preset(layer, tex_rgba, np.asarray(Image.open(file).convert('RGBA')), reg, idx['box'], amount,
+                         base_rgba)
+    return texedit.composite(tex_rgba, layer)
 
 
 if __name__ == '__main__' and len(sys.argv) > 2 and sys.argv[1] == 'presets':  # beard.py presets <library>

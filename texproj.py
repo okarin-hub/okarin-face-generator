@@ -27,6 +27,7 @@ DEFAULTS = {
     'photo_beard': 0,   # %, the photo's own moustache / beard / stubble taken off (beard.remove on the result)
     'beard_fill': 100,  # %, a beard / moustache seen in the photo painted on the whole beard zone (beard.paint)
     'beard_force': 0,   # 1 = paint a beard even when the photo shows none
+    'beard_preset': 1,  # 1 = a bearded photo gets the closest library beard (beard.pick_preset) on top
     'photo_neck': 0,    # %, how far down the main photo paints the neck (neck tattoos); 0 = upper neck only
     'donor_beard': 0,   # 1 = keep the 3D beard cards of the hair donor / base (fit.post_hair)
     'donor_moustache': 0,  # 1 = keep its 3D moustache cards
@@ -203,6 +204,9 @@ def delight(photo, w, strength):
     lab = cv2.cvtColor(np.clip(photo, 0, 255).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     L = lab[:, :, 0]
     sig = photo.shape[0] / 25
+    sel = w > 0.5
+    if sel.any():  # the light falloff from the skin only: a dense beard or thick brows are no shadow to lift
+        w = w * (L > np.median(L[sel]) - 12)
     low = cv2.GaussianBlur(L * w, (0, 0), sig) / (cv2.GaussianBlur(w, (0, 0), sig) + 1e-4)
     level = L[w > 0.5].mean() if (w > 0.5).any() else L.mean()
     lab[:, :, 0] = L - strength * (low - level)

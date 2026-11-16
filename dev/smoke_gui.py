@@ -1,0 +1,123 @@
+"""GUI smoke test, no window on screen: builds the main window in a scratch work folder, walks every tab, tool and
+panel, feeds the ranking callback a real library result, and checks that nothing raises and the expected pipeline
+steps get queued. Catches the "a name clash stops generate silently" kind of bug. Starts no pipeline process.
+
+usage: python dev\\smoke_gui.py          (the global Python with PySide6, as the GUI runs)
+"""
+import os
+import sys
+import tempfile
+import traceback
+from pathlib import Path
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.chdir(ROOT)
+
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+app = QApplication(sys.argv)
+import gui  # noqa: E402
+import lang  # noqa: E402
+
+errors, checks = [], []
+
+
+def check(name, fn):
+    try:
+        fn()
+        checks.append(name)
+    except Exception:
+        errors.append((name, traceback.format_exc()))
+
+
+QMessageBox.critical = QMessageBox.warning = QMessageBox.information = staticmethod(lambda *a, **k: 0)  # no dialogs
+tmp = Path(tempfile.mkdtemp(prefix='okarin_smoke_'))
+gui.WORK = tmp
+win = gui.Main()
+gui.install_error_report(win)
+win.proc = None
+win.run = lambda steps: setattr(win, 'queue', list(steps))   # record the steps instead of starting processes
+
+
+def tabs():
+    t = win.findChild(gui.QTabWidget)
+    for i in range(t.count()):
+        t.setCurrentIndex(i)
+        app.processEvents()
+check('every tab opens', tabs)
+
+
+def tools():
+    import tex_editor
+    for key in tex_editor.TOOLS:
+        win._set_tool(key)
+    win._set_tool('clone')
+check('every texture tool', tools)
+
+
+def ranked():
+    import json
+    import library
+    recs = library.load(win.lib.text())
+    assert recs, 'library is empty'
+    bases = [{'id': r['id'], 'path': r['path'], 'shape_score': 70.0, 'skin_dist': 5.0} for r in recs[:3]]
+    hairs = [{'id': r['id'], 'path': r['path'], 'iou': 0.6, 'color_dist': 4.0} for r in recs[3:6]]
+    win.pid.setText('99999')
+    win.photo = str(next((ROOT / 'dev' / 'testset').glob('*.jpg')))
+    win.queue = []
+    win._ranked('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs}))
+    labels = [q[0] for q in win.queue]
+    assert labels[:2] == ['Membuat face', 'Merender preview'], labels
+    assert win.base_box.count() == 3 and win.hair_box.count() == 4
+check('ranking result queues generate + preview', ranked)
+
+
+def generate_args():
+    steps = win._generate_steps()
+    args = steps[0][1]
+    assert args[0] == 'fit.py' and args[3] == tmp and args[4] == '99999', args
+check('generate command line', generate_args)
+
+
+def sculpt_panel():
+    win.sculpt_btn.setChecked(True)
+    assert win.view.brush and win.view.brush['radius'] == win.sculpt_radius.value()
+    win.sculpt_radius.setValue(80)
+    assert win.view.brush['radius'] == 80
+    win.sculpt_btn.setChecked(False)
+    assert win.view.brush is None
+check('sculpt panel drives the 3D brush', sculpt_panel)
+
+
+def sliders():
+    for s in list(win.sliders.values())[:5] + list(win.hair.values())[:5]:
+        s.setValue(s.maximum())
+        s.setValue(0)
+    vals = win.tex_values()
+    assert vals['base_color'] == 70 and vals['delight'] == 51, vals
+check('shape / hair sliders and texture defaults', sliders)
+
+
+def english():
+    lang.install('en')
+    lang.translate(win)
+    lang.install('id')
+check('English translation pass', english)
+
+
+def error_report():
+    before = win.log.toPlainText()
+    try:
+        raise RuntimeError('smoke test error')
+    except RuntimeError:
+        sys.excepthook(*sys.exc_info())
+    assert 'smoke test error' in win.log.toPlainText()[len(before):]
+    assert (tmp / 'gui_errors.log').exists()
+check('uncaught errors reach the log and the error file', error_report)
+
+print(f'{len(checks)} ok: ' + ', '.join(checks))
+for name, tb in errors:
+    print(f'\nFAILED {name}\n{tb}')
+sys.exit(1 if errors else 0)

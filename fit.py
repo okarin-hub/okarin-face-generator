@@ -355,6 +355,19 @@ def closed_mouth(rgb, i):
     return out
 
 
+def texture_ok(name, before, after, share):
+    """A texture stage's result is used only when it changed at most `share` of the texels by more than 40 (8-bit,
+    any channel): a NaN turned to uint8 changes the whole texture (the blue face). -> bool; prints why not."""
+    if after is None or after.shape != before.shape:
+        print(f'WARNING texture stage {name}: no usable result, skipped')
+        return False
+    changed = float((np.abs(after[..., :3].astype(np.int16) - before[..., :3]).max(2) > 40).mean())
+    if changed > share:
+        print(f'WARNING texture stage {name}: changed {changed:.0%} of the texture (limit {share:.0%}), skipped')
+        return False
+    return True
+
+
 def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', sliders=None, tex_opts=None,
          tex_edit=None, photo=None, extra_rgbs=(), beard_dir=None):
     print('base', Path(base_dir).name)
@@ -400,8 +413,10 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         template = bool(tpl) and library.norm(base_dir) in tpl
         pattern = beard.library_pattern(lib, size) if template else None
         projected = tex
-        tex, nrm, rep = beard.paint(tex, nrm, weight, zone, fit['photos'][0], new_verts, b['uvs'], b['tris'],
-                                    P + field(P), fill, bool(o['beard_force']), pattern)
+        painted, nrm_p, rep = beard.paint(tex, nrm, weight, zone, fit['photos'][0], new_verts, b['uvs'], b['tris'],
+                                          P + field(P), fill, bool(o['beard_force']), pattern)
+        if texture_ok('photo beard', tex, painted, 0.35):
+            tex, nrm = painted, nrm_p
         rep['library_pattern'] = pattern is not None
         print('photo beard', rep)
         bearded = bool((rep['has_beard'] and not rep.get('goatee')) or o['beard_force'])  # sideburns on the texture
@@ -417,9 +432,12 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                     k = max(int(size / 128), 1)
                     allow = cv2.GaussianBlur(cv2.dilate(d.astype(np.float32), np.ones((2 * k + 1, 2 * k + 1), np.uint8)),
                                              (0, 0), k)
-                tex = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5),
-                                       guide=(projected, weight, pattern[0] if pattern is not None else None, allow))
-                fit['cache']['beard_preset'] = file.name
+                with_preset = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5),
+                                               guide=(projected, weight, pattern[0] if pattern is not None else None,
+                                                      allow))
+                if texture_ok('beard preset', tex, with_preset, 0.35):
+                    tex = with_preset
+                    fit['cache']['beard_preset'] = file.name
                 print(f'beard preset {file.name} from {Path(entry["source"]).name} (difference {diff:.3f}, '
                       f'thickness {thick:.2f})')
 
@@ -429,8 +447,10 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     if hair_dir:  # donor hair: its hair_high.fmdl, hair textures and scalp paint
         print('hair from', Path(hair_dir).name)
         try:
-            hair_bytes, extra_tex, tex, nrm = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex, nrm,
-                                                              cover=weight, bearded=bearded)
+            hair_bytes, extra_tex, moved, nrm_h = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex,
+                                                                  nrm, cover=weight, bearded=bearded)
+            if texture_ok('hair transplant', tex, moved, 0.75):  # the whole scalp changes, the face must not
+                tex, nrm = moved, nrm_h
             fpk_files['hair_high.fmdl'] = hair_bytes
         except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
             print(f'hair transplant skipped ({e}); keeping the base hair')

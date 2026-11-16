@@ -1353,15 +1353,30 @@ class Main(QMainWindow):
         form.addRow('Ukuran kuas', row)
         row, self.sculpt_strength = self._val_slider(5, 100, 70, '%')
         form.addRow('Kekuatan', row)
+        self.sculpt_mode = QComboBox()
+        for label, key in (('Geser (Grab)', 'grab'), ('Haluskan (Smooth)', 'smooth'),
+                           ('Kembungkan (Inflate; Shift = kempiskan)', 'inflate')):
+            self.sculpt_mode.addItem(label, key)
+        form.addRow('Kuas', self.sculpt_mode)
+        self.sculpt_target = QComboBox()
+        for label, key in (('Rambut', 'hair'), ('Kumis & jenggot 3D', 'beard'), ('Semua', 'all')):
+            self.sculpt_target.addItem(label, key)
+        form.addRow('Sasaran', self.sculpt_target)
+        self.sculpt_mirror = QCheckBox('Simetri kiri-kanan')
+        self.sculpt_points = QCheckBox('Tampilkan titik')
+        self.sculpt_points.setChecked(True)
+        form.addRow(self.sculpt_mirror)
+        form.addRow(self.sculpt_points)
         lay.addLayout(form)
         acts = QHBoxLayout()
         undo, reset = QPushButton('↶  Undo sculpt'), QPushButton('Reset sculpt')
         acts.addWidget(undo)
         acts.addWidget(reset)
         lay.addLayout(acts)
-        hint = QLabel('Mode sculpt aktif: klik kiri + seret di 3D menggeser titik rambut di dalam lingkaran (paling kuat '
-                      'di tengah, memudar ke tepi; hanya lapisan terdepan). Putar: Alt + seret atau klik tengah; geser '
-                      'tampilan: klik kanan. Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.')
+        hint = QLabel('Mode sculpt aktif: titik biru = yang bisa digerakkan, pink = yang kena kuas (oranye = sisi '
+                      'simetri). Klik kiri + seret di 3D (paling kuat di tengah, memudar ke tepi; hanya lapisan '
+                      'terdepan). Putar: Alt + seret atau klik tengah; geser tampilan: klik kanan; Ctrl+Z = undo. '
+                      'Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.')
         hint.setWordWrap(True)
         hint.setObjectName('hint')
         lay.addWidget(hint)
@@ -1369,10 +1384,17 @@ class Main(QMainWindow):
         def brush(*_):
             on = self.sculpt_btn.isChecked()
             self.view.set_sculpt_brush({'radius': self.sculpt_radius.value(),
-                                        'strength': self.sculpt_strength.value() / 100} if on else None)
+                                        'strength': self.sculpt_strength.value() / 100,
+                                        'mode': self.sculpt_mode.currentData(), 'target': self.sculpt_target.currentData(),
+                                        'mirror': self.sculpt_mirror.isChecked(),
+                                        'points': self.sculpt_points.isChecked()} if on else None)
         self.sculpt_btn.toggled.connect(brush)
         self.sculpt_radius.valueChanged.connect(brush)
         self.sculpt_strength.valueChanged.connect(brush)
+        self.sculpt_mode.currentIndexChanged.connect(brush)
+        self.sculpt_target.currentIndexChanged.connect(brush)
+        self.sculpt_mirror.toggled.connect(brush)
+        self.sculpt_points.toggled.connect(brush)
         undo.clicked.connect(lambda: self.view.undo_sculpt())   # the 3D view is made after this panel
         reset.clicked.connect(lambda: self.view.clear_sculpt())
         return box
@@ -2038,12 +2060,45 @@ class Main(QMainWindow):
             self.run([('Mengembalikan backup', ['export.py', '--restore', self.pid.text(), self.cpk_root.text()], None)])
 
 
+def install_error_report(win=None):
+    """Any uncaught error in the GUI (a slot, a timer, a button): written to work/gui_errors.log, shown in the
+    log panel and in a dialog, and the busy state cleared. The GUI runs without a console (pythonw / the exe),
+    so an error used to vanish and a queued step simply never started (generate stuck, nothing said)."""
+    import datetime
+    import traceback
+
+    def hook(kind, value, tb):
+        text = ''.join(traceback.format_exception(kind, value, tb))
+        try:
+            with open(WORK / 'gui_errors.log', 'a', encoding='utf-8') as f:
+                f.write(f'--- {datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n{text}\n')
+        except OSError:
+            pass
+        sys.__stderr__ and sys.__stderr__.write(text)
+        if win is None:
+            return
+        try:
+            win.log.appendPlainText(text)
+            if getattr(win, 'queue', None):
+                win.queue = []
+            win._busy(False)
+            QMessageBox.critical(win, lang.T('Kesalahan'), lang.T(
+                'Terjadi kesalahan di aplikasi. Langkah yang sedang berjalan dihentikan; detail ada di log bawah '
+                'dan di file gui_errors.log (folder work).') + f'\n\n{kind.__name__}: {value}')
+        except Exception:  # the report itself must never raise
+            pass
+    sys.excepthook = hook
+    return hook
+
+
 def main():
     WORK.mkdir(exist_ok=True)
     app = QApplication(sys.argv)
     app.setStyleSheet(STYLE)
     lang.install(load_settings().get('lang', 'id'))
+    install_error_report()           # errors while the window is being built: at least logged
     win = Main()
+    install_error_report(win)
     lang.translate(win)
     win.show()
     sys.exit(app.exec())

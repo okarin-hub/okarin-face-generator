@@ -4,9 +4,10 @@ Loads the same scene as portrait.py (skin opaque, hair/shells alpha), uploads it
 every slider change moves the vertices by LiveShaper's displacement relative to the sliders
 the folder was built with. Drag to orbit, wheel to zoom, double-click to reset the view.
 
-Sculpt (set_sculpt_brush): left drag grabs the hair vertices under a round brush and moves them with the
-cursor, most in the middle, fading to the edge (Blender's Grab); only the front-most layer under the brush
-(within 3 cm of it). Offsets are kept per mesh ('hair_high.fmdl:<index>' -> (N, 3) m) on top of the build;
+Sculpt (set_sculpt_brush): left drag under a round brush, most in the middle, fading to the edge; only the
+front-most layer under the brush (within 3 cm of it). Brushes: grab (moves the points with the cursor, Blender's
+Grab), smooth (evens out kinks), inflate (pushes out along the surface normal; Shift: in). Mirror: the same on
+the other side of the head. Target: hair, 3D beard / moustache, or both. The points it can move are drawn. Offsets are kept per mesh ('hair_high.fmdl:<index>' -> (N, 3) m) on top of the build;
 the build's own (sculptbuilt) are subtracted, like the sliders it was built with.
 """
 import json
@@ -151,7 +152,8 @@ class Viewport(QOpenGLWidget):
         self._hover_timer.timeout.connect(self._hover_now)
         self._hover_pos = None
         self.setMouseTracking(True)
-        self.brush = None                # sculpt brush {'radius': px, 'strength': 0..1} or None (orbit as usual)
+        self.brush = None  # sculpt brush {'radius': px, 'strength': 0..1, 'mode', 'mirror', 'target', 'points'}
+        self.setFocusPolicy(Qt.ClickFocus)  # Ctrl+Z after a stroke
         self.sculpt, self.sculpt_built, self.sculpt_undo = {}, {}, []
         self._sliders, self._cursor, self._grab = {}, None, None
 
@@ -510,13 +512,37 @@ class Viewport(QOpenGLWidget):
             p.setOpacity(self.photo_alpha if self.mode == 'overlay' else 1.0)
             p.drawImage(photo_rect, self.photo)
             p.end()
-        if self.brush and self._cursor is not None and not compare:
+        if self.brush and not compare:
+            from PySide6.QtCore import QPointF
             from PySide6.QtGui import QColor, QPainter, QPen
             p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QPen(QColor(230, 60, 156), 1.5))
-            r = self.brush['radius']
-            p.drawEllipse(self._cursor, r, r)
+            if self.brush.get('points', True) and self._mvp is not None:
+                pts = []
+                for part in self.parts:
+                    allowed = self._eligible(part)
+                    if allowed is None:
+                        continue
+                    sx, sy, _, ok = self._project(np.asarray(part['cur'], np.float64))
+                    sel = np.nonzero(ok & allowed)[0]
+                    pts.append(np.stack([sx[sel], sy[sel]], 1))
+                if pts:
+                    pts = np.vstack(pts)
+                    pts = pts[::max(1, len(pts) // 12000)]   # enough to show where they are
+                    p.setPen(QPen(QColor(120, 200, 255, 110), 2))
+                    p.drawPoints([QPointF(float(x), float(y)) for x, y in pts])
+                if self._cursor is not None:
+                    g = self._brush_weights(self._cursor.x(), self._cursor.y())
+                    for sets, col in (((g or {}).get('parts', []), QColor(255, 70, 170)),
+                                      ((g or {}).get('mirror', []), QColor(255, 170, 60))):
+                        p.setPen(QPen(col, 3.5))
+                        for i, idx, _w in sets:
+                            sx, sy, _, _ = self._project(np.asarray(self.parts[i]['cur'], np.float64)[idx])
+                            p.drawPoints([QPointF(float(x), float(y)) for x, y in zip(sx, sy)])
+            if self._cursor is not None:
+                p.setRenderHint(QPainter.Antialiasing)
+                p.setPen(QPen(QColor(230, 60, 156), 1.5))
+                r = self.brush['radius']
+                p.drawEllipse(self._cursor, r, r)
             p.end()
 
     # ---- mouse --------------------------------------------------------------------------
@@ -529,19 +555,38 @@ class Viewport(QOpenGLWidget):
             if self._grab:
                 self.sculpt_undo = (self.sculpt_undo + [{k: v.copy() for k, v in self.sculpt.items()}])[-30:]
 
+    def _eligible(self, p):
+        """Bool per vertex: what the brush may move in this part (hair / 3D beard / both), or None: nothing."""
+        if p['opaque'] or not hairshape.is_hair(p['material'], p['tex_name']) or 'nosc' not in p:
+            return None
+        target = (self.brush or {}).get('target', 'hair')
+        kind = p['beard'][0] if p.get('beard') is not None else np.zeros(len(p['v']), np.uint8)
+        m = np.ones(len(p['v']), bool) if target == 'all' else (kind > 0 if target == 'beard' else kind == 0)
+        return m if m.any() else None
+
+    def _project(self, v):
+        c = np.hstack([v, np.ones((len(v), 1))]) @ self._mvp.T
+        ok = c[:, 3] > 1e-6
+        w_, h_ = self.width(), self.height()
+        sx = (c[:, 0] / np.where(ok, c[:, 3], 1) + 1) / 2 * w_
+        sy = (1 - c[:, 1] / np.where(ok, c[:, 3], 1)) / 2 * h_
+        return sx, sy, c[:, 3], ok
+
     def _brush_weights(self, x, y):
-        """[(part index, vertex indices, weights)] under the brush at widget (x, y), front layer only, and the
-        metres per pixel at that depth; None when nothing is under it."""
+        """[(part index, vertex indices, weights)] under the brush at widget (x, y), front layer only, the
+        metres per pixel at that depth, and with mirror on the matching points on the other side of the head
+        ('mirror', same shape); None when nothing is under it."""
         if getattr(self, '_mvp', None) is None:
             return None
         w_, h_ = self.width(), self.height()
         r, hits, nearest = self.brush['radius'], [], None
         for i, p in enumerate(self.parts):
-            if p['opaque'] or not hairshape.is_hair(p['material'], p['tex_name']) or 'nosc' not in p:
+            allowed = self._eligible(p)
+            if allowed is None:
                 continue
             v = np.asarray(p['cur'], np.float64)
             c = np.hstack([v, np.ones((len(v), 1))]) @ self._mvp.T
-            ok = c[:, 3] > 1e-6
+            ok = (c[:, 3] > 1e-6) & allowed
             sx = (c[:, 0] / np.where(ok, c[:, 3], 1) + 1) / 2 * w_
             sy = (1 - c[:, 1] / np.where(ok, c[:, 3], 1)) / 2 * h_
             d = np.hypot(sx - x, sy - y)
@@ -559,23 +604,74 @@ class Viewport(QOpenGLWidget):
                 t = d[front] / r
                 out.append((i, sel[front], (self.brush['strength'] * (1 - t * t) ** 2).astype(np.float32)))
         per_px = 2 * nearest * np.tan(np.radians(14.0)) / max(h_, 1)  # perspective(28 deg)
-        return {'parts': out, 'per_px': per_px}
+        mirror = []
+        if self.brush.get('mirror') and self.hair_params is not None:
+            cx = float(self.hair_params['c'][0])
+            for i, idx, w in out:   # the nearest point to each one's mirror image, within 6 mm, same part
+                p = self.parts[i]
+                v = np.asarray(p['cur'], np.float64)
+                allowed = np.nonzero(self._eligible(p))[0]
+                m = v[idx] * [-1, 1, 1] + [2 * cx, 0, 0]
+                best, dist = np.zeros(len(idx), int), np.full(len(idx), np.inf)
+                for a in range(0, len(allowed), 4096):
+                    cand = allowed[a:a + 4096]
+                    d2 = ((m[:, None, :] - v[cand][None]) ** 2).sum(-1)
+                    j = d2.argmin(1)
+                    closer = d2[np.arange(len(idx)), j] < dist
+                    best[closer], dist[closer] = cand[j[closer]], d2[np.arange(len(idx)), j][closer]
+                keep = (dist < 0.006 ** 2) & ~np.isin(best, idx)
+                if keep.any():
+                    mirror.append((i, best[keep], w[keep]))
+        return {'parts': out, 'per_px': per_px, 'mirror': mirror}
 
-    def _sculpt_move(self, dx, dy):
-        """Move the grabbed vertices by a screen drag (px), in the view plane."""
+    def _offsets(self, p):
+        k = self.sculpt_key(p)
+        a = self.sculpt.get(k)
+        if a is None or len(a) != len(p['v']):
+            a = self.sculpt[k] = np.zeros((len(p['v']), 3), np.float32)
+        return a
+
+    def _sculpt_move(self, dx, dy, shift=False):
+        """One brush step for a mouse move of (dx, dy) px: grab moves the grabbed points in the view plane;
+        smooth / inflate work where the brush is now."""
+        mode = self.brush.get('mode', 'grab')
         g = self._grab
+        if mode != 'grab':
+            g = self._brush_weights(self._cursor.x(), self._cursor.y()) if self._cursor is not None else None
+            if not g:
+                return
         R = self._mv[:3, :3]                       # world -> view: rows are the view axes in world space
-        move = (R[0] * dx - R[1] * dy) * g['per_px']
+        move = ((R[0] * dx - R[1] * dy) * g['per_px']).astype(np.float32)
+        touched = set()
+        for sets, flip in ((g['parts'], 1.0), (g.get('mirror', []), -1.0)):
+            for i, idx, w in sets:
+                p = self.parts[i]
+                a = self._offsets(p)
+                if mode == 'grab':
+                    a[idx] += w[:, None] * (move * [flip, 1, 1])
+                elif mode == 'inflate':  # 0.4 mm per step at full strength, along the surface normal
+                    nrm = normals(np.asarray(p['cur'], np.float32), p['t'])[idx]
+                    a[idx] += w[:, None] * nrm * (-0.0004 if shift else 0.0004)
+                else:  # smooth the sculpt itself (kinks from grabbing), not the cards: averaging positions
+                    acc = np.zeros_like(a)  # collapsed the thin hair cards
+                    cnt = np.zeros(len(a), np.float32)
+                    t = p['t']
+                    for a_, b_, c_ in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+                        np.add.at(acc, t[:, a_], a[t[:, b_]] + a[t[:, c_]])
+                        np.add.at(cnt, t[:, a_], 2)
+                    avg = acc[idx] / np.maximum(cnt[idx], 1)[:, None]
+                    a[idx] += w[:, None] * 0.5 * (avg - a[idx])
+                touched.add(i)
         self.makeCurrent()
-        for i, idx, w in g['parts']:
-            p = self.parts[i]
-            k = self.sculpt_key(p)
-            a = self.sculpt.get(k)
-            if a is None or len(a) != len(p['v']):
-                a = self.sculpt[k] = np.zeros((len(p['v']), 3), np.float32)
-            a[idx] += w[:, None] * move.astype(np.float32)
-            self._write(p, self.gpu[i])
+        for i in touched:
+            self._write(self.parts[i], self.gpu[i])
         self.doneCurrent()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Z and e.modifiers() & Qt.ControlModifier:
+            self.undo_sculpt()
+            return
+        super().keyPressEvent(e)
 
     def mouseMoveEvent(self, e):
         if self.brush:
@@ -585,7 +681,7 @@ class Viewport(QOpenGLWidget):
             d = e.position() - self.last
             self.last = e.position()
             self.dragged = getattr(self, 'dragged', 0.0) + abs(d.x()) + abs(d.y())
-            self._sculpt_move(d.x(), d.y())
+            self._sculpt_move(d.x(), d.y(), bool(e.modifiers() & Qt.ShiftModifier))
             self.update()
             return
         if self.last is None:

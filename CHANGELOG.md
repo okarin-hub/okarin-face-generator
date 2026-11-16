@@ -6,6 +6,27 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Sculpt rambut 3D lebih lengkap (Tahap 3 audit)** (laporan: titik yang bisa digerakkan sebaiknya ditampilkan):
+  - Titik yang bisa digerakkan tampil biru; yang kena kuas pink (sisi simetri oranye), dihitung ulang saat kursor
+    bergerak, jadi terlihat persis apa yang akan bergeser.
+  - Kuas: *Geser (Grab)*, *Haluskan* (meratakan lekukan hasil sculpt, tanpa mengempiskan kartu rambut),
+    *Kembungkan* (keluar searah permukaan; Shift = kempiskan).
+  - *Simetri kiri-kanan*: titik pasangan di sisi lain kepala (dalam 6 mm dari bayangan cerminnya) ikut bergerak.
+  - *Sasaran*: rambut, kumis & jenggot 3D, atau semua. Ctrl+Z di tampilan 3D = undo.
+  - Cek tanpa layar `dev\sculpt_check.py <work> <id>`: grab, undo, simetri, inflate, smooth, Ctrl+Z.
+- **Keandalan (Tahap 1 audit)**:
+  - **Error di GUI tidak lagi hilang diam-diam**: setiap error tak tertangani dicatat di `work\gui_errors.log`,
+    tampil di log bawah dan sebagai dialog, dan langkah yang sedang berjalan dihentikan (dulu generate bisa macet
+    tanpa pesan, mis. saat nama `beard_box` bentrok).
+  - **Pengaman tekstur**: hasil lukisan jenggot, preset jenggot dan pindah rambut dipakai hanya bila tidak mengubah
+    bagian tekstur yang jauh lebih luas dari wajar (35% / 35% / 75%); bila ditolak, tahap sebelumnya dipakai dan log
+    menulis `WARNING texture stage ...` (kasus wajah biru tidak bisa lagi merusak seluruh tekstur).
+  - **Set uji & benchmark** (`dev\testset`, `dev\benchmark.py`): 16 foto dengan donor rambut yang dipilih manusia;
+    skor ranking rambut (hit@1/@3/@10, MRR), bacaan jenggot per foto, dan `--render` untuk lembar kontak hasil
+    generate semua foto + peringatan pengaman. Hasil per run disimpan di `dev\testset\hasil`.
+  - **Smoke test GUI** (`dev\smoke_gui.py`): membuka semua tab, alat tekstur, panel sculpt, slider, terjemahan
+    Inggris, hasil ranking → antrean generate, dan penangkap error, tanpa layar dan tanpa menjalankan pipeline.
+
 - **Terima kasih kepada plople_** atas riset dan ekstensi komunitasnya (kategori donor rambut & jenggot, transfer
   tekstur jenggot dari base jenggot, backup ZIP saat pasang ke game, isi otomatis nama/ID pemain). Idenya menjadi
   bahan audit dan rencana perbaikan; dicantumkan juga di README rilis (bagian *Terima kasih*).

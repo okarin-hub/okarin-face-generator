@@ -264,7 +264,7 @@ def template_paths(lib):
     return {p for p, ok in json.loads(f.read_text()).items() if ok} if f.exists() else None
 
 
-def rank(lib, rgb, lm, top=10, color_weight=1.0, exclude=()):
+def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hair sliders recolour; shape cannot be
     import library
     ok = template_paths(lib)  # only template-UV heads can donate hair (see hair.py)
     paths = {library.norm(r['path']): r for r in library.load(lib)

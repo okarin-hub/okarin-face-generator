@@ -6,6 +6,22 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Kumis + jenggot dagu tidak lagi jadi jenggot penuh** (laporan: foto hanya jenggot dagu & kumis, hasil jenggot
+  sampai pipi & rahang): rahang yang dicukur tetap terbaca sedikit gelap (bayangan, tekstur kulit: ±0,27), jadi
+  dulu dianggap berjenggot dan jenggot preset / library diteruskan ke seluruh rahang. Kini bila rahang < 0,3 dan
+  jelas lebih tipis dari dagu, dibaca sebagai **jenggot kambing**: dagu (selebar mulut) + kumis saja, jambang dari
+  rambut kepala, tidak dari jenggot. Kegelapan tipis (bayangan, bekas jerawat) tidak lagi dihitung jenggot.
+  Jenggot penuh (185200) tidak berubah.
+- **Rambut lukisan yang tidak tertutup rambut 3D dihapus** (laporan: bagian pelipis tidak bisa ditutup rambut 3D
+  walau semua slider dicoba): kepala dilihat dari depan & samping; di mana kulit kepala terlihat menembus kartu
+  rambut (tiap kartu setransparan alpha teksturnya), rambut lukisan di dahi / pelipis / depan telinga dikembalikan
+  ke kulit (warna & alpha). Hanya untuk rambut berkartu (rambut cepak yang memang lukisan tidak disentuh) dan hanya
+  setengah depan kepala (lukisan tengkuk di bawah kartu tipis tetap). Alis, jenggot & jambang dilindungi. Juga
+  berlaku setelah TERAPKAN dengan slider rambut.
+- **Pemilihan rambut lebih mementingkan bentuk daripada warna** (laporan: rambut kepang terpilih untuk rambut lurus
+  belah samping): warna rambut kini berbobot separuh (warna bisa diubah lewat slider, bentuk tidak). Foto uji:
+  kepang (siluet 0,42, warna sama persis) → rambut pendek (siluet 0,52).
+
 - **Rambut lebih mengikuti foto** (laporan: tebal rambut & garis rambut dahi beda dari foto):
   - Pemilihan rambut kini juga menilai **dahi** (di antara mata, di atas alis: garis rambut / poni) sebagai zona
     tersendiri; sebelumnya kalah oleh area atas kepala yang luas, sehingga rambut cepak berdahi terbuka bisa menang

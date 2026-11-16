@@ -259,8 +259,13 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     hair, stats, tone, mou_photo, lower = photo_beard(photo['rgb'], photo['lm'])
     beard_on = force or max(stats['chin'], stats['jaw']) > BEARD_MIN
     moustache_on = force or stats['moustache'] > MOUSTACHE_MIN
+    # a goatee: the chin bearded, the jaw clearly less and below a real beard's (a shaved jaw still scores ~0.25
+    # from its shadow and skin texture); then the beard stays on the chin and sideburns are the head hair's
+    goatee = beard_on and not force and stats['jaw'] < 0.3 and stats['jaw'] < 0.75 * stats['chin']
+    if goatee:
+        stats = {**stats, 'sideburn_r': 0.0, 'sideburn_l': 0.0}
     report = {**{k: round(v, 3) for k, v in stats.items() if not k.startswith('sideburn')},
-              'has_beard': bool(beard_on), 'has_moustache': bool(moustache_on)}
+              'has_beard': bool(beard_on), 'has_moustache': bool(moustache_on), 'goatee': bool(goatee)}
     if amount <= 0 or not (beard_on or moustache_on):
         return tex_rgba, nrm_rgba, report
     if np.isnan(L3[[CHIN, EAR_L, EAR_R, NOSE_BOTTOM, *MOUTH_CORNERS, *JAW_ANGLE]]).any():
@@ -319,6 +324,10 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         ext = ext * usual
     else:
         ext = ext * cut
+    if goatee:  # not carried round the jaw: the chin, about as wide as the mouth
+        chin_only = np.zeros_like(zone_w)
+        chin_only[ys, xs] = np.clip((1.4 * half - np.abs(pos[:, 0] - cx)) / 0.01, 0, 1)
+        ext = ext * cv2.GaussianBlur(chin_only, (0, 0), 3 * scale)
     # below the jaw line (chin up to the jaw angle) only what faces down: under the chin, not the neck
     jaw_y = L3[CHIN, 1] + (np.mean(L3[list(JAW_ANGLE), 1]) - L3[CHIN, 1]) * side
     below = np.clip((jaw_y - pos[:, 1]) / 0.01, 0, 1)
@@ -330,7 +339,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         mou = cv2.GaussianBlur(cv2.dilate(mou, np.ones((3, 3), np.uint8), iterations=max(1, int(4 * scale))), (0, 0), 2 * scale)
         part = part * (mou if moustache_on else 1 - mou)
     dens = np.clip(K * smooth + (1 - K) * ext, 0, 1) * part
-    if pattern is not None and len(pattern) > 2 and beard_on:
+    if pattern is not None and len(pattern) > 2 and beard_on and not goatee:
         # unseen: the usual outline filled as densely as the photo's own beard (carried density alone thinned
         # out in the narrow sideburn strip along the ear and vanished)
         seen_beard = (K > 0.5) & (smooth > 0.2)

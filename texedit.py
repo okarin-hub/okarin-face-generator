@@ -148,6 +148,10 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
     size = (x1 - x0, y1 - y0)
     d = cv2.resize(donor, size, interpolation=cv2.INTER_AREA).astype(np.float32)
     reg = cv2.resize(region, size, interpolation=cv2.INTER_LINEAR).astype(np.float32)
+    # the area's top is the sideburns, cut where the temple hair starts: fade it in, so neither the beard nor
+    # the clearing of the old beard ends on a straight line through the hair
+    fade = max(int(0.12 * size[1]), 1)
+    reg = reg * np.clip(np.arange(size[1], dtype=np.float32) / fade, 0, 1)[:, None] ** 1.5
     raw = raw_rgba if raw_rgba.shape[:2] == (h, w) else cv2.resize(raw_rgba, (w, h), interpolation=cv2.INTER_AREA)
     if 'alpha' not in layer:  # untouched texels keep the generated hair mask (brows, scalp)
         layer['alpha'] = raw[:, :, 3].copy() if raw.shape[2] == 4 else np.zeros((h, w), np.uint8)

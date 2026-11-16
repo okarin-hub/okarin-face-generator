@@ -30,6 +30,9 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   - Jambang dari foto tetap ada (laporan: foto rujukan berjambang, hasil tidak): di bagian yang tidak terlihat
     foto dipakai yang lebih gelap antara jenggot preset dan jenggot lukisan dari foto (jambang yang terbaca, sisi
     rahang), jadi preset stubble tidak menghapus jambang. Area lebar jenggot foto memudar sebelum tepi kotak kerja.
+  - Tanpa garis datar di pelipis (laporan: garis datar di batas jenggot): area jenggot standar memotong ujung
+    jambang lurus mendatar tepat di rambut pelipis, sehingga rambut di bawah garis itu ikut dibersihkan sebagai
+    jenggot lama (warna & alpha). Ujung atas area kini memudar bertahap; berlaku juga untuk preset di tab 04.
 - **Pencocokan presisi bentuk** (rujukan: PK "Pencocokan presisi"): setelah bentuk dicocokkan, kepala hasil dirender
   ulang, landmark-nya dicari lagi dan selisih dengan foto dikoreksi, diulang selama membaik (maks. 3 kali).
   Log `precision pass n: landmark gap x mm`; uji: 0,55 → 0,39 mm (185200), 0,60 → 0,43 mm; bila tidak membaik,

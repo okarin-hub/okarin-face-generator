@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Siluet rambut donor tanpa janggut 3D
+- Indeks siluet rambut (`library/hair_index.jsonl`, versi 4) tidak lagi menghitung kartu kumis / janggut 3D donor
+  sebagai rambut: donor berjanggut dulu membawa cincin di dagu ke siluetnya, sedangkan rambut di foto tidak pernah
+  termasuk janggut, jadi donor itu selalu kalah. Kartu janggut donor memang dibuang saat generate (kecuali dipertahankan).
+- **Bangun / perbarui library** akan mengindeks ulang semua donor sekali (versi indeks naik).
+- Benchmark rambut 16 foto: MRR 0,334 → 0,282 (nicola 1 → 4, cisse 4 → 5, 238282 11 → 15; sebagian kunci jawaban
+  berasal dari usulan ranker lama). Donor pilihan untuk images (1) tetap jauh (siluetnya memang lebih pendek tanpa
+  poni; foto terbaca lurus 0,86 — pakai **Jenis rambut: Keriting**).
+
 ### Bayangan wajah satu sisi diratakan
 - Foto dengan cahaya dari samping (pipi / sisi hidung gelap sebelah) kini diratakan memakai simetri wajah: pada base
   ber-UV template, terang kulit tiap titik dibandingkan dengan cerminannya, sisi yang gelap diangkat ke sisi yang

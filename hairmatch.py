@@ -26,8 +26,9 @@ EYE_MID, EYE_GAP = (0.5 * W, 0.42 * H), 0.24 * W
 RENDER = 768                   # library.py renders bases at this size with raster.render framing
 # hair index format: 2 = painted scalp hair (fades, buzz cuts) counts in the silhouette, not only the
 # hair meshes; 3 = hair drawn with a skin material (hairshape.skin_hair) counts too. Older records
-# are indexed again.
-INDEX_VERSION = 3
+# are indexed again. 4 = 3D moustache / beard cards left out (a bearded donor's silhouette had a ring
+# round the chin, so it lost to the photo's hair mask, which never counts the beard).
+INDEX_VERSION = 4
 # score = mean of the silhouette IoU above the brows and beside / below them (hair hanging at the
 # sides): one IoU over the whole frame is ruled by the big top area, so a buzz cut beat a photo's
 # side hair
@@ -159,6 +160,10 @@ def base_features(rec):
         hit = painted_at(tid, bry, sy, sx, np.array(hair.uvs(m)), t) & seen & (oval[sy, sx] == 0) & (sy < nose_y)
         mask[sy[hit], sx[hit]] = 1
     import hairshape
+    import hair as hair_mod
+    from fit import back_project
+    r = raster.render(v, b['uvs'], b['tris'], b['tex'], size=256, fast=True)
+    P = back_project(r, lm * (256 / RENDER), v, b['tris'])        # 3D landmarks, as donorstyle.py
     for m in hair.meshes:
         # scalp skin and head shells wrap the whole head (some even the face): not hair
         if m['material'].startswith(('fox_skin_mat', 'fox_head_shell')) and                 not hairshape.skin_hair(m['material'], m['textures'].get('Base_Tex_SRGB', '')):
@@ -166,7 +171,10 @@ def base_features(rec):
         p = np.array(hair.positions(m))
         c = canon(p)
         ci = np.round(c * 16).astype(np.int32)
-        for t in hair.faces(m):  # one by one: a multi-polygon fill cancels overlapping cards
+        faces = np.array(hair.faces(m), int)
+        if m['material'].startswith('fox_hair') and len(faces):
+            faces = faces[hair_mod.beard_faces(p, faces, v, P) == 0]   # beard / moustache cards: not hair
+        for t in faces:  # one by one: a multi-polygon fill cancels overlapping cards
             t = list(t)
             x, y = c[t].mean(0).astype(int)
             hidden = 0 <= x < H * S and 0 <= y < H * S and p[t, 2].mean() < skin_z[y, x] - 0.002

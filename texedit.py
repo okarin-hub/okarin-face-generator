@@ -158,7 +158,9 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
         else np.zeros(size[::-1], np.float32)
     # the donor's beard: its hair mask, or clearly darker than its cheeks (Konami's mask often covers only
     # part of the painted beard, e.g. just the jaw line)
-    reg_soft = cv2.GaussianBlur(reg, (0, 0), max(h / 100, 2))  # the donor's strands fade out, never cut on a line
+    # the donor's strands fade out towards the edge of the area (in front of the ear: never onto it), not cut
+    e = max(int(h / 80), 1)
+    reg_soft = cv2.GaussianBlur(cv2.erode(reg, np.ones((2 * e + 1, 2 * e + 1), np.float32)), (0, 0), max(h / 80, 2))
     d_dark = darkness(d[..., :3], reg) * reg_soft
     a_d = np.maximum(d[..., 3] / 255 * reg_soft, cv2.GaussianBlur(d_dark, (0, 0), 1.0))
     hair_a = np.maximum(d[..., 3] / 255, np.clip((d_dark - 0.3) / 0.4, 0, 1))    # fuzz only where clearly beard
@@ -187,8 +189,10 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
         # the photo's beard may reach higher up the cheek than the library's usual outline: a wider, soft area
         grow = max(int(h / 60), 1)
         wide = cv2.GaussianBlur(cv2.dilate(reg, np.ones((2 * grow + 1, 2 * grow + 1), np.float32)), (0, 0), max(h / 100, 2))
-        seen = np.clip((g_seen - 0.4) / 0.4, 0, 1) * wide
-        s_photo = np.clip((1 - relative_light(g_rgb, reg, g_seen)) / 0.7, 0, 1) * wide
+        # where the photo stops (towards the ears) it hands over to the donor gradually: a narrow hand-over
+        # showed as a straight line down the sideburn
+        seen = cv2.GaussianBlur(np.clip((g_seen - 0.4) / 0.4, 0, 1), (0, 0), max(h / 60, 3)) * wide
+        s_photo = np.clip((1 - relative_light(g_rgb, reg, g_seen)) / 0.55, 0, 1) * wide
         lum_r = ratio @ np.array([0.299, 0.587, 0.114], np.float32)
         s_donor = np.clip((1 - blur(lum_r)) / 0.7 * float(amount), 0, 1) * reg_soft
         S = seen * blur(s_photo) + (1 - seen) * s_donor                            # how dark the beard is
@@ -202,7 +206,7 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
             detail = np.where(strong > 0, detail, 1) ** strong * lib_d ** (1 - 0.5 * strong)
         detail = np.clip(detail, 0.2, 2.5) ** (0.6 + 0.8 * S)                     # crisper where the beard is dense
         chroma = 1 + (cv2.GaussianBlur(ratio / np.maximum(lum_r, 0.03)[..., None], (0, 0), sig) - 1) * strong[..., None]
-        ratio = np.clip(chroma * ((1 - 0.7 * S) * detail)[..., None], 0.03, 1.5)
+        ratio = np.clip(chroma * ((1 - 0.85 * S) * detail)[..., None], 0.03, 1.5)  # a dense beard nearly black
         cover = np.clip(S / 0.3, 0, 1) ** 0.7                                     # a gentle edge, not a step
         hair_a = np.maximum(hair_a * (1 - seen), np.clip((S - 0.25) / 0.3, 0, 1))
     target = skin * (1 + (ratio - 1) * cover[..., None])

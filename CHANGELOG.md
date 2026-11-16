@@ -24,6 +24,9 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
     telinga, lubang terang di rahang): tutupan jenggot dari foto dihaluskan dengan gradasi landai (bukan ambang
     tajam), lubang kecil di dalam jenggot ditutup, dan di bagian yang terlihat foto kulit di sekitar jenggot adalah
     kulit foto itu sendiri (bukan kulit base, bukan jenggot lukisan yang memberi rumbai seperti sisir).
+  - Lebih hitam & tebal seperti foto (laporan: jenggot foto hitam pekat di beberapa bagian, hasil lebih pudar):
+    skala gelap dari foto tidak lagi berhenti di ±70%, jenggot lebat hampir hitam. Jambang: peralihan dari
+    foto ke jenggot preset dan pudar helai di tepi area (depan telinga) dilebarkan, jadi tidak ada garis tegak.
 - **Pencocokan presisi bentuk** (rujukan: PK "Pencocokan presisi"): setelah bentuk dicocokkan, kepala hasil dirender
   ulang, landmark-nya dicari lagi dan selisih dengan foto dikoreksi, diulang selama membaik (maks. 3 kali).
   Log `precision pass n: landmark gap x mm`; uji: 0,55 → 0,39 mm (185200), 0,60 → 0,43 mm; bila tidak membaik,

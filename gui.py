@@ -668,8 +668,8 @@ class Main(QMainWindow):
         # -- Janggut (preset): the library's beards in a grid; a click puts one on the face, live in 3D
         from PySide6.QtCore import QSize
         from PySide6.QtWidgets import QListView, QListWidget
-        self.beard_box = QGroupBox('Janggut')
-        bl = QVBoxLayout(self.beard_box)
+        self.beard_group = QGroupBox('Janggut')
+        bl = QVBoxLayout(self.beard_group)
         self.beard_list = QListWidget()
         self.beard_list.setViewMode(QListView.IconMode)
         self.beard_list.setIconSize(QSize(104, 78))
@@ -695,8 +695,8 @@ class Main(QMainWindow):
         self.beard_hint.setWordWrap(True)
         self.beard_hint.setObjectName('hint')
         bl.addWidget(self.beard_hint)
-        self.beard_box.hide()
-        tools.addWidget(self.beard_box)
+        self.beard_group.hide()
+        tools.addWidget(self.beard_group)
 
         # -- actions
         acts = QGridLayout()
@@ -771,7 +771,7 @@ class Main(QMainWindow):
             self._hover_3d('', 0.0, 0.0)
         self.brush_box.setVisible(key not in ('tattoo', 'beard'))
         self.tat_box.setVisible(key == 'tattoo')
-        self.beard_box.setVisible(key == 'beard')
+        self.beard_group.setVisible(key == 'beard')
         if key == 'beard':
             if self.edit_target != 'face':  # presets are for the face texture
                 self.edit_box.setCurrentIndex(self.edit_box.findData('face'))

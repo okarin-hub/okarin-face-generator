@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Sculpt rambut 3D (seperti Grab di Blender)** (tab 03 → Rambut → *Sculpt rambut 3D*): tombol *Mode sculpt*,
+  *Ukuran kuas* (10–250 px) dan *Kekuatan*. Di 3D, klik kiri + seret menggeser titik rambut di dalam lingkaran kuas
+  (paling kuat di tengah, memudar ke tepi; hanya lapisan terdepan, 3 cm dari yang terdekat), mis. melipat kepang
+  yang terlalu panjang. Putar tampilan: Alt + seret / klik tengah; geser: klik kanan. *Undo sculpt* (30 langkah) dan
+  *Reset sculpt*. Disimpan otomatis per ID (`work\sculpt_<id>.npz`) dan dimasukkan ke `hair_high.fmdl` saat
+  TERAPKAN / EXPORT (`fit.sculpt_hair`, setelah slider rambut); rambut donor lain (jumlah titik beda) diabaikan.
+  Yang sudah masuk build dicatat (`sculptbuilt_<id>.npz`), jadi 3D tidak menghitungnya dua kali.
+
 - **Pemilihan rambut membedakan lurus vs keriting / kepang** (laporan: foto rambut lurus dapat rambut kepang):
   keselarasan arah helai diukur di foto dan di tekstur helai tiap donor (keriting / kepang / twist 0,33–0,41,
   lurus 0,69–0,94; disimpan di `library\hair_type.json`). Foto lurus → donor keriting / kepang turun peringkat, dan

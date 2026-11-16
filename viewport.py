@@ -3,12 +3,17 @@
 Loads the same scene as portrait.py (skin opaque, hair/shells alpha), uploads it once, and on
 every slider change moves the vertices by LiveShaper's displacement relative to the sliders
 the folder was built with. Drag to orbit, wheel to zoom, double-click to reset the view.
+
+Sculpt (set_sculpt_brush): left drag grabs the hair vertices under a round brush and moves them with the
+cursor, most in the middle, fading to the edge (Blender's Grab); only the front-most layer under the brush
+(within 3 cm of it). Offsets are kept per mesh ('hair_high.fmdl:<index>' -> (N, 3) m) on top of the build;
+the build's own (sculptbuilt) are subtracted, like the sliders it was built with.
 """
 import json
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QMatrix4x4, QVector2D, QVector3D, QVector4D
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
@@ -122,6 +127,7 @@ def pick(parts, mvp, size, x, y):
 
 class Viewport(QOpenGLWidget):
     picked = Signal(str, float, float)  # a click (no drag) on the model: texture name, u, v (tattoo placing)
+    sculpted = Signal()                  # a sculpt stroke finished (offsets changed)
     hovered = Signal(str, float, float)  # with hover_pick on: the point under the resting cursor ('' = none)
     def __init__(self):
         super().__init__()
@@ -145,6 +151,9 @@ class Viewport(QOpenGLWidget):
         self._hover_timer.timeout.connect(self._hover_now)
         self._hover_pos = None
         self.setMouseTracking(True)
+        self.brush = None                # sculpt brush {'radius': px, 'strength': 0..1} or None (orbit as usual)
+        self.sculpt, self.sculpt_built, self.sculpt_undo = {}, {}, []
+        self._sliders, self._cursor, self._grab = {}, None, None
 
     # ---- scene ------------------------------------------------------------------------
     def load(self, face_dir, cache_path, texraw=None, hairraw_prefix=None):
@@ -298,8 +307,56 @@ class Viewport(QOpenGLWidget):
                          tuple(float(o.get(f'{p}_{k}', 0)) for k in ('contrast', 'grey'))) for p in texproj.PARTS}
         self.update()
 
+    @staticmethod
+    def sculpt_key(p):
+        return f"{p.get('fmdl', '')}:{p.get('index', -1)}"
+
+    def _sculpt_delta(self, p):
+        """This part's sculpt offsets relative to the build's (zeros when none / another mesh)."""
+        n = len(p['v'])
+        k = self.sculpt_key(p)
+        d = np.zeros((n, 3), np.float32)
+        for src, sign in ((self.sculpt, 1), (self.sculpt_built, -1)):
+            a = src.get(k)
+            if a is not None and len(a) == n:
+                d += sign * a
+        return d
+
+    def set_sculpt(self, offsets, built):
+        """Sculpt offsets now and those baked into the build ({key: (N, 3)}); redraws."""
+        self.sculpt = {k: np.asarray(v, np.float32).copy() for k, v in (offsets or {}).items()}
+        self.sculpt_built = {k: np.asarray(v, np.float32) for k, v in (built or {}).items()}
+        self.sculpt_undo = []
+        self.set_sliders(self._sliders)
+
+    def set_sculpt_brush(self, brush):
+        self.brush = brush
+        self.setCursor(Qt.CrossCursor if brush else Qt.ArrowCursor)
+        self.update()
+
+    def undo_sculpt(self):
+        if self.sculpt_undo:
+            self.sculpt = self.sculpt_undo.pop()
+            self.set_sliders(self._sliders)
+            self.sculpted.emit()
+
+    def clear_sculpt(self):
+        if self.sculpt:
+            self.sculpt_undo.append({k: v.copy() for k, v in self.sculpt.items()})
+            self.sculpt = {}
+            self.set_sliders(self._sliders)
+            self.sculpted.emit()
+
+    def _write(self, p, g):
+        v = (p['nosc'] + self._sculpt_delta(p)).astype(np.float32)
+        p['cur'] = v  # as drawn: picking (tattoo placing) hits what is on screen
+        g['vbo'].bind()
+        g['vbo'].write(0, self._interleave(v, p).tobytes(), g['size'])
+        g['vbo'].release()
+
     def set_sliders(self, sliders):
         """Face sliders (shape.py, relative to the build) and hair sliders (hairshape.py)."""
+        self._sliders = dict(sliders or {})
         if self.shaper is None:
             return
         delta = self.shaper.displacement(sliders) - self.base_disp
@@ -311,12 +368,9 @@ class Viewport(QOpenGLWidget):
             if hairshape.is_hair(p['material'], p['tex_name']):
                 v = v + hairshape.displacement(p['v'], p['material'], sliders, self.hair_params, p['tex_name'], p.get('beard')) \
                       - hairshape.displacement(p['v'], p['material'], self.built_with, self.hair_params, p['tex_name'], p.get('beard'))
-            v = v.astype(np.float32)
-            p['cur'] = v  # as drawn: picking (tattoo placing) hits what is on screen
+            p['nosc'] = v.astype(np.float32)  # before the sculpt offsets
             i += n
-            g['vbo'].bind()
-            g['vbo'].write(0, self._interleave(v, p).tobytes(), g['size'])
-            g['vbo'].release()
+            self._write(p, g)
         self.doneCurrent()
         self.update()
 
@@ -411,6 +465,7 @@ class Viewport(QOpenGLWidget):
             mv.translate(-self.center)
             mvp = proj * mv
         self._mvp = None if compare else np.array(mvp.data(), np.float64).reshape(4, 4).T  # for pick()
+        self._mv = None if compare else np.array(mv.data(), np.float64).reshape(4, 4).T  # for sculpting
         self.prog.bind()
         self.prog.setUniformValue('mvp', mvp)
         self.prog.setUniformValue('mv', mv)
@@ -455,14 +510,84 @@ class Viewport(QOpenGLWidget):
             p.setOpacity(self.photo_alpha if self.mode == 'overlay' else 1.0)
             p.drawImage(photo_rect, self.photo)
             p.end()
+        if self.brush and self._cursor is not None and not compare:
+            from PySide6.QtGui import QColor, QPainter, QPen
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor(230, 60, 156), 1.5))
+            r = self.brush['radius']
+            p.drawEllipse(self._cursor, r, r)
+            p.end()
 
     # ---- mouse --------------------------------------------------------------------------
     def mousePressEvent(self, e):
         self.last = e.position()
         self.press, self.dragged, self.button = e.position(), 0.0, e.button()
+        self._grab = None
+        if self.brush and e.button() == Qt.LeftButton and not (e.modifiers() & Qt.AltModifier):
+            self._grab = self._brush_weights(e.position().x(), e.position().y())
+            if self._grab:
+                self.sculpt_undo = (self.sculpt_undo + [{k: v.copy() for k, v in self.sculpt.items()}])[-30:]
+
+    def _brush_weights(self, x, y):
+        """[(part index, vertex indices, weights)] under the brush at widget (x, y), front layer only, and the
+        metres per pixel at that depth; None when nothing is under it."""
+        if getattr(self, '_mvp', None) is None:
+            return None
+        w_, h_ = self.width(), self.height()
+        r, hits, nearest = self.brush['radius'], [], None
+        for i, p in enumerate(self.parts):
+            if p['opaque'] or not hairshape.is_hair(p['material'], p['tex_name']) or 'nosc' not in p:
+                continue
+            v = np.asarray(p['cur'], np.float64)
+            c = np.hstack([v, np.ones((len(v), 1))]) @ self._mvp.T
+            ok = c[:, 3] > 1e-6
+            sx = (c[:, 0] / np.where(ok, c[:, 3], 1) + 1) / 2 * w_
+            sy = (1 - c[:, 1] / np.where(ok, c[:, 3], 1)) / 2 * h_
+            d = np.hypot(sx - x, sy - y)
+            sel = np.nonzero(ok & (d < r))[0]
+            if len(sel):
+                hits.append((i, sel, d[sel], c[sel, 3]))
+                m = c[sel, 3].min()
+                nearest = m if nearest is None else min(nearest, m)
+        if not hits:
+            return None
+        out = []
+        for i, sel, d, depth in hits:
+            front = depth < nearest + 0.03
+            if front.any():
+                t = d[front] / r
+                out.append((i, sel[front], (self.brush['strength'] * (1 - t * t) ** 2).astype(np.float32)))
+        per_px = 2 * nearest * np.tan(np.radians(14.0)) / max(h_, 1)  # perspective(28 deg)
+        return {'parts': out, 'per_px': per_px}
+
+    def _sculpt_move(self, dx, dy):
+        """Move the grabbed vertices by a screen drag (px), in the view plane."""
+        g = self._grab
+        R = self._mv[:3, :3]                       # world -> view: rows are the view axes in world space
+        move = (R[0] * dx - R[1] * dy) * g['per_px']
+        self.makeCurrent()
+        for i, idx, w in g['parts']:
+            p = self.parts[i]
+            k = self.sculpt_key(p)
+            a = self.sculpt.get(k)
+            if a is None or len(a) != len(p['v']):
+                a = self.sculpt[k] = np.zeros((len(p['v']), 3), np.float32)
+            a[idx] += w[:, None] * move.astype(np.float32)
+            self._write(p, self.gpu[i])
+        self.doneCurrent()
 
     def mouseMoveEvent(self, e):
-        from PySide6.QtCore import Qt
+        if self.brush:
+            self._cursor = e.position()
+            self.update()
+        if self.last is not None and self._grab:
+            d = e.position() - self.last
+            self.last = e.position()
+            self.dragged = getattr(self, 'dragged', 0.0) + abs(d.x()) + abs(d.y())
+            self._sculpt_move(d.x(), d.y())
+            self.update()
+            return
         if self.last is None:
             if self.hover_pick:  # rest a moment, then report the point (the preview is not free)
                 self._hover_pos = e.position()
@@ -473,6 +598,8 @@ class Viewport(QOpenGLWidget):
         self.last = e.position()
         self.dragged = getattr(self, 'dragged', 0.0) + abs(d.x()) + abs(d.y())
         b = getattr(self, 'button', Qt.LeftButton)
+        if self.brush and b == Qt.LeftButton and not (e.modifiers() & Qt.AltModifier):
+            return  # sculpting, nothing under the brush: no orbit (Alt+drag or the middle button orbits)
         if b == Qt.RightButton:  # pan in the view plane, at the model's distance
             k = self.dist * 0.0016
             self.pan_x += d.x() * k
@@ -494,13 +621,19 @@ class Viewport(QOpenGLWidget):
 
     def leaveEvent(self, e):
         super().leaveEvent(e)
+        self._cursor = None
+        if self.brush:
+            self.update()
         self._hover_timer.stop()
         if self.hover_pick:
             self.hovered.emit('', 0.0, 0.0)
 
     def mouseReleaseEvent(self, e):
-        from PySide6.QtCore import Qt
         self.last = None
+        if self._grab:
+            self._grab = None
+            self.sculpted.emit()
+            return
         if e.button() == Qt.LeftButton and getattr(self, 'dragged', 99) < 4 and getattr(self, '_mvp', None) is not None:
             hit = pick(self.parts, self._mvp, (self.width(), self.height()), e.position().x(), e.position().y())
             if hit:

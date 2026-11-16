@@ -537,6 +537,32 @@ def fit_hair_shape(out, photo_hair, fit, P):
     print('hair shape fitted to the photo', sl)
 
 
+def sculpt_hair(hair_m, out_root, player_id):
+    """The GUI's hand sculpt (viewport.py brush; sculpt_<id>.npz: 'hair_high.fmdl__<mesh index>' -> (N, 3) m) added
+    to hair_high's meshes, where the vertex count still matches (another donor's hair: ignored). What went in is
+    kept as sculptbuilt_<id>.npz, so the GUI shows only later strokes on top. -> meshes changed."""
+    f = Path(out_root) / f'sculpt_{player_id}.npz'
+    built = Path(out_root) / f'sculptbuilt_{player_id}.npz'
+    if built.exists():
+        built.unlink()
+    if not f.exists():
+        return 0
+    used = {}
+    with np.load(f) as z:
+        for m in hair_m.meshes:
+            k = f'hair_high.fmdl__{m["index"]}'
+            if k in z.files:
+                pts = np.array(hair_m.positions(m))
+                off = z[k]
+                if len(off) == len(pts):
+                    hair_m.set_positions(m, [tuple(q) for q in pts + off])
+                    used[k] = off
+    if used:
+        np.savez_compressed(built, **used)
+        print(f'hand sculpt on {len(used)} hair meshes')
+    return len(used)
+
+
 def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
     """Hair sliders on the built folder: reshape the hair meshes of hair_high.fmdl (hairshape.py)
     and recolor the strand textures. The unrecolored strand textures are kept as
@@ -583,11 +609,12 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             if d.any():
                 hair_m.set_positions(m, [tuple(q) for q in pts + d])
         print('hair shape', keys)
+    sculpted = sculpt_hair(hair_m, out_root, player_id)
     texdir = Path(out) / 'sourceimages' / '#windx11'
     split = split_atlas(hair_m, beard, Fmdl(files['face_high.fmdl']), texdir) if beard else set()
     colored = any(texproj.part_opts(texproj.options(tex_opts), 'beard').values())
     moved, hair_m = beard_cards_plain(hair_m, beard) if beard and colored else (0, hair_m)
-    if keys or dropped or split or moved:
+    if keys or dropped or split or moved or sculpted:
         fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
     names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
              if hairshape.is_hair(m['material'], tex_of(m))} - {'', 'face_bsm_alp'}

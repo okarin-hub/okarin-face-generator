@@ -453,6 +453,7 @@ class Main(QMainWindow):
         side.addTab(self._tex_panel(), 'Tekstur')
         side.addTab(self._hair_panel(), 'Rambut')
         self.view = viewport.Viewport()
+        self.view.sculpted.connect(self._sculpt_saved)
         hint = QLabel('Seret = putar · roda mouse = zoom · klik ganda = tampak depan.')
         hint.setWordWrap(True)
         right = QVBoxLayout()
@@ -1327,6 +1328,7 @@ class Main(QMainWindow):
             bl.addWidget(cb)
             self.tex[key] = cb
         col.addWidget(beard)
+        col.addWidget(self._sculpt_box())
         reset = QPushButton('Reset rambut')
         reset.clicked.connect(lambda: [s.setValue(0) for k, s in list(self.hair.items()) +
                                        [(k, self.tex[k]) for k in texproj.HAIR]])
@@ -1339,6 +1341,71 @@ class Main(QMainWindow):
         col.addStretch()
         area.setWidget(inner)
         return area
+
+    def _sculpt_box(self):
+        """Sculpt the 3D hair by hand (viewport.py brush): drag points in the 3D view of this tab."""
+        box = QGroupBox('Sculpt rambut 3D (geser titik, seperti Blender)')
+        lay = QVBoxLayout(box)
+        self.sculpt_btn = QPushButton('Mode sculpt', checkable=True)
+        lay.addWidget(self.sculpt_btn)
+        form = QFormLayout()
+        row, self.sculpt_radius = self._val_slider(10, 250, 60, ' px')
+        form.addRow('Ukuran kuas', row)
+        row, self.sculpt_strength = self._val_slider(5, 100, 70, '%')
+        form.addRow('Kekuatan', row)
+        lay.addLayout(form)
+        acts = QHBoxLayout()
+        undo, reset = QPushButton('↶  Undo sculpt'), QPushButton('Reset sculpt')
+        acts.addWidget(undo)
+        acts.addWidget(reset)
+        lay.addLayout(acts)
+        hint = QLabel('Mode sculpt aktif: klik kiri + seret di 3D menggeser titik rambut di dalam lingkaran (paling kuat '
+                      'di tengah, memudar ke tepi; hanya lapisan terdepan). Putar: Alt + seret atau klik tengah; geser '
+                      'tampilan: klik kanan. Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.')
+        hint.setWordWrap(True)
+        hint.setObjectName('hint')
+        lay.addWidget(hint)
+
+        def brush(*_):
+            on = self.sculpt_btn.isChecked()
+            self.view.set_sculpt_brush({'radius': self.sculpt_radius.value(),
+                                        'strength': self.sculpt_strength.value() / 100} if on else None)
+        self.sculpt_btn.toggled.connect(brush)
+        self.sculpt_radius.valueChanged.connect(brush)
+        self.sculpt_strength.valueChanged.connect(brush)
+        undo.clicked.connect(lambda: self.view.undo_sculpt())   # the 3D view is made after this panel
+        reset.clicked.connect(lambda: self.view.clear_sculpt())
+        return box
+
+    @staticmethod
+    def _sculpt_file(pid, built=False):
+        return WORK / f'{"sculptbuilt" if built else "sculpt"}_{pid}.npz'
+
+    @staticmethod
+    def _sculpt_load(f):
+        import numpy as np
+        if not f.exists():
+            return {}
+        with np.load(f) as z:
+            return {k.replace('__', ':'): z[k] for k in z.files}
+
+    def _sculpt_saved(self):
+        """A sculpt stroke: offsets written for this ID (fit.post_hair bakes them) and shown in the other 3D views."""
+        import numpy as np
+        pid = self.pid.text()
+        if not pid:
+            return
+        f = self._sculpt_file(pid)
+        data = {k.replace(':', '__'): v for k, v in self.view.sculpt.items() if np.abs(v).max() > 1e-6}
+        if data:
+            np.savez_compressed(f, **data)
+        elif f.exists():
+            f.unlink()
+        for v in self.views():
+            if v is not self.view:
+                v.sculpt = {k: a.copy() for k, a in self.view.sculpt.items()}
+                v.set_sliders(self.slider_values())
+        self.statusBar().showMessage(lang.T('Sculpt disimpan; klik TERAPKAN untuk memasukkannya ke file face.'))
 
     def built_tex_opts(self, pid):
         """Texture options the current build was made with (hair color is baked into strands)."""
@@ -1923,6 +1990,7 @@ class Main(QMainWindow):
             for v in self.views():
                 v.load(WORK / pid, cache, WORK / f'texraw_{pid}.png', WORK / f'hairraw_{pid}_')
                 v.set_sliders(self.slider_values())
+                v.set_sculpt(self._sculpt_load(self._sculpt_file(pid)), self._sculpt_load(self._sculpt_file(pid, True)))
                 v.set_color(self.tex_values())
             self._load_editor(pid)
         self.preview.set_image(WORK / f'preview_{pid}.png')

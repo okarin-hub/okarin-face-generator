@@ -6,6 +6,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Terima kasih kepada plople_** atas riset dan ekstensi komunitasnya (kategori donor rambut & jenggot, transfer
+  tekstur jenggot dari base jenggot, backup ZIP saat pasang ke game, isi otomatis nama/ID pemain). Idenya menjadi
+  bahan audit dan rencana perbaikan; dicantumkan juga di README rilis (bagian *Terima kasih*).
+
 - **Sculpt rambut 3D (seperti Grab di Blender)** (tab 03 → Rambut → *Sculpt rambut 3D*): tombol *Mode sculpt*,
   *Ukuran kuas* (10–250 px) dan *Kekuatan*. Di 3D, klik kiri + seret menggeser titik rambut di dalam lingkaran kuas
   (paling kuat di tengah, memudar ke tepi; hanya lapisan terdepan, 3 cm dari yang terdekat), mis. melipat kepang

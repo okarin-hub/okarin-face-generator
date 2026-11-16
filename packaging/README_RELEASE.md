@@ -105,6 +105,11 @@ baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ula
 
 ---
 
+## Terima kasih
+
+- **plople_** — riset & ekstensi komunitas (kategori donor rambut/jenggot, transfer tekstur jenggot dari base
+  jenggot, backup ZIP saat pasang ke game, isi otomatis nama/ID pemain) yang menjadi bahan perbaikan aplikasi ini.
+
 ## English (short)
 
 1. Unzip to a writable folder and run **OkarinFaceGenerator.exe** (no Python needed; works offline).
@@ -117,6 +122,8 @@ baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ula
 5. Updating: copy only `library\` and `work\` from the old version, **not** `gui_settings.json` (it points to
    the old folder), then click **Build / update library** once (the hair index is rebuilt).
    Rebuild a library made by 0.0.2-beta.
+
+Thanks to **plople_** for the community research and extension that informed several improvements.
 
 Unofficial fan tool, not affiliated with KONAMI. Third-party licenses: `THIRD_PARTY_NOTICES.txt` and `licenses\`.
 Changes per version: `CHANGELOG.md`.

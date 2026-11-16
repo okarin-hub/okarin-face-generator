@@ -421,7 +421,8 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     if hair_dir:  # donor hair: its hair_high.fmdl, hair textures and scalp paint
         print('hair from', Path(hair_dir).name)
         try:
-            hair_bytes, extra_tex, tex, nrm = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex, nrm)
+            hair_bytes, extra_tex, tex, nrm = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex, nrm,
+                                                              cover=weight)
             fpk_files['hair_high.fmdl'] = hair_bytes
         except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
             print(f'hair transplant skipped ({e}); keeping the base hair')

@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tanpa sisa garis rambut base di dahi** (laporan: potongan lama dari base face di batas rambut dahi): saat
+  rambut dipindah, kulit base yang tidak tertutup foto di area kepala (anak rambut tipis terang di garis rambut
+  lama, kerutan dahi base; tidak terbaca sebagai rambut karena lebih terang dari kulit) kini diganti kulit donor
+  rambut dengan warna kulit dahi **foto** (dulu kulit base / donor disamakan ke warna base). Dahi menyambung mulus
+  sampai garis rambut baru. Uji: 185200 (poni menutup dahi), CR (dahi terbuka: sisa baji garis rambut lama hilang).
+
 - **Jenggot otomatis dari preset library saat generate**: bila foto berjenggot / berkumis (base ber-UV template),
   jenggot tekstur Konami yang paling mirip dipilih dari preset tab 04 lalu dipasang menggantikan jenggot lukisan.
   Pencocokan: seberapa gelap tiap bagian area jenggot dibanding pipi (skala yang tidak jenuh, jadi stubble dan

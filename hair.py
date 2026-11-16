@@ -96,16 +96,19 @@ def hair_zone(verts, uvs, tris, P, size, feather=8.0):
     return cv2.GaussianBlur(m, (0, 0), feather), on
 
 
-def match_skin(d_rgba, t_rgba, d_hair, t_hair, on):
+def match_skin(d_rgba, t_rgba, d_hair, t_hair, on, photo=None):
     """The donor's skin (not its painted hair) brought to the target's skin colour locally: the
     broad colour of the target skin around each texel (the photo's forehead, the base's neck),
     filled in over the scalp, replaces the donor's; the donor keeps its fine detail. One mean
-    shift for the whole zone left a paler or darker band across the upper forehead."""
+    shift for the whole zone left a paler or darker band across the upper forehead. photo (0..1 coverage):
+    only the photographed skin is the reference, not the base's own above it."""
     from texedit import push_pull
     def lab(a):
         return cv2.cvtColor(np.clip(a[:, :, :3], 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
     size = d_rgba.shape[0]
     t_known = (on & (t_hair < 0.1)).astype(np.float32)
+    if photo is not None and (t_known * (photo > 0.5)).sum() >= 500:
+        t_known *= photo > 0.5
     d_known = (d_hair < 0.1).astype(np.float32)
     if t_known.sum() < 500 or d_known.sum() < 500:
         return d_rgba[:, :, :3]
@@ -128,8 +131,10 @@ def donor_textures(donor_dir, hair_fmdl):
     return out
 
 
-def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm):
-    """-> (deformed donor hair_high.fmdl bytes, {ftex name: bytes}, tex, nrm) for the target."""
+def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=None):
+    """-> (deformed donor hair_high.fmdl bytes, {ftex name: bytes}, tex, nrm) for the target. cover (0..1, the
+    photo's coverage of tex): in the hair zone, skin the photo didn't paint is the base's own - its old hairline
+    (fine light wisps the hair mask can't see), creases - so it is the donor's skin there, in the photo's colour."""
     field = head_field(donor_b, target_verts, target_b['uvs'])
     files = fpk.files((Path(donor_dir) / '#Win' / 'face.fpk').read_bytes())
     hair = Fmdl(files['hair_high.fmdl'])
@@ -145,10 +150,13 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm):
     zone, on = hair_zone(target_verts, target_b['uvs'], target_b['tris'], P, size)
     d_tex = cv2.resize(donor_b['tex'], (size, size), interpolation=cv2.INTER_AREA)
     d_hair, t_hair = texproj.hair_mask(d_tex), texproj.hair_mask(tex)
-    take = np.where(on, np.maximum(d_hair, t_hair), 1.0).astype(np.float32)
+    take = np.maximum(d_hair, t_hair)
+    if cover is not None:
+        take = np.maximum(take, np.clip((0.6 - cover) / 0.3, 0, 1))
+    take = np.where(on, take, 1.0).astype(np.float32)
     take = cv2.GaussianBlur(cv2.dilate(take, np.ones((5, 5), np.uint8)), (0, 0), 3)
     d_tex = d_tex.astype(np.float32)
-    d_tex[:, :, :3] = match_skin(d_tex, tex, d_hair, t_hair, on)
+    d_tex[:, :, :3] = match_skin(d_tex, tex, d_hair, t_hair, on, cover)
     w = zone[..., None]
     rgb_w = (zone * np.clip(take, 0, 1))[..., None]
     out = tex.astype(np.float32)

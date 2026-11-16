@@ -6,6 +6,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Jenggot kambing: tanpa garis kumis tipis di pipi** (laporan: garis dari sudut mulut turun ke rahang masih
+  ada): lipatan pipi di foto terbaca sebagai helai tipis di bagian yang terlihat foto (batas dagu sebelumnya hanya
+  untuk bagian yang tidak terlihat). Kini seluruh lukisan jenggot kambing dibatasi ke dagu di bawah bibir
+  (selebar mulut, tepi lembut) dan area kumis.
+
 - **Tepi rambut lukisan halus, tanpa gerigi & bintik terang** (laporan: rambut lukisan di pelipis bergerigi,
   tidak senatural jenggot): saat rambut donor dipindah, kulit donor disamakan ke warna kulit foto memakai alpha
   donor sebagai batas rambut. Alpha Konami hampir hitam-putih dan berlubang, sedangkan rambut lukisannya memudar

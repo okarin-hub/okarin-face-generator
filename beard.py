@@ -334,10 +334,12 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         ext = ext * usual
     else:
         ext = ext * cut
-    if goatee:  # not carried round the jaw: the chin, about as wide as the mouth
+    if goatee:  # not carried round the jaw: the chin below the lip, about as wide as the mouth
         chin_only = np.zeros_like(zone_w)
-        chin_only[ys, xs] = np.clip((1.4 * half - np.abs(pos[:, 0] - cx)) / 0.01, 0, 1)
-        ext = ext * cv2.GaussianBlur(chin_only, (0, 0), 3 * scale)
+        chin_only[ys, xs] = (np.clip((1.1 * half - np.abs(pos[:, 0] - cx)) / 0.016, 0, 1)
+                             * np.clip((L3[LOWER_LIP, 1] - 0.004 - pos[:, 1]) / 0.008, 0, 1))
+        chin_only = cv2.GaussianBlur(chin_only, (0, 0), 6 * scale)   # a soft edge, not a box
+        ext = ext * chin_only
     # below the jaw line (chin up to the jaw angle) only what faces down: under the chin, not the neck
     jaw_y = L3[CHIN, 1] + (np.mean(L3[list(JAW_ANGLE), 1]) - L3[CHIN, 1]) * side
     below = np.clip((jaw_y - pos[:, 1]) / 0.01, 0, 1)
@@ -349,6 +351,10 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         mou = cv2.GaussianBlur(cv2.dilate(mou, np.ones((3, 3), np.uint8), iterations=max(1, int(4 * scale))), (0, 0), 2 * scale)
         part = part * (mou if moustache_on else 1 - mou)
     dens = np.clip(K * smooth + (1 - K) * ext, 0, 1) * part
+    if goatee:  # also where the photo sees: its cheek creases from the mouth corners read as thin beard lines
+        mou = cv2.remap(mou_photo.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        mou = cv2.GaussianBlur(cv2.dilate(mou, np.ones((3, 3), np.uint8), iterations=max(1, int(4 * scale))), (0, 0), 2 * scale)
+        dens = dens * np.maximum(chin_only, mou if moustache_on else 0)
     if pattern is not None and len(pattern) > 2 and beard_on and not goatee:
         # unseen: the usual outline filled as densely as the photo's own beard (carried density alone thinned
         # out in the narrow sideburn strip along the ear and vanished)

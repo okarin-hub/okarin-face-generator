@@ -77,13 +77,26 @@ def back_project(r, lm_px, verts, tris):
     return out
 
 
+def eye_occlusion(b):
+    """Vertex arrays of the base face's eyeOcclusion meshes (where the game's eyeballs sit, portrait.eyeballs)."""
+    return [np.array(b['fmdl'].positions(m)) for m in b['fmdl'].meshes if m['material'].startswith('fox_eyeOcclusion')]
+
+
+def eyes_for(b, move=lambda p: p):
+    """Stand-in eyeballs for raster.render(eyes=...): MediaPipe on an eyeless render read the lids too narrow (dark
+    sockets), and the fit opened them wider than the photo's to make up (camarda: 0.36 vs 0.30 lid gap / width).
+    move: the same change of frame or reshaping the face's vertices get."""
+    import portrait
+    return portrait.eye_meshes([move(o) for o in eye_occlusion(b)])
+
+
 def view_of_base(b, P, ok, R):
     """Base landmarks as MediaPipe sees the base from a turned photo's viewpoint (rotation R maps
     the photo frame into the model frame). Returns (landmarks, visible mask): a landmark counts
     as visible when it lands within 6 mm of where the frontal pass put it (hidden ones are guesses)."""
     c = P[ok].mean(0)
     v_cam = (b['verts'] - c) @ R            # model -> photo-aligned frame
-    r = raster.render(v_cam, b['uvs'], b['tris'], b['tex'])
+    r = raster.render(v_cam, b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b, lambda p: (p - c) @ R))
     lm = landmarks.detect(r['img'])
     Pm = back_project(r, lm, v_cam, b['tris']) @ R.T + c
     vis = ok & ~np.isnan(Pm[:, 0])
@@ -128,7 +141,7 @@ def photo_displacements(b, P, ok, lm_base, photos):
 def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
     """sliders: {shape.py key: mm} added on top of the photo fit. extra_rgbs: more photos of the
     same person (3/4 or side views) that refine depth and feed the texture."""
-    r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'])
+    r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b))
     lm_base = landmarks.detect(r['img'])
     lms, rgbs, sides = [landmarks.detect(photo_rgb)], [photo_rgb], [0]
     profiles = []  # (rgb, side): 90-degree views, outline only
@@ -187,7 +200,7 @@ def refine(b, cache, lm_photo, rounds=3, keep_outline=False):
     for it in range(rounds + 1):
         field, _ = shape.build_field(cache, None)
         verts = v + field(v)
-        r = raster.render(verts, b['uvs'], b['tris'], b['tex'])
+        r = raster.render(verts, b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b, lambda p: p + field(p)))
         try:
             lm = landmarks.detect(r['img'])
         except (AssertionError, ValueError, RuntimeError) as e:

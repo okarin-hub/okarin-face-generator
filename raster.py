@@ -84,9 +84,11 @@ def sample(tex, uv):
     return tex[tv, tu, :3].astype(np.float64)
 
 
-def render(verts, uvs, tris, tex, size=1024, margin=0.08, fast=False):
+def render(verts, uvs, tris, tex, size=1024, margin=0.08, fast=False, eyes=()):
     """verts (N,3) m, uvs (N,2), tris (T,3) int, tex HxWx3 uint8 -> dict of buffers.
-    fast=True: rasterize_fast (library indexing only)."""
+    fast=True: rasterize_fast (library indexing only). eyes: [(verts, tris, rgb per vertex)] drawn into the image
+    where in front of the face (stand-in eyeballs, so MediaPipe sees open eyes, not dark sockets); tri_id / bary
+    stay the face's own."""
     v, uvs = np.asarray(verts, np.float64), np.asarray(uvs, np.float64)
     lo, hi = v[:, :2].min(0), v[:, :2].max(0)
     scale = size * (1 - 2 * margin) / (hi - lo).max()
@@ -104,6 +106,21 @@ def render(verts, uvs, tris, tex, size=1024, margin=0.08, fast=False):
     light = np.array([0.3, 0.4, 1.0]) / np.linalg.norm([0.3, 0.4, 1.0])
     shade = 0.55 + 0.45 * np.clip(n[t] @ light, 0, None)
     img[ys, xs] = np.clip(sample(tex, uv) * shade[:, None], 0, 255).astype(np.uint8)
+    if len(eyes):
+        depth = np.full((size, size), -np.inf)
+        depth[ys, xs] = (bary[ys, xs] * v[tris[t], 2]).sum(1)
+    for ev, et, ec in eyes:
+        ev = np.asarray(ev, np.float64)
+        ex, ey = (ev[:, 0] - center[0]) * scale + size / 2, size / 2 - (ev[:, 1] - center[1]) * scale
+        en = tri_normals(ev, et)
+        eid, eb = rasterize(ex, ey, ev[:, 2], et, size, keep=en[:, 2] > 0)
+        qy, qx = np.nonzero(eid >= 0)
+        q = eid[qy, qx]
+        z = (eb[qy, qx] * ev[et[q], 2]).sum(1)
+        front = z > depth[qy, qx]
+        col = (eb[qy, qx][:, :, None] * np.asarray(ec, np.float64)[et[q]]).sum(1)
+        sh = 0.55 + 0.45 * np.clip(en[q] @ light, 0, None)
+        img[qy[front], qx[front]] = np.clip(col[front] * sh[front, None], 0, 255).astype(np.uint8)
     return {'img': img, 'tri_id': tri_id, 'bary': bary, 'scale': scale, 'center': center, 'size': size}
 
 

@@ -59,6 +59,15 @@ def _eye_texture():
     return np.dstack([tex, np.full(tex.shape[:2], 255, np.uint8)])
 
 
+def eye_meshes(occlusion):
+    """eyeballs() as [(verts, tris, rgb per vertex)] for raster.render(eyes=...)."""
+    out = []
+    for p in eyeballs(occlusion):
+        rows = np.clip((p['uv'][:, 1] * p['tex'].shape[0]).astype(int), 0, p['tex'].shape[0] - 1)
+        out.append((p['v'], p['t'], p['tex'][rows, 0, :3].astype(np.float64)))
+    return out
+
+
 def eyeballs(occlusion):
     """Preview stand-ins for the game-drawn eyeballs (they are not in the face files): without them the eye
     openings showed the dark inside of the head - sleepy, dead eyes in the preview and the menu miniface. A

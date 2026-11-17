@@ -170,14 +170,21 @@ def load(lib, everything=False):
     return [r for _, r in best.values()]
 
 
-L_WEIGHT = 0.3       # lightness matters less than hue: texproj re-matches brightness anyway
-# shortcut: photos are lit brighter than our shaded base renders; a fixed offset (OpenCV Lab, 0-255)
-# estimated from two stock photos. Replace with per-photo exposure normalisation if ranks drift.
-PHOTO_L_BIAS = 65.0
+# lightness counts fully: the skin's colour and shading now come from the base (texproj base_color / match_tone to
+# the base), so a darker base gave a pale photo a tan face (camarda). 16 test photos: |dL| base-photo 11.2 -> 3.4,
+# shape score 72.4 -> 69.2 (was 0.3, from when the photo's own brightness was kept)
+L_WEIGHT = 1.0
+# photo cheek L -> the base render's skin L (OpenCV Lab, 0-255). A fixed offset of 65 (two stock photos) fitted
+# bright photos only: a pale face in a mid-exposed photo (camarda, L 158) asked for a dark base. Linear through the
+# ends of 16 test photos vs the library: darkest skin 101 -> base 75 (library 5-10th pct), palest 206 -> 141 (95th).
+# shortcut: photo exposure still shifts it (+-15); normalise by the photo's own white (sclera) if picks drift.
+PHOTO_L_SLOPE, PHOTO_L_AT0 = 0.63, 11.4
 
 
 def skin_distance(base_lab, photo_lab):
-    d = np.asarray(base_lab, float) - (np.asarray(photo_lab, float) - [PHOTO_L_BIAS, 0, 0])
+    want = np.array(photo_lab, float)
+    want[0] = PHOTO_L_SLOPE * want[0] + PHOTO_L_AT0
+    d = np.asarray(base_lab, float) - want
     return float(np.sqrt((L_WEIGHT * d[0]) ** 2 + d[1] ** 2 + d[2] ** 2) / 100)
 
 

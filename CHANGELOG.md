@@ -14,6 +14,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Bukaan mata sesuai foto; base dengan warna kulit yang lebih pas
+- Fit membaca landmark dari render kepala (base dan tiap putaran presisi) dengan MediaPipe; render itu tanpa bola mata,
+  rongga gelap terbaca sipit (base 161913: 0,22), lalu fit membuka kelopak lebih lebar dari foto. Render fit kini
+  memakai bola mata pengganti juga. Bukaan kelopak (celah / lebar mata), foto → target: camarda 0,30 → 0,31 (dulu
+  0,37); cisse 0,29 → 0,31; 635336 0,26 → 0,26. Mengubah bentuk area mata semua face; 16 foto uji dicek di lembar render.
+- Pemilihan base: terang kulit kini dihitung penuh (dulu bobot 0,3, dari masa terang kulit foto masih dipakai; kini
+  warna & terang kulit hasil dari base). Terang foto → base lewat garis lurus (kulit tergelap 101 → 75, terpucat
+  206 → 141) menggantikan selisih tetap 65 yang hanya pas untuk foto terang. 16 foto: selisih terang base-foto rata-rata
+  11,2 → ~3, skor bentuk 72 → 69. cisse kini base lebih gelap yang pas (L 77), 116934015 base pucat (L 143).
+
 ### Mata hidup di preview & miniface menu
 - Bola mata digambar oleh game (tidak ada di file face), jadi preview, viewport 3D dan **miniface menu (Render
   sistem 3D)** dulu menampilkan rongga mata gelap: wajah tampak mengantuk / mata mati, juga di menu game.

@@ -343,13 +343,14 @@ def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sli
 
 
 def pick_hair(rgb, lib, player_id):
-    """Best hair donor for the photo (silhouette + color); the base itself is a valid answer."""
+    """Best hair donor for the photo (silhouette + color) -> (folder, hair colour slider values to the photo's
+    colour); the base itself is a valid answer."""
     import hairmatch
     import landmarks
     rows, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=5, exclude={player_id})
     for i, r in enumerate(rows, 1):
         print(f"rambut #{i} base {r['id']}  siluet {r['iou']}  selisih warna {r['color_dist']}")
-    return rows[0]['path'] if rows else None
+    return (rows[0]['path'], rows[0].get('recolor') or {}) if rows else (None, {})
 
 
 def closed_mouth(rgb, i):
@@ -482,9 +483,44 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         else:
             print('beard base texture skipped: base or beard base is not a template-UV face')
 
+    # everything the hair step needs, so another hair donor can be tried without redoing the face (fit.py hair)
+    state = {'rgb': rgb, 'photo': str(photo or ''), 'base_dir': str(base_dir), 'beard_dir': beard_dir, 'tex': tex,
+             'nrm': nrm, 'weight': weight, 'bearded': bearded, 'shadow': shadow, 'base_tex': base_tex, 'P': P,
+             'fit': {k: fit[k] for k in ('cache', 'points', 'lm_photo', 'ok', 'P')}, 'sliders': sliders,
+             'tex_opts': {k: v for k, v in (tex_opts or {}).items() if k not in texproj.HAIR}}
+    Path(out_root).mkdir(parents=True, exist_ok=True)
+    import pickle
+    with open(Path(out_root) / f'prehair_{player_id}.pkl', 'wb') as f:
+        pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
+    finish_hair(state, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, field=field, fit=fit,
+                sliders=sliders)
+
+
+def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=None, field=None, fit=None,
+                sliders=None):
+    """The hair step and the build, from make's saved state st: the donor's hair onto the finished face texture
+    and head, the face files written, the hair fitted to the photo. b / field / fit: make's own (else rebuilt from
+    st: same field, shape.build_field of the same cache and sliders). sliders: the hair / beard ones now (the face's
+    shape stays the one st was made with)."""
+    import json
+    rgb, base_dir, beard_dir, P = st['rgb'], st['base_dir'], st['beard_dir'], st['P']
+    sliders = {**{k: v for k, v in (st['sliders'] or {}).items() if k not in hairshape.ALL},
+               **{k: v for k, v in (sliders or {}).items() if k in hairshape.ALL}}
+    tex, nrm, weight, bearded, shadow, base_tex = (st['tex'], st['nrm'], st['weight'], st['bearded'], st['shadow'],
+                                                   st['base_tex'])
+    photo = st['photo']
+    b = b if b is not None else base.load(base_dir)
+    if field is None:
+        field, _ = shape.build_field(st['fit']['cache'], st['sliders'])
+    fit = fit if fit is not None else dict(st['fit'])
+    new_verts = b['verts'] + field(b['verts'])
+    nrm_raw = (Path(base_dir) / 'sourceimages' / '#windx11' / 'face_nrm.ftex').read_bytes()
     fpk_files, extra_tex = {}, {}
     if hair_dir == 'auto':
-        hair_dir = pick_hair(rgb, lib, player_id)
+        hair_dir, rec = pick_hair(rgb, lib, player_id)
+        if rec and not any(texproj.options(tex_opts)[k] for k in texproj.HAIR):  # the photo's hair colour, as the GUI
+            tex_opts = {**(tex_opts or {}), **rec}
+            print('hair colour to the photo', rec)
     if hair_dir:  # donor hair: its hair_high.fmdl, hair textures and scalp paint
         print('hair from', Path(hair_dir).name)
         try:
@@ -520,7 +556,8 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png')  # "kulit base" brush
     tex = texedit.composite(tex, texedit.load_layer(tex_edit))  # Photoshop-style edits (GUI)
     tex = texproj.adjust(tex, tex_opts, fit['cache'])
-    save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
+    if 'render' in fit:  # make's own run (the quick hair swap has no first-pass render)
+        save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
 
     def edit(name, fm):
         for m in fm.meshes:
@@ -548,7 +585,6 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
     eye_color(out, tex_opts, out_root, player_id, lib)
     import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
-    import json
     fit['cache']['body_src'] = json.dumps(body.prepare(out, tex, out_root, player_id, lib))
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
     # photo's own camera (Bandingkan foto); tex_opts tells it which hair color is baked in; base_dir: whether
@@ -914,7 +950,8 @@ def rank_json(photo, player_id, lib='library', top=5):
     bases = library.rank(lib, rgb, top=top, exclude={player_id}, template_only=True)  # GUI moves a donor's hair by default
     if not bases:  # no base flagged template UV (library not flagged, or own-mesh heads only): any base, own hair
         bases = library.rank(lib, rgb, top=top, exclude={player_id})
-    hairs, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=top, exclude={player_id})
+    # more hair candidates than bases: tab 02 shows them as a row of pictures to try one by one (fit.py hair)
+    hairs, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=max(top, 8), exclude={player_id})
     print('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs}), flush=True)
 
 
@@ -956,6 +993,15 @@ if __name__ == '__main__':
         rank_json(*args[1:4])
     elif args[0] == 'prep':  # fit.py prep <out dir> <photo>...
         prep(args[1], args[2:])
+    elif args[0] == 'hair':  # fit.py hair <out dir> <player id> <hair folder | ""> [library] [--tex f] [--texedit f]
+        import pickle
+        with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'rb') as f:   # written by the last full generate
+            st = pickle.load(f)
+        tex = opt.get('--tex') or {}
+        tex = {**st['tex_opts'], **{k: v for k, v in tex.items() if k in texproj.HAIR + texproj.EYE + texproj.POST}}
+        print('quick hair swap: face of the last generate kept')
+        finish_hair(st, args[3] or None, args[4] if len(args) > 4 else 'library', tex, tex_edit, args[1], args[2],
+                    sliders=opt.get('--sliders'))
     else:
         main(*args[:6], sliders=opt.get('--sliders'), tex_opts=opt.get('--tex'), tex_edit=tex_edit, extra=extra,
              beard_dir=beard_arg)

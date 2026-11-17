@@ -74,6 +74,24 @@ def ranked():
 check('ranking result queues generate + preview', ranked)
 
 
+def hair_strip_and_quick():
+    assert win.hair_strip.count() == 3, win.hair_strip.count()
+    win._built = win._face_key()
+    pre = tmp / 'prehair_99999.pkl'
+    pre.write_bytes(b'x')
+    try:
+        steps = win._generate_steps()
+        assert steps[0][1][:2] == ['fit.py', 'hair'], steps[0][1][:3]   # same face: only the hair step
+        first = next(iter(win.sliders))
+        win.sliders[first].setValue(4)                                    # the face's shape changed: full generate
+        assert win._generate_steps()[0][1][1] != 'hair'
+        win.sliders[first].setValue(0)
+    finally:
+        pre.unlink()
+        win._built = win._pending_built = None
+check('hair candidate strip + quick hair swap', hair_strip_and_quick)
+
+
 def generate_args():
     steps = win._generate_steps()
     args = steps[0][1]

@@ -24,6 +24,7 @@ from version import VERSION
 
 # packaged (PyInstaller): user data next to the exe, pipeline steps run by OkarinFaceGeneratorWorker.exe
 FROZEN = getattr(sys, 'frozen', False)
+RECOLOR_ROLE = 0x0101  # Qt.UserRole + 1 on the hair list: that donor's colour slider values (hairmatch.recolor_to)
 APP = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 WORKER = APP / 'OkarinFaceGeneratorWorker.exe'
 SETTINGS = APP / 'gui_settings.json'
@@ -330,6 +331,7 @@ class Main(QMainWindow):
         self.base_box.currentIndexChanged.connect(lambda _i: self._base_changed())
         self.base_box.currentIndexChanged.connect(lambda _i: self._pick_preview('base'))
         self.hair_box.currentIndexChanged.connect(lambda _i: self._pick_preview('hair'))
+        self.hair_box.currentIndexChanged.connect(lambda _i: self._hair_recolor())
         self.hair_box.currentIndexChanged.connect(lambda _i: self._pick_preview('beard'))
         self.beard_box.currentIndexChanged.connect(lambda _i: self._pick_preview('beard'))
         self.beard_note = QLabel('Kumis & jenggot 3D diambil dari base ini (kumis / jenggot 3D rambut base diganti). '
@@ -341,6 +343,22 @@ class Main(QMainWindow):
         lay.addWidget(info)
         lay.addWidget(self.btn_auto)
         lay.addLayout(form)
+        # the hair candidates as pictures: a click puts that hair on (quick: the face of the last generate stays)
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QListView, QListWidget
+        self.hair_strip = QListWidget()
+        self.hair_strip.setViewMode(QListView.IconMode)
+        self.hair_strip.setFlow(QListView.LeftToRight)
+        self.hair_strip.setWrapping(False)
+        self.hair_strip.setMovement(QListView.Static)
+        self.hair_strip.setIconSize(QSize(96, 96))
+        self.hair_strip.setSpacing(3)
+        self.hair_strip.setFixedHeight(140)
+        self.hair_strip.setToolTip('Kandidat rambut: klik untuk langsung memasangnya (warna ikut foto). Wajah dari '
+                                   'generate terakhir dipakai lagi, jadi cepat.')
+        self.hair_strip.itemClicked.connect(lambda it: self._use_hair(it.data(Qt.UserRole)))
+        self.hair_strip.hide()
+        lay.addWidget(self.hair_strip)
         lay.addLayout(row)
         lay.addWidget(note)
         lay.addWidget(self.base_note)
@@ -410,6 +428,65 @@ class Main(QMainWindow):
                 else:
                     view.setText(lang.T('Pratinjau tidak tersedia'))
         QTimer.singleShot(300, done)
+
+    def _fill_hair_strip(self):
+        """Pictures of the ranked hair donors (the picker's cached front renders; made in the background)."""
+        from PySide6.QtGui import QIcon
+        from PySide6.QtWidgets import QListWidgetItem
+        import picker
+        self.hair_strip.clear()
+        thumbs = Path(self.lib.text()) / 'thumbs'
+        thumbs.mkdir(parents=True, exist_ok=True)
+        waiting = []
+        for i, h in enumerate(self.ranks.get('hairs', []), 1):
+            item = QListWidgetItem(f"#{i}  {h['id']}")
+            item.setData(Qt.UserRole, i)
+            self.hair_strip.addItem(item)
+            thumb = thumbs / f"{Path(h['path']).name}.jpg"
+            if thumb.exists():
+                item.setIcon(QIcon(QPixmap(str(thumb))))
+            else:
+                waiting.append((item, thumb, picker.pool().submit(picker.make_thumb, h['path'], str(thumb))))
+        self.hair_strip.setVisible(self.hair_strip.count() > 0)
+
+        def done():
+            left = []
+            for item, thumb, job in waiting:
+                if not job.done():
+                    left.append((item, thumb, job))
+                elif thumb.exists():
+                    item.setIcon(QIcon(QPixmap(str(thumb))))
+            waiting[:] = left
+            if waiting:
+                QTimer.singleShot(400, done)
+        if waiting:
+            QTimer.singleShot(400, done)
+
+    def _use_hair(self, index):
+        """A hair candidate from the strip: chosen (its colour to the photo's) and put on right away."""
+        if self.proc is not None:
+            self.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
+            return
+        self.hair_box.setCurrentIndex(index)
+        self.generate()
+
+    def _face_key(self):
+        """What the face of a build depends on, the hair aside: when it is the same as the last full generate's,
+        another hair needs only the hair step (fit.py hair)."""
+        tex = {k: v for k, v in self.tex_values().items() if k not in texproj.HAIR + texproj.EYE + texproj.POST}
+        return json.dumps([self.base_box.currentData(), self.photo, list(self.extra_photos),
+                           self.beard_box.currentData() if self.beard_box.isEnabled() else '',
+                           {k: s.value() for k, s in self.sliders.items() if s.value()}, tex], sort_keys=True)
+
+    def _hair_recolor(self):
+        """The hair colour sliders (3D strands, painted scalp) set to bring the chosen donor's colour to the photo's
+        (hairmatch.recolor_to, from the ranking); a manual pick or the base's own hair: its own colour."""
+        rec = self.hair_box.currentData(RECOLOR_ROLE) or {}
+        for part in ('hair', 'scalp'):
+            for k in texproj.COLOR:
+                key = f'{part}_{k}'
+                if key in self.tex:
+                    self.tex[key].setValue(int(rec.get(key, 0)))
 
     def pick_manual(self, kind):
         import library
@@ -1965,6 +2042,8 @@ class Main(QMainWindow):
         for f in [WORK / f'texedit_{self.pid.text()}.npz'] + list(WORK.glob(f'texedit_{self.pid.text()}_*.npz')):
             f.unlink(missing_ok=True)
         self.canvas.layer, self.edit_layers, self.edit_dirty = None, {}, set()
+        self._built = self._pending_built = None
+        (WORK / f'prehair_{self.pid.text()}.pkl').unlink(missing_ok=True)
         # ... nor its shape / hair sliders and colours (they leaked into every next face: hair_y, hair_contrast);
         # the projection settings (shading, base colour, beard handling) are the user's preferences and stay
         for s in list(self.sliders.values()) + list(getattr(self, 'hair', {}).values()):
@@ -1992,7 +2071,9 @@ class Main(QMainWindow):
         self.hair_box.addItem('Bawaan base (tidak dipindah)', '')
         for i, h in enumerate(self.ranks['hairs'], 1):
             self.hair_box.addItem(f"#{i}  rambut {h['id']}  ·  siluet {h['iou']}  ·  warna {h['color_dist']}", h['path'])
+            self.hair_box.setItemData(i, h.get('recolor') or {}, RECOLOR_ROLE)
         self.hair_box.setCurrentIndex(1 if self.ranks['hairs'] else 0)
+        self._fill_hair_strip()
         self.beard_box.setCurrentIndex(0)  # a new face: the moustache / beard from its hair again
         for i in range(self.beard_box.count() - 1, 0, -1):
             self.beard_box.removeItem(i)
@@ -2000,6 +2081,10 @@ class Main(QMainWindow):
 
     def _generate_steps(self):
         pid = self.pid.text()
+        key = self._face_key()
+        if key == getattr(self, '_built', None) and (WORK / f'prehair_{pid}.pkl').exists():
+            return self._hair_steps(pid)
+        self._pending_built = key
         args = ['fit.py', self.base_box.currentData(), self.photo, WORK, pid, self.lib.text()]
         if self.hair_box.currentData():
             args.append(self.hair_box.currentData())
@@ -2025,6 +2110,27 @@ class Main(QMainWindow):
                                       '--photo', self.photo, WORK / f'miniphoto_{pid}.png'],
                  lambda _o: self._show_preview(pid))]
 
+    def _hair_steps(self, pid):
+        """Only the hair step, on the face of the last full generate (same base, photo, shape and texture
+        settings): another donor and its colour, the hair sliders, then the preview."""
+        args = ['fit.py', 'hair', WORK, pid, self.hair_box.currentData() or '', self.lib.text()]
+        if self.slider_values():
+            sfile = WORK / f'sliders_{pid}.json'
+            sfile.write_text(json.dumps(self.slider_values()), encoding='utf-8')
+            args += ['--sliders', sfile]
+        tfile = WORK / f'tex_{pid}.json'
+        tfile.write_text(json.dumps(self.tex_values()), encoding='utf-8')
+        args += ['--tex', tfile]
+        lfile = WORK / f'texedit_{pid}.npz'
+        self._save_layers(pid)
+        if lfile.exists():
+            args += ['--texedit', lfile]
+        face = WORK / pid
+        return [('Mengganti rambut', args, None),
+                ('Merender preview', ['portrait.py', face, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png',
+                                      '--photo', self.photo, WORK / f'miniphoto_{pid}.png'],
+                 lambda _o: self._show_preview(pid))]
+
     def generate(self):
         if not self._ready() or self.base_box.count() == 0:
             return
@@ -2037,6 +2143,8 @@ class Main(QMainWindow):
         self.generate()
 
     def _show_preview(self, pid, reload_3d=True):
+        if getattr(self, '_pending_built', None) is not None:
+            self._built, self._pending_built = self._pending_built, None
         cache = WORK / f'fitcache_{pid}.npz'
         if reload_3d and cache.exists():  # live 3D views of this build, shaped by the current sliders
             for v in self.views():

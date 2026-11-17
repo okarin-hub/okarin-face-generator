@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 CACHE, OVERRIDES = 'donor_style.json', 'donor_style_overrides.json'
-VERSION = 6  # 6: a ponytail / bun is long too (152749 read short). 5: length from the side strands for all donors (4 measured bearded ones in front of the ears only:
+VERSION = 7  # 7: braids / cornrows count as curly (hairmatch.CURLY_DONOR 0.6). 6: a ponytail / bun is long too (152749 read short). 5: length from the side strands for all donors (4 measured bearded ones in front of the ears only:
 #                long hair hanging behind the ears read short, e.g. 118178)
 LONG_ABOVE_CHIN, MEDIUM_ABOVE_CHIN = 0.06, 0.08  # m: the lowest side strand ends this close above the chin
 TIED_ABOVE_CHIN = 0.045  # m: the lowest strand behind the ears (a ponytail / bun)

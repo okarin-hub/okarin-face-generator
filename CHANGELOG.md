@@ -14,6 +14,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Pilih rambut lebih cepat & tepat
+- **Strip kandidat rambut** di tab 02: 8 donor teratas sebagai gambar; satu klik langsung memasang rambut itu.
+- **Ganti rambut cepat**: bila base, foto, bentuk wajah dan pengaturan tekstur sama dengan generate terakhir, hanya
+  langkah rambut yang diulang (wajah, tekstur & janggut dipakai lagi): ~11 detik, bukan ~25+. Hasilnya identik dengan
+  generate penuh (diuji byte per byte). Berlaku juga untuk "Generate ulang" bila yang berubah hanya rambut / warnanya.
+- **Warna rambut ikut foto otomatis**: tiap kandidat membawa nilai slider Kecerahan / Saturasi / Hue (rambut 3D dan
+  cat kulit kepala) yang membuat warna helainya sama dengan rambut di foto; terisi saat kandidat dipilih (tetap bisa
+  diubah di tab 03). Karena itu warna kini lebih ringan di ranking (0,5 → 0,3): bentuk lebih menentukan.
+- **Kepang / cornrow dihitung keriting** (kategori donor versi 7): foto rambut lurus tidak lagi mendapat kepang (adi).
+- Benchmark rambut MRR 0,259 → 0,278; simon kini 140881 (#1, pirang seperti foto), adi rambut lurus pendek.
+
 ### Warna kulit foto dibaca dari seluruh kulit wajah (238282)
 - Warna kulit foto (untuk memilih base) dulu diambil dari 4 titik pipi; pada kulit gelap yang mengkilap titik itu kena
   kilap (238282: terbaca L 128, kulit sebenarnya 62) sehingga terpilih base berkulit terang — hasilnya pucat dan

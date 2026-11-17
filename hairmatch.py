@@ -273,7 +273,7 @@ def template_paths(lib):
     return {p for p, ok in json.loads(f.read_text()).items() if ok} if f.exists() else None
 
 
-def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hair sliders recolour; shape cannot be
+def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hair sliders recolour; shape cannot be
     import library
     ok = template_paths(lib)  # only template-UV heads can donate hair (see hair.py)
     paths = {library.norm(r['path']): r for r in library.load(lib)
@@ -346,14 +346,56 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
     _type_cache(lib, cache)
     rows = sorted(typed, reverse=True) + rows[len(typed):]
     return [{'id': paths[k]['id'], 'path': paths[k]['path'], 'iou': round(float(s), 3),
-             'color_dist': round(cd * 100, 1)} for _, s, cd, k in rows[:top]], mask
+             'color_dist': round(cd * 100, 1), 'recolor': recolor_to(latest[k].get('color_lab'), color)}
+            for _, s, cd, k in rows[:top]], mask
+
+
+def _lab_to_rgb(lab):
+    return cv2.cvtColor(np.array([[lab]], np.uint8), cv2.COLOR_LAB2RGB)[0, 0].astype(np.float32) / 255
+
+
+def recolor_to(donor_lab, photo_lab):
+    """Hair colour slider values (texproj hair_* and scalp_*: bright, sat, hue) that bring the donor's strand colour
+    to the photo's hair colour, through texproj.hair_color itself; {} when unknown or both near-black. Colour weighs
+    less in the ranking (0.3) because of this: the shape is the donor's, the colour the photo's."""
+    import texproj
+    if donor_lab is None or photo_lab is None:
+        return {}
+    want = np.array(photo_lab, float) - [PHOTO_HAIR_L_BIAS, 0, 0]
+    if donor_lab[0] <= DARK_L and want[0] <= DARK_L:
+        return {}
+    src, dst = _lab_to_rgb(donor_lab), _lab_to_rgb(np.clip(want, 0, 255))
+    e1, e2 = np.array([1, -1, 0]) / np.sqrt(2), np.array([1, 1, -2]) / np.sqrt(6)
+
+    def hue(c):  # angle about the grey axis, the axis hair_color's hue rotates about
+        v = c - c.mean()
+        return np.degrees(np.arctan2(v @ e2, v @ e1)), np.linalg.norm(v)
+    (ha, ca), (hb, cb) = hue(src), hue(dst)
+    h = 0.0
+    if ca > 0.03 and cb > 0.03:
+        h = float(np.clip((hb - ha + 180) % 360 - 180, -90, 90))
+        if hue(texproj.hair_color(src, {'hair_bright': 0, 'hair_sat': 0, 'hair_hue': h}))[0] - hb >                 hue(texproj.hair_color(src, {'hair_bright': 0, 'hair_sat': 0, 'hair_hue': -h}))[0] - hb:
+            h = -h                                   # the rotation runs the other way round
+    target = cv2.cvtColor(dst[None, None].astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0]
+    best = (np.inf, 0, 0)
+    for b in range(-60, 101, 4):
+        for sat in range(-90, 81, 10):
+            got = texproj.hair_color(src, {'hair_bright': b, 'hair_sat': sat, 'hair_hue': h})
+            d = np.linalg.norm(cv2.cvtColor(got[None, None].astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0] - target)
+            if d < best[0]:
+                best = (d, b, sat)
+    _, b, sat = best
+    out = {'bright': b, 'sat': sat, 'hue': int(round(h))}
+    return {f'{part}_{k}': v for part in ('hair', 'scalp') for k, v in out.items() if v}
 
 
 # straightness = how aligned the strands are (structure-tensor coherence, 0..1). Donors (their strand atlas):
 # curls, braids, twists 0.33-0.41, cornrows 0.55, straight 0.69-0.94. Photos of straight hair read 0.72-0.86;
 # shortcut: no curly photo was at hand to set CURLY_PHOTO, it is a guess - check it on curly / afro photos.
 STRAIGHT_PHOTO, CURLY_PHOTO = 0.75, 0.55  # 0.75: dev/tune_rank.py, leave-one-out MRR 0.27 -> 0.33
-STRAIGHT_DONOR, CURLY_DONOR = 0.7, 0.5
+# 0.6: braids / cornrows (0.5-0.6) are curly too; at 0.5 they passed for straight and a straight-haired photo got
+# cornrows (adi: 173573, 0.546)
+STRAIGHT_DONOR, CURLY_DONOR = 0.7, 0.6
 TYPE_PENALTY = 0.15
 TYPE_CACHE = 'hair_type.json'
 HAIR_TYPE = None  # 'straight' / 'curly' set by hand (fit.py --hairtype): the photo's own reading is not used

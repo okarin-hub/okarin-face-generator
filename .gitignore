@@ -23,3 +23,7 @@ dev/samples/
 dev/testset/*
 !dev/testset/README.md
 !dev/testset/daftar.csv
+
+# AI models for the hair-matching prototype (downloaded, not ours to version)
+dev/ai_models/
+dev/ai_cache/

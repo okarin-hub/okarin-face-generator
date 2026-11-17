@@ -87,8 +87,11 @@ def rank_hints():
     try:
         win.hair_type.setCurrentIndex(win.hair_type.findData('curly'))
         win.hair_len.setCurrentIndex(win.hair_len.findData('long'))
+        win.hair['hair_y'].setValue(-3)          # a previous face's tweaks must not leak into a new automatic one
+        win.tex['hair_contrast'].setValue(-21)
         win.auto()
         assert sent and sent[0][1] == 'rank' and sent[0][-4:] == ['--hairtype', 'curly', '--hairlen', 'long'], sent
+        assert not win.slider_values() and win.tex['hair_contrast'].value() == 0, (win.slider_values(),)
     finally:
         win.run = run
         win.hair_type.setCurrentIndex(0)

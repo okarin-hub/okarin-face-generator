@@ -14,6 +14,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Pengaturan face sebelumnya tidak terbawa ke face baru
+- BUAT FACE OTOMATIS kini mereset slider bentuk & rambut dan warna rambut / kulit kepala / alis / janggut / mata /
+  kecerahan ke bawaan. Dulu nilai dari face sebelumnya ikut ke setiap face baru (temuan: `hair_y` −3 dan
+  `hair_contrast` −21 di tiga generate "tanpa perubahan manual"; rambut camarda jadi abu-abu gelap). Pengaturan proses
+  (hapus bayangan, warna base, janggut) tetap.
+
 ### Rambut 3D tidak lagi melayang di atas kulit kepala
 - Slider rambut (otomatis dari foto, maupun Jambul / Volume di tab 03) dulu menganggap kepala sebuah bola: di ubun-ubun
   akar rambut pendek terhitung "ujung", jadi seluruh rambut terangkat (cisse: rambut naik ~2 cm dari kepala).

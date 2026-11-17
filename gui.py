@@ -1965,6 +1965,13 @@ class Main(QMainWindow):
         for f in [WORK / f'texedit_{self.pid.text()}.npz'] + list(WORK.glob(f'texedit_{self.pid.text()}_*.npz')):
             f.unlink(missing_ok=True)
         self.canvas.layer, self.edit_layers, self.edit_dirty = None, {}, set()
+        # ... nor its shape / hair sliders and colours (they leaked into every next face: hair_y, hair_contrast);
+        # the projection settings (shading, base colour, beard handling) are the user's preferences and stay
+        for s in list(self.sliders.values()) + list(getattr(self, 'hair', {}).values()):
+            s.setValue(0)
+        for k in ('brightness', 'contrast', 'saturation', 'warmth', 'eye_color', 'eye_amount', 'eye_bright') + texproj.HAIR:
+            if k in self.tex:
+                self.tex[k].setValue(texproj.DEFAULTS[k])
         kind, length = self.hair_type.currentData(), self.hair_len.currentData()
         self.run([('Memilih base & rambut dari library',
                    ['fit.py', 'rank', self.photo, self.pid.text(), self.lib.text()] + (['--hairtype', kind] if kind else []) +

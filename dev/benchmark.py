@@ -5,8 +5,9 @@ reciprocal rank. Beard: what beard.photo_beard reads (beard / moustache / goatee
 --render: also a full automatic generate per photo (scratch folder, ID 99999) and a contact sheet of the previews,
 with every WARNING line (texture_ok rejections) listed. Results go to dev/testset/hasil/ (not versioned), one JSON
 per run, so a change is judged by comparing two runs, not by looking at one photo.
+--hints: as if Jenis / Panjang rambut (tab 02) were set from each photo's human label.
 
-usage: .venv\\Scripts\\python.exe dev\\benchmark.py [library dir] [--render] [--only <name part>]
+usage: .venv\\Scripts\\python.exe dev\\benchmark.py [library dir] [--render] [--hints] [--only <name part>]
 """
 import csv
 import datetime
@@ -30,11 +31,22 @@ def rows(only=None):
     return [r for r in out if not only or only.lower() in r['foto'].lower()]
 
 
-def hair_scores(lib, items):
+def hints(label):
+    """(hair type, hair length) a user would pick in tab 02 for the human label of daftar.csv, or None each."""
+    t = label.lower()
+    kind = 'curly' if any(w in t for w in ('keriting', 'gimbal', 'kepang', 'twist', 'afro')) else         ('straight' if any(w in t for w in ('lurus', 'bergelombang')) else None)
+    length = 'long' if 'panjang' in t else ('medium' if 'sedang' in t else
+                                           ('short' if any(w in t for w in ('pendek', 'cepak', 'bota')) else None))
+    return kind, length
+
+
+def hair_scores(lib, items, use_hints=False):
     import hairmatch
     import landmarks
     res = []
     for r in items:
+        if use_hints:  # as if the user set Jenis / Panjang rambut in tab 02 from the label
+            hairmatch.HAIR_TYPE, hairmatch.HAIR_LEN = hints(r['rambut'])
         ok = [x for x in r['donor_rambut_ok'].split(';') if x]
         rgb = np.asarray(Image.open(TESTSET / r['foto']).convert('RGB'))
         lm = landmarks.detect(rgb)
@@ -107,7 +119,7 @@ def main():
     items = rows(only)
     OUT.mkdir(exist_ok=True)
     stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
-    summary, hair = hair_scores(lib, items)
+    summary, hair = hair_scores(lib, items, '--hints' in args)
     beards = beard_reads(items)
     result = {'stamp': stamp, 'hair_summary': summary, 'hair': hair, 'beard': beards}
     if '--render' in args:

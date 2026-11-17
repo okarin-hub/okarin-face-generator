@@ -14,6 +14,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Pemilihan rambut: panjang & jenis yang bisa dipegang
+- **Panjang rambut** baru di tab 02 (Otomatis / Pendek / Sedang / Panjang): rambut panjang yang diikat atau disisir ke
+  belakang terlihat pendek dari depan; bila dipilih, donor dengan panjang lain turun di ranking (semua donor, bukan
+  hanya 40 teratas). CLI: `--hairlen short|medium|long`.
+- **Jenis rambut** kini tegas: Keriting = donor berkategori keriting / kepang / gimbal saja di depan (dulu donor
+  "setengah keriting" seperti 159640 lolos); Lurus kebalikannya. Koreksi kategori di picker ikut dipakai.
+- Kategori panjang donor diperbaiki (donor_style versi 5): diukur dari helai 3D terendah di samping kepala untuk semua
+  donor. Dulu donor berkumis / berjanggut 3D hanya diukur di depan telinga, jadi rambut panjang yang jatuh di belakang
+  telinga terbaca pendek (118178). 13 donor dari set uji kini benar semua; donor panjang 293 → 576.
+  **Bangun / perbarui library** akan mengelompokkan ulang donor sekali.
+- Benchmark rambut: otomatis tetap MRR 0,282; dengan pilihan Jenis & Panjang dari label (`dev/benchmark.py --hints`)
+  0,302. images (1) + Keriting: 4 teratas keriting pendek. Rambut panjang terurai pilihan manusia untuk foto rambut
+  diikat (adi, 635336, rabiot) masih kalah dari donor panjang lain (gimbal panjang / diikat).
+
 ### Pipi & pelipis bersih
 - Bercak tipis berbatas di pipi (pencerahan bayangan berhenti di garis tajam tempat langkah janggut menyentuh kulit)
   hilang: pencerahan kini hanya mengikuti kulit foto dengan tepi lembut. Selisih kulit kiri-kanan 16 foto: 1,12 → 1,01.

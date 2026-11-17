@@ -1,7 +1,9 @@
 """Donor categories for the manual picker: hair length / type and 3D beard kind per library face.
 
-Idea after plople_'s community extension. Length from the front hair silhouette of the hair index (how far down
-the hair hangs beside the face: the 3D strands alone could not tell nape hair of a short cut from medium hair);
+Idea after plople_'s community extension. Length from the 3D strands beside the head (not the nape, where a short
+cut's hairline sits low too): how far above the chin the lowest of them ends - long hair hanging at the sides, pulled
+back or loose, reaches the chin, a short cut stays at the ears (from 21 donors of the test set: long 0.05 m or less
+above the chin, medium 0.067-0.075, short 0.085 or more); without strand cards, the silhouette of the hair index;
 buzz = the visible strands (texture alpha; beard cards excluded) lie within 8 mm of the scalp (the skin meshes of
 face_high and hair_high: the face mesh alone stops below the crown); no strand cards = bald or a painted buzz cut.
 Checked on 13 donors seen in renders: 10 right (two medium cuts that only just cover the ears read short). Strand
@@ -19,8 +21,9 @@ from pathlib import Path
 import numpy as np
 
 CACHE, OVERRIDES = 'donor_style.json', 'donor_style_overrides.json'
-VERSION = 4
-LONG_ROW, MEDIUM_ROW = 85, 63  # lowest side-hair row of the 96x128 silhouette (hairmatch canonical frame)
+VERSION = 5  # 5: length from the side strands for all donors (4 measured bearded ones in front of the ears only:
+#                long hair hanging behind the ears read short, e.g. 118178)
+LONG_ABOVE_CHIN, MEDIUM_ABOVE_CHIN = 0.06, 0.08  # m: the lowest side strand ends this close above the chin
 HAIR = ('bald', 'buzz', 'short', 'medium', 'long')
 BEARD = ('none', 'moustache', 'goatee', 'short', 'full', 'long')
 
@@ -75,27 +78,17 @@ def classify(rec, hair_row):
     chin = float(P[152, 1])
     mask = np.unpackbits(np.frombuffer(base64.b64decode(hair_row['mask']), np.uint8))[:128 * 96].reshape(128, 96) \
         if hair_row and 'mask' in hair_row else np.zeros((128, 96), np.uint8)
-    side = mask[:, :30].sum(1) + mask[:, 66:].sum(1)
-    rows = np.nonzero(side >= 3)[0]
-    low = int(np.percentile(rows, 95)) if len(rows) else 0
     if len(hp) >= 30:
         sub = hp[::max(1, len(hp) // 6000)]
         near = np.full(len(sub), np.inf)
         for a in range(0, len(scalp), 2000):   # distance of each strand point to the scalp
             near = np.minimum(near, ((sub[:, None, :] - scalp[None, a:a + 2000]) ** 2).sum(-1).min(1))
         thick = float(np.sqrt(np.percentile(near, 90)))
-        if len(bp) or len(mp):
-            # 3D beard cards hang beside the chin in the silhouette too (1149 of 1412 "long" were beards):
-            # length from the hair strands themselves (beard cards already left out)
-            ear_y = float((P[234, 1] + P[454, 1]) / 2)
-            ear_z = float((P[234, 2] + P[454, 2]) / 2)
-            fr = hp[hp[:, 2] > ear_z - 0.03]
-            side3d = float(np.percentile(fr[:, 1], 3)) if len(fr) >= 12 else 9.0  # at / in front of the ears:
-            length = 'long' if side3d < chin + 0.015 else ('medium' if side3d < ear_y - 0.01 else  # not the nape
+        # beside the head (beard cards already left out): wider than 0.8 x half the tragus distance from the middle
+        side = hp[np.abs(hp[:, 0] - float(P[1, 0])) > 0.4 * abs(float(P[234, 0] - P[454, 0]))]
+        above = float(np.percentile(side[:, 1], 2)) - chin if len(side) >= 12 else 9.0
+        length = 'long' if above < LONG_ABOVE_CHIN else ('medium' if above < MEDIUM_ABOVE_CHIN else
                                                          ('buzz' if thick < 0.008 else 'short'))
-        else:
-            length = 'long' if low > LONG_ROW else ('medium' if low > MEDIUM_ROW else
-                                                   ('buzz' if thick < 0.008 else 'short'))
     else:  # no strand cards: painted scalp only
         length = 'bald' if mask[:45].sum() < 250 else 'buzz'
     if not len(bp):

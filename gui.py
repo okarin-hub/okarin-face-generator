@@ -291,6 +291,14 @@ class Main(QMainWindow):
         self.hair_type.setToolTip('Bila rambut foto terbaca salah (mis. gimbal terbaca lurus), pilih jenisnya lalu klik '
                                   'BUAT FACE OTOMATIS lagi.')
         form.addRow('Jenis rambut', self.hair_type)
+        # long hair pulled back or tied looks short from the front: say it (hairmatch.HAIR_LEN)
+        self.hair_len = QComboBox()
+        for label, key in (('Otomatis (dari foto)', ''), ('Pendek / cepak', 'short'), ('Sedang', 'medium'),
+                           ('Panjang (terurai / diikat / ke belakang)', 'long')):
+            self.hair_len.addItem(label, key)
+        self.hair_len.setToolTip('Rambut panjang yang diikat atau disisir ke belakang terlihat pendek dari depan: pilih '
+                                 'panjangnya lalu klik BUAT FACE OTOMATIS lagi.')
+        form.addRow('Panjang rambut', self.hair_len)
         row = QHBoxLayout()
         row.addWidget(self.btn_regen)
         row.addWidget(self.btn_next)
@@ -1957,9 +1965,10 @@ class Main(QMainWindow):
         for f in [WORK / f'texedit_{self.pid.text()}.npz'] + list(WORK.glob(f'texedit_{self.pid.text()}_*.npz')):
             f.unlink(missing_ok=True)
         self.canvas.layer, self.edit_layers, self.edit_dirty = None, {}, set()
-        kind = self.hair_type.currentData()
+        kind, length = self.hair_type.currentData(), self.hair_len.currentData()
         self.run([('Memilih base & rambut dari library',
-                   ['fit.py', 'rank', self.photo, self.pid.text(), self.lib.text()] + (['--hairtype', kind] if kind else []),
+                   ['fit.py', 'rank', self.photo, self.pid.text(), self.lib.text()] + (['--hairtype', kind] if kind else []) +
+                   (['--hairlen', length] if length else []),
                    self._ranked)])
 
     def _ranked(self, out):

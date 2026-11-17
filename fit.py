@@ -891,6 +891,11 @@ if __name__ == '__main__':
         import hairmatch
         hairmatch.HAIR_TYPE = args[i + 1]
         args = args[:i] + args[i + 2:]
+    if '--hairlen' in args:  # --hairlen short|medium|long: long hair pulled back / tied looks short from the front
+        i = args.index('--hairlen')
+        import hairmatch
+        hairmatch.HAIR_LEN = args[i + 1]
+        args = args[:i] + args[i + 2:]
     beard_arg = None
     if '--beard' in args:  # --beard <face folder>: the 3D moustache / beard from this base
         i = args.index('--beard')

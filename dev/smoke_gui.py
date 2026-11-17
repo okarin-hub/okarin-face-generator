@@ -81,6 +81,21 @@ def generate_args():
 check('generate command line', generate_args)
 
 
+def rank_hints():
+    sent = []
+    run, win.run = win.run, lambda steps: sent.append(steps[0][1])
+    try:
+        win.hair_type.setCurrentIndex(win.hair_type.findData('curly'))
+        win.hair_len.setCurrentIndex(win.hair_len.findData('long'))
+        win.auto()
+        assert sent and sent[0][1] == 'rank' and sent[0][-4:] == ['--hairtype', 'curly', '--hairlen', 'long'], sent
+    finally:
+        win.run = run
+        win.hair_type.setCurrentIndex(0)
+        win.hair_len.setCurrentIndex(0)
+check('hair type & length go to the ranking', rank_hints)
+
+
 def sculpt_panel():
     win.sculpt_btn.setChecked(True)
     assert win.view.brush and win.view.brush['radius'] == win.sculpt_radius.value()

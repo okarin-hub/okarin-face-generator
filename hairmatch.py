@@ -309,6 +309,9 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
             d[0] = max(r['color_lab'][0], DARK_L) - max(color[0] - PHOTO_HAIR_L_BIAS, DARK_L)
             cd = float(np.linalg.norm(d) / 100)
         rows.append((score - color_weight * cd, score, cd, key))
+    if HAIR_TYPE or HAIR_LEN:  # said by hand: donors of another kind (donorstyle categories) drop back, all of them
+        miss = _style_mismatch(lib)
+        rows = [(t - MANUAL_PENALTY * miss(paths[k]['path']), s, cd, k) for t, s, cd, k in rows]
     rows.sort(reverse=True)
     # hair type: straight in the photo -> curly / braided / twisted donors drop back, and the other way round
     # (the silhouette alone took braids for long straight hair pulled back)
@@ -334,6 +337,35 @@ STRAIGHT_DONOR, CURLY_DONOR = 0.7, 0.5
 TYPE_PENALTY = 0.15
 TYPE_CACHE = 'hair_type.json'
 HAIR_TYPE = None  # 'straight' / 'curly' set by hand (fit.py --hairtype): the photo's own reading is not used
+# 'short' / 'medium' / 'long' set by hand (fit.py --hairlen): long hair pulled back or tied looks short from the front
+HAIR_LEN = None
+LEN_GROUPS = {'short': ('bald', 'buzz', 'short'), 'medium': ('medium',), 'long': ('long',)}
+MANUAL_PENALTY = 0.3  # per mismatch (type, length); silhouette scores span ~0.3-0.8
+
+
+def _style_mismatch(lib):
+    """-> f(donor path) = how many of HAIR_TYPE / HAIR_LEN the donor's categories (donorstyle.py, with the picker's
+    corrections) miss; unknown donors miss none. Curly = the picker's 'Keriting / kepang / gimbal'."""
+    import donorstyle
+    import library
+    styles = donorstyle.load(lib)
+    f = Path(lib) / donorstyle.OVERRIDES
+    fixed = json.loads(f.read_text()) if f.exists() else {}
+
+    def miss(path):
+        k = library.norm(path)
+        st, ov = styles.get(k), fixed.get(k, {}).get('hair')
+        if st is None and ov is None:
+            return 0
+        st = st or {}
+        n = 0
+        if HAIR_TYPE:
+            n += (HAIR_TYPE == 'curly') != (ov == 'curly' or bool(st.get('curly')))
+        length = ov if ov in donorstyle.HAIR else st.get('hair')
+        if HAIR_LEN and length:
+            n += length not in LEN_GROUPS[HAIR_LEN]
+        return n
+    return miss
 
 
 def _coherence(gray, mask, sigma=2.0):

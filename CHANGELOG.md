@@ -6,6 +6,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Hue & slider warna rambut bekerja di atas Warna pilihan
+- Dengan **Warna pilihan** aktif (kekuatan 100%), slider Hue / Kecerahan / Saturasi / Kontras tidak berpengaruh: cat
+  diterapkan paling akhir dan menimpanya. Kini cat diterapkan dulu, slider bekerja di atas warnanya (hijau + hue +120 →
+  ungu), di tekstur maupun viewport 3D.
+
 ### Bola mata sendiri (warna iris penuh di game)
 - Di tab 03 → Tekstur → Warna mata: **Bola mata sendiri**. Face membawa bola mata sendiri seperti face patch (sekitar
   300 di library memakainya), sehingga seluruh iris memakai Warna iris pilihan. Tanpa opsi ini game memakai bola matanya

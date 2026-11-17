@@ -48,6 +48,8 @@ uniform vec3 h2; uniform vec2 h2b; uniform vec3 h3; uniform vec2 h3b;
 uniform vec4 h0d; uniform vec4 h1d; uniform vec4 h2d; uniform vec4 h3d;   // dye rgb 0..1, amount 0..1
 varying vec3 vn; varying vec2 vuv;
 vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2, vec4 dye) {
+    float l0 = dot(clamp(c, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
+    c = c + (dye.rgb * pow(clamp(l0 / 0.25, 0.0, 1.6), 0.8) - c) * dye.a;   // dye first, the sliders work on it
     vec3 a = c * (1.0 + hadj.x / 100.0);
     float t = radians(hadj.z), cs = cos(t), sn = sin(t), k = 0.57735027, th = (1.0 - cs) / 3.0;
     a = mat3(cs + th, th + k * sn, th - k * sn,  th - k * sn, cs + th, th + k * sn,
@@ -57,8 +59,6 @@ vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2, vec4 dye) {
     a = (a - 0.3) * (1.0 + hadj2.x / 100.0) + 0.3;
     float l2 = dot(clamp(a, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
     a = a + (vec3(0.45 + 0.6 * l2) - a) * (hadj2.y / 100.0);
-    float l3 = dot(clamp(a, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
-    a = a + (dye.rgb * pow(clamp(l3 / 0.25, 0.0, 1.6), 0.8) - a) * dye.a;
     return clamp(a, 0.0, 1.0);
 }
 void main() {

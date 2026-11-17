@@ -105,6 +105,13 @@ def strand_part(tex_name):
 def hair_color(rgb, o):
     """Hair recolor on 0..1 RGB: brightness (multiplicative, keeps strand contrast), saturation
     (luma mix), hue (rotation about the grey axis). Mirrored in viewport.py's shader."""
+    k = o.get('hair_dye_amount', 0) / 100
+    if k:  # dye first: the chosen colour, shaded by each texel's own lightness (strand detail kept; 0.25 = mid hair);
+        # the sliders below then work on it (applied last, it overrode them: hue did nothing)
+        d = int(o.get('hair_dye', 0))
+        t = np.array([(d >> 16) & 255, (d >> 8) & 255, d & 255], np.float32) / 255
+        luma = np.clip(rgb, 0, 1) @ np.array([0.299, 0.587, 0.114], np.float32)
+        rgb = rgb + (t * (np.clip(luma / 0.25, 0, 1.6) ** 0.8)[..., None] - rgb) * k
     a = rgb * (1 + o['hair_bright'] / 100)
     t = np.radians(o['hair_hue'])
     c, s, k = np.cos(t), np.sin(t), np.sqrt(1 / 3)
@@ -119,13 +126,6 @@ def hair_color(rgb, o):
     g = o.get('hair_grey', 0) / 100
     luma = np.clip(a, 0, 1) @ np.array([0.299, 0.587, 0.114], np.float32)
     a = a + ((0.45 + 0.6 * luma)[..., None] - a) * g
-    k = o.get('hair_dye_amount', 0) / 100
-    if k:  # dye: the chosen colour, shaded by each texel's own lightness (strand detail kept; 0.25 = mid hair)
-        rgb = int(o.get('hair_dye', 0))
-        t = np.array([(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255], np.float32) / 255
-        luma = np.clip(a, 0, 1) @ np.array([0.299, 0.587, 0.114], np.float32)
-        m = np.clip(luma / 0.25, 0, 1.6) ** 0.8
-        a = a + (t * m[..., None] - a) * k
     return np.clip(a, 0, 1)
 
 

@@ -6,6 +6,25 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.1.4-beta — 2026-11-17
+
+Checkpoint setelah perbaikan bayangan wajah, mata, warna kulit dan pemilihan rambut. Dicek di aplikasi dan 16 foto
+uji, **belum di game**: cek mata (bentuk kelopak) dan rambut di game sebelum memakai banyak face.
+
+### Ringkasan untuk pengguna
+- **Bayangan wajah satu sisi diratakan**, pipi & pelipis bersih, janggut tidak lagi tebal sebelah.
+- **Mata**: kelopak mengikuti bukaan mata di foto (dulu terlalu lebar / mengantuk); preview, viewport 3D dan miniface
+  menu kini menampilkan bola mata.
+- **Warna kulit**: base dipilih dari warna kulit wajah yang sebenarnya (kulit gelap mengkilap tidak lagi dapat base
+  terang).
+- **Rambut**: tidak melayang dan tidak berduri; strip **8 kandidat rambut** di tab 02 (klik = langsung terpasang,
+  ~11 detik); warna rambut otomatis mengikuti foto; pilihan **Panjang rambut** dan **Jenis rambut** yang tegas;
+  rambut keriting dikenali model AI kecil (CPU); kepang dihitung keriting; rambut diikat ke belakang tidak lagi
+  dipilih untuk foto rambut pendek.
+- **Face baru tidak membawa pengaturan face sebelumnya** (slider & warna direset saat BUAT FACE OTOMATIS).
+- Tab 03 *Bandingkan: berdampingan* menampilkan foto lagi (dulu tekstur UV).
+- Library lama: klik **Bangun / perbarui library** sekali.
+
 ### Belum dicek (sebelum rilis berikutnya)
 - Semua perubahan di bawah belum dicoba di game (hanya GUI dan uji 16 foto).
 - Foto yang jambangnya naik tinggi di atas mata: bagian atas jambang kini tertutup fade donor (zona pelipis setinggi mata).

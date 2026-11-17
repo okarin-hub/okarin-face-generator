@@ -44,6 +44,9 @@ def fronts(pts):
     return [s[s[:, 2].argmax()] for s in (pts[pts[:, 0] < 0], pts[pts[:, 0] > 0])]
 
 
+HIDE = 0.06  # m
+
+
 def eye_meshes(fm):
     """Indices of the donor's own eyeball meshes: a colour texture named eye*, not lashes / occlusion / face."""
     out = []
@@ -101,7 +104,11 @@ def main():
                 (dst / ('own_' + f.name)).write_bytes(data)
     out = Fmdl(append_meshes(bytes(target.data), bytes(d.data), picks, rename))
     retarget(out, face.name)
-    fpk_path.write_bytes(fpk.replace(bak.read_bytes(), {'face_high.fmdl': bytes(out.data)}))
+    new = {'face_high.fmdl': bytes(out.data)}
+    if 'face_diff.bin' in files:  # the game's own eyeballs pushed 6 cm into the head, as patch faces do (101028: -60
+        import facediff          # mm, 101065: -89 mm): left in place they covered the new ones
+        new['face_diff.bin'] = facediff.move_eyes(files['face_diff.bin'], [0, 0, -HIDE], [0, 0, -HIDE])
+    fpk_path.write_bytes(fpk.replace(bak.read_bytes(), new))
     print(f'{len(picks)} eyeball meshes from {donor.name} into {fpk_path}; textures {sorted(rename.values())}')
     print('shift right / left mm', ((to[0] - frm[0]) * 1000).round(1), ((to[1] - frm[1]) * 1000).round(1))
 

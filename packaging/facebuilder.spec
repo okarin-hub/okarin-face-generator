@@ -7,6 +7,9 @@ from PyInstaller.utils.hooks import collect_all
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
 mp_datas, mp_bins, mp_hidden = collect_all('mediapipe')
+# ONNX Runtime (CPU): the AI curl reading of hairmatch.photo_curly (models/dinov2_small_q.onnx); without it that
+# reading is off and the ranking works as before
+ort_datas, ort_bins, ort_hidden = collect_all('onnxruntime')
 # modules started by name through `OkarinFaceGeneratorWorker.exe --run <script>.py` (runpy), so the
 # import scan can't see them
 PIPELINE = ['fit', 'portrait', 'export', 'library', 'hairmatch', 'texedit', 'make_test', 'base', 'raster',
@@ -15,9 +18,9 @@ PIPELINE = ['fit', 'portrait', 'export', 'library', 'hairmatch', 'texedit', 'mak
 a = Analysis(
     [os.path.join(ROOT, 'facebuilder.py')],
     pathex=[ROOT],
-    binaries=mp_bins,
-    datas=mp_datas + [(os.path.join(ROOT, 'models'), 'models')],
-    hiddenimports=mp_hidden + PIPELINE + ['gui'],
+    binaries=mp_bins + ort_bins,
+    datas=mp_datas + ort_datas + [(os.path.join(ROOT, 'models'), 'models')],
+    hiddenimports=mp_hidden + ort_hidden + PIPELINE + ['gui'],
     excludes=['tkinter', 'IPython', 'pytest'],  # matplotlib stays: beard.py uses matplotlib.path
     noarchive=False,
 )

@@ -13,6 +13,11 @@ Component                 License                         Source
 Qt 6 / PySide6, Shiboken  LGPL-3.0 (used under the LGPL)  https://www.qt.io/  https://code.qt.io/
 MediaPipe                 Apache-2.0                      https://github.com/google-ai-edge/mediapipe
   models in "models": face_landmarker.task, selfie_multiclass_256x256.tflite (Google, Apache-2.0)
+ONNX Runtime              MIT                             https://github.com/microsoft/onnxruntime
+DINOv2 (small)            Apache-2.0                      https://github.com/facebookresearch/dinov2
+  model in "models": dinov2_small_q.onnx (Meta AI; int8 ONNX export by Xenova on Hugging Face);
+  curly_probe.npz is ours, trained on its outputs
+Protocol Buffers          BSD-3-Clause                    https://github.com/protocolbuffers/protobuf
 OpenCV                    Apache-2.0                      https://opencv.org/
 NumPy                     BSD-3-Clause (and others)       https://numpy.org/
 Pillow                    MIT-CMU (HPND)                  https://python-pillow.org/

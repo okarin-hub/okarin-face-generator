@@ -331,7 +331,11 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
     rows.sort(reverse=True)
     # hair type: straight in the photo -> curly / braided / twisted donors drop back, and the other way round
     # (the silhouette alone took braids for long straight hair pulled back)
-    ph = {'straight': 1.0, 'curly': 0.0}.get(HAIR_TYPE) if HAIR_TYPE else photo_straightness(rgb, lm)
+    if HAIR_TYPE:
+        ph = {'straight': 1.0, 'curly': 0.0}.get(HAIR_TYPE)
+    else:  # an AI reading of curls first (it only ever says "curly"), else the strand coherence
+        c = photo_curly(rgb, lm)
+        ph = 0.0 if c is not None and c >= CURLY_AI else photo_straightness(rgb, lm)
     cache = _type_cache(lib)
     typed = []
     for total, s, cd, key in rows[:max(40, top)]:
@@ -390,6 +394,48 @@ def _coherence(gray, mask, sigma=2.0):
     coh = np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2) / np.maximum(tr, 1e-6)
     w = tr * mask
     return float((coh * w).sum() / w.sum()) if w.sum() > 1e-6 else None
+
+
+# curls / braids / twists seen by a small AI model: DINOv2-small (Apache-2.0, int8 ONNX, CPU) on the photo's hair
+# alone, aligned on the face, then a linear probe trained on the library's own donors (their renders, labelled curly
+# by strand_straightness < 0.5; dev/hair_ai.py). Test set: 4 of 5 curly photos >= 0.6 (cisse, 238282, 701961,
+# p270039), no straight one (max 0.55); the strand coherence read 238282 / 701961 as unsure, images (1) as straight.
+AI_MODEL = Path(__file__).with_name('models') / 'dinov2_small_q.onnx'
+AI_PROBE = Path(__file__).with_name('models') / 'curly_probe.npz'
+CURLY_AI = 0.6
+_ai = None
+
+
+def hair_only(rgb, lm, k=3, size=224):
+    """(size, size, 3) uint8: the photo's hair on grey in the canonical frame (k x), face / body / background out."""
+    A = to_canonical(lm) * k
+    w, h = W * k, H * k
+    img = cv2.warpAffine(rgb, A, (w, h), flags=cv2.INTER_AREA, borderValue=(128, 128, 128))
+    m = cv2.GaussianBlur(cv2.warpAffine(segment(rgb, HAIR_CLASS).astype(np.float32), A, (w, h)), (0, 0), 1.5)[..., None]
+    sq = np.full((h, h, 3), 128, np.float32)
+    sq[:, (h - w) // 2:(h - w) // 2 + w] = img * m + 128 * (1 - m)
+    return cv2.resize(sq, (size, size), interpolation=cv2.INTER_AREA).astype(np.uint8)
+
+
+def photo_curly(rgb, lm):
+    """0..1 how curly / braided the photo's hair looks to the AI model; None: no model / onnxruntime, or no hair."""
+    global _ai
+    if _ai is None:
+        try:
+            import onnxruntime as ort
+            p = np.load(AI_PROBE)
+            # CPU on purpose: one image is quick, and DirectML crashed on this int8 model
+            _ai = (ort.InferenceSession(str(AI_MODEL), providers=['CPUExecutionProvider']), p['w'], float(p['b']))
+        except Exception as e:  # noqa: BLE001  (an optional extra: the ranking works without it)
+            print(f'AI hair reading off ({type(e).__name__}: {e})'[:160])
+            _ai = False
+    if not _ai or (segment_hair(rgb) > 0.6).sum() < 300:
+        return None
+    sess, w, b = _ai
+    x = (hair_only(rgb, lm).astype(np.float32) / 255 - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
+    o = sess.run(None, {'pixel_values': x.transpose(2, 0, 1)[None].astype(np.float32)})[0]
+    e = np.concatenate([o[0, 0], o[0, 1:].mean(0)])
+    return float(1 / (1 + np.exp(-(e / np.linalg.norm(e)) @ w - b)))
 
 
 def photo_straightness(rgb, lm):

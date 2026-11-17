@@ -21,7 +21,7 @@ OUT = ROOT / 'released' / f'OkarinFaceGenerator-v{VERSION}'
 
 
 BUNDLED = ('PySide6', 'shiboken6', 'mediapipe', 'numpy', 'opencv-contrib-python', 'pillow', 'matplotlib',
-           'flatbuffers', 'absl-py', 'pyinstaller')
+           'flatbuffers', 'absl-py', 'pyinstaller', 'onnxruntime', 'protobuf')
 
 
 def copy_licenses(dest):

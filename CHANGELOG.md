@@ -14,6 +14,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Rambut keriting dikenali AI
+- **Jenis rambut: Otomatis** kini dibantu model AI kecil (DINOv2-small, int8, 24 MB, jalan di CPU ~0,2 detik per
+  foto, tanpa GPU): rambut foto saja (wajah & latar dibuang) dibaca, lalu classifier yang dilatih dari donor library
+  sendiri menilai keriting / kepang / gimbal. Bila yakin (≥ 0,6) donor lurus turun seperti memilih Keriting; bila tidak,
+  pembacaan lama (keselarasan helai) tetap dipakai. Tanpa model / onnxruntime: seperti sebelumnya.
+- Set uji: 4 dari 5 foto keriting terbaca (cisse, 238282, 701961, p270039; pembacaan lama hanya yakin pada cisse),
+  tidak ada foto lurus yang salah terbaca. Benchmark rambut MRR 0,251 → 0,259 (238282: 14 → 5). images (1) tetap
+  tidak terbaca: pilih Keriting.
+- Rilis berikutnya membawa ONNX Runtime (MIT) dan model DINOv2 (Apache-2.0) — tercantum di THIRD_PARTY_NOTICES.
+- Prototipe pembanding penuh dengan AI (CLIP / DINOv2 menggantikan siluet) tidak lebih akurat dari siluet: tidak dipakai.
+
 ### Bukaan mata sesuai foto; base dengan warna kulit yang lebih pas
 - Fit membaca landmark dari render kepala (base dan tiap putaran presisi) dengan MediaPipe; render itu tanpa bola mata,
   rongga gelap terbaca sipit (base 161913: 0,22), lalu fit membuka kelopak lebih lebar dari foto. Render fit kini

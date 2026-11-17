@@ -483,7 +483,7 @@ class Main(QMainWindow):
         (hairmatch.recolor_to, from the ranking); a manual pick or the base's own hair: its own colour."""
         rec = self.hair_box.currentData(RECOLOR_ROLE) or {}
         for part in ('hair', 'scalp'):
-            for k in texproj.COLOR:
+            for k in ('bright', 'sat', 'hue'):  # the dye a user chose stays
                 key = f'{part}_{k}'
                 if key in self.tex:
                     self.tex[key].setValue(int(rec.get(key, 0)))
@@ -1379,7 +1379,7 @@ class Main(QMainWindow):
 
     COLOR_SLIDERS = {'bright': ('Kecerahan', -60, 100), 'sat': ('Saturasi', -90, 80),
                      'hue': ('Hue / geser warna', -180, 180), 'contrast': ('Kontras', -50, 80),
-                     'grey': ('Uban / abu-abu', 0, 100)}
+                     'grey': ('Uban / abu-abu', 0, 100), 'dye_amount': ('Kekuatan warna pilihan (%)', 0, 100)}
     COLOR_PARTS = {'hair': 'Warna rambut 3D (helai)', 'scalp': 'Warna rambut cat di kulit kepala (tekstur)',
                    'brow': 'Warna alis', 'beard': 'Warna kumis & jenggot'}
 
@@ -1415,6 +1415,14 @@ class Main(QMainWindow):
                 row.addWidget(self._reset_btn(s, 0))
                 form.addRow(label, row)
                 store[key] = s
+                if key.endswith('_dye_amount'):  # the colour of choice for that strength
+                    dye = ColorValue('Pilih warna (cat rambut)')
+                    dye.setValue(texproj.DEFAULTS[key[:-len('_amount')]])
+                    dye.changed.connect(lambda live=live: live())
+                    # a colour chosen with the strength at 0 % would do nothing: use it
+                    dye.changed.connect(lambda s=s: s.value() == 0 and s.setValue(100))
+                    form.addRow('Warna pilihan', dye)
+                    store[key[:-len('_amount')]] = dye
             col.addWidget(box)
         beard = QGroupBox('Kumis && jenggot 3D (diterapkan saat TERAPKAN)')
         bl = QVBoxLayout(beard)

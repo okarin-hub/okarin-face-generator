@@ -45,8 +45,9 @@ uniform vec4 adj;                             // brightness, contrast, saturatio
 // h0 strands of this draw (hair or beard set), h1 painted scalp hair, h2 brows, h3 painted beard
 uniform vec3 h0; uniform vec2 h0b; uniform vec3 h1; uniform vec2 h1b;
 uniform vec3 h2; uniform vec2 h2b; uniform vec3 h3; uniform vec2 h3b;
+uniform vec4 h0d; uniform vec4 h1d; uniform vec4 h2d; uniform vec4 h3d;   // dye rgb 0..1, amount 0..1
 varying vec3 vn; varying vec2 vuv;
-vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2) {
+vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2, vec4 dye) {
     vec3 a = c * (1.0 + hadj.x / 100.0);
     float t = radians(hadj.z), cs = cos(t), sn = sin(t), k = 0.57735027, th = (1.0 - cs) / 3.0;
     a = mat3(cs + th, th + k * sn, th - k * sn,  th - k * sn, cs + th, th + k * sn,
@@ -56,6 +57,8 @@ vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2) {
     a = (a - 0.3) * (1.0 + hadj2.x / 100.0) + 0.3;
     float l2 = dot(clamp(a, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
     a = a + (vec3(0.45 + 0.6 * l2) - a) * (hadj2.y / 100.0);
+    float l3 = dot(clamp(a, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
+    a = a + (dye.rgb * pow(clamp(l3 / 0.25, 0.0, 1.6), 0.8) - a) * dye.a;
     return clamp(a, 0.0, 1.0);
 }
 void main() {
@@ -68,10 +71,10 @@ void main() {
         a.r += adj.w / 255.0; a.b -= adj.w / 255.0;
         vec3 w = texture2D(hairW, vuv).rgb;
         vec3 o = c.rgb;
-        c.rgb = o + (clamp(a, 0.0, 1.0) - o) * (1.0 - (w.r + w.g + w.b)) + (hairc(o, h1, h1b) - o) * w.r
-                  + (hairc(o, h2, h2b) - o) * w.g + (hairc(o, h3, h3b) - o) * w.b;
+        c.rgb = o + (clamp(a, 0.0, 1.0) - o) * (1.0 - (w.r + w.g + w.b)) + (hairc(o, h1, h1b, h1d) - o) * w.r
+                  + (hairc(o, h2, h2b, h2d) - o) * w.g + (hairc(o, h3, h3b, h3d) - o) * w.b;
     } else if (hairTex > 0.5) {
-        c.rgb = (splitTex > 0.5 && vuv.x >= 0.5) ? hairc(c.rgb, h3, h3b) : hairc(c.rgb, h0, h0b);
+        c.rgb = (splitTex > 0.5 && vuv.x >= 0.5) ? hairc(c.rgb, h3, h3b, h3d) : hairc(c.rgb, h0, h0b, h0d);
     }
     float d = abs(dot(normalize(vn), normalize(vec3(0.35, 0.45, 1.0))));
     vec3 rgb = c.rgb * (0.55 + 0.6 * d);
@@ -140,7 +143,7 @@ class Viewport(QOpenGLWidget):
         self.last = None
         self.pending = None  # scene loaded before GL was ready
         self.adj = (0.0, 0.0, 0.0, 0.0)
-        self.cols = {p: ((0.0, 0.0, 0.0), (0.0, 0.0)) for p in texproj.PARTS}  # texproj color sets
+        self.cols = {p: ((0.0, 0.0, 0.0), (0.0, 0.0), (0.0, 0.0, 0.0, 0.0)) for p in texproj.PARTS}  # texproj color sets
         self.hair_params = None
         self.mode, self.photo_alpha = 'free', 0.5  # free 3D | overlay (photo on top) | side by side
         self.photo, self.cam = None, None
@@ -306,8 +309,13 @@ class Viewport(QOpenGLWidget):
         """Live skin color correction + hair recolor: same keys/math as texproj.adjust()."""
         o = opts or {}
         self.adj = tuple(float(o.get(k, 0)) for k in ('brightness', 'contrast', 'saturation', 'warmth'))
+        def dye(p):
+            rgb = int(o.get(f'{p}_dye', 0))
+            return (((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255,
+                    float(o.get(f'{p}_dye_amount', 0)) / 100)
         self.cols = {p: (tuple(float(o.get(f'{p}_{k}', 0)) for k in ('bright', 'sat', 'hue')),
-                         tuple(float(o.get(f'{p}_{k}', 0)) for k in ('contrast', 'grey'))) for p in texproj.PARTS}
+                         tuple(float(o.get(f'{p}_{k}', 0)) for k in ('contrast', 'grey')), dye(p))
+                     for p in texproj.PARTS}
         self.update()
 
     @staticmethod
@@ -478,6 +486,7 @@ class Viewport(QOpenGLWidget):
         for i, part in ((1, 'scalp'), (2, 'brow'), (3, 'beard')):
             self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}'), QVector3D(*self.cols[part][0]))
             self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}b'), QVector2D(*self.cols[part][1]))
+            self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}d'), QVector4D(*self.cols[part][2]))
         for pass_ in (0, 1, 2):
             if pass_ == 2:
                 f.glEnable(GL_BLEND)
@@ -496,6 +505,7 @@ class Viewport(QOpenGLWidget):
                 self.prog.setUniformValue1f(self.prog.uniformLocation('splitTex'), 1.0 if g['split'] else 0.0)
                 self.prog.setUniformValue(self.prog.uniformLocation('h0'), QVector3D(*self.cols[g['part']][0]))
                 self.prog.setUniformValue(self.prog.uniformLocation('h0b'), QVector2D(*self.cols[g['part']][1]))
+                self.prog.setUniformValue(self.prog.uniformLocation('h0d'), QVector4D(*self.cols[g['part']][2]))
                 g['vbo'].bind()
                 for name, off, size in (('pos', 0, 3), ('nrm', 12, 3), ('uv', 24, 2)):
                     loc = self.prog.attributeLocation(name)

@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Warna rambut pilihan (cat rambut)
+- Di tab 03 → Rambut, tiap set warna (rambut 3D, cat kulit kepala, alis, kumis & jenggot) kini punya **Warna pilihan**
+  + **Kekuatan warna pilihan (%)**. Slider lama hanya mengalikan warna helai sendiri, jadi rambut gelap tidak bisa jadi
+  terang / merah (Kecerahan +100 dan Saturasi +80 tetap maroon). Warna pilihan mengecat helai ke warna itu, dengan detail
+  terang-gelap helai tetap (seperti cat rambut); langsung terlihat di 3D, ditulis ke tekstur saat TERAPKAN / export.
+- Memilih warna saat kekuatannya 0% langsung menaikkannya ke 100%. Kandidat rambut baru tidak menghapus warna pilihan.
+- Dicek: helai cokelat (96/72/59) → merah (223/26/25) di tekstur build; tampil sama di viewport.
+
 ### Warna rambut & iris benar-benar sampai ke game
 - **Export / Pasang ke game kini menerapkan dulu** perubahan tab 03 yang belum diterapkan (warna rambut, warna iris,
   kecerahan, slider). Dulu perubahan itu hanya tampil di 3D; tanpa klik TERAPKAN, export memasang file lama sehingga

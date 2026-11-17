@@ -38,7 +38,9 @@ POST = ('brightness', 'contrast', 'saturation', 'warmth')
 # hair colors, one set each: hair = 3D strands, scalp = hair painted on face_bsm_alp, brow = brows,
 # beard = moustache / beard (painted, and 3D cards with a texture of their own: strand_part)
 PARTS = ('hair', 'scalp', 'brow', 'beard')
-COLOR = ('bright', 'sat', 'hue', 'contrast', 'grey')
+# dye: a colour of choice (0xRRGGBB) and how much of it (%): the sliders above only scale the strands' own colour,
+# so dark hair stayed dark (+100 brightness on near-black gave maroon, not red)
+COLOR = ('bright', 'sat', 'hue', 'contrast', 'grey', 'dye', 'dye_amount')
 HAIR = tuple(f'{p}_{k}' for p in PARTS for k in COLOR)
 STRAND = tuple(f'hair_{k}' for k in COLOR)  # baked into the strand textures at build time
 DEFAULTS.update({k: 0 for k in HAIR})
@@ -117,6 +119,13 @@ def hair_color(rgb, o):
     g = o.get('hair_grey', 0) / 100
     luma = np.clip(a, 0, 1) @ np.array([0.299, 0.587, 0.114], np.float32)
     a = a + ((0.45 + 0.6 * luma)[..., None] - a) * g
+    k = o.get('hair_dye_amount', 0) / 100
+    if k:  # dye: the chosen colour, shaded by each texel's own lightness (strand detail kept; 0.25 = mid hair)
+        rgb = int(o.get('hair_dye', 0))
+        t = np.array([(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255], np.float32) / 255
+        luma = np.clip(a, 0, 1) @ np.array([0.299, 0.587, 0.114], np.float32)
+        m = np.clip(luma / 0.25, 0, 1.6) ** 0.8
+        a = a + (t * m[..., None] - a) * k
     return np.clip(a, 0, 1)
 
 

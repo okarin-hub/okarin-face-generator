@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Belum dicek (sebelum rilis berikutnya)
+- Semua perubahan di bawah belum dicoba di game (hanya GUI dan uji 16 foto).
+- Foto yang jambangnya naik tinggi di atas mata: bagian atas jambang kini tertutup fade donor (zona pelipis setinggi mata).
+- Janggut yang memang tidak simetris di foto aslinya ikut dibuat rata kiri-kanan.
+- Pencerahan bayangan hanya untuk base ber-UV template; base lain tetap seperti 0.1.3.
+- Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
+  donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
+
 ### Pipi & pelipis bersih
 - Bercak tipis berbatas di pipi (pencerahan bayangan berhenti di garis tajam tempat langkah janggut menyentuh kulit)
   hilang: pencerahan kini hanya mengikuti kulit foto dengan tepi lembut. Selisih kulit kiri-kanan 16 foto: 1,12 → 1,01.

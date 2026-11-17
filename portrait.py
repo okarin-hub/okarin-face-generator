@@ -23,11 +23,13 @@ def load_scene(face_dir):
     face_dir = Path(face_dir)
     files = fpk.files((face_dir / '#Win' / 'face.fpk').read_bytes())
     texdir = face_dir / 'sourceimages' / '#windx11'
-    cache, parts = {}, []
+    cache, parts, occlusion = {}, [], []
     for name in ('face_high.fmdl', 'hair_high.fmdl'):
         fm = Fmdl(files[name])
         for m in fm.meshes:
             tex_name = m['textures'].get('Base_Tex_SRGB', '')
+            if name == 'face_high.fmdl' and m['material'].startswith('fox_eyeOcclusion'):
+                occlusion.append(np.array(fm.positions(m)))
             if m['material'].startswith(SKIP) or not tex_name or not m['uv']:
                 continue
             f = texdir / (Path(tex_name).stem + '.ftex')
@@ -39,7 +41,51 @@ def load_scene(face_dir):
                           't': np.array(fm.faces(m)), 'tex': cache[f.name], 'tex_name': f.name,
                           'material': m['material'], 'fmdl': name, 'index': m['index'],
                           'opaque': m['material'].startswith('fox_skin_mat')})
-    return parts
+    return parts + eyeballs(occlusion)
+
+
+EYEBALL_TEX = 'eyeball_preview'  # not a file: drawn here, never written to the face
+EYE_R = 0.012  # m
+
+
+def _eye_texture():
+    """Rows by angle from the gaze (v = angle / pi): pupil, iris with a darker rim, sclera."""
+    a = (np.arange(256) + 0.5) / 256 * np.pi
+    col = np.select([a[:, None] < 0.16, a[:, None] < 0.38, a[:, None] < 0.45],
+                    [np.array([10, 8, 8]), np.array([58, 40, 29]), np.array([30, 21, 16])],
+                    np.array([196, 186, 176])).astype(np.float32)        # dark brown iris, an off-white sclera
+    col[a >= 0.45] *= np.clip(1 - (a[a >= 0.45] - 0.45) * 0.45, 0.55, 1)[:, None]   # shading towards the corners
+    tex = np.repeat(np.clip(col, 0, 255).astype(np.uint8)[:, None], 8, 1)
+    return np.dstack([tex, np.full(tex.shape[:2], 255, np.uint8)])
+
+
+def eyeballs(occlusion):
+    """Preview stand-ins for the game-drawn eyeballs (they are not in the face files): without them the eye
+    openings showed the dark inside of the head - sleepy, dead eyes in the preview and the menu miniface. A
+    sphere per eye centred on the eyeOcclusion mesh that lies on it (sphere fit: centres 13-15 mm in), its front
+    just behind that layer, looking straight ahead. occlusion: vertex arrays of the fox_eyeOcclusion meshes."""
+    if not occlusion:
+        return []
+    pts = np.vstack(occlusion)
+    out, tex = [], _eye_texture()
+    th, ph = np.meshgrid(np.linspace(0, np.pi, 17), np.linspace(0, 2 * np.pi, 25), indexing='ij')
+    unit = np.stack([np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th)], -1).reshape(-1, 3)  # +z = gaze
+    uv = np.stack([ph / (2 * np.pi), th / np.pi], -1).reshape(-1, 2)
+    n = 25
+    t = np.array([[i * n + j, (i + 1) * n + j + 1, (i + 1) * n + j] for i in range(16) for j in range(24)] +
+                 [[i * n + j, i * n + j + 1, (i + 1) * n + j + 1] for i in range(16) for j in range(24)])   # facing out
+    for k, side in enumerate((pts[pts[:, 0] < 0], pts[pts[:, 0] > 0])):
+        if len(side) < 8:
+            continue
+        A = np.c_[2 * side, np.ones(len(side))]
+        x = np.linalg.lstsq(A, (side ** 2).sum(1), rcond=None)[0]
+        c = x[:3] if 0.009 ** 2 < x[3] + x[:3] @ x[:3] < 0.02 ** 2 else side.mean(0)   # odd mesh: its middle
+        # the face mesh closes the eye opening with a socket wall a few mm in: the eyeball's front sits just
+        # behind the occlusion layer (its front-most point), not at the fitted sphere's depth
+        c = np.array([c[0], c[1], side[:, 2].max() - 0.001 - EYE_R])
+        out.append({'v': c + unit * EYE_R, 'uv': uv, 't': t, 'tex': tex, 'tex_name': EYEBALL_TEX,
+                    'material': 'eyeball_preview', 'fmdl': 'eyeball', 'index': k, 'opaque': True})
+    return out
 
 
 def vertex_normals(v, t):

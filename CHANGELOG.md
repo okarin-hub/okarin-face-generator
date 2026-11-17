@@ -14,6 +14,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Mata hidup di preview & miniface menu
+- Bola mata digambar oleh game (tidak ada di file face), jadi preview, viewport 3D dan **miniface menu (Render
+  sistem 3D)** dulu menampilkan rongga mata gelap: wajah tampak mengantuk / mata mati, juga di menu game.
+  Kini ada bola mata pengganti (putih, iris cokelat tua, pupil) per mata, dipusatkan pada lapisan eyeOcclusion wajah
+  itu sendiri, bagian depannya tepat di belakang lapisan tersebut. Tidak ditulis ke file face; di game tetap bola mata
+  game (dan warna iris dari tab 04).
+
 ### Pengaturan face sebelumnya tidak terbawa ke face baru
 - BUAT FACE OTOMATIS kini mereset slider bentuk & rambut dan warna rambut / kulit kepala / alis / janggut / mata /
   kecerahan ke bawaan. Dulu nilai dari face sebelumnya ikut ke setiap face baru (temuan: `hair_y` −3 dan

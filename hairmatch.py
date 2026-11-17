@@ -309,9 +309,25 @@ def rank(lib, rgb, lm, top=10, color_weight=0.5, exclude=()):  # colour: the hai
             d[0] = max(r['color_lab'][0], DARK_L) - max(color[0] - PHOTO_HAIR_L_BIAS, DARK_L)
             cd = float(np.linalg.norm(d) / 100)
         rows.append((score - color_weight * cd, score, cd, key))
-    if HAIR_TYPE or HAIR_LEN:  # said by hand: donors of another kind (donorstyle categories) drop back, all of them
-        miss = _style_mismatch(lib)
-        rows = [(t - MANUAL_PENALTY * miss(paths[k]['path']), s, cd, k) for t, s, cd, k in rows]
+    # nothing hangs beside the face in the photo: a donor with long hair tied back matched it from the front, and
+    # showed a ponytail. Unless the length is said by hand (Panjang = long hair tied / slicked back)
+    side = pm[:, :30].sum(1) + pm[:, 66:].sum(1)
+    reach = np.nonzero(side >= 3)[0]
+    short_photo = HAIR_LEN is None and (np.percentile(reach, 95) if len(reach) else 0) < SHORT_SIDE_ROW
+    if HAIR_TYPE or HAIR_LEN or short_photo:  # donors of another kind (donorstyle categories) drop back, all of them
+        style = _style_of(lib)
+
+        def penalty(path):
+            curly, length = style(path)
+            p = 0.0
+            if HAIR_TYPE and curly is not None:
+                p += MANUAL_PENALTY * ((HAIR_TYPE == 'curly') != curly)
+            if HAIR_LEN and length:
+                p += MANUAL_PENALTY * (length not in LEN_GROUPS[HAIR_LEN])
+            if short_photo and length == 'long':
+                p += LONG_PENALTY
+            return p
+        rows = [(t - penalty(paths[k]['path']), s, cd, k) for t, s, cd, k in rows]
     rows.sort(reverse=True)
     # hair type: straight in the photo -> curly / braided / twisted donors drop back, and the other way round
     # (the silhouette alone took braids for long straight hair pulled back)
@@ -341,31 +357,29 @@ HAIR_TYPE = None  # 'straight' / 'curly' set by hand (fit.py --hairtype): the ph
 HAIR_LEN = None
 LEN_GROUPS = {'short': ('bald', 'buzz', 'short'), 'medium': ('medium',), 'long': ('long',)}
 MANUAL_PENALTY = 0.3  # per mismatch (type, length); silhouette scores span ~0.3-0.8
+# lowest side-hair row of the photo (canonical 96x128, eyes at 54) below which hair hangs beside the face: short
+# cuts in the test set end at 49-59, medium / long loose hair at 65-95 (long hair tied back: 51, say it by hand)
+SHORT_SIDE_ROW = 62
+LONG_PENALTY = 0.15  # long donors when the photo shows short sides
 
 
-def _style_mismatch(lib):
-    """-> f(donor path) = how many of HAIR_TYPE / HAIR_LEN the donor's categories (donorstyle.py, with the picker's
-    corrections) miss; unknown donors miss none. Curly = the picker's 'Keriting / kepang / gimbal'."""
+def _style_of(lib):
+    """-> f(donor path) = (curly or None, length or None) from the donor categories (donorstyle.py) with the picker's
+    corrections; None = unknown. Curly = the picker's 'Keriting / kepang / gimbal'."""
     import donorstyle
     import library
     styles = donorstyle.load(lib)
     f = Path(lib) / donorstyle.OVERRIDES
     fixed = json.loads(f.read_text()) if f.exists() else {}
 
-    def miss(path):
+    def of(path):
         k = library.norm(path)
         st, ov = styles.get(k), fixed.get(k, {}).get('hair')
         if st is None and ov is None:
-            return 0
+            return None, None
         st = st or {}
-        n = 0
-        if HAIR_TYPE:
-            n += (HAIR_TYPE == 'curly') != (ov == 'curly' or bool(st.get('curly')))
-        length = ov if ov in donorstyle.HAIR else st.get('hair')
-        if HAIR_LEN and length:
-            n += length not in LEN_GROUPS[HAIR_LEN]
-        return n
-    return miss
+        return ov == 'curly' or bool(st.get('curly')), ov if ov in donorstyle.HAIR else st.get('hair')
+    return of
 
 
 def _coherence(gray, mask, sigma=2.0):

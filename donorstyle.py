@@ -3,7 +3,9 @@
 Idea after plople_'s community extension. Length from the 3D strands beside the head (not the nape, where a short
 cut's hairline sits low too): how far above the chin the lowest of them ends - long hair hanging at the sides, pulled
 back or loose, reaches the chin, a short cut stays at the ears (from 21 donors of the test set: long 0.05 m or less
-above the chin, medium 0.067-0.075, short 0.085 or more); without strand cards, the silhouette of the hair index;
+above the chin, medium 0.067-0.075, short 0.085 or more); behind the ears a ponytail / bun counts as long too
+(lowest strand there 0.005-0.043 m above the chin; a short or medium cut's nape 0.054 or more); without strand
+cards, the silhouette of the hair index;
 buzz = the visible strands (texture alpha; beard cards excluded) lie within 8 mm of the scalp (the skin meshes of
 face_high and hair_high: the face mesh alone stops below the crown); no strand cards = bald or a painted buzz cut.
 Checked on 13 donors seen in renders: 10 right (two medium cuts that only just cover the ears read short). Strand
@@ -21,9 +23,10 @@ from pathlib import Path
 import numpy as np
 
 CACHE, OVERRIDES = 'donor_style.json', 'donor_style_overrides.json'
-VERSION = 5  # 5: length from the side strands for all donors (4 measured bearded ones in front of the ears only:
+VERSION = 6  # 6: a ponytail / bun is long too (152749 read short). 5: length from the side strands for all donors (4 measured bearded ones in front of the ears only:
 #                long hair hanging behind the ears read short, e.g. 118178)
 LONG_ABOVE_CHIN, MEDIUM_ABOVE_CHIN = 0.06, 0.08  # m: the lowest side strand ends this close above the chin
+TIED_ABOVE_CHIN = 0.045  # m: the lowest strand behind the ears (a ponytail / bun)
 HAIR = ('bald', 'buzz', 'short', 'medium', 'long')
 BEARD = ('none', 'moustache', 'goatee', 'short', 'full', 'long')
 
@@ -87,7 +90,9 @@ def classify(rec, hair_row):
         # beside the head (beard cards already left out): wider than 0.8 x half the tragus distance from the middle
         side = hp[np.abs(hp[:, 0] - float(P[1, 0])) > 0.4 * abs(float(P[234, 0] - P[454, 0]))]
         above = float(np.percentile(side[:, 1], 2)) - chin if len(side) >= 12 else 9.0
-        length = 'long' if above < LONG_ABOVE_CHIN else ('medium' if above < MEDIUM_ABOVE_CHIN else
+        back = hp[hp[:, 2] < float(P[234, 2] + P[454, 2]) / 2 - 0.03]
+        tied = len(back) >= 12 and float(np.percentile(back[:, 1], 2)) - chin < TIED_ABOVE_CHIN
+        length = 'long' if above < LONG_ABOVE_CHIN or tied else ('medium' if above < MEDIUM_ABOVE_CHIN else
                                                          ('buzz' if thick < 0.008 else 'short'))
     else:  # no strand cards: painted scalp only
         length = 'bald' if mask[:45].sum() < 250 else 'buzz'

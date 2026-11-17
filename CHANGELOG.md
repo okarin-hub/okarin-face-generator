@@ -14,6 +14,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Rambut diikat ke belakang tidak lagi terpilih untuk foto rambut pendek; tab 03 berdampingan
+- Donor dengan ekor kuda / sanggul kini berkategori panjang (donor_style versi 6: helai terendah di belakang telinga
+  < 0,045 m di atas dagu); 152749 (simon graves: dari depan pendek, di belakang diikat) tadinya "pendek".
+- Mode Otomatis: bila rambut samping di foto berhenti di sekitar mata (tidak menggantung), donor panjang turun.
+  Rambut panjang yang diikat di foto tetap butuh **Panjang rambut: Panjang**. simon graves: 2214 / 140881 di atas.
+- Benchmark rambut (daftar simon tanpa 152749): otomatis MRR 0,251, dengan petunjuk 0,271.
+- Tab 03 *Bandingkan: berdampingan* menampilkan tekstur UV di tempat foto: unit tekstur OpenGL tertinggal di 1 saat
+  foto digambar. Diperbaiki.
+
 ### Pemilihan rambut: panjang & jenis yang bisa dipegang
 - **Panjang rambut** baru di tab 02 (Otomatis / Pendek / Sedang / Panjang): rambut panjang yang diikat atau disisir ke
   belakang terlihat pendek dari depan; bila dipilih, donor dengan panjang lain turun di ranking (semua donor, bukan
@@ -22,7 +31,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   "setengah keriting" seperti 159640 lolos); Lurus kebalikannya. Koreksi kategori di picker ikut dipakai.
 - Kategori panjang donor diperbaiki (donor_style versi 5): diukur dari helai 3D terendah di samping kepala untuk semua
   donor. Dulu donor berkumis / berjanggut 3D hanya diukur di depan telinga, jadi rambut panjang yang jatuh di belakang
-  telinga terbaca pendek (118178). 13 donor dari set uji kini benar semua; donor panjang 293 → 576.
+  telinga terbaca pendek (118178). 13 donor dari set uji kini benar semua; donor panjang 293 → 745 (dengan versi 6).
   **Bangun / perbarui library** akan mengelompokkan ulang donor sekali.
 - Benchmark rambut: otomatis tetap MRR 0,282; dengan pilihan Jenis & Panjang dari label (`dev/benchmark.py --hints`)
   0,302. images (1) + Keriting: 4 teratas keriting pendek. Rambut panjang terurai pilihan manusia untuk foto rambut

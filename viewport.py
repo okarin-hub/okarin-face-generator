@@ -26,6 +26,7 @@ import texproj
 GL_TRIANGLES, GL_FLOAT = 0x0004, 0x1406
 GL_DEPTH_TEST, GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0B71, 0x0BE2, 0x0302, 0x0303
 GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
+GL_TEXTURE0 = 0x84C0
 
 VERT = """
 attribute vec3 pos; attribute vec3 nrm; attribute vec2 uv;
@@ -505,6 +506,9 @@ class Viewport(QOpenGLWidget):
         f.glDepthMask(True)
         f.glDisable(GL_BLEND)
         self.prog.release()
+        # hair_w_tex.bind(1) leaves texture unit 1 active: QPainter then put the photo there but sampled unit 0
+        # (the face texture), so the side-by-side view showed the UV texture in place of the photo
+        f.glActiveTexture(GL_TEXTURE0)
         if compare:  # the photo itself, on top (overlay, with transparency) or on the left
             from PySide6.QtGui import QPainter
             p = QPainter(self)

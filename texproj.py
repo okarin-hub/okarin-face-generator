@@ -217,13 +217,14 @@ def skin_mask(rgb, lm):
     return cv2.erode(m, np.ones((3, 3), np.uint8)).astype(np.float32)
 
 
-def mirror_gain(tex, skin, amount):
+def mirror_gain(tex, skin, amount, fill=False):
     """One-sided light (a hard shadow line down the nose, a darker cheek) evened out with the face's own symmetry:
     on the Konami template layout the face is mirrored about u = 0.5, so each skin texel's mid-scale lightness is
     compared with its mirror image's; the darker side gets a gain (>= 1, never darkened) up to the lit one, its own
     detail kept. Delight and base_lowfreq only even out broad falloff; a sharp shadow edge stayed as a step.
     tex: (H, W, 3+) the projected face; skin: (H, W) 0..1 from project. Returns the (H, W) gain for relight,
-    1 off the skin. Template layouts only (the caller knows)."""
+    1 off the skin; fill: carried on over the beard / brows too, from the skin around (the beard guide: a beard in
+    shadow read denser and wider on that side). Template layouts only (the caller knows)."""
     lab = cv2.cvtColor(np.clip(tex[..., :3], 0, 255).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     L = lab[..., 0]
     w = (skin > 0.5).astype(np.float32)
@@ -234,6 +235,11 @@ def mirror_gain(tex, skin, amount):
     low = cv2.GaussianBlur(L * w, (0, 0), sig) / np.maximum(den, 1e-4)
     good = den > 0.3
     gain = np.where(good & good[:, ::-1], np.clip(low[:, ::-1] / np.maximum(low, 1e-3), 1.0, 2.0), 1.0)
+    if fill:
+        from texedit import push_pull
+        both = (good & good[:, ::-1]).astype(np.float32)
+        gain = 1 + (push_pull(np.dstack([gain, gain]).astype(np.float32), both)[..., 0] - 1) * amount
+        return cv2.GaussianBlur(gain, (0, 0), sig).astype(np.float32)
     gain = 1 + (gain - 1) * amount * cv2.GaussianBlur(w, (0, 0), sig / 2)   # skin only, soft edge
     return cv2.GaussianBlur(gain, (0, 0), sig / 2).astype(np.float32)
 

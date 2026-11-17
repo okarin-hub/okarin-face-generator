@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Janggut tidak lagi tebal sebelah
+- Bentuk & gelap janggut dari foto dibaca dengan cahaya yang sudah diratakan (simetri wajah, ikut menutupi area
+  janggut): di sisi yang teduh janggut terbaca lebih padat dan lebih lebar.
+- Di area yang terlihat foto di kedua sisi, tebal janggut kiri & kanan dirata-ratakan (janggut hampir selalu simetris).
+- Janggut penuh kembali memakai pembacaan pipi yang lama (bagian janggut yang lebih tipis di pipi ikut terbaca, tanpa
+  bercak pucat dekat sudut mulut); pembacaan ketat hanya untuk jenggot kambing.
+- images (1): selisih janggut kiri-kanan 10,3% → 4,8% (6fc5371: 7,8%); preset tetap 089. Alat Janggut di tab 04 tidak berubah.
+
 ### Siluet rambut donor tanpa janggut 3D
 - Indeks siluet rambut (`library/hair_index.jsonl`, versi 4) tidak lagi menghitung kartu kumis / janggut 3D donor
   sebagai rambut: donor berjanggut dulu membawa cincin di dagu ke siluetnya, sedangkan rambut di foto tidak pernah

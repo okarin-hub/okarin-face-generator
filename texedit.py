@@ -199,11 +199,17 @@ def beard_preset(layer, raw_rgba, donor, region, box, amount, base_rgba=None, gu
         # where the photo stops (towards the ears) it hands over to the donor gradually: a narrow hand-over
         # showed as a straight line down the sideburn
         seen = cv2.GaussianBlur(np.clip((g_seen - 0.4) / 0.4, 0, 1), (0, 0), max(h / 60, 3)) * wide
-        # a little darker than the cheeks is shading (jaw shadow, skin texture, acne marks), not beard
-        s_photo = np.clip((0.9 - relative_light(g_rgb, reg, g_seen)) / 0.5, 0, 1) * wide
+        allow = part(guide[3]) if len(guide) > 3 and guide[3] is not None else None
+        rel = relative_light(g_rgb, reg, g_seen)
+        # a goatee: a little darker than the cheeks is shading (jaw shadow, skin texture, acne marks), not beard;
+        # a full beard keeps its thinner cheek part (the strict reading left pale patches by the mouth corners)
+        s_photo = np.clip((0.9 - rel) / 0.5 if allow is not None else (1 - rel) / 0.55, 0, 1) * wide
+        # a beard is near symmetric; one side read denser (side light, a slightly turned head): where the photo
+        # sees both sides, each side takes the mean of the two (the box is centred on the face's mirror line)
+        both = np.minimum(seen, seen[:, ::-1])
+        s_photo = s_photo + ((s_photo + s_photo[:, ::-1]) / 2 - s_photo) * both
         lum_r = ratio @ np.array([0.299, 0.587, 0.114], np.float32)
         s_donor = np.clip((1 - blur(lum_r)) / 0.7 * float(amount), 0, 1) * reg_soft
-        allow = part(guide[3]) if len(guide) > 3 and guide[3] is not None else None
         if allow is not None:  # a goatee: only where the photo's own reading painted (chin, moustache)
             s_donor = s_donor * 0
         # out of the photo's sight: the donor's beard, or the beard painted from the photo (beard.paint: the

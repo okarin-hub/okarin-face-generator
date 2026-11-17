@@ -37,9 +37,9 @@ def one(off):
     out = Path(sys.argv[2])
     gain_of, relight, seen = texproj.mirror_gain, texproj.relight, {}
 
-    def spy_gain(tex, skin, amount):
+    def spy_gain(tex, skin, amount, fill=False):
         seen['skin'] = skin
-        return gain_of(tex, skin, amount)
+        return gain_of(tex, skin, amount, fill)
 
     def spy_relight(tex, gain):
         res = tex if off else relight(tex, gain)

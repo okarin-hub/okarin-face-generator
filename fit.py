@@ -403,7 +403,10 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     tpl = hairmatch.template_paths(lib)
     # one-sided shadow: the gain from the mirrored side, put on at the end, so the beard steps below read the
     # projection exactly as before (they pick, size and shade the beard from it)
-    shadow = (texproj.mirror_gain(tex, bare, min(1.0, texproj.options(tex_opts)['delight'] / 50)), tex.copy())         if tpl and library.norm(base_dir) in tpl else None
+    lift = min(1.0, texproj.options(tex_opts)['delight'] / 50)
+    shadow = (texproj.mirror_gain(tex, bare, lift), tex.copy()) if tpl and library.norm(base_dir) in tpl else None
+    # the beard guide (shape & darkness from the photo) read in even light: in shadow it read denser on one side
+    even = texproj.relight(tex, texproj.mirror_gain(tex, bare, lift, fill=True)) if shadow is not None else tex
     amount = texproj.options(tex_opts)['photo_beard'] / 100
     if amount:  # clean shaven: the photo's own moustache / beard, same zone and fill as the base's
         tex, nrm = beard.remove(tex, nrm, zone, beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, tex[:, :, :3], size),
@@ -440,7 +443,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                     allow = cv2.GaussianBlur(cv2.dilate(d.astype(np.float32), np.ones((2 * k + 1, 2 * k + 1), np.uint8)),
                                              (0, 0), k)
                 with_preset = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5),
-                                               guide=(projected, weight, pattern[0] if pattern is not None else None,
+                                               guide=(even, weight, pattern[0] if pattern is not None else None,
                                                       allow))
                 if texture_ok('beard preset', tex, with_preset, 0.35):
                     tex = with_preset

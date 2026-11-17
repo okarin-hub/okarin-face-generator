@@ -41,6 +41,8 @@ def load_scene(face_dir):
                           't': np.array(fm.faces(m)), 'tex': cache[f.name], 'tex_name': f.name,
                           'material': m['material'], 'fmdl': name, 'index': m['index'],
                           'opaque': m['material'].startswith('fox_skin_mat')})
+    if any(p['tex_name'].startswith('own_') for p in parts):   # eyeballs of its own (owneye.py): no stand-ins
+        return parts
     return parts + eyeballs(occlusion)
 
 

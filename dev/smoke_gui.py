@@ -121,6 +121,15 @@ def export_applies_changes():
 check('export applies unapplied colours; iris colour is used', export_applies_changes)
 
 
+def own_eyes_option():
+    win.tex['own_eyes'].setValue(1)
+    try:
+        assert win.tex_values()['own_eyes'] == 1
+    finally:
+        win.tex['own_eyes'].setValue(0)
+check('own eyeballs option reaches the texture settings', own_eyes_option)
+
+
 def generate_args():
     steps = win._generate_steps()
     args = steps[0][1]

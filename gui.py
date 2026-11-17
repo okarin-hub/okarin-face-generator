@@ -1357,6 +1357,13 @@ class Main(QMainWindow):
         row.addWidget(presets)
         form.addRow('Warna iris', row)
         self.tex['eye_color'] = btn
+        own = CheckValue('Bola mata sendiri (warna iris penuh di game; mata menatap lurus, tidak melirik)')
+        own.setValue(texproj.DEFAULTS['own_eyes'])
+        own.setToolTip('Wajah membawa bola mata sendiri seperti face patch: seluruh iris memakai warna di atas. Tanpa ini '
+                       'game memakai bola matanya sendiri dan hanya pinggiran iris yang ikut warna; tengahnya dari data '
+                       'pemain (Edit).')
+        form.addRow(own)
+        self.tex['own_eyes'] = own
         self.eye_view = QLabel('Pratinjau mata muncul setelah Generate.')
         self.eye_view.setFixedHeight(140)
         self.eye_view.setAlignment(Qt.AlignCenter)

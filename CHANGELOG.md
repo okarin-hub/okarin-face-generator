@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Bola mata sendiri (warna iris penuh di game)
+- Di tab 03 → Tekstur → Warna mata: **Bola mata sendiri**. Face membawa bola mata sendiri seperti face patch (sekitar
+  300 di library memakainya), sehingga seluruh iris memakai Warna iris pilihan. Tanpa opsi ini game memakai bola matanya
+  sendiri: hanya pinggiran iris yang ikut warna, tengahnya dari data pemain (Edit).
+- Cara kerja: mesh bola mata diambil dari face library yang punya mata sendiri (101028 diutamakan, disimpan di
+  `library/own_eye_donor.json`); pupil ditaruh di tengah bukaan mata hasil fit, sedalam permukaan mata game
+  (rata-rata garis kelopak + 4 mm, dikalibrasi dari 7 mata); bola mata game didorong 6 cm ke dalam kepala lewat
+  face_diff.bin seperti face patch; tekstur mata disalin sebagai `own_eye*.ftex` dan irisnya diwarnai.
+- Dicek di game (60447): iris merah penuh, pupil di tengah, dari samping sejajar kelopak seperti face Konami.
+- Batasan: mata menatap lurus (terikat ke tulang kepala), tidak ikut melirik saat animasi — sama seperti face patch.
+- Bawaan mati; ikut generate, ganti rambut cepat dan export.
+
+
 ## 0.1.5-beta — 2026-11-18
 
 Perbaikan dari uji di game 0.1.4: warna rambut & mata benar-benar sampai ke game, cat rambut warna bebas, lubang

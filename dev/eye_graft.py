@@ -39,9 +39,24 @@ def eye_openings(face):
     return out['R'], out['L']
 
 
-def fronts(pts):
-    """(right, left) front-most point of each side's eyeball mesh."""
-    return [s[s[:, 2].argmax()] for s in (pts[pts[:, 0] < 0], pts[pts[:, 0] > 0])]
+def pupils(fm, picks, colour_tex):
+    """(right, left) 3D point of each eyeball mesh where its texture's pupil is (the darkest 2% of the colour
+    texture; nearest vertex by UV). Not the front-most point: in 101028 the pupils sit 4.3 mm outward of it, and
+    lining up the fronts made the eyes look outward."""
+    L = np.asarray(ftex.to_image(colour_tex).convert('L')).astype(np.float32)
+    ys, xs = np.nonzero(L <= np.percentile(L, 2))
+    pu = np.array([xs.mean() / L.shape[1], ys.mean() / L.shape[0]])
+    pts, uvs = [], []
+    for m in fm.meshes:
+        if m['index'] in picks:
+            pts.append(np.array(fm.positions(m)))
+            uvs.append(np.array(fm.uvs(m)) % 1)
+    p, uv = np.vstack(pts), np.vstack(uvs)
+    out = []
+    for side in (p[:, 0] < 0, p[:, 0] > 0):
+        k = np.argmin(np.linalg.norm(uv[side] - pu, axis=1))
+        out.append(p[side][k])
+    return out
 
 
 HIDE = 0.06  # m
@@ -76,9 +91,10 @@ def main():
     d = Fmdl(dfiles['face_high.fmdl'])
     picks = eye_meshes(d)
     assert picks, f'{donor.name} has no eyeball mesh of its own'
-    # each eyeball's front just behind the middle of its eye opening (the lids close over it, not cut it)
+    # each pupil just behind the middle of its eye opening (the lids close over it, not cut it)
     to = [o - [0, 0, 0.002] for o in eye_openings(face)]
-    frm = fronts(np.vstack([np.array(d.positions(m)) for m in d.meshes if m['index'] in picks]))
+    colour = next(m['textures']['Base_Tex_SRGB'] for m in d.meshes if m['index'] in picks)
+    frm = pupils(d, picks, (donor / 'sourceimages' / '#windx11' / (Path(colour).stem + '.ftex')).read_bytes())
     for m in d.meshes:
         if m['index'] in picks:
             p = np.array(d.positions(m))

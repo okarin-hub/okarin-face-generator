@@ -145,11 +145,14 @@ def _hair(pts, material, s, p, tex, d):
         return d
     rs = p['scalp'][_bins(out)] if 'scalp' in p else p['r0']
     tip = _smooth(rs + 0.003, rs + 0.02, r[:, 0])[:, None]  # 0 at the scalp (roots stay), 1 away from it
+    # volume and top grow the hair away from the scalp by at most half its height there: a short cut's strand tips
+    # pulled 10 mm up with their roots held were stretched into spikes (cisse, hair 101191)
+    reach = 0.5 * np.maximum(r[:, 0] - rs, 0)
     x, y, z = pts.T
-    d += out * s['hair_volume'] / 1000 * tip
+    d += out * np.clip(s['hair_volume'] / 1000 * tip[:, 0], -reach, reach)[:, None]
     hang = np.clip((p['top'] - y) / 0.18, 0, 1)                    # lower parts hang further
     d[:, 1] -= s['hair_length'] / 1000 * hang
-    d[:, 1] += s['hair_top'] / 1000 * _smooth(p['top'] - 0.06, p['top'], y) * tip[:, 0]
+    d[:, 1] += np.clip(s['hair_top'] / 1000 * _smooth(p['top'] - 0.06, p['top'], y) * tip[:, 0], -reach, reach)
     d[:, 2] += s['hair_front'] / 1000 * _smooth(p['front'] - 0.05, p['front'], z)
     side = _smooth(p['half'] - 0.03, p['half'] + 0.01, np.abs(x - p['c'][0]))
     d[:, 0] += np.sign(x - p['c'][0]) * s['hair_sides'] / 1000 * side

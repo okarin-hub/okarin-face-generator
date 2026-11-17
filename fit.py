@@ -559,6 +559,28 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     print('written', out)
 
 
+STRETCH = 1.25  # longest a hair card edge may get from the automatic hair fit (98th percentile)
+
+
+def _stretch(hair_m, sl, head, keep):
+    """98th percentile of hair card edge length after / before the hair sliders sl (hairshape.displacement)."""
+    ratios = []
+    for m in hair_m.meshes:
+        pts = np.array(hair_m.positions(m))
+        d = hairshape.displacement(pts, m['material'], sl, head, m['textures'].get('Base_Tex_SRGB', ''))
+        d[keep.get(m['index'], np.zeros(len(pts), bool))] = 0
+        if not d.any():
+            continue
+        f = np.array(hair_m.faces(m))
+        e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+        before = np.linalg.norm(pts[e[:, 0]] - pts[e[:, 1]], axis=1)
+        moved = pts + d
+        after = np.linalg.norm(moved[e[:, 0]] - moved[e[:, 1]], axis=1)
+        ok = before > 1e-4
+        ratios.append(after[ok] / before[ok])
+    return float(np.percentile(np.concatenate(ratios), 98)) if ratios else 1.0
+
+
 def fit_hair_shape(out, photo_hair, fit, P):
     """The hair's outline matched to the photo's (hairfit.py: fringe line, top, temples) and baked into the
     built hair_high.fmdl, before and apart from the user's hair sliders (post_hair)."""
@@ -588,6 +610,13 @@ def fit_hair_shape(out, photo_hair, fit, P):
     sl, log = hairfit.fit(parts, cards, head, fit['lm_photo'], M, toward, photo_hair, beard_keep)
     for line in log:
         print(line)
+    # chasing a much bigger photo outline pulled a short cut's strand tips off with the roots held: spikes. No card
+    # edge may grow more than STRETCH; the sliders are scaled down until none does
+    for _ in range(8):
+        if not sl or _stretch(hair_m, sl, head, keep) <= STRETCH:
+            break
+        sl = {k: round(v * 0.7, 1) for k, v in sl.items() if abs(v * 0.7) >= 0.5}
+        print('hair fit eased (strands stretched):', sl)
     if not sl:
         return
     for m in hair_m.meshes:

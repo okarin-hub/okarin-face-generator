@@ -14,6 +14,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Rambut pendek tidak lagi berduri
+- Efek samping perbaikan rambut melayang: akar kini tertahan, tapi penyesuaian rambut otomatis (Jambul / Volume +10
+  untuk foto yang rambutnya jauh lebih tebal, mis. cisse) menarik ujung helai pendek ke atas jadi duri / jambul
+  runcing. Kini helai hanya tumbuh menjauh dari kulit setinggi separuh jaraknya ke kulit, dan bila ada sisi kartu
+  rambut yang memanjang > 25% kekuatan slider otomatis dikurangi (cisse: 10 / 10 → 3,4 / 3,4). Rambut yang memang
+  tebal / panjang tidak terpengaruh (16 foto uji dicek).
+
 ### Rambut keriting dikenali AI
 - **Jenis rambut: Otomatis** kini dibantu model AI kecil (DINOv2-small, int8, 24 MB, jalan di CPU ~0,2 detik per
   foto, tanpa GPU): rambut foto saja (wajah & latar dibuang) dibaca, lalu classifier yang dilatih dari donor library

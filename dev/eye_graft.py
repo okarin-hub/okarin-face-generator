@@ -60,6 +60,7 @@ def pupils(fm, picks, colour_tex):
 
 
 HIDE = 0.06  # m
+FRONT = 0.004  # m, pupil in front of the mean of the lid contour
 
 
 def eye_meshes(fm):
@@ -91,8 +92,9 @@ def main():
     d = Fmdl(dfiles['face_high.fmdl'])
     picks = eye_meshes(d)
     assert picks, f'{donor.name} has no eyeball mesh of its own'
-    # each pupil just behind the middle of its eye opening (the lids close over it, not cut it)
-    to = [o - [0, 0, 0.002] for o in eye_openings(face)]
+    # each pupil where the game's own eyeball surface is: the eyeOcclusion layer lies on it 4.1-5.7 mm in front of the
+    # mean of the lid contour (7 eyes of 4 builds); 2 mm behind the contour left the eyes sunk, seen from the side
+    to = [o + [0, 0, FRONT] for o in eye_openings(face)]
     colour = next(m['textures']['Base_Tex_SRGB'] for m in d.meshes if m['index'] in picks)
     frm = pupils(d, picks, (donor / 'sourceimages' / '#windx11' / (Path(colour).stem + '.ftex')).read_bytes())
     for m in d.meshes:

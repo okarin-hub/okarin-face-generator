@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Warna rambut & iris benar-benar sampai ke game
+- **Export / Pasang ke game kini menerapkan dulu** perubahan tab 03 yang belum diterapkan (warna rambut, warna iris,
+  kecerahan, slider). Dulu perubahan itu hanya tampil di 3D; tanpa klik TERAPKAN, export memasang file lama sehingga
+  warna rambut / mata di game tidak berubah. Bila hanya warna yang berubah, lewat jalur cepat (beberapa detik).
+- **Memilih warna / preset iris** kini menaikkan *Kekuatan warna iris* ke 100% bila masih 0% — dulu warna terpilih
+  tidak ditulis sama sekali (mata tetap biru / warna base).
+- Dicek di pipeline: tekstur rambut & mata di folder face berubah (iris 65/64/56 → 45/108/178 untuk biru). Belum dicek
+  di game.
+
 ## 0.1.4-beta — 2026-11-17
 
 Checkpoint setelah perbaikan bayangan wajah, mata, warna kulit dan pemilihan rambut. Dicek di aplikasi dan 16 foto

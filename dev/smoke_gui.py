@@ -101,6 +101,26 @@ def hair_strip_and_quick():
 check('hair candidate strip + quick hair swap', hair_strip_and_quick)
 
 
+def export_applies_changes():
+    import json
+    import numpy as np
+    import texproj
+    np.savez(tmp / 'fitcache_99999.npz', sliders=json.dumps({}), tex_opts=json.dumps({}))
+    try:
+        assert not win._unapplied(), 'a fresh build has nothing unapplied'
+        win.tex['hair_bright'].setValue(-20)
+        assert win._unapplied(), 'a hair colour change must be applied before export'
+        win.tex['hair_bright'].setValue(0)
+        win.tex['eye_amount'].setValue(0)
+        win.tex['eye_color'].setValue(0x2E6FB5)                     # an iris colour chosen: it must be used
+        assert win.tex['eye_amount'].value() == 100, win.tex['eye_amount'].value()
+    finally:
+        win.tex['eye_amount'].setValue(0)
+        win.tex['eye_color'].setValue(texproj.DEFAULTS['eye_color'])
+        (tmp / 'fitcache_99999.npz').unlink()
+check('export applies unapplied colours; iris colour is used', export_applies_changes)
+
+
 def generate_args():
     steps = win._generate_steps()
     args = steps[0][1]

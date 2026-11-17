@@ -1344,6 +1344,9 @@ class Main(QMainWindow):
         btn = ColorValue('Pilih warna iris')
         btn.setValue(texproj.DEFAULTS['eye_color'])
         btn.changed.connect(self._eye_preview)
+        # a colour chosen with the strength still at 0 % changed nothing in the files: use it
+        btn.changed.connect(lambda *_: 'eye_amount' in self.tex and self.tex['eye_amount'].value() == 0
+                            and self.tex['eye_amount'].setValue(100))
         presets = QComboBox()
         presets.addItem('Preset…', None)
         for name, rgb in self.EYE_PRESETS.items():
@@ -2186,8 +2189,28 @@ class Main(QMainWindow):
                                     'atau pilih "Render sistem".')
                 return
             args += ['--mini', photo_mini]
-        steps = self._save_layer_steps() if self._edits_dirty() else []  # unsaved texture edits first
+        if self._unapplied():  # tab 03 changes (hair / iris colour, sliders) not yet in the files: apply them first
+            self.statusBar().showMessage(lang.T('Perubahan yang belum diterapkan dipakai dulu, lalu export.'))
+            steps = self._generate_steps()
+        else:
+            steps = self._save_layer_steps() if self._edits_dirty() else []  # unsaved texture edits first
         self.run(steps + [('Export' + (' + install' if self.do_install.isChecked() else ''), args, None)])
+
+    def _unapplied(self):
+        """True when the sliders / texture settings now differ from the ones the current build was made with
+        (they show live in 3D, but only TERAPKAN writes them: exporting used to install the old files)."""
+        import numpy as np
+        cache = WORK / f'fitcache_{self.pid.text()}.npz'
+        if not cache.exists():
+            return False
+        try:
+            fc = np.load(cache)
+            built_sl = {k: v for k, v in json.loads(str(fc['sliders']) or '{}').items() if v}
+            built_tex = {**texproj.DEFAULTS, **json.loads(str(fc['tex_opts']) or '{}')}
+        except (OSError, ValueError, KeyError):
+            return False
+        now_sl = {k: v for k, v in self.slider_values().items() if v}
+        return now_sl != built_sl or {**texproj.DEFAULTS, **self.tex_values()} != built_tex
 
     def restore(self):
         if not self.pid.text() or not self.cpk_root.text():

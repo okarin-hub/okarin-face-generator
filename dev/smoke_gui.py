@@ -86,6 +86,15 @@ def hair_strip_and_quick():
         win.sliders[first].setValue(4)                                    # the face's shape changed: full generate
         assert win._generate_steps()[0][1][1] != 'hair'
         win.sliders[first].setValue(0)
+        # a click on a candidate after an earlier, finished step (proc stays set): it must run
+        from PySide6.QtCore import QProcess
+        sent, run = [], win.run
+        win.run, win.proc, win.queue = (lambda steps: sent.append(steps[0][1])), QProcess(win), []
+        try:
+            win._use_hair(2)
+        finally:
+            win.run, win.proc = run, None
+        assert sent and win.hair_box.currentIndex() == 2, (sent, win.hair_box.currentIndex())
     finally:
         pre.unlink()
         win._built = win._pending_built = None

@@ -464,7 +464,7 @@ class Main(QMainWindow):
 
     def _use_hair(self, index):
         """A hair candidate from the strip: chosen (its colour to the photo's) and put on right away."""
-        if self.proc is not None:
+        if self.queue or (self.proc and self.proc.state() != QProcess.NotRunning):  # (proc stays set when done)
             self.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
             return
         self.hair_box.setCurrentIndex(index)

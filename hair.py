@@ -87,15 +87,15 @@ def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
     face mesh doesn't use are the scalp of hair_high's skin mesh (the donor's now): all donor. The temples
     too (beside the eyes, in front of the ears): the base's hair painted there would otherwise stay under the
     donor's (a light-tipped patch beside each eye). bearded: the photo's beard and sideburns are on the texture,
-    so the temples start 1.2 cm above the eyes; without one, the base's sideburn strip in front of the ear goes
-    too, down to 3 cm below the eyes."""
+    so the temples start at eye level (higher, the photo's own dark temple hair stayed as a patch beside a lighter
+    donor fade); without one, the base's sideburn strip in front of the ear goes too, down to 3 cm below the eyes."""
     import beard
     ys, xs, pos = beard.texel_positions(verts, uvs, tris, size)
     brow_y = P[list(BROWS), 1].mean()
     ear_z = min(P[EAR_L, 2], P[EAR_R, 2])
     eye = P[list(EYES_OUT)]
     cx, half = eye[:, 0].mean(), np.abs(eye[:, 0] - eye[:, 0].mean()).max()
-    low, back = (0.012, 0.0) if bearded else (-0.03, 0.025)
+    low, back = (0.0, 0.0) if bearded else (-0.03, 0.025)
     temple = (pos[:, 1] > eye[:, 1].mean() + low) & (np.abs(pos[:, 0] - cx) > half + 0.008) & (pos[:, 2] > ear_z - back)
     z = (pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.02) & (pos[:, 1] > P[CHIN, 1])) | temple
     m = np.ones((size, size), np.float32)

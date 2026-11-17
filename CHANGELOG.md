@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Pipi & pelipis bersih
+- Bercak tipis berbatas di pipi (pencerahan bayangan berhenti di garis tajam tempat langkah janggut menyentuh kulit)
+  hilang: pencerahan kini hanya mengikuti kulit foto dengan tepi lembut. Selisih kulit kiri-kanan 16 foto: 1,12 → 1,01.
+- Pelipis wajah berjanggut: rambut pelipis gelap dari foto tidak lagi tertinggal sebagai bercak di samping fade
+  donor yang lebih terang; zona pindah rambut mulai setinggi mata (dulu 1,2 cm di atasnya), jambang di bawahnya tetap.
+
 ### Janggut tidak lagi tebal sebelah
 - Bentuk & gelap janggut dari foto dibaca dengan cahaya yang sudah diratakan (simetri wajah, ikut menutupi area
   janggut): di sisi yang teduh janggut terbaca lebih padat dan lebih lebar.

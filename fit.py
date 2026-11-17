@@ -404,7 +404,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     # one-sided shadow: the gain from the mirrored side, put on at the end, so the beard steps below read the
     # projection exactly as before (they pick, size and shade the beard from it)
     lift = min(1.0, texproj.options(tex_opts)['delight'] / 50)
-    shadow = (texproj.mirror_gain(tex, bare, lift), tex.copy()) if tpl and library.norm(base_dir) in tpl else None
+    shadow = texproj.mirror_gain(tex, bare, lift) if tpl and library.norm(base_dir) in tpl else None
     # the beard guide (shape & darkness from the photo) read in even light: in shadow it read denser on one side
     even = texproj.relight(tex, texproj.mirror_gain(tex, bare, lift, fill=True)) if shadow is not None else tex
     amount = texproj.options(tex_opts)['photo_beard'] / 100
@@ -500,11 +500,8 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 print('beard base', Path(beard_dir).name, 'has no 3D moustache / beard: kept the hair base\'s')
         except AssertionError as e:  # non-template head on either side
             print(f'beard base skipped ({e})')
-    if shadow is not None:  # only on the photo's skin still in place: not on a painted beard / hair / scalp
-        gain, projected = shadow
-        same = (np.abs(tex[..., :3].astype(np.int16) - projected[..., :3]).max(2) <= 2).astype(np.float32)
-        same = cv2.GaussianBlur(cv2.erode(same, np.ones((5, 5), np.uint8)), (0, 0), 2)
-        tex = texproj.relight(tex, 1 + (gain - 1) * same)
+    if shadow is not None:  # the gain is the photo's bare skin only (soft-edged), 1 on the scalp / beard / hair; a
+        tex = texproj.relight(tex, shadow)   # mask of "texels not changed since" cut a hard edge across the cheek
     Path(out_root).mkdir(parents=True, exist_ok=True)
     Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png')  # GUI recolors this live
     Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png')  # "kulit base" brush

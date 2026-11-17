@@ -174,11 +174,22 @@ def load(lib, everything=False):
 # the base), so a darker base gave a pale photo a tan face (camarda). 16 test photos: |dL| base-photo 11.2 -> 3.4,
 # shape score 72.4 -> 69.2 (was 0.3, from when the photo's own brightness was kept)
 L_WEIGHT = 1.0
-# photo cheek L -> the base render's skin L (OpenCV Lab, 0-255). A fixed offset of 65 (two stock photos) fitted
-# bright photos only: a pale face in a mid-exposed photo (camarda, L 158) asked for a dark base. Linear through the
-# ends of 16 test photos vs the library: darkest skin 101 -> base 75 (library 5-10th pct), palest 206 -> 141 (95th).
+# photo skin L (photo_skin_lab, median of the bare skin) -> the base render's skin L (OpenCV Lab, 0-255). A fixed
+# offset of 65 (two stock photos) fitted bright photos only. Linear through the ends of 16 test photos vs the
+# library: darkest skin 62 (238282, 701961) -> base 70 (library 5th pct), palest 198 (116934015) -> 141 (95th).
 # shortcut: photo exposure still shifts it (+-15); normalise by the photo's own white (sclera) if picks drift.
-PHOTO_L_SLOPE, PHOTO_L_AT0 = 0.63, 11.4
+PHOTO_L_SLOPE, PHOTO_L_AT0 = 0.522, 37.6
+
+
+def photo_skin_lab(rgb, lm):
+    """Median Lab of the photo's bare face skin (texproj.skin_mask: no beard, brows, eyes, lips, hair). Four cheek
+    points hit the shine on oily dark skin: 238282 read L 128 for a skin of 62 and got a light base."""
+    import texproj
+    m = texproj.skin_mask(rgb, lm) > 0.5
+    if m.sum() < 500:   # too little bare skin: the cheek points
+        cheek = np.array([rgb[int(y), int(x)] for x, y, _ in lm[list(CHEEKS)]], np.uint8)
+        return cv2.cvtColor(cheek[None], cv2.COLOR_RGB2LAB)[0].astype(float).mean(0)
+    return np.median(cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)[m].astype(float), 0)
 
 
 def skin_distance(base_lab, photo_lab):
@@ -194,8 +205,7 @@ def rank(lib, photo_rgb, top=10, skin_weight=0.25, exclude=(), template_only=Fal
     import landmarks
     lm = landmarks.detect(photo_rgb)
     key = shape_key(lm)
-    cheek = np.array([photo_rgb[int(y), int(x)] for x, y, _ in lm[list(CHEEKS)]], np.uint8)
-    lab = cv2.cvtColor(cheek[None], cv2.COLOR_RGB2LAB)[0].astype(float).mean(0)
+    lab = photo_skin_lab(photo_rgb, lm)
     rows = []
     ok = None
     if template_only:

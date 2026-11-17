@@ -14,6 +14,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Warna kulit foto dibaca dari seluruh kulit wajah (238282)
+- Warna kulit foto (untuk memilih base) dulu diambil dari 4 titik pipi; pada kulit gelap yang mengkilap titik itu kena
+  kilap (238282: terbaca L 128, kulit sebenarnya 62) sehingga terpilih base berkulit terang — hasilnya pucat dan
+  tampak turun dibanding versi lama. Kini median kulit wajah tanpa janggut / alis / mata / bibir; garis terang foto →
+  base dikalibrasi ulang (62 → 70, 198 → 141). 238282 kini base gelap (L 67); 16 foto uji dicek, lainnya tetap.
+
 ### Rambut pendek tidak lagi berduri
 - Efek samping perbaikan rambut melayang: akar kini tertahan, tapi penyesuaian rambut otomatis (Jambul / Volume +10
   untuk foto yang rambutnya jauh lebih tebal, mis. cisse) menarik ujung helai pendek ke atas jadi duri / jambul

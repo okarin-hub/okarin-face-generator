@@ -551,6 +551,10 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             print(f'beard base skipped ({e})')
     if shadow is not None:  # the gain is the photo's bare skin only (soft-edged), 1 on the scalp / beard / hair; a
         tex = texproj.relight(tex, shadow)   # mask of "texels not changed since" cut a hard edge across the cheek
+    # under the nose: the base's nostrils (they fit its 3D ones), in the photo's skin colour; last, so the beard
+    # steps read the projection as before
+    tex = texproj.base_nostrils(tex, base_tex, texproj.nostril_zone(new_verts, b['uvs'], b['tris'], P + field(P),
+                                                                     tex.shape[0]))
     Path(out_root).mkdir(parents=True, exist_ok=True)
     Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png')  # GUI recolors this live
     Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png')  # "kulit base" brush

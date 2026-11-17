@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Lubang hidung pas dengan 3D
+- Sisi bawah hidung tidak terlihat dari foto depan: lubang hidung foto jatuh bergeser dari lubang 3D dan kulit pucat base
+  terlihat sebagai bercak "V" di bawah hidung (juga di game). Kini area itu (segitiga mesh yang menghadap ke bawah di
+  antara sayap hidung) memakai cat lubang hidung base — dibuat untuk mesh-nya sendiri — dalam warna kulit foto di
+  sekitarnya, tepi lembut. Dipasang paling akhir (janggut tidak tersentuh). 16 foto uji dicek, tanpa bercak baru.
+
 ### Warna rambut pilihan (cat rambut)
 - Di tab 03 → Rambut, tiap set warna (rambut 3D, cat kulit kepala, alis, kumis & jenggot) kini punya **Warna pilihan**
   + **Kekuatan warna pilihan (%)**. Slider lama hanya mengalikan warna helai sendiri, jadi rambut gelap tidak bisa jadi

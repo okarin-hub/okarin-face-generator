@@ -253,6 +253,45 @@ def mirror_gain(tex, skin, amount, fill=False):
     return cv2.GaussianBlur(gain, (0, 0), sig / 2).astype(np.float32)
 
 
+def nostril_zone(verts, uvs, tris, P, size):
+    """(size, size) 0..1: the underside of the nose in UV - triangles between the nose wings (landmarks 64 / 294),
+    from just below the nose bottom (2) up to the tip (1), facing down. A frontal photo never sees it: its own
+    nostrils landed off the 3D ones and the base's pale skin showed between them."""
+    from raster import tri_normals
+    n = tri_normals(verts, tris)
+    c = verts[tris].mean(1)
+    x0, x1 = sorted([P[64, 0], P[294, 0]])
+    sel = ((c[:, 0] > x0) & (c[:, 0] < x1) & (c[:, 1] > P[2, 1] - 0.004) & (c[:, 1] < P[1, 1])
+           & (c[:, 2] > P[2, 2] - 0.012) & (n[:, 1] < -0.3))
+    m = np.zeros((size, size), np.uint8)
+    for t in tris[sel]:
+        cv2.fillConvexPoly(m, np.round(uvs[t] % 1 * size).astype(np.int32), 1)
+    k = max(size // 256, 1)
+    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (4 * k + 1, 4 * k + 1)))
+    return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 2 * k)
+
+
+def base_nostrils(tex, base_rgba, zone):
+    """The base's own nostril paint (made for its 3D nostrils) inside zone, in the colour of the photo's skin around
+    it: the base's low frequencies swapped for the texture's, its detail (the dark openings) kept. tex: (H, W, 3+)."""
+    if zone.max() < 0.5:
+        return tex
+    h, w = tex.shape[:2]
+    b = base_rgba if base_rgba.shape[:2] == (h, w) else cv2.resize(base_rgba, (w, h), interpolation=cv2.INTER_AREA)
+    t = tex[..., :3].astype(np.float32)
+    bb = b[..., :3].astype(np.float32)
+    ring = np.clip(cv2.GaussianBlur((zone > 0.02).astype(np.float32), (0, 0), max(h / 128, 3)) - zone, 0, 1)
+    sig = max(h / 100, 4)
+
+    def low(x, wgt):
+        return cv2.GaussianBlur(x * wgt[..., None], (0, 0), sig) / np.maximum(cv2.GaussianBlur(wgt, (0, 0), sig), 1e-4)[..., None]
+    wgt = ring + 1e-3
+    out = tex.copy()
+    painted = bb * low(t, wgt) / np.maximum(low(bb, wgt), 1)
+    out[..., :3] = np.clip(t * (1 - zone[..., None]) + painted * zone[..., None], 0, 255).astype(tex.dtype)
+    return out
+
+
 def relight(tex, gain):
     """tex (H, W, 3+ uint8) with its Lab L multiplied by gain (H, W); other channels kept."""
     lab = cv2.cvtColor(tex[..., :3].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)

@@ -13,8 +13,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   Base > 6,3 mm (±5% teratas) turun sedikit di ranking dan diberi tanda **⚠ dahi menonjol** di daftar Base face.
 - 16 foto uji: hanya camarda (161913 → 161890) dan 6cb9ed81 (133068 → 160164) berganti base; keduanya tampak lebih
   mirip foto. Perataan mesh otomatis dicoba dan dibatalkan (membuka lubang di sambungan wajah–kulit kepala).
-- Diketahui: pada base 161890 + foto camarda pemerataan bayangan membuat bercak pucat di pelipis (fade rambut terbaca
-  kulit); belum diperbaiki.
+- Bercak pucat di pelipis (camarda di base 161890) diperbaiki: pemerataan bayangan kini hanya di kulit yang benar-benar
+  tertutup foto (cakupan ≥ 35%, penuh dari 60%); di tepi, rambut gelap base yang masih terlihat di bawah lapisan foto
+  tipis terbaca "kulit teduh" lalu dicerahkan. Selisih bayangan kiri-kanan 16 foto: 1,01 → 1,11 (tepi tidak lagi
+  disentuh); janggut tidak berubah.
 
 ### Lubang hidung pas dengan 3D
 - Sisi bawah hidung tidak terlihat dari foto depan: lubang hidung foto jatuh bergeser dari lubang 3D dan kulit pucat base

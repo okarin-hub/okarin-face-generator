@@ -65,7 +65,28 @@ def head_params(skin):
     front = skin[skin[:, 1] > top - 0.08][:, 2].max()
     scalp = upper[upper[:, 1] > top - 0.12]
     r0 = float(np.median(np.linalg.norm(scalp - c, axis=1)))
-    return {'top': float(top), 'c': c, 'half': float(half), 'front': float(front), 'r0': r0}
+    # the head is no sphere: the scalp's distance from c per direction (outermost skin, a bin's neighbours too),
+    # so "at the scalp" for the hair sliders is the real scalp - with one radius the crown of a short cut counted
+    # as hair tips and hair_top / hair_volume lifted the whole cap off the head
+    rel = upper - c
+    r = np.linalg.norm(rel, axis=1)
+    i, j = _bins(rel / np.maximum(r, 1e-6)[:, None])
+    grid = np.full(SCALP_BINS, -np.inf)
+    np.maximum.at(grid, (i, j), r)
+    grid = np.where(np.isfinite(grid), grid, r0)
+    pad = np.pad(grid, 1, mode='edge')
+    grid = np.max([pad[a:a + SCALP_BINS[0], b:b + SCALP_BINS[1]] for a in range(3) for b in range(3)], axis=0)
+    return {'top': float(top), 'c': c, 'half': float(half), 'front': float(front), 'r0': r0, 'scalp': grid}
+
+
+SCALP_BINS = (24, 48)  # elevation x azimuth around the head centre
+
+
+def _bins(unit):
+    el = np.arcsin(np.clip(unit[:, 1], -1, 1))
+    az = np.arctan2(unit[:, 0], unit[:, 2])
+    return (np.clip(((el / np.pi + 0.5) * SCALP_BINS[0]).astype(int), 0, SCALP_BINS[0] - 1),
+            np.clip(((az / np.pi + 1) / 2 * SCALP_BINS[1]).astype(int), 0, SCALP_BINS[1] - 1))
 
 
 def _smooth(a, b, x):
@@ -122,7 +143,8 @@ def _hair(pts, material, s, p, tex, d):
     d += np.array([s['hair_x'], s['hair_y'], s['hair_z']]) / 1000  # whole hair, to line it up with the hairline
     if not is_card(material, tex):
         return d
-    tip = _smooth(p['r0'], p['r0'] + 0.015, r[:, 0])[:, None]  # 0 at the scalp, 1 away from it
+    rs = p['scalp'][_bins(out)] if 'scalp' in p else p['r0']
+    tip = _smooth(rs + 0.003, rs + 0.02, r[:, 0])[:, None]  # 0 at the scalp (roots stay), 1 away from it
     x, y, z = pts.T
     d += out * s['hair_volume'] / 1000 * tip
     hang = np.clip((p['top'] - y) / 0.18, 0, 1)                    # lower parts hang further

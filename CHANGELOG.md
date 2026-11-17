@@ -14,6 +14,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Siluet rambut versi 4: generate penuh untuk nicola, cisse, 238282 dengan donor yang baru terpilih belum dilihat;
   donor berjanggut kini lebih sering menang (janggut 3D-nya tetap dibuang kecuali dipertahankan).
 
+### Rambut 3D tidak lagi melayang di atas kulit kepala
+- Slider rambut (otomatis dari foto, maupun Jambul / Volume di tab 03) dulu menganggap kepala sebuah bola: di ubun-ubun
+  akar rambut pendek terhitung "ujung", jadi seluruh rambut terangkat (cisse: rambut naik ~2 cm dari kepala).
+  Kini jarak kulit kepala diukur per arah dari mesh kulit, dan akar (< 3 mm dari kulit) tidak bergeser.
+- Jarak median rambut atas ke kulit kepala: cisse 20,1 → 7,6 mm, 16497807 20,3 → 13,6, simon 8,0 → 1,7;
+  rambut panjang / sedang (116934015, 6cb9ed81) tampak sama.
+- Rambut foto yang jauh lebih tebal dari donor (afro) kini tidak dikejar dengan mengangkat rambut: pilih donor lebih
+  tebal atau naikkan Volume di tab 03.
+
 ### Rambut diikat ke belakang tidak lagi terpilih untuk foto rambut pendek; tab 03 berdampingan
 - Donor dengan ekor kuda / sanggul kini berkategori panjang (donor_style versi 6: helai terendah di belakang telinga
   < 0,045 m di atas dagu); 152749 (simon graves: dari depan pendek, di belakang diikat) tadinya "pendek".

@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.1.5-beta — 2026-11-18
+
+Perbaikan dari uji di game 0.1.4: warna rambut & mata benar-benar sampai ke game, cat rambut warna bebas, lubang
+hidung, "tanduk" dahi, bercak pelipis. Dicek di aplikasi dan 16 foto uji; warna rambut & tekstur mata dicek di game.
+
+### Ringkasan untuk pengguna
+- **Export / Pasang ke game menerapkan dulu** perubahan tab 03 (warna rambut, iris, slider) yang belum diterapkan.
+- **Warna rambut pilihan** (cat rambut) di tab 03 → Rambut: rambut gelap bisa jadi warna apa pun.
+- **Warna iris**: memilih warna langsung menaikkan kekuatannya (dulu 0% → tidak tertulis).
+- **Lubang hidung** pas dengan bentuk 3D (tanpa bercak pucat di bawah hidung).
+- Base dengan **"tanduk" di dahi** turun di ranking dan diberi tanda ⚠ di daftar base.
+- **Bercak pucat di pelipis** dari pemerataan bayangan hilang.
+- Diketahui: bagian tengah iris di game tetap diwarnai game sendiri (sedang diuji dengan tekstur mata bercincin).
+
 ### Base dengan "tanduk" di dahi tidak lagi diutamakan
 - Beberapa base dibuat untuk jambul tinggi: sudut atas mesh wajahnya menonjol keluar dan terlihat sebagai "tanduk" di
   atas rambut donor yang lebih tipis (camarda, base 161913). Tonjolan diukur per base (titik 4,5 cm+ di atas mata yang

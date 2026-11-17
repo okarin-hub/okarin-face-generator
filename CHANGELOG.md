@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Base dengan "tanduk" di dahi tidak lagi diutamakan
+- Beberapa base dibuat untuk jambul tinggi: sudut atas mesh wajahnya menonjol keluar dan terlihat sebagai "tanduk" di
+  atas rambut donor yang lebih tipis (camarda, base 161913). Tonjolan diukur per base (titik 4,5 cm+ di atas mata yang
+  menonjol dari tetangganya; median library 3,5 mm, 161913 7,0 mm) dan disimpan di `library/forehead_horn.json`.
+  Base > 6,3 mm (±5% teratas) turun sedikit di ranking dan diberi tanda **⚠ dahi menonjol** di daftar Base face.
+- 16 foto uji: hanya camarda (161913 → 161890) dan 6cb9ed81 (133068 → 160164) berganti base; keduanya tampak lebih
+  mirip foto. Perataan mesh otomatis dicoba dan dibatalkan (membuka lubang di sambungan wajah–kulit kepala).
+- Diketahui: pada base 161890 + foto camarda pemerataan bayangan membuat bercak pucat di pelipis (fade rambut terbaca
+  kulit); belum diperbaiki.
+
 ### Lubang hidung pas dengan 3D
 - Sisi bawah hidung tidak terlihat dari foto depan: lubang hidung foto jatuh bergeser dari lubang 3D dan kulit pucat base
   terlihat sebagai bercak "V" di bawah hidung (juga di game). Kini area itu (segitiga mesh yang menghadap ke bawah di

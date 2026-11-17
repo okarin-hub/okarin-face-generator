@@ -2077,7 +2077,9 @@ class Main(QMainWindow):
             return
         self.base_box.clear()
         for i, b in enumerate(self.ranks['bases'], 1):
-            self.base_box.addItem(f"#{i}  base {b['id']}  ·  bentuk {b['shape_score']}  ·  kulit {b['skin_dist']}", b['path'])
+            self.base_box.addItem(f"#{i}  base {b['id']}  ·  bentuk {b['shape_score']}  ·  kulit {b['skin_dist']}"
+                                  + (lang.T('  ·  ⚠ dahi menonjol (bisa tampak di atas rambut tipis)') if b.get('horn') else ''),
+                                  b['path'])
         self.hair_box.clear()
         self.hair_box.addItem('Bawaan base (tidak dipindah)', '')
         for i, h in enumerate(self.ranks['hairs'], 1):

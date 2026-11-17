@@ -199,6 +199,53 @@ def skin_distance(base_lab, photo_lab):
     return float(np.sqrt((L_WEIGHT * d[0]) ** 2 + d[1] ** 2 + d[2] ** 2) / 100)
 
 
+# a base whose face mesh juts out at the top corner of the forehead (made to hold a tall quiff of its own): under a
+# flatter donor's hair that point shows as a "horn". Measured as the furthest a vertex 4.5 cm or more above the eyes
+# sticks out of its mesh neighbours (head-centred radius). Library sample of 600: median 3.5 mm, 95th pct 6.3 mm;
+# 161913 (camarda's horn) 7.0 mm at exactly that spot.
+HORN_MM = 6.3
+HORN_FILE = 'forehead_horn.json'
+HORN_PENALTY = 0.15  # x the median shape error: a flagged base drops behind near-equal ones, a far better one stays
+
+
+def forehead_horn(face_dir):
+    """mm the face mesh's top corner sticks out (see HORN_MM); 0.0 when it cannot be measured."""
+    import fpk
+    from fmdl import Fmdl
+    try:
+        fm = Fmdl(fpk.files((Path(face_dir) / '#Win' / 'face.fpk').read_bytes())['face_high.fmdl'])
+        m = max((m for m in fm.meshes if m['material'].startswith('fox_skin_mat')), key=lambda m: m['vcount'])
+        p, f = np.array(fm.positions(m)), np.array(fm.faces(m))
+        eye_y = np.vstack([np.array(fm.positions(x)) for x in fm.meshes
+                           if x['material'].startswith('fox_eyeOcclusion')])[:, 1].mean()
+    except (KeyError, ValueError, OSError, StopIteration):
+        return 0.0
+    nb = [set() for _ in range(len(p))]
+    for a, b, c in f:
+        nb[a] |= {b, c}
+        nb[b] |= {a, c}
+        nb[c] |= {a, b}
+    r = np.linalg.norm(p - [0.0, eye_y, np.median(p[:, 2]) - 0.05], axis=1)
+    top = [i for i in np.nonzero(p[:, 1] > eye_y + 0.045)[0] if nb[i]]
+    return round(float(max([r[i] - r[list(nb[i])].mean() for i in top], default=0.0)) * 1000, 2)
+
+
+def _horns(lib, paths):
+    """{norm path: mm} for paths, measured once and kept in <lib>/forehead_horn.json."""
+    f = Path(lib) / HORN_FILE
+    try:
+        cache = json.loads(f.read_text()) if f.exists() else {}
+    except ValueError:
+        cache = {}
+    new = {norm(p): forehead_horn(p) for p in paths if norm(p) not in cache}
+    if new:
+        cache.update(new)
+        tmp = f.with_suffix('.tmp')
+        tmp.write_text(json.dumps(cache))
+        tmp.replace(f)
+    return {norm(p): cache[norm(p)] for p in paths}
+
+
 def rank(lib, photo_rgb, top=10, skin_weight=0.25, exclude=(), template_only=False):
     """template_only: only bases with Konami's UV layout, the ones a hair donor can be moved onto
     (custom-mesh bases, many BC7 patch faces among them, keep their own hair)."""
@@ -220,9 +267,16 @@ def rank(lib, photo_rgb, top=10, skin_weight=0.25, exclude=(), template_only=Fal
         rows.append((shape + skin_weight * skin, shape, skin, r))
     rows.sort(key=lambda t: t[0])
     worst = rows[len(rows) // 2][1] if rows else 1  # median shape error -> score 50
+    # forehead horns, measured for the front runners only (cached): a flagged base drops back a little
+    head = rows[:max(3 * top, 30)]
+    horns = _horns(lib, [r['path'] for _, _, _, r in head])
+    head = sorted(((t + HORN_PENALTY * worst * (horns[norm(r['path'])] > HORN_MM), s, k, r) for t, s, k, r in head),
+                  key=lambda t: t[0])
+    rows = head + rows[len(head):]
     return [{'id': r['id'], 'path': r['path'],
              'shape_score': round(float(100 * np.exp(-0.69 * shape / worst)), 1),
-             'skin_dist': round(float(skin * 100), 1), 'total': round(float(total), 4)}
+             'skin_dist': round(float(skin * 100), 1), 'total': round(float(total), 4),
+             'horn': horns.get(norm(r['path']), 0.0) > HORN_MM}
             for total, shape, skin, r in rows[:top]]
 
 

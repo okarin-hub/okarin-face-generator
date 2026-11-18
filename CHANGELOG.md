@@ -47,6 +47,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   (rata-rata garis kelopak + 4 mm, dikalibrasi dari 7 mata); bola mata game didorong 6 cm ke dalam kepala lewat
   face_diff.bin seperti face patch; tekstur mata disalin sebagai `own_eye*.ftex` dan irisnya diwarnai.
 - Dicek di game (60447): iris merah penuh, pupil di tengah, dari samping sejajar kelopak seperti face Konami.
+- Ukuran mengikuti mata: bola mata donor dibuat untuk bukaan ~32 mm; di base bermata sempit (142547: 26 mm) bola
+  mata ukuran penuh menembus kelopak, jadi mata tampak melotot keluar di game dan di 3D. Kini bola mata diperkecil
+  sesuai lebar bukaan kelopak hasil fit (paling kecil 70%). Lalu dimundurkan seperlunya, paling jauh 4 mm, sampai
+  1,2 mm di belakang kulit sekeliling bukaan. Pengecekannya memakai permukaan mesh mata sungguhan (kornea ikut) dan
+  titik di seluruh segitiga kulit, bukan hanya vertex.
+  - 142547: skala 0,79, mundur 3,2 mm.
+  - 151931 dan 126063: skala 0,87–0,94, mundur 2,2–4 mm.
 - Batasan: mata menatap lurus (terikat ke tulang kepala), tidak ikut melirik saat animasi — sama seperti face patch.
 - Bawaan mati; ikut generate, ganti rambut cepat dan export.
 

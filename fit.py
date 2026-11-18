@@ -595,11 +595,11 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     if o['own_eyes']:  # eyeballs of its own, iris in the chosen colour (owneye.py)
         import owneye
         Pf = P + field(P)
-        mids = {}
+        lids = {}
         for idx in facediff.EYE_CONTOURS:
             pts = Pf[idx][~np.isnan(Pf[idx][:, 0])]
-            mids['R' if pts[:, 0].mean() < 0 else 'L'] = pts.mean(0)
-        owneye.graft(out, (mids['R'], mids['L']), o['eye_color'], o['eye_amount'], lib)
+            lids['R' if pts[:, 0].mean() < 0 else 'L'] = pts
+        owneye.graft(out, (lids['R'], lids['L']), o['eye_color'], o['eye_amount'], lib)
     import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
     fit['cache']['body_src'] = json.dumps(body.prepare(out, tex, out_root, player_id, lib))
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the

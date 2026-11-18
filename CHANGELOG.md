@@ -6,6 +6,24 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Landmark yang meleset dari mesh tidak lagi merusak slider atau menghentikan generate
+- Dari 11 build di `work`, 10 punya landmark yang tidak mengenai mesh base (NaN; terutama garis luar wajah: 288, 58,
+  361). Audit baru `dev/landmark_drop_audit.py`: di build lengkap (160545) tiap landmark dihilangkan satu per satu,
+  lalu 124 ujung slider dijalankan. Ditemukan:
+  - telinga 234 / 454 hilang → 6 slider kepala (Lebar wajah, Lebar sudut rahang, Tinggi & Lebar kepala, Telinga,
+    Leher) jadi NaN = 3D hilang; bawah hidung 2 hilang → slider Telinga NaN;
+  - satu titik kelopak hilang → **Besar mata** melompat sampai ±31 mm (landmark hilang dihitung sebagai titik 0).
+- Perbaikan di kode bersama (`shape.py`): fungsi slider menerima landmark hilang sebagai NaN (diabaikan di rata-rata /
+  lebar); pusat & lebar wajah dari telinga yang ada + garis tengah wajah, bila keduanya hilang dari garis rahang;
+  tinggi bawah hidung dari titik di sebelahnya. Audit ulang: tak ada slider yang NaN atau melompat untuk landmark mana
+  pun. Pada 6 build nyata semua 124 ujung slider identik dengan sebelumnya.
+- Generate: landmark janggut yang meleset (telinga, bibir luar, pipi, sudut mata, hidung, dagu) dulu **menghentikan
+  generate** (`beard landmarks missed the base mesh`). Kini landmark yang meleset diperkirakan dari 8 tetangga
+  terdekat untuk zona janggut / rambut dan mata (median 1–2 mm, sampai ±2 cm di garis luar wajah; solver bentuk tetap
+  tidak memakainya), dan kedalaman telinga untuk pin leher / batas outline memakai telinga yang ada. Diuji: generate
+  dengan 4 landmark dihilangkan (234, 61, 33, 288) — versi lama berhenti, versi baru jadi dan hampir sama dengan
+  generate normal.
+
 ### Slider Besar / kecil leher tidak lagi menghilangkan 3D
 - Laporan: menggeser **Besar / kecil leher** membuat model 3D hilang. Penyebab: di sebagian build, landmark sudut rahang
   dekat cuping telinga (58 / 288) tidak mengenai mesh (NaN); tinggi cuping dihitung dari keduanya saja, jadi seluruh

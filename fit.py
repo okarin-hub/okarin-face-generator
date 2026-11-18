@@ -67,6 +67,20 @@ def apply(T, p):
     return s * p @ R.T + t
 
 
+def fill_missing(P, lm, k=8):
+    """Landmarks that missed the base mesh (NaN; 10 of 11 builds had some, mostly at the face outline), estimated for
+    the geometry after the shape solve (beard / hair zones, eyes): an affine map from the base render's landmark
+    space (lm, all 468) to 3D, fitted on the k nearest that hit it. Median 1-2 mm off, up to ~2 cm at the outline
+    (MediaPipe's outline points are not symmetric either). The solve itself keeps them out (ok)."""
+    P = P.copy()
+    hit = np.nonzero(~np.isnan(P[:, 0]))[0]
+    for i in np.nonzero(np.isnan(P[:, 0]))[0]:
+        nb = hit[np.argsort(np.linalg.norm(lm[hit, :2] - lm[i, :2], axis=1))[:k]]
+        coef = np.linalg.lstsq(np.hstack([lm[nb], np.ones((len(nb), 1))]), P[nb], rcond=None)[0]
+        P[i] = np.append(lm[i], 1) @ coef
+    return P
+
+
 def back_project(r, lm_px, verts, tris):
     """Landmark pixels on the base render -> 3D points on the mesh (NaN where it hit nothing)."""
     out = np.full((len(lm_px), 3), np.nan)
@@ -165,7 +179,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
 
     # pins: lower neck (2 cm under the chin) and the back of the skull (behind the ears)
     v = b['verts']
-    pin = (v[:, 1] < P[CHIN, 1] - 0.02) | (v[:, 2] < min(P[EAR_L, 2], P[EAR_R, 2]) - 0.01)
+    pin = (v[:, 1] < P[CHIN, 1] - 0.02) | (v[:, 2] < np.nanmin(P[[EAR_L, EAR_R], 2]) - 0.01)  # one ear off the mesh: the other
     pins = np.unique(np.round(v[pin], 5), axis=0)
     # everything the shape sliders need, so the GUI can re-solve live without MediaPipe
     cache = {'P': P, 'ok': ok, 'D_photo': D, 'pins': pins, 'top_y': float(v[:, 1].max()),
@@ -183,7 +197,8 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
               for rgb, lm, v in zip(rgbs, lms, views) if v['vis'].any()]
     photos += side_views(b, field, P, ok, lms[0], profiles)
     return {'field': field, 'stats': stats, 'render': r, 'lm_base': lm_base, 'cache': cache,
-            'lm_photo': lm_photo, 'ok': ok, 'P': P, 'points': P[ok] + field(P[ok]), 'photos': photos}
+            'lm_photo': lm_photo, 'ok': ok, 'P': fill_missing(P, lm_base), 'points': P[ok] + field(P[ok]),
+            'photos': photos}
 
 
 def refine(b, cache, lm_photo, rounds=3, keep_outline=False):
@@ -256,7 +271,7 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
     if not turned and not profiles:
         return
     P, ok, v = cache['P'], cache['ok'], b['verts']
-    front_z = min(P[EAR_L, 2], P[EAR_R, 2]) + 0.01         # outline points must lie in front of the ears
+    front_z = np.nanmin(P[[EAR_L, EAR_R], 2]) + 0.01       # outline points must lie in front of the ears
     nose = np.argsort(np.linalg.norm(v - P[1], axis=1))[:6]
     segs = [silhouette.segment(rgb) for rgb, _ in profiles]
     # cameras once, before any outline correction, from landmarks the corrections don't move

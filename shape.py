@@ -51,8 +51,28 @@ JAW_LINE = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 
 FOREHEAD_TOP = [10, 109, 338, 67, 297, 151, 108, 337]
 
 
+# the face midline: forehead, nose ridge, nose tip, under the nose, lips, chin
+MID = [10, 151, 9, 8, 168, 6, 197, 195, 5, 4, 1, 19, 94, 2, 164, 0, 13, 14, 17, 18, 200, 199, 175, 152]
+
+
+def _ears(P):
+    """(midline x, half the ear-to-ear width). An ear landmark can miss the base mesh (NaN): then the midline of the
+    nose / chin and the other ear; both gone, the widest point of the jaw line. With both ears: as always."""
+    l, r = P[EAR_L, 0], P[EAR_R, 0]
+    if not (np.isnan(l) or np.isnan(r)):
+        return (l + r) / 2, abs(l - r) / 2
+    cx = float(np.nanmean(P[MID, 0]))
+    ears = [e for e in (l, r) if not np.isnan(e)]
+    return cx, (abs(ears[0] - cx) if ears else float(np.nanmax(np.abs(P[JAW_LINE, 0] - cx))))
+
+
 def _cx(P):
-    return (P[EAR_L, 0] + P[EAR_R, 0]) / 2
+    return _ears(P)[0]
+
+
+def _nose_bottom_y(P):
+    y = P[NOSE_BOTTOM, 1]
+    return y if not np.isnan(y) else float(np.nanmean(P[[94, 19, 164, 97, 326], 1]))   # its neighbours under the nose
 
 
 def _outward(P, idx, mm):
@@ -71,8 +91,8 @@ def _shift(idx, mm, axis):
 def _eye_size(P, mm):
     o = np.zeros((468, 3))
     for eye in (EYE_R, EYE_L):
-        c = P[eye].mean(0)
-        width = np.ptp(P[eye, 0])
+        c = np.nanmean(P[eye], 0)   # a lid landmark off the mesh is NaN: left out (as 0 it put the centre in the neck)
+        width = np.nanmax(P[eye, 0]) - np.nanmin(P[eye, 0])
         o[eye] = (P[eye] - c) * (mm / 1000 / width)
     return o
 
@@ -218,12 +238,14 @@ def _spread(P, o, key):
 
 
 def landmark_offsets(P, sliders):
-    """Sum of landmark offsets (468, 3) for the landmark sliders in `sliders` {key: mm}."""
-    P = np.nan_to_num(P)
+    """Sum of landmark offsets (468, 3) for the landmark sliders in `sliders` {key: mm}. A landmark that missed the
+    mesh (NaN) reaches the slider functions as NaN (left out of means / widths) and gets no offset (the solve does not
+    use it); for the spread it sits at 0, far from every face landmark."""
+    P0 = np.nan_to_num(P)
     out = np.zeros((468, 3))
     for k, v in (sliders or {}).items():
         if k in SLIDERS and v:
-            out += _spread(P, SLIDERS[k][2](P, float(np.clip(v, -limit(k), limit(k)))), k)
+            out += _spread(P0, np.nan_to_num(SLIDERS[k][2](P, float(np.clip(v, -limit(k), limit(k))))), k)
     return out
 
 
@@ -236,9 +258,8 @@ def ear_weight(P, pts):
     """0..1 per point: the ears (outside the tragus, between nose bottom and brow level, fading
     in over 1 cm), and which side (-1 / +1 = negative / positive x)."""
     brow_y = np.nanmean(P[BROWS, 1]) + 0.01
-    cx = _cx(np.nan_to_num(P))
-    half = abs(P[EAR_L, 0] - P[EAR_R, 0]) / 2
-    ear_lo, ear_hi = P[NOSE_BOTTOM, 1] - 0.015, brow_y - 0.005
+    cx, half = _ears(P)
+    ear_lo, ear_hi = _nose_bottom_y(P) - 0.015, brow_y - 0.005
     x = pts[:, 0] - cx
     band = _smooth(ear_lo - 0.01, ear_lo, pts[:, 1]) * (1 - _smooth(ear_hi, ear_hi + 0.01, pts[:, 1]))
     return _smooth(half - 0.002, half + 0.01, np.abs(x)) * band, np.sign(x)
@@ -278,8 +299,7 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
     if not (h or w or ear or fw or jw or nk or ear_shift is not None):
         return None
     brow_y = np.nanmean(P[BROWS, 1]) + 0.01
-    cx = _cx(np.nan_to_num(P))
-    half = abs(P[EAR_L, 0] - P[EAR_R, 0]) / 2
+    cx, half = _ears(P)
 
     def f(pts):
         x = pts[:, 0] - cx

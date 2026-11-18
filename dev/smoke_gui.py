@@ -152,6 +152,13 @@ def project_roundtrip():
     ask = QMessageBox.question
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
     try:
+        asked, pick = [], gui.QFileDialog.getExistingDirectory
+        gui.QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: asked.append(a) or '')
+        try:
+            win.btn_open_project.click()        # the real button: the folder dialog opens (cancelled), no error
+        finally:
+            gui.QFileDialog.getExistingDirectory = pick
+        assert asked, 'Buka proyek did not ask for a folder'
         d = win.save_project()
         assert d and (d / 'proyek.json').exists() and (d / 'work' / '99999' / '#Win' / 'face.fpk').exists(), d
         assert (d / 'work' / 'texedit_99999.npz').exists() and not (d / 'work' / 'prehair_99999.pkl').exists()

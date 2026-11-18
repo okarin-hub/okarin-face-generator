@@ -221,7 +221,8 @@ class Main(QMainWindow):
         proj = QHBoxLayout()
         opn = QPushButton('Buka proyek…')
         opn.setToolTip('Buka face yang pernah disimpan (otomatis tiap export, atau lewat Simpan proyek) untuk diedit lagi.')
-        opn.clicked.connect(self.open_project)
+        opn.clicked.connect(lambda: self.open_project())  # clicked(bool) would come in as the folder
+        self.btn_open_project = opn
         sav = QPushButton('Simpan proyek')
         sav.setToolTip('Simpan face ini (foto, pilihan, slider, warna, editan tekstur) ke folder proyek.')
         sav.clicked.connect(lambda: self.save_project())

@@ -15,7 +15,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   ikut terseret slider kelompok lain (dicek: tak ada slider yang membuka / menutup mata atau mulut).
 - Audit (`dev/slider_audit.py`, build cisse): vertex yang bergerak > 1 mm — Mancung hidung 30 → 117, Pangkal hidung
   23 → 64, Ujung hidung 42 → 101, Pipi tembam 53 → 224, Tulang pipi 37 → 71, Lebar rahang 64 → 106.
-- Masih terbatas: Lebar wajah dan Lebar sudut rahang (landmark di tepi wajah, dekat titik pin belakang kepala).
+- **Lebar wajah** dan **Lebar sudut rahang** kini medan geser langsung (seperti Lebar kepala atas): landmark-nya di tepi
+  wajah dekat titik pin belakang telinga, jadi dulu hanya ~3 dari 5 mm pada strip tipis. Sekarang penuh di depan telinga,
+  memudar ke belakang dan ke tengah (mata, hidung, mulut diam); Lebar wajah dari alis sampai sudut rahang (telinga ikut),
+  Lebar sudut rahang di sekitar ketinggian sudut rahang. Vertex > 1 mm: 6 → 342 dan 6 → 68.
 
 ### Hue & slider warna rambut bekerja di atas Warna pilihan
 - Dengan **Warna pilihan** aktif (kekuatan 100%), slider Hue / Kecerahan / Saturasi / Kontras tidak berpengaruh: cat

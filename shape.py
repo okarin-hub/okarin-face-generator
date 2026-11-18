@@ -150,10 +150,10 @@ SLIDERS = {
     'lower_lip_forward': ('Mulut', 'Bibir bawah maju/mundur', _axis(LOWER_LIP, D)),
     'lip_peaks':         ('Mulut', 'Puncak bibir atas (cupid\'s bow)', _axis(LIP_PEAKS, H)),
     'lip_seam':          ('Mulut', 'Garis pertemuan bibir naik/turun', _axis(LIP_SEAM, H)),
-    'face_width':        ('Rahang & dagu', 'Lebar wajah', _axis(FACE_SIDES, W)),
+    'face_width':        ('Rahang & dagu', 'Lebar wajah', lambda P, v: np.zeros((468, 3))),        # head_field
     'jaw_width':         ('Rahang & dagu', 'Lebar rahang', _axis(JAW, W)),
     'jaw_angle_height':  ('Rahang & dagu', 'Sudut rahang naik/turun', _axis(JAW_ANGLE, H)),
-    'jaw_angle_width':   ('Rahang & dagu', 'Lebar sudut rahang', _axis(JAW_ANGLE, W)),
+    'jaw_angle_width':   ('Rahang & dagu', 'Lebar sudut rahang', lambda P, v: np.zeros((468, 3))),  # head_field
     'jaw_line_height':   ('Rahang & dagu', 'Garis rahang bawah naik/turun', _axis(JAW, H)),
     'jaw_forward':       ('Rahang & dagu', 'Rahang maju/mundur', _axis(JAW, D)),
     'chin_width':        ('Rahang & dagu', 'Lebar dagu', _axis(CHIN_SIDES, W)),
@@ -271,10 +271,11 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
     must not move), full from 3.5 cm."""
     get = lambda k: float(np.clip((sliders or {}).get(k, 0), -limit(k), limit(k))) / 1000  # noqa: E731
     h, w, ear = get('head_height'), get('head_width'), get('ear_out')
+    fw, jw = get('face_width'), get('jaw_angle_width')
     nk = get('neck_size') if neck is not None else 0
     if ear_shift is not None and not np.any(ear_shift):
         ear_shift = None
-    if not (h or w or ear or nk or ear_shift is not None):
+    if not (h or w or ear or fw or jw or nk or ear_shift is not None):
         return None
     brow_y = np.nanmean(P[BROWS, 1]) + 0.01
     cx = _cx(np.nan_to_num(P))
@@ -286,6 +287,16 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
         d = np.zeros_like(pts)
         d[:, 1] = h * t
         d[:, 0] = x / half * (w / 2) * t
+        if fw or jw:  # the sides of the face out / in (their landmarks sit next to the pins behind the ears, so
+            # as landmark sliders they moved 3 of 5 mm on a thin strip): full in front of the ears, fading behind
+            # them and toward the middle (eyes, nose, mouth stay); face_width from the brows to the jaw angles,
+            # ears included; jaw_angle_width around the jaw angles' height
+            ear_z = float(np.nanmin(P[[EAR_L, EAR_R], 2]))
+            angle_y = float(np.nanmean(P[JAW_ANGLE, 1]))
+            side = _smooth(0.3 * half, 0.8 * half, np.abs(x)) * _smooth(ear_z - 0.03, ear_z, pts[:, 2])
+            band_f = _smooth(angle_y - 0.02, angle_y, pts[:, 1]) * (1 - _smooth(brow_y, brow_y + 0.02, pts[:, 1]))
+            band_j = 1 - _smooth(0.015, 0.035, np.abs(pts[:, 1] - angle_y))
+            d[:, 0] += np.sign(x) * side * (fw / 2 * band_f + jw / 2 * band_j)
         if ear or ear_shift is not None:
             ew, side = ear_weight(P, pts)
             d[:, 0] += side * ear * ew

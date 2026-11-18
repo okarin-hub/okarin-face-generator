@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.1.7-beta — 2026-11-18
+
+Perbaikan dan fitur proyek: face bisa disimpan dan dibuka lagi untuk diedit, slider leher tidak lagi menghilangkan 3D,
+slider dan generate tahan terhadap landmark yang meleset dari mesh base. Dicek di aplikasi, smoke test GUI dan 16 foto
+uji.
+
+### Ringkasan untuk pengguna
+- **Simpan proyek / Buka proyek…** (tab 01): face disimpan ke `proyek\<Nama> (<ID>)` (foto, pilihan, slider, warna,
+  editan tekstur) dan dibuka lagi untuk diedit. **Tiap export otomatis disimpan** sebagai proyek.
+- **Slider Besar / kecil leher** tidak lagi membuat model 3D hilang; bagian depan leher kini ikut bergerak.
+- Slider kepala, telinga dan **Besar mata** tidak lagi rusak di base yang sebagian landmark-nya meleset.
+- Generate tidak lagi berhenti dengan pesan *beard landmarks missed the base mesh*.
+- Untuk pengguna yang update: salin `library\`, `work\` dan `proyek\` dari versi lama.
+
 ### Landmark yang meleset dari mesh tidak lagi merusak slider atau menghentikan generate
 - Dari 11 build di `work`, 10 punya landmark yang tidak mengenai mesh base (NaN; terutama garis luar wajah: 288, 58,
   361). Audit baru `dev/landmark_drop_audit.py`: di build lengkap (160545) tiap landmark dihilangkan satu per satu,

@@ -166,6 +166,17 @@ EN = {
     'Folder hasil (export)': 'Output folder (export)',
     'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
     'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
+    'Buka proyek…': 'Open project…', 'Simpan proyek': 'Save project', 'Buka proyek': 'Open project',
+    'Buka proyek face': 'Open face project',
+    'Buka face yang pernah disimpan (otomatis tiap export, atau lewat Simpan proyek) untuk diedit lagi.':
+        'Open a saved face (saved on every export, or with Save project) to edit it again.',
+    'Simpan face ini (foto, pilihan, slider, warna, editan tekstur) ke folder proyek.':
+        'Save this face (photos, choices, sliders, colours, texture edits) to a project folder.',
+    'Proyek disimpan:': 'Project saved:', 'Proyek dibuka:': 'Project opened:',
+    'Bukan folder proyek (tidak ada proyek.json):': 'Not a project folder (no proyek.json):',
+    'Hasil yang ada di work untuk ID ini akan diganti isi proyek. Lanjutkan?':
+        "This ID's current results in work will be replaced by the project. Continue?",
+    'Tunggu proses yang sedang berjalan selesai dulu.': 'Wait for the running process to finish first.',
     'EXPORT': 'EXPORT', 'Kembalikan backup': 'Restore backup', 'Buka folder hasil': 'Open output folder',
     'Pengaturan': 'Settings', 'Python pipeline (venv dengan MediaPipe)': 'Pipeline Python (venv with MediaPipe)',
     'Folder library (index.jsonl, hair_index.jsonl)': 'Library folder (index.jsonl, hair_index.jsonl)',

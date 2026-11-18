@@ -130,6 +130,56 @@ def own_eyes_option():
 check('own eyeballs option reaches the texture settings', own_eyes_option)
 
 
+def project_roundtrip():
+    import json
+    import numpy as np
+    gui.PROJECTS = tmp / 'proyek'
+    (tmp / '99999' / '#Win').mkdir(parents=True, exist_ok=True)
+    (tmp / '99999' / '#Win' / 'face.fpk').write_bytes(b'face')
+    np.savez(tmp / 'fitcache_99999.npz', sliders=json.dumps({}), tex_opts=json.dumps({}), photo=np.array('old.jpg'))
+    (tmp / 'texedit_99999.npz').write_bytes(b'layer')
+    (tmp / 'prehair_99999.pkl').write_bytes(b'pickle')           # never into a project
+    win.photo_list.clear()
+    win.photo_list.addItem(win._photo_item(win.photo))
+    win._sync_photos()
+    win.name.setText('Uji Proyek')
+    win.base_box.setCurrentIndex(2)
+    first = next(iter(win.sliders))
+    win.sliders[first].setValue(6)
+    win.tex['hair_hue'].setValue(33)
+    shown, show = [], win._show_preview
+    win._show_preview = lambda pid, reload_3d=True: shown.append(pid)
+    ask = QMessageBox.question
+    QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
+    try:
+        d = win.save_project()
+        assert d and (d / 'proyek.json').exists() and (d / 'work' / '99999' / '#Win' / 'face.fpk').exists(), d
+        assert (d / 'work' / 'texedit_99999.npz').exists() and not (d / 'work' / 'prehair_99999.pkl').exists()
+        assert len(list((d / 'foto').iterdir())) == 1
+        # another face in the GUI and in work, then the saved one back
+        win.sliders[first].setValue(0)
+        win.tex['hair_hue'].setValue(0)
+        win.base_box.setCurrentIndex(0)
+        win.name.setText('lain')
+        (tmp / 'texedit_99999.npz').write_bytes(b'other')
+        win.open_project(d)
+        assert shown == ['99999'], shown
+        assert win.sliders[first].value() == 6 and win.tex['hair_hue'].value() == 33
+        assert win.base_box.currentIndex() == 2 and win.name.text() == 'Uji Proyek'
+        assert (tmp / 'texedit_99999.npz').read_bytes() == b'layer' and not (tmp / 'prehair_99999.pkl').exists()
+        assert win.photo.startswith(str(d)) and str(np.load(tmp / 'fitcache_99999.npz')['photo']) == win.photo
+    finally:
+        win._show_preview = show
+        QMessageBox.question = ask
+        win.sliders[first].setValue(0)
+        win.tex['hair_hue'].setValue(0)
+        import shutil
+        shutil.rmtree(tmp / '99999', ignore_errors=True)
+        for f in tmp.glob('*_99999.*'):
+            f.unlink()
+check('save project, then open it again (files, photos, choices, sliders)', project_roundtrip)
+
+
 def generate_args():
     steps = win._generate_steps()
     args = steps[0][1]

@@ -6,6 +6,22 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Simpan & buka proyek face (edit lagi setelah export)
+- Tab 01: **Simpan proyek** dan **Buka proyek…**. Proyek = folder `proyek\<Nama> (<ID>)\` berisi file `work` milik ID
+  itu (build, fitcache, editan tekstur & tato, sculpt, preview), salinan semua fotonya, dan keadaan GUI (pilihan base /
+  rambut / janggut beserta daftar ranking, jenis & panjang rambut, semua slider bentuk & rambut, opsi tekstur & warna).
+- **Tiap export otomatis disimpan** sebagai proyek, jadi face yang ternyata masih salah di game bisa dibuka lagi,
+  diperbaiki, lalu di-export ulang. Simpan ulang dengan nama & ID yang sama menimpa proyek itu (salinan lama baru
+  dihapus setelah salinan baru lengkap).
+- Membuka proyek mengembalikan filenya ke `work` (bertanya dulu bila ID itu sudah punya hasil di sana), foto dibaca
+  dari folder proyek, lalu 3D, preview dan editor tekstur tampil seperti saat disimpan. Perubahan slider yang belum
+  diterapkan tetap terdeteksi dan diterapkan saat export.
+- Keamanan: `prehair_<id>.pkl` (pickle) tidak ikut proyek, dan pickle dari folder proyek tidak pernah dibuka; fitcache
+  dibaca tanpa pickle. Akibatnya ganti rambut pertama setelah membuka proyek berupa generate penuh (bukan ganti cepat).
+- Diuji: smoke test simpan → buka (14 cek), dan build nyata 100117 disimpan, `work` dikosongkan, dibuka lagi (3D,
+  editor 1024², preview, slider kembali; tanpa error).
+- Untuk pengguna yang update: salin juga folder `proyek\` dari versi lama.
+
 ## 0.1.6-beta — 2026-11-18
 
 Perbaikan dari uji di game 0.1.5: iris berwarna penuh lewat bola mata sendiri, slider bentuk wajah, rambut & janggut

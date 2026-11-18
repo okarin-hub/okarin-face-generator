@@ -29,6 +29,8 @@ APP = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolv
 WORKER = APP / 'OkarinFaceGeneratorWorker.exe'
 SETTINGS = APP / 'gui_settings.json'
 WORK = APP / 'work'
+PROJECTS = APP / 'proyek'   # saved faces: work files of one ID + its photos + the GUI state (Simpan / Buka proyek)
+PROJECT_FILE = 'proyek.json'
 NOISE = re.compile(r'W0000|I0000|InitGoogle|absl::|inference_feedback|TensorFlow|XNNPACK|^\s*$')
 STYLE = """
 QWidget { background: #17181b; color: #e6e6e6; font-size: 10pt; }
@@ -216,6 +218,16 @@ class Main(QMainWindow):
         self.drop = DropLabel(self.add_photos)
         lay.addWidget(self.drop, 2)
         side = QVBoxLayout()
+        proj = QHBoxLayout()
+        opn = QPushButton('Buka proyek…')
+        opn.setToolTip('Buka face yang pernah disimpan (otomatis tiap export, atau lewat Simpan proyek) untuk diedit lagi.')
+        opn.clicked.connect(self.open_project)
+        sav = QPushButton('Simpan proyek')
+        sav.setToolTip('Simpan face ini (foto, pilihan, slider, warna, editan tekstur) ke folder proyek.')
+        sav.clicked.connect(lambda: self.save_project())
+        proj.addWidget(opn)
+        proj.addWidget(sav)
+        side.addLayout(proj)
         pick = QPushButton('Tambah foto…')
         pick.clicked.connect(self.pick_photo)
         self.photo_list = QListWidget()
@@ -2211,7 +2223,8 @@ class Main(QMainWindow):
             steps = self._generate_steps()
         else:
             steps = self._save_layer_steps() if self._edits_dirty() else []  # unsaved texture edits first
-        self.run(steps + [('Export' + (' + install' if self.do_install.isChecked() else ''), args, None)])
+        self.run(steps + [('Export' + (' + install' if self.do_install.isChecked() else ''), args,
+                           lambda _o: self.save_project(auto=True))])  # what went to the game can be reopened
 
     def _unapplied(self):
         """True when the sliders / texture settings now differ from the ones the current build was made with
@@ -2236,6 +2249,140 @@ class Main(QMainWindow):
         if QMessageBox.question(self, 'Kembalikan backup',
                                 f'Kembalikan face & miniface asli untuk ID {self.pid.text()}?') == QMessageBox.Yes:
             self.run([('Mengembalikan backup', ['export.py', '--restore', self.pid.text(), self.cpk_root.text()], None)])
+
+    # ---- projects: a face saved to reopen and edit later --------------------------------------------------------
+    @staticmethod
+    def _work_files(pid, saved=False):
+        """Every work file of one face: its build folder and <kind>_<id>.* / <kind>_<id>_<part>.* files. saved: the
+        ones a project keeps - not prehair_<id>.pkl (a pickle: a project from someone else could run code with it;
+        without it the first hair change after opening is a full generate)."""
+        files = set(WORK.glob(f'*_{pid}.*')) | set(WORK.glob(f'*_{pid}_*.*'))
+        if saved:
+            files = {f for f in files if f.suffix != '.pkl'}
+        return ([WORK / pid] if (WORK / pid).is_dir() else []) + sorted(files)
+
+    def save_project(self, auto=False):
+        """The face of this ID into proyek/<name> (<id>)/: its work files, its photos and the GUI state (choices,
+        sliders, colours). auto (after an export): no dialogs. -> the project folder or None."""
+        import shutil
+        from export import safe_name
+        pid = self.pid.text()
+        if not pid or not (WORK / pid / '#Win' / 'face.fpk').exists():
+            if not auto:
+                QMessageBox.warning(self, 'Simpan proyek', 'Belum ada face untuk ID ini. Jalankan Generate dulu.')
+            return None
+        self._save_layers(pid)  # texture edits not yet saved go along as layers
+        dst = PROJECTS / safe_name(f'{self.name.text() or pid} ({pid})')
+        tmp = dst.with_name(dst.name + '.tmp')
+        shutil.rmtree(tmp, ignore_errors=True)
+        (tmp / 'work').mkdir(parents=True)
+        (tmp / 'foto').mkdir()
+        for f in self._work_files(pid, saved=True):
+            (shutil.copytree if f.is_dir() else shutil.copy2)(f, tmp / 'work' / f.name)
+        photos = []
+        for i in range(self.photo_list.count()):
+            item = self.photo_list.item(i)
+            src = Path(item.data(Qt.UserRole))
+            name = f'{i:02d}_{src.name}'
+            if src.exists():
+                shutil.copy2(src, tmp / 'foto' / name)
+            photos.append({'file': name, 'kind': item.data(self.KIND), 'off_front': item.data(self.OFF_FRONT)})
+        boxes = {}
+        for k, box in (('base', self.base_box), ('hair', self.hair_box), ('beard', self.beard_box)):
+            boxes[k] = {'index': box.currentIndex(),
+                        'items': [[box.itemText(i), box.itemData(i), box.itemData(i, RECOLOR_ROLE)] for i in range(box.count())]}
+        state = {'version': VERSION, 'pid': pid, 'name': self.name.text(), 'photos': photos, 'ranks': self.ranks,
+                 'boxes': boxes, 'hair_type': self.hair_type.currentData(), 'hair_len': self.hair_len.currentData(),
+                 'sliders': {k: s.value() for k, s in self.sliders.items()},
+                 'hair': {k: s.value() for k, s in getattr(self, 'hair', {}).items()}, 'tex': self.tex_values()}
+        (tmp / PROJECT_FILE).write_text(json.dumps(state, indent=1), encoding='utf-8')
+        shutil.rmtree(dst, ignore_errors=True)   # the old copy goes only once the new one is complete
+        tmp.rename(dst)
+        msg = lang.T('Proyek disimpan:') + f' {dst}'
+        self.statusBar().showMessage(msg)
+        self.log.appendPlainText(msg)
+        return dst
+
+    def open_project(self, folder=None):
+        """Reopen a saved face: its work files back into work/, its photos, choices, sliders and colours in the
+        GUI, the build shown in 3D / preview / texture editor, ready to edit, apply and export again."""
+        import shutil
+        import numpy as np
+        if self.proc and self.proc.state() != QProcess.NotRunning:
+            QMessageBox.warning(self, 'Buka proyek', 'Tunggu proses yang sedang berjalan selesai dulu.')
+            return
+        if folder is None:
+            PROJECTS.mkdir(exist_ok=True)
+            folder = QFileDialog.getExistingDirectory(self, 'Buka proyek face', str(PROJECTS))
+            if not folder:
+                return
+        d = Path(folder)
+        try:
+            st = json.loads((d / PROJECT_FILE).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            QMessageBox.warning(self, 'Buka proyek', lang.T('Bukan folder proyek (tidak ada proyek.json):') + f'\n{d}')
+            return
+        pid = st['pid']
+        if self._work_files(pid) and QMessageBox.question(
+                self, 'Buka proyek', lang.T('Hasil yang ada di work untuk ID ini akan diganti isi proyek. Lanjutkan?')
+                + f'\nID {pid}') != QMessageBox.Yes:
+            return
+        for f in self._work_files(pid):
+            shutil.rmtree(f) if f.is_dir() else f.unlink()
+        for f in (d / 'work').iterdir():
+            if f.suffix != '.pkl':  # never a pickle from a project folder (see _work_files)
+                (shutil.copytree if f.is_dir() else shutil.copy2)(f, WORK / f.name)
+
+        self.photo_list.clear()
+        for p in st['photos']:
+            item = self._photo_item(str(d / 'foto' / p['file']))
+            item.setData(self.KIND, p.get('kind'))
+            item.setData(self.OFF_FRONT, p.get('off_front'))
+            self.photo_list.addItem(item)
+        self._main_manual = True
+        self.pid.setText(pid)
+        self._sync_photos()
+        self.name.setText(st.get('name') or pid)
+        self.photo_list.setCurrentRow(0)
+        # the build remembers its main photo (3D Bandingkan): the project's copy now
+        cache = WORK / f'fitcache_{pid}.npz'
+        if cache.exists() and self.photo:
+            try:
+                with np.load(cache, allow_pickle=False) as z:  # plain arrays only: no code from a project file
+                    data = {k: z[k] for k in z.files}
+                data['photo'] = np.array(self.photo)
+                np.savez_compressed(cache, **data)
+            except ValueError as e:
+                self.log.appendPlainText(f'fitcache: {e}')
+
+        self.ranks = st.get('ranks') or {'bases': [], 'hairs': []}
+        for k, box in (('base', self.base_box), ('hair', self.hair_box), ('beard', self.beard_box)):
+            b = st['boxes'][k]
+            box.blockSignals(True)
+            box.clear()
+            for i, (text, data, recolor) in enumerate(b['items']):
+                box.addItem(text, data)
+                if recolor:
+                    box.setItemData(i, recolor, RECOLOR_ROLE)
+            box.setCurrentIndex(b['index'])
+            box.blockSignals(False)
+        self._base_changed()
+        self._pick_preview('base')
+        self._fill_hair_strip()
+        for box, key in ((self.hair_type, 'hair_type'), (self.hair_len, 'hair_len')):
+            box.setCurrentIndex(max(0, box.findData(st.get(key) or '')))
+        for group, src in ((self.sliders, st.get('sliders', {})), (getattr(self, 'hair', {}), st.get('hair', {}))):
+            for k, s in group.items():
+                s.setValue(int(src.get(k, 0)))
+        for k, v in st.get('tex', {}).items():  # after the hair choice: its recolour must not override the saved colours
+            if k in self.tex:
+                self.tex[k].setValue(v)
+        self._built = self._pending_built = None  # no prehair in a project: the next generate is a full one
+        self._show_preview(pid)
+        self.tabs.setCurrentWidget(self.preview_tab)
+        msg = lang.T('Proyek dibuka:') + f' {d.name}'
+        self.statusBar().showMessage(msg)
+        self.log.appendPlainText(msg)
 
 
 def install_error_report(win=None):

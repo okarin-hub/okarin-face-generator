@@ -456,7 +456,10 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         projected = tex
         painted, nrm_p, rep = beard.paint(tex, nrm, weight, zone, fit['photos'][0], new_verts, b['uvs'], b['tris'],
                                           P + field(P), fill, bool(o['beard_force']), pattern)
-        if texture_ok('photo beard', tex, painted, 0.35):
+        # a beard base chosen: its texture beard replaces this one below, which only left its outline behind (the
+        # clearing of it followed its strand-lined edge: a pale band with a jagged top across the cheek, 185200);
+        # the report still tells whether the face is bearded
+        if not beard_dir and texture_ok('photo beard', tex, painted, 0.35):
             tex, nrm = painted, nrm_p
         rep['library_pattern'] = pattern is not None
         print('photo beard', rep)

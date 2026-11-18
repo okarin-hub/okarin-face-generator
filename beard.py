@@ -37,7 +37,10 @@ def zone(verts, uvs, tris, P, size, feather=6.0):
     inside_ears = np.abs(x - cx) < ear_x + 0.002
     above_neck = y > P[CHIN, 1] - 0.05
     lower_face = y < P[NOSE_BOTTOM, 1] + 0.002                      # moustache, beard, chin, under-chin
-    sideburns = (np.abs(x - cx) > 0.7 * eye_half) & (y < eye_y - 0.012)
+    # beyond the eye's outer corner up to eye level, where a bearded face's hair transplant zone starts
+    # (hair.hair_zone): stopping 1.2 cm below it left the base's own sideburn hair in the gap, a dark lump beside the
+    # eyes under lighter donor skin (185200); over the eye itself it took the outer lower lid
+    sideburns = (np.abs(x - cx) > 0.7 * eye_half) & ((y < eye_y - 0.012) | ((np.abs(x - cx) > eye_half + 0.008) & (y < eye_y)))
     lips = Poly(P[LIPS_OUTER, :2]).contains_points(pos[:, :2]) & (z > P[LIPS_OUTER, 2].min() - 0.01)
     m = np.zeros((size, size), np.float32)
     m[ys, xs] = (front & inside_ears & above_neck & (lower_face | sideburns) & ~lips).astype(np.float32)

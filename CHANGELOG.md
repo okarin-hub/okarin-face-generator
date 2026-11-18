@@ -14,9 +14,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   Janggut di rahang, dagu dan kumis tidak berubah.
 - Dicek: face 185200 dengan rambut 107317 dan 60893 (gerigi hilang di keduanya); 16 foto uji tanpa error, hanya
   wajah berjanggut yang sedikit berubah di ujung cambang.
-- Belum: dengan rambut donor 107317, rambut pelipis lukisan donor tetap tampak sebagai bercak gelap di samping mata
-  (di bawah rambut 3D). Tiga percobaan di zona pelipis tidak menghilangkannya atau merusak donor lain; sementara,
-  pilih rambut donor lain untuk wajah seperti ini.
+
+### Wajah berjanggut: tanpa bercak gelap di pelipis, tanpa pita pucat bergerigi di pipi
+- **Bercak gelap di samping mata** (185200, rambut 107317): bukan dari donor, melainkan rambut cambang **base** yang
+  tertinggal di celah 12 mm. Penghapus cambang base berhenti 1,2 cm di bawah tinggi mata, sedangkan zona pindah
+  rambut wajah berjanggut baru mulai di tinggi mata; di atas celah itu kulit donor yang terang membuat sisanya
+  tampak sebagai gumpalan. Kini penghapus cambang base naik sampai tinggi mata, di luar sudut mata saja (kelopak
+  tidak tersentuh). Ditemukan dengan profil zona per baris; empat percobaan sebelumnya di sisi donor tidak berefek.
+- **Pita pucat bergerigi di pipi** (185200 dengan base janggut 100135): bila base janggut dipilih, janggut lukisan foto
+  dulu tetap dilukis lalu dibersihkan oleh tekstur janggut base; pembersihan mengikuti tepi bergeriginya dan
+  meninggalkan pita lebih pucat. Kini lukisan foto tidak dipakai bila base janggut dipilih (laporannya tetap dipakai
+  untuk cambang / status berjanggut).
+- Dicek: 185200 dengan rambut 107317, 60893, 61142 (3D depan / ¾); 16 foto uji tanpa error, perubahan kecil di area
+  cambang base saja. Sisa: bekas janggut foto yang dibersihkan bisa sedikit lebih terang di pipi bawah.
 
 ### Warna kumis & jenggot 3D terpisah dari kumis & jenggot yang dicat
 - Laporan uji di game: slider warna kumis & jenggot mewarnai kumis/jenggot 3D **dan** yang dicat di tekstur wajah

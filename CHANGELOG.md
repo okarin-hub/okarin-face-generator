@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Slider rambut & janggut menggerakkan seluruh rambut, bukan sepertiganya
+- Ujung helai dulu diukur sampai 2 cm dari kulit kepala, jadi rambut pendek (tebal < 1 cm) hanya bergerak ~sepertiga.
+  Kini diukur dari tebal rambut itu sendiri: akar tetap diam, lapisan luar bergerak penuh.
+- Poni, panjang belakang dan panjang samping kini juga menggerakkan lapisan luar rambut yang tinggi di kepala (dulu
+  hanya bagian bawah). Zona samping dimulai dari pelipis, bukan di luar lebar kepala.
+- Volume & janggut panjang: bobot dihitung per jenis (janggut / kumis) dari lapisan luarnya sendiri, bukan 12 mm tetap.
+  Janggut tipis dan stubble kini ikut bergerak penuh.
+- Batas agar tidak jadi duri tetap ada: volume / atas paling jauh setinggi rambut itu dari kulit kepala (kasus cisse
+  dicek ulang, bersih).
+- Audit (`dev/hair_slider_audit.py`): Poni maksimal 10 → 34 mm; Panjang samping 11 → 40 mm; Samping ke depan 7 → 20 mm
+  (0,2 → 2,3% helai); Volume 12,7 → 20,1% helai > 1 mm; Belakang 4,5 → 8,4%; Janggut volume / panjang 10 → 30% vertex
+  di atas separuh jarak.
+
 ### Slider bentuk menggerakkan area, bukan garis sempit
 - Tiap slider bentuk dulu hanya menggeser titik landmark-nya sendiri; semua landmark lain tetap di posisi fit foto dan
   "memaku" mesh, jadi hasilnya parit / benjolan sempit (Mancung hidung −10: hanya garis tengah hidung yang mundur).

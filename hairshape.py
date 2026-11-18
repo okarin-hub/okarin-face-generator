@@ -126,8 +126,12 @@ def displacement(pts, material, sliders, p, tex='', beard=None):
     d[kind > 0] = 0                       # attached to the face, not to the hair
     for k, vol, length in ((2, 'moustache_volume', 'moustache_length'), (1, 'beard_volume', 'beard_length')):
         m = kind == k
-        d[m] += out[m] * (s[vol] / 1000 * w[m])[:, None]
-        d[m, 1] -= s[length] / 1000 * w[m]
+        if not m.any():
+            continue
+        # full at the beard's own outer layer: w reaches 1 only 12 mm out, a stubble or short beard moved ~a third
+        wk = np.clip(w[m] / max(0.8 * float(w[m].max()), 0.05), 0, 1)
+        d[m] += out[m] * (s[vol] / 1000 * wk)[:, None]
+        d[m, 1] -= s[length] / 1000 * wk
     d[kind > 0, 2] += s['beard_forward'] / 1000
     return d
 
@@ -144,10 +148,15 @@ def _hair(pts, material, s, p, tex, d):
     if not is_card(material, tex):
         return d
     rs = p['scalp'][_bins(out)] if 'scalp' in p else p['r0']
-    tip = _smooth(rs + 0.003, rs + 0.02, r[:, 0])[:, None]  # 0 at the scalp (roots stay), 1 away from it
-    # volume and top grow the hair away from the scalp by at most half its height there: a short cut's strand tips
-    # pulled 10 mm up with their roots held were stretched into spikes (cisse, hair 101191)
-    reach = 0.5 * np.maximum(r[:, 0] - rs, 0)
+    above = np.maximum(r[:, 0] - rs, 0)
+    # 0 at the scalp (roots stay), 1 at the hair's outer layer: by this mesh's own thickness (90th percentile above
+    # the scalp, 6-20 mm). A fixed 2 cm left a short cut (under 1 cm thick) at a third: volume / top / back moved
+    # 5-13% of its strands, side forward 0.2%
+    thick = float(np.percentile(above, 90)) if len(above) else 0.02
+    tip = _smooth(0.002, float(np.clip(0.7 * thick, 0.006, 0.02)), above)[:, None]
+    # volume and top grow the hair away from the scalp by at most its height there: a short cut's strand tips pulled
+    # far up with their roots held were stretched into spikes (cisse, hair 101191; the automatic fit also checks)
+    reach = above
     x, y, z = pts.T
     d += out * np.clip(s['hair_volume'] / 1000 * tip[:, 0], -reach, reach)[:, None]
     hang = np.clip((p['top'] - y) / 0.18, 0, 1)                    # lower parts hang further
@@ -159,10 +168,14 @@ def _hair(pts, material, s, p, tex, d):
     front = _smooth(p['front'] - 0.06, p['front'] - 0.01, z)       # fringe zone
     back = _smooth(p['c'][2] - 0.01, p['c'][2] - 0.05, z)           # behind the head centre
     crown = _smooth(p['top'] - 0.10, p['top'] - 0.03, y) * tip[:, 0]
-    d[:, 1] -= s['hair_fringe'] / 1000 * hang * front
-    d[:, 1] -= s['hair_back_len'] / 1000 * hang * back
-    d[:, 1] -= s['hair_side_len'] / 1000 * hang * side * (1 - front) * (1 - back)
-    d[:, 2] += s['hair_side_fwd'] / 1000 * side * (1 - front) * (1 - back) * tip[:, 0]
+    # the lengths: a fringe sits high on the forehead, where "hang" (lower parts hang further) was a third - the hair's
+    # outer layer moves in full too (its roots stay). Sides: from the temples out, not only beyond the head's width
+    sides = _smooth(p['half'] * 0.55, p['half'] * 0.85, np.abs(x - p['c'][0]))
+    fall = np.maximum(hang, tip[:, 0])
+    d[:, 1] -= s['hair_fringe'] / 1000 * fall * front
+    d[:, 1] -= s['hair_back_len'] / 1000 * fall * back
+    d[:, 1] -= s['hair_side_len'] / 1000 * fall * sides * (1 - front) * (1 - back)
+    d[:, 2] += s['hair_side_fwd'] / 1000 * sides * (1 - front) * (1 - back) * tip[:, 0]
     if s['hair_temple']:  # the hair over the temples brought forward and down over the painted hairline there
         temple = (_smooth(p['half'] * 0.45, p['half'] * 0.75, np.abs(x - p['c'][0]))
                   * _smooth(p['top'] - 0.20, p['top'] - 0.14, y) * (1 - _smooth(p['top'] - 0.07, p['top'] - 0.03, y))

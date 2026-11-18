@@ -6,6 +6,23 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.1.6-beta — 2026-11-18
+
+Perbaikan dari uji di game 0.1.5: iris berwarna penuh lewat bola mata sendiri, slider bentuk wajah, rambut & janggut
+yang menggerakkan area (bukan garis sempit), hue di atas warna pilihan rambut. Dicek di aplikasi, 16 foto uji, dan di
+game (mata, warna rambut).
+
+### Ringkasan untuk pengguna
+- **Bola mata sendiri** (tab 03 → Tekstur → Warna mata): iris berwarna penuh di game. Ukuran & posisi mengikuti mata
+  tiap wajah (tidak melotot di mata sipit, tidak melirik ke bawah); mata menatap lurus, tidak ikut melirik.
+- **Slider bentuk wajah** menggerakkan seluruh area di sekitarnya (mis. hidung pesek: seluruh hidung mundur, bukan
+  hanya garis tengah). **Lebar wajah** & **Lebar sudut rahang** kini jelas terasa.
+- **Slider rambut & janggut** menggerakkan seluruh rambut, juga rambut pendek dan janggut tipis (poni, panjang samping,
+  samping ke depan, volume, janggut).
+- **Hue / kecerahan / saturasi rambut** tetap bekerja saat **Warna pilihan** aktif.
+- Diketahui: tato kaki (`thigh_bsm`) tampil di Football Life 2027 tetapi tidak di Garuda PES 2026 — Garuda tidak
+  memuat tekstur maupun model paha per pemain dari folder face (dicek di game, termasuk tato kaki asli face Enzo).
+
 ### Slider rambut & janggut menggerakkan seluruh rambut, bukan sepertiganya
 - Ujung helai dulu diukur sampai 2 cm dari kulit kepala, jadi rambut pendek (tebal < 1 cm) hanya bergerak ~sepertiga.
   Kini diukur dari tebal rambut itu sendiri: akar tetap diam, lapisan luar bergerak penuh.

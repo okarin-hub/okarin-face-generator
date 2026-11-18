@@ -1,4 +1,4 @@
-# Okarin Face Generator 0.1.5-beta — foto → face PES 2021
+# Okarin Face Generator 0.1.6-beta — foto → face PES 2021
 
 Membuat face pemain PES 2021 dari foto: memilih base yang paling mirip, membentuk wajah mengikuti foto
 (depan, ¾ dan samping), menempelkan tekstur foto, memindah rambut, lalu memasangnya ke game lewat Sider.
@@ -40,8 +40,8 @@ Membuat face pemain PES 2021 dari foto: memilih base yang paling mirip, membentu
 |---|---|
 | **01 FOTO** | Tarik foto wajah ke kotak (jpg/png/webp). Boleh beberapa foto sekaligus, atau **satu gambar lembar** berisi beberapa sudut (dipotong otomatis per kepala). Tiap foto diberi label: depan / ¾ kiri / ¾ kanan / samping / belakang. Foto yang paling lurus otomatis jadi foto utama ★. Isi **Nama pemain** dan **Face ID / Player ID** (pemain di PES yang wajahnya diganti). |
 | **02 GENERATE** | **⚡ BUAT FACE OTOMATIS**: memilih base & rambut termirip lalu membuat face. **NEXT** = coba base berikutnya. **Pilih manual…** = cari base / rambut sendiri (mode List / Grid). Pratinjau base & rambut terpilih tampil berdampingan. Face berformat BC7 (sering face patch terbaik) bisa jadi base dan donor rambut. Base bermesh kepala khusus tidak bisa diberi rambut donor (ditandai). |
-| **03 BENTUK & TEKSTUR** | 62 slider bentuk wajah, kepala & leher (mis. bibir atas/bawah, kelopak, alis, cekungan pipi, rahang, seluruh dagu, besar/kecil leher), opsi tekstur & warna kulit (termasuk hapus kumis & jenggot foto, tutup mulut & netralkan senyum, warna mata / iris dengan pratinjau), 17 slider bentuk rambut (termasuk geser rambut kiri-kanan / naik-turun / maju-mundur agar pas dengan garis rambut), kumis & jenggot 3D (pakai/buang + 5 slider bentuk) dan warna terpisah untuk rambut 3D, rambut cat di kulit kepala, alis, kumis & jenggot — langsung terlihat di 3D. **TERAPKAN** untuk membuat file final. Mode *Bandingkan* menumpuk foto di atas model. |
-| **04 EDIT TEKSTUR** | **Tato**: alat *Tempel gambar* — klik di tekstur atau langsung di model 3D (bayangan tato tampil sebelum klik); membungkus leher / lengan / kaki, bisa melingkar penuh; lebar/tinggi + kunci proporsi; latar gambar dibuang otomatis. Tekstur: wajah, rambut, **lengan** (`arm_bsm`) dan **kaki** (`thigh_bsm`, perlu dukungan patch). Rapikan tekstur wajah **atau tekstur rambut**: stamp/clone (Alt+klik sumber), haluskan, kuas warna, kulit base, kembalikan. Ctrl+Z / Ctrl+Y. **SIMPAN EDITAN**. Satu titik tekstur rambut dipakai banyak helai sekaligus, jadi cat berlaku untuk semua helai dengan pola itu; bila kumis/jenggot 3D dipakai, separuh kanan atlas adalah salinan khususnya. Warna yang dicat tetap, tidak ikut slider warna rambut. |
+| **03 BENTUK & TEKSTUR** | 62 slider bentuk wajah, kepala & leher (mis. bibir atas/bawah, kelopak, alis, cekungan pipi, rahang, seluruh dagu, besar/kecil leher), opsi tekstur & warna kulit (termasuk hapus kumis & jenggot foto, tutup mulut & netralkan senyum, warna mata / iris dengan pratinjau, opsi **Bola mata sendiri** untuk iris berwarna penuh di game), 17 slider bentuk rambut (termasuk geser rambut kiri-kanan / naik-turun / maju-mundur agar pas dengan garis rambut), kumis & jenggot 3D (pakai/buang + 5 slider bentuk) dan warna terpisah untuk rambut 3D, rambut cat di kulit kepala, alis, kumis & jenggot — langsung terlihat di 3D. **TERAPKAN** untuk membuat file final. Mode *Bandingkan* menumpuk foto di atas model. |
+| **04 EDIT TEKSTUR** | **Tato**: alat *Tempel gambar* — klik di tekstur atau langsung di model 3D (bayangan tato tampil sebelum klik); membungkus leher / lengan / kaki, bisa melingkar penuh; lebar/tinggi + kunci proporsi; latar gambar dibuang otomatis. Tekstur: wajah, rambut, **lengan** (`arm_bsm`) dan **kaki** (`thigh_bsm`, perlu dukungan patch: tampil di Football Life 2027, belum di Garuda PES 2026). Rapikan tekstur wajah **atau tekstur rambut**: stamp/clone (Alt+klik sumber), haluskan, kuas warna, kulit base, kembalikan. Ctrl+Z / Ctrl+Y. **SIMPAN EDITAN**. Satu titik tekstur rambut dipakai banyak helai sekaligus, jadi cat berlaku untuk semua helai dengan pola itu; bila kumis/jenggot 3D dipakai, separuh kanan atlas adalah salinan khususnya. Warna yang dicat tetap, tidak ikut slider warna rambut. |
 | **05 PREVIEW** | Tampak depan / ¾ / samping, plus tangan & kaki. Pilih **miniface**: render sistem atau potongan foto asli (latar dihapus). |
 | **06 PASANG KE GAME** | **EXPORT** ke folder hasil (+ ZIP). Centang *Install langsung ke game* untuk memasang ke Sider; face lama disimpan sebagai `<ID>.bak`. **Kembalikan backup** untuk membatalkan. |
 | **07 PENGATURAN** | Bahasa, folder library, sumber base, **Folder Data game** + *Ambil model lengan & paha* (dari game atau folder livecpk patch berisi `common_package.fpk`; model hanya dibaca, tidak ikut rilis). |
@@ -73,7 +73,7 @@ roda = zoom, klik ganda = reset. Dengan alat *Tempel gambar*, klik kiri tanpa se
 **Update dari versi lama**: ekstrak versi baru ke folder baru, lalu salin **`library\` dan `work\` saja**
 dari versi lama. **Jangan salin `gui_settings.json`** — isinya menunjuk ke folder versi lama, sehingga versi
 baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ulang tab 06/07 (sekali saja).
-- Library dari **0.0.5-beta** – **0.1.4-beta**: bisa dipakai; klik **Bangun / perbarui library** sekali (siluet rambut
+- Library dari **0.0.5-beta** – **0.1.5-beta**: bisa dipakai; klik **Bangun / perbarui library** sekali (siluet rambut
   tanpa janggut 3D, kategori panjang & keriting donor yang baru, preset jenggot). Bisa dihentikan dan dilanjutkan. Dari 0.1.0-beta: bila kaki di tab 04
   berlabel *Both legs (mirrored)*, klik sekali **Ambil model lengan & paha** di tab 07.
 - Library dari **0.0.4-beta**: klik **Bangun / perbarui library** sekali; indeks rambut dibangun ulang (bisa
@@ -97,7 +97,9 @@ baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ula
 - Foto samping diasumsikan dari sesi yang sama dengan foto depan (skala mirip).
 - Foto tersenyum dinetralkan di mulut; pipi yang terangkat dan kerut mata saat tersenyum tetap terbawa. Foto netral
   tetap paling bagus.
-- Warna mata ditulis ke tekstur bola mata di folder face; game mungkin masih mencampurnya dengan warna mata pemain.
+- Warna mata ditulis ke tekstur bola mata di folder face; tanpa **Bola mata sendiri** game tetap mewarnai tengah iris
+  dari data pemain. Dengan **Bola mata sendiri** iris berwarna penuh, tetapi mata menatap lurus (tidak ikut melirik),
+  sama seperti face patch yang punya mata sendiri.
 - Satu foto berisi dua orang berdampingan ikut dipotong jadi dua; periksa daftar foto setelah menambah foto.
 - Rambut terang (pirang platina / abu-abu) di tekstur wajah hanya dikenali bila base menyimpan mask rambut di
   alpha teksturnya (hampir semua base); di ±2% base tanpa mask itu, hanya rambut yang lebih gelap dari kulit.

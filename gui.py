@@ -2322,20 +2322,32 @@ class Main(QMainWindow):
         except (OSError, ValueError):
             QMessageBox.warning(self, 'Buka proyek', lang.T('Bukan folder proyek (tidak ada proyek.json):') + f'\n{d}')
             return
-        pid = st['pid']
+        pid = str(st.get('pid', ''))
+        if not re.fullmatch(r'\d{1,10}', pid):  # it names files to delete in work: an ID, nothing else
+            QMessageBox.warning(self, 'Buka proyek', lang.T('Bukan folder proyek (tidak ada proyek.json):') + f'\n{d}')
+            return
         if self._work_files(pid) and QMessageBox.question(
                 self, 'Buka proyek', lang.T('Hasil yang ada di work untuk ID ini akan diganti isi proyek. Lanjutkan?')
                 + f'\nID {pid}') != QMessageBox.Yes:
             return
         for f in self._work_files(pid):
             shutil.rmtree(f) if f.is_dir() else f.unlink()
+        import fnmatch
+        mine = (pid, f'*_{pid}.*', f'*_{pid}_*.*')   # only this ID's work files; never a pickle, in any case or depth
+
+        def no_pickle(_dir, names):
+            return [n for n in names if n.lower().endswith('.pkl')]
         for f in (d / 'work').iterdir():
-            if f.suffix != '.pkl':  # never a pickle from a project folder (see _work_files)
-                (shutil.copytree if f.is_dir() else shutil.copy2)(f, WORK / f.name)
+            if no_pickle(None, [f.name]) or not any(fnmatch.fnmatch(f.name, m) for m in mine):
+                continue
+            if f.is_dir():
+                shutil.copytree(f, WORK / f.name, ignore=no_pickle)
+            else:
+                shutil.copy2(f, WORK / f.name)
 
         self.photo_list.clear()
         for p in st['photos']:
-            item = self._photo_item(str(d / 'foto' / p['file']))
+            item = self._photo_item(str(d / 'foto' / Path(p['file']).name))
             item.setData(self.KIND, p.get('kind'))
             item.setData(self.OFF_FRONT, p.get('off_front'))
             self.photo_list.addItem(item)

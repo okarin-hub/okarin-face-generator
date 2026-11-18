@@ -168,6 +168,21 @@ def project_roundtrip():
         assert win.base_box.currentIndex() == 2 and win.name.text() == 'Uji Proyek'
         assert (tmp / 'texedit_99999.npz').read_bytes() == b'layer' and not (tmp / 'prehair_99999.pkl').exists()
         assert win.photo.startswith(str(d)) and str(np.load(tmp / 'fitcache_99999.npz')['photo']) == win.photo
+        # a project from someone else: no pickle in any case or folder, no other ID's files, no path as the ID
+        (d / 'work' / 'prehair_99999.PKL').write_bytes(b'pickle')
+        (d / 'work' / '99999' / 'x.Pkl').write_bytes(b'pickle')
+        (d / 'work' / 'fitcache_12345.npz').write_bytes(b'other id')
+        win.open_project(d)
+        assert not list(tmp.glob('prehair_99999.*')) and not (tmp / '99999' / 'x.Pkl').exists()
+        assert not (tmp / 'fitcache_12345.npz').exists()
+        st = json.loads((d / 'proyek.json').read_text(encoding='utf-8'))
+        st['pid'] = '..'
+        (d / 'proyek.json').write_text(json.dumps(st), encoding='utf-8')
+        keep = tmp / 'keep.txt'
+        keep.write_text('x')
+        win.open_project(d)
+        assert keep.exists() and (tmp / '99999' / '#Win' / 'face.fpk').exists()
+        keep.unlink()
     finally:
         win._show_preview = show
         QMessageBox.question = ask

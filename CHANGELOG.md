@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Ujung atas cambang tanpa gerigi "sisir"
+- Laporan (face 185200, foto bercambang tebal): tepi cambang di depan telinga bergerigi seperti sisir. Penyebab:
+  strip cambang yang dilukis (`beard.paint`) naik sampai sedikit di bawah tinggi mata dan berhenti dalam 1 cm; di tepi
+  atas itu helai stubble selebar setengah texel digambar berbaris rapat. Kini strip memudar selama 2,5 cm dan di
+  ujung atasnya (tempat bertemu rambut kepala) tidak lagi digambar helai tunggal: cambang menipis halus ke rambut.
+  Janggut di rahang, dagu dan kumis tidak berubah.
+- Dicek: face 185200 dengan rambut 107317 dan 60893 (gerigi hilang di keduanya); 16 foto uji tanpa error, hanya
+  wajah berjanggut yang sedikit berubah di ujung cambang.
+- Belum: dengan rambut donor 107317, rambut pelipis lukisan donor tetap tampak sebagai bercak gelap di samping mata
+  (di bawah rambut 3D). Tiga percobaan di zona pelipis tidak menghilangkannya atau merusak donor lain; sementara,
+  pilih rambut donor lain untuk wajah seperti ini.
+
 ### Warna kumis & jenggot 3D terpisah dari kumis & jenggot yang dicat
 - Laporan uji di game: slider warna kumis & jenggot mewarnai kumis/jenggot 3D **dan** yang dicat di tekstur wajah
   sekaligus. Kini dipisah seperti rambut (helai 3D vs cat di kulit kepala): tab 03 → Rambut punya **Warna kumis &

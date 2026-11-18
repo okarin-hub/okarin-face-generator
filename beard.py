@@ -355,6 +355,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         mou = cv2.remap(mou_photo.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
         mou = cv2.GaussianBlur(cv2.dilate(mou, np.ones((3, 3), np.uint8), iterations=max(1, int(4 * scale))), (0, 0), 2 * scale)
         dens = dens * np.maximum(chin_only, mou if moustache_on else 0)
+    soft_top = np.zeros_like(zone_w)   # the sideburn strip's top, where it meets the head hair (below)
     if pattern is not None and len(pattern) > 2 and beard_on and not goatee:
         # unseen: the usual outline filled as densely as the photo's own beard (carried density alone thinned
         # out in the narrow sideburn strip along the ear and vanished)
@@ -364,10 +365,13 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         # too, in front of the ear only and below the eyes (the usual outline is empty on the ear itself)
         eye_y = np.mean(L3[list(EYE_OUTER), 1])
         strip = np.zeros_like(zone_w)
-        strip[ys, xs] = ((np.abs(pos[:, 0] - cx) > half) * (np.abs(pos[:, 0] - cx) < ear + 0.012)
-                         * np.clip((pos[:, 2] - (min(L3[EAR_L, 2], L3[EAR_R, 2]) - 0.012)) / 0.006, 0, 1)
-                         * np.clip((eye_y - 0.005 - pos[:, 1]) / 0.01, 0, 1))
+        beside = ((np.abs(pos[:, 0] - cx) > half) * (np.abs(pos[:, 0] - cx) < ear + 0.012)
+                  * np.clip((pos[:, 2] - (min(L3[EAR_L, 2], L3[EAR_R, 2]) - 0.012)) / 0.006, 0, 1))
+        # thinning out over 2.5 cm up to it (1 cm: a sharp top edge, lined with single strands like a comb's teeth)
+        strip[ys, xs] = beside * np.clip((eye_y - 0.005 - pos[:, 1]) / 0.025, 0, 1)
         allow = np.maximum(part, cv2.GaussianBlur(strip, (0, 0), 2 * scale))
+        soft_top[ys, xs] = beside * np.clip(1 - (eye_y - 0.005 - pos[:, 1]) / 0.03, 0, 1)
+        soft_top = cv2.GaussianBlur(soft_top, (0, 0), 4 * scale)
         dens = np.maximum(dens, (1 - K) * usual * level * allow)
     if beard_on and not (pattern is not None and len(pattern) > 2):
         # no library outline (own-mesh base): sideburns the photo shows as a band in front of the ear
@@ -395,6 +399,8 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     dens = cv2.GaussianBlur(dens, (0, 0), 6 * scale)
     shape = np.clip((dens - 0.08) / 0.4, 0, 1)
     shape = shape * shape * (3 - 2 * shape)
+    # at the sideburn's top the beard fades into the head hair: a soft gradient, no outline lined with single strands
+    shape = shape * (1 - soft_top) + np.clip(dens / 0.5, 0, 1) * soft_top
     # hairs are dark; a light beard in the photo is fewer of them, not lighter ones: stubble is sparse dark
     # strands (a lighter tint looked like a stain), a full beard hides nearly all the skin
     hair_l = float(np.clip(tone[0] - 0.15, 0.25, 0.7))             # a light (ginger, blond) beard has light hairs
@@ -406,7 +412,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         det = 1 + 0.5 * (strands(size, np.full((size, size), 0.5, np.float32), scale, 0.35, 1.0) - 0.5)
     # a dark shade as dense as the beard hides the skin (more on a strand, less in a gap), the edge thins out
     # in single strands
-    a = shape * cover * np.clip(1.15 - 0.3 * det, 0.6, 1.0) + (1 - shape) * hairs * 0.6
+    a = shape * cover * np.clip(1.15 - 0.3 * det, 0.6, 1.0) + (1 - shape) * hairs * 0.6 * (1 - soft_top)
     a = np.clip(a * min(amount, 1.0), 0, 1)
     if amount > 1:  # over 100 %: darker than the photo's beard
         hair_l /= amount
@@ -422,7 +428,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     lab = lab + (target - lab) * a[..., None]
     out = tex_rgba.copy()
     out[:, :, :3] = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
-    hair_a = np.clip(full * 1.2 + hairs * 0.5, 0, 1) * 255
+    hair_a = np.clip(full * 1.2 + hairs * 0.5 * (1 - soft_top), 0, 1) * 255
     out[:, :, 3] = np.maximum(tex_rgba[:, :, 3], hair_a).astype(np.uint8)
     n = nrm_rgba.astype(np.float32)
     an = cv2.resize(a, n.shape[1::-1], interpolation=cv2.INTER_AREA)

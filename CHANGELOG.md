@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Slider bentuk menggerakkan area, bukan garis sempit
+- Tiap slider bentuk dulu hanya menggeser titik landmark-nya sendiri; semua landmark lain tetap di posisi fit foto dan
+  "memaku" mesh, jadi hasilnya parit / benjolan sempit (Mancung hidung −10: hanya garis tengah hidung yang mundur).
+- Kini gerakan slider juga dibawa ke landmark di sekitarnya: penuh sampai separuh radius, lalu memudar halus. Radius per
+  kelompok (Dahi 24 mm, Alis 10, Hidung 16, Pipi 24, Rahang & dagu 26, Mata 6, Mulut 6); slider presisi (kelopak, garis
+  bibir, besar & bukaan mata, puncak alis, seluruh dagu) tetap tepat di titiknya. Kontur mata & bibir tidak pernah
+  ikut terseret slider kelompok lain (dicek: tak ada slider yang membuka / menutup mata atau mulut).
+- Audit (`dev/slider_audit.py`, build cisse): vertex yang bergerak > 1 mm — Mancung hidung 30 → 117, Pangkal hidung
+  23 → 64, Ujung hidung 42 → 101, Pipi tembam 53 → 224, Tulang pipi 37 → 71, Lebar rahang 64 → 106.
+- Masih terbatas: Lebar wajah dan Lebar sudut rahang (landmark di tepi wajah, dekat titik pin belakang kepala).
+
 ### Hue & slider warna rambut bekerja di atas Warna pilihan
 - Dengan **Warna pilihan** aktif (kekuatan 100%), slider Hue / Kecerahan / Saturasi / Kontras tidak berpengaruh: cat
   diterapkan paling akhir dan menimpanya. Kini cat diterapkan dulu, slider bekerja di atas warnanya (hijau + hue +120 →

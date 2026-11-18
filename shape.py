@@ -180,13 +180,50 @@ def limit(key):
     return LIMIT_MM.get(key, RANGE_MM)
 
 
+# How far (mm) a slider's move carries over to the landmarks around its own, fading to nothing: every other landmark
+# keeps its photo fit and pins the mesh, so a slider moving a few points dented a narrow strip (nose_height: the
+# ridge sank alone, the sides stayed; face_width moved the face 2.5 mm of 10). 0 = exactly its own points (eyelids,
+# lip lines, eye size: their neighbours must stay or the eyes / mouth open). By group, then per slider.
+SPREAD_GROUP_MM = {'Dahi': 24, 'Alis': 10, 'Mata': 6, 'Hidung': 16, 'Pipi': 24, 'Mulut': 6, 'Rahang & dagu': 26}
+SPREAD_MM = {'eye_size': 0, 'eye_open': 0, 'upper_lid': 0, 'lower_lid': 0, 'eye_tilt': 0, 'eye_inner_height': 0,
+             'eye_inner_width': 0, 'eye_outer_width': 0, 'upper_lip': 0, 'lower_lip': 0, 'upper_lip_height': 0,
+             'lower_lip_height': 0, 'upper_lip_forward': 0, 'lower_lip_forward': 0, 'lip_peaks': 0, 'lip_seam': 0,
+             'mouth_corners': 4, 'nostril_height': 6, 'chin_mass_forward': 0, 'chin_mass_length': 0, 'brow_arch': 6}
+# never dragged along by another feature's slider (the eyes or mouth would open / close)
+GUARDED = {'Mata': set(EYE_R + EYE_L), 'Mulut': set(LIPS)}
+
+
+def spread(key):
+    """Carry-over radius (m) of a slider (SPREAD_MM, else its group's)."""
+    return SPREAD_MM.get(key, SPREAD_GROUP_MM.get(SLIDERS[key][0], 0)) / 1000
+
+
+def _spread(P, o, key):
+    """o (468, 3) a slider's landmark offsets, carried over to the landmarks within spread(key) of the moved ones:
+    each takes its nearest moved landmark's offset - in full up to half the radius (a nose's sides sit 8-10 mm from its
+    ridge: a fade from the ridge itself moved them 10-30%), then fading smoothly to 0 at the radius."""
+    r = spread(key)
+    moved = np.nonzero(np.abs(o).sum(1) > 0)[0]
+    if r <= 0 or not len(moved):
+        return o
+    d = np.linalg.norm(P[:, None] - P[moved][None], axis=2)
+    near = d.argmin(1)
+    w = 1 - _smooth(r / 2, r, d[np.arange(len(P)), near])
+    w[moved] = 0
+    group = SLIDERS[key][0]
+    for g, idx in GUARDED.items():
+        if g != group:
+            w[list(idx)] = 0
+    return o + w[:, None] * o[moved[near]]
+
+
 def landmark_offsets(P, sliders):
     """Sum of landmark offsets (468, 3) for the landmark sliders in `sliders` {key: mm}."""
     P = np.nan_to_num(P)
     out = np.zeros((468, 3))
     for k, v in (sliders or {}).items():
         if k in SLIDERS and v:
-            out += SLIDERS[k][2](P, float(np.clip(v, -limit(k), limit(k))))
+            out += _spread(P, SLIDERS[k][2](P, float(np.clip(v, -limit(k), limit(k)))), k)
     return out
 
 

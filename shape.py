@@ -305,11 +305,15 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
         if nk:  # neck_size = change of the neck's diameter
             (ax, az), ring = neck
             dist = np.sqrt(((pts[:, None] - ring[None]) ** 2).sum(-1).min(1))
-            jaw = np.nan_to_num(P[JAW_LINE])
+            # landmarks that missed the mesh are NaN: dropped (as zeros the jaw line dipped to y 0 under the chin;
+            # 58 / 288 both missing made every neck vertex NaN and the 3D view went blank, build 10)
+            jaw = P[JAW_LINE]
+            jaw = jaw[~np.isnan(jaw[:, 0])]
             jaw = jaw[np.argsort(jaw[:, 0])]
             below = np.interp(pts[:, 0], jaw[:, 0], jaw[:, 1]) - pts[:, 1]   # height under the jaw line
             t = _smooth(0.01, 0.035, dist) * _smooth(0.01, 0.025, below)
-            angle_y = np.nanmean(P[[58, 288], 1])   # ear lobes hang down to about the jaw angles
+            lobes = P[[58, 288], 1]   # ear lobes hang down to about the jaw angles
+            angle_y = np.nanmean(lobes) if np.isfinite(lobes).any() else np.nanmean(P[JAW_ANGLE, 1])
             t *= 1 - _smooth(half - 0.01, half + 0.005, np.abs(pts[:, 0] - cx)) * _smooth(angle_y - 0.015, angle_y, pts[:, 1])
             rel = np.stack([pts[:, 0] - ax, pts[:, 2] - az], 1)
             rel /= np.maximum(np.linalg.norm(rel, axis=1, keepdims=True), 1e-6)

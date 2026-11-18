@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Slider Besar / kecil leher tidak lagi menghilangkan 3D
+- Laporan: menggeser **Besar / kecil leher** membuat model 3D hilang. Penyebab: di sebagian build, landmark sudut rahang
+  dekat cuping telinga (58 / 288) tidak mengenai mesh (NaN); tinggi cuping dihitung dari keduanya saja, jadi seluruh
+  leher bergeser NaN (2026 vertex di build 10) dan mesh tidak tergambar. Kini memakai titik sudut rahang lain bila
+  keduanya hilang.
+- Sekalian: landmark garis rahang yang hilang dulu dianggap titik (0, 0, 0), jadi garis rahang "jatuh" di tengah dan
+  strip depan leher (±1 cm dari garis tengah) tidak ikut membesar / mengecil (build 60447, 88889: landmark 288 hilang).
+  Kini landmark yang hilang dibuang. Build tanpa landmark hilang (100117) tidak berubah sama sekali.
+- Dicek: semua slider bentuk & kepala di ujung rentang pada build 10 — tak ada lagi yang menghasilkan NaN.
+
 ### Simpan & buka proyek face (edit lagi setelah export)
 - Tab 01: **Simpan proyek** dan **Buka proyek…**. Proyek = folder `proyek\<Nama> (<ID>)\` berisi file `work` milik ID
   itu (build, fitcache, editan tekstur & tato, sculpt, preview), salinan semua fotonya, dan keadaan GUI (pilihan base /

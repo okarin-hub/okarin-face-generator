@@ -6,6 +6,21 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Warna kumis & jenggot 3D terpisah dari kumis & jenggot yang dicat
+- Laporan uji di game: slider warna kumis & jenggot mewarnai kumis/jenggot 3D **dan** yang dicat di tekstur wajah
+  sekaligus. Kini dipisah seperti rambut (helai 3D vs cat di kulit kepala): tab 03 → Rambut punya **Warna kumis &
+  jenggot 3D (helai)** dan **Warna kumis & jenggot cat (tekstur)**, masing-masing dengan kecerahan, saturasi, hue,
+  kontras, uban dan warna pilihan; viewport 3D mengikuti keduanya.
+- Diuji (adi + janggut donor 131945): hijau di set 3D mengubah hanya tekstur kartu janggut, tekstur wajah & rambut
+  tidak berubah sama sekali; hijau di set cat mengubah hanya area janggut di tekstur wajah (8% texel), kartu 3D tidak.
+- Proyek / pengaturan lama: nilai warna kumis & jenggot yang tersimpan kini hanya berlaku untuk yang dicat; atur set 3D
+  sekali lagi bila kumis/jenggot 3D-nya dulu diwarnai.
+
+### Uji di game: bola mata sendiri di 3 bentuk mata
+- Dicek dengan iris berwarna: base 142547 (mata menonjol, dulu melotot), 140018 (bukaan sempit), 151931 (bukaan lebar)
+  — iris penuh berwarna, di tengah, kelopak atas menutup sedikit; dari samping tidak keluar / tenggelam. Slider bentuk
+  kumis & jenggot 3D (donor 131945) bagus di game.
+
 ## 0.1.7-beta — 2026-11-18
 
 Perbaikan dan fitur proyek: face bisa disimpan dan dibuka lagi untuk diedit, slider leher tidak lagi menghilangkan 3D,

@@ -39,13 +39,14 @@ uniform sampler2D tex; uniform float pass_;   // 0 opaque, 1 hair alpha-test, 2 
 uniform float skinTex;                        // 1 = face_bsm_alp
 uniform sampler2D hairW;                      // face_bsm_alp hair weight per part: r scalp, g brows, b beard (texproj.region_weights)
 uniform float hairTex;                        // 1 = hair strand texture: recolor everything with h0
-uniform float splitTex;                       // 1 = atlas split by fit.split_atlas: right half takes h3 (beard)
+uniform float splitTex;                       // 1 = atlas split by fit.split_atlas: right half takes h4 (3D beard)
 uniform vec4 adj;                             // brightness, contrast, saturation, warmth (texproj.adjust)
 // color sets (texproj.hair_color): brightness, saturation, hue + contrast, grey;
-// h0 strands of this draw (hair or beard set), h1 painted scalp hair, h2 brows, h3 painted beard
+// h0 strands of this draw (hair or 3D beard set), h1 painted scalp hair, h2 brows, h3 painted beard, h4 3D beard
 uniform vec3 h0; uniform vec2 h0b; uniform vec3 h1; uniform vec2 h1b;
 uniform vec3 h2; uniform vec2 h2b; uniform vec3 h3; uniform vec2 h3b;
-uniform vec4 h0d; uniform vec4 h1d; uniform vec4 h2d; uniform vec4 h3d;   // dye rgb 0..1, amount 0..1
+uniform vec3 h4; uniform vec2 h4b;
+uniform vec4 h0d; uniform vec4 h1d; uniform vec4 h2d; uniform vec4 h3d; uniform vec4 h4d;   // dye rgb 0..1, amount 0..1
 varying vec3 vn; varying vec2 vuv;
 vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2, vec4 dye) {
     float l0 = dot(clamp(c, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
@@ -74,7 +75,7 @@ void main() {
         c.rgb = o + (clamp(a, 0.0, 1.0) - o) * (1.0 - (w.r + w.g + w.b)) + (hairc(o, h1, h1b, h1d) - o) * w.r
                   + (hairc(o, h2, h2b, h2d) - o) * w.g + (hairc(o, h3, h3b, h3d) - o) * w.b;
     } else if (hairTex > 0.5) {
-        c.rgb = (splitTex > 0.5 && vuv.x >= 0.5) ? hairc(c.rgb, h3, h3b, h3d) : hairc(c.rgb, h0, h0b, h0d);
+        c.rgb = (splitTex > 0.5 && vuv.x >= 0.5) ? hairc(c.rgb, h4, h4b, h4d) : hairc(c.rgb, h0, h0b, h0d);
     }
     float d = abs(dot(normalize(vn), normalize(vec3(0.35, 0.45, 1.0))));
     vec3 rgb = c.rgb * (0.55 + 0.6 * d);
@@ -483,7 +484,7 @@ class Viewport(QOpenGLWidget):
         self.prog.setUniformValue1i(self.prog.uniformLocation('tex'), 0)
         self.prog.setUniformValue1i(self.prog.uniformLocation('hairW'), 1)
         self.prog.setUniformValue(self.prog.uniformLocation('adj'), QVector4D(*self.adj))
-        for i, part in ((1, 'scalp'), (2, 'brow'), (3, 'beard')):
+        for i, part in ((1, 'scalp'), (2, 'brow'), (3, 'beard'), (4, 'beard3d')):
             self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}'), QVector3D(*self.cols[part][0]))
             self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}b'), QVector2D(*self.cols[part][1]))
             self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}d'), QVector4D(*self.cols[part][2]))

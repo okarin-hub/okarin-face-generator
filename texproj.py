@@ -36,8 +36,9 @@ DEFAULTS = {
 }
 POST = ('brightness', 'contrast', 'saturation', 'warmth')
 # hair colors, one set each: hair = 3D strands, scalp = hair painted on face_bsm_alp, brow = brows,
-# beard = moustache / beard (painted, and 3D cards with a texture of their own: strand_part)
-PARTS = ('hair', 'scalp', 'brow', 'beard')
+# beard = moustache / beard painted on the face texture; beard3d = 3D moustache / beard cards (a texture of their own:
+# strand_part, or the right half of a split atlas) - one set coloured both and the user could not tell them apart
+PARTS = ('hair', 'scalp', 'brow', 'beard', 'beard3d')
 # dye: a colour of choice (0xRRGGBB) and how much of it (%): the sliders above only scale the strands' own colour,
 # so dark hair stayed dark (+100 brightness on near-black gave maroon, not red)
 COLOR = ('bright', 'sat', 'hue', 'contrast', 'grey', 'dye', 'dye_amount')
@@ -98,8 +99,8 @@ def part_opts(o, part):
 
 
 def strand_part(tex_name):
-    """Color set of a hair strand texture: 'beard' for a beard's own texture, else 'hair'."""
-    return 'beard' if any(w in str(tex_name).lower() for w in BEARD_TEX) else 'hair'
+    """Color set of a hair strand texture: 'beard3d' for a beard's own texture, else 'hair'."""
+    return 'beard3d' if any(w in str(tex_name).lower() for w in BEARD_TEX) else 'hair'
 
 
 def hair_color(rgb, o):
@@ -135,7 +136,7 @@ def recolor_hair_texture(rgba, opts, part='hair', split=False):
     if split:
         h = rgba.shape[1] // 2
         return np.hstack([recolor_hair_texture(rgba[:, :h], opts, 'hair'),
-                          recolor_hair_texture(rgba[:, h:], opts, 'beard')])
+                          recolor_hair_texture(rgba[:, h:], opts, 'beard3d')])
     o = part_opts(options(opts), part)
     if not any(o.values()):
         return rgba

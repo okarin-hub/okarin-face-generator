@@ -1401,7 +1401,8 @@ class Main(QMainWindow):
                      'hue': ('Hue / geser warna', -180, 180), 'contrast': ('Kontras', -50, 80),
                      'grey': ('Uban / abu-abu', 0, 100), 'dye_amount': ('Kekuatan warna pilihan (%)', 0, 100)}
     COLOR_PARTS = {'hair': 'Warna rambut 3D (helai)', 'scalp': 'Warna rambut cat di kulit kepala (tekstur)',
-                   'brow': 'Warna alis', 'beard': 'Warna kumis & jenggot'}
+                   'beard3d': 'Warna kumis & jenggot 3D (helai)', 'beard': 'Warna kumis & jenggot cat (tekstur)',
+                   'brow': 'Warna alis'}
 
     def _hair_panel(self):
         """Hair shape (hairshape.py, live) and hair color (texproj hair_*, live); TERAPKAN bakes them."""

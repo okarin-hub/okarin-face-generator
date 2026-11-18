@@ -771,7 +771,7 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
     sculpted = sculpt_hair(hair_m, out_root, player_id)
     texdir = Path(out) / 'sourceimages' / '#windx11'
     split = split_atlas(hair_m, beard, Fmdl(files['face_high.fmdl']), texdir) if beard else set()
-    colored = any(texproj.part_opts(texproj.options(tex_opts), 'beard').values())
+    colored = any(texproj.part_opts(texproj.options(tex_opts), 'beard3d').values())
     moved, hair_m = beard_cards_plain(hair_m, beard) if beard and colored else (0, hair_m)
     if keys or dropped or split or moved or sculpted:
         fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
@@ -793,7 +793,7 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             continue
         if name in split:  # left: hair, right: the 3D moustache / beard's own copy
             img = np.hstack([img, img])
-            recolor = recolor or any(texproj.part_opts(texproj.options(tex_opts), 'beard').values())
+            recolor = recolor or any(texproj.part_opts(texproj.options(tex_opts), 'beard3d').values())
         Image.fromarray(img).save(Path(out_root) / f'hairraw_{player_id}_{name}.png')
         layer = texedit.load_layer(texedit.hair_layer_path(out_root, player_id, name), img)  # same donor only
         edited = layer is not None and layer['mask'].any()  # tab 04 edits, on top of the hair colors

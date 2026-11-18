@@ -198,7 +198,7 @@ EN = {
     'Bentuk rambut (mm / %)': 'Hair shape (mm / %)', 'Warna rambut (termasuk alis)': 'Hair color (brows included)',
     'Warna rambut 3D (helai)': 'Color: 3D hair (strands)',
     'Warna rambut cat di kulit kepala (tekstur)': 'Color: hair painted on the scalp (texture)',
-    'Warna alis': 'Color: brows', 'Warna kumis & jenggot': 'Color: moustache & beard',
+    'Warna alis': 'Color: brows', 'Warna kumis & jenggot': 'Color: moustache & beard', 'Warna kumis & jenggot 3D (helai)': 'Color: 3D moustache & beard (strands)', 'Warna kumis & jenggot cat (tekstur)': 'Color: painted moustache & beard (texture)',
     'Saturasi': 'Saturation', 'Kontras': 'Contrast',
     'Belum ada.\nDibuat saat Generate.': 'None yet.\nMade by Generate.', 'Tambah folder…': 'Add folder…', 'Hapus': 'Remove',
     'Sumber base': 'Base sources',

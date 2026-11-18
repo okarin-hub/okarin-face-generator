@@ -54,6 +54,9 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   titik di seluruh segitiga kulit, bukan hanya vertex.
   - 142547: skala 0,79, mundur 3,2 mm.
   - 151931 dan 126063: skala 0,87–0,94, mundur 2,2–4 mm.
+- Pupil 1 mm di atas tengah kontur kelopak. Dulu iris duduk di kelopak bawah dengan putih di atasnya (sampai 1,4 mm),
+  jadi di game mata tampak melihat ke bawah. Kini kelopak atas menutup sedikit bagian atas iris, seperti mata yang
+  menatap lurus.
 - Batasan: mata menatap lurus (terikat ke tulang kepala), tidak ikut melirik saat animasi — sama seperti face patch.
 - Bawaan mati; ikut generate, ganti rambut cepat dan export.
 

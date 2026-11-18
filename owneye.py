@@ -17,6 +17,9 @@ from fmdl import Fmdl, append_meshes
 # the eyeOcclusion layer lies on the game's eyeball 4.1-5.7 mm in front of the mean of the lid contour (7 eyes of 4
 # builds); 2 mm behind it left the eyes sunk, seen from the side
 FRONT = 0.004    # m
+# the pupil 1 mm above the lid contour's mean: there the iris sat on the lower lid with white above it (up to 1.4 mm,
+# 3 builds, straight on) and looked down in game, whose menu camera is a little above the eyes
+UP = 0.001       # m
 HIDE = 0.06      # m the game's eyeballs go into the head (patch faces: 101028 60 mm, 101065 89 mm)
 PREFERRED = '101028'   # the donor checked in game
 CACHE = 'own_eye_donor.json'
@@ -123,8 +126,8 @@ def pupils(fm, picks, colour_tex):
 
 def graft(face_dir, lids, rgb, amount, lib):
     """Own eyeballs into the built face folder (face.fpk rewritten, own_* textures added). lids: (right, left) each
-    eye's fitted lid contour points (m, the built head's frame): the pupil goes FRONT in front of its mean, the eyeball
-    is sized to its width and set back as far as needed to stay behind the lids. rgb / amount: iris colour (texproj
+    eye's fitted lid contour points (m, the built head's frame): the pupil goes FRONT in front of its mean and UP above,
+    the eyeball is sized to its width and set back as far as needed to stay behind the lids. rgb / amount: iris colour (texproj
     eye_color / eye_amount; amount 0 keeps the donor's). -> donor folder name, or None when the library has no donor."""
     from make_test import retarget
     src_dir = donor(lib)
@@ -141,7 +144,7 @@ def graft(face_dir, lids, rgb, amount, lib):
     colour = next(m['textures']['Base_Tex_SRGB'] for m in d.meshes if m['index'] in picks)
     frm = pupils(d, picks, (src / (Path(colour).stem + '.ftex')).read_bytes())
     lids = [np.asarray(q, float) for q in lids]
-    to = [q.mean(0) + [0, 0, FRONT] for q in lids]
+    to = [q.mean(0) + [0, UP, FRONT] for q in lids]
     tgt = Fmdl(files['face_high.fmdl'])
     skin = _samples(tgt, [m for m in tgt.meshes if m['material'].startswith('fox_skin')])
     eye = _samples(d, [m for m in d.meshes if m['index'] in picks])

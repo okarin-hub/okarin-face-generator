@@ -202,6 +202,30 @@ def project_roundtrip():
 check('save project, then open it again (files, photos, choices, sliders)', project_roundtrip)
 
 
+def batch_and_photo_check():
+    import json
+    import batch
+    d = batch.BatchDialog(win)
+    photo = str(next((ROOT / 'dev' / 'testset').glob('*.jpg')))
+    d._row(photo, 'Satu', '99999')
+    d._row(photo, 'Dua', '99999')
+    asked = []
+    QMessageBox.warning = staticmethod(lambda *a, **k: asked.append(a[2]))
+    d.start()                                       # the same ID twice: refused, nothing started
+    assert d.row is None and asked, asked
+    d.table.removeRow(1)
+    assert d.photos() == [photo]
+    d.close()
+    # the photo list shows the quality warnings of the main photo (fit.py prep -> PREP_JSON 'warn')
+    win.photo_list.clear()
+    win.photo_list.addItem(win._photo_item(photo))
+    win._prepped('PREP_JSON ' + json.dumps([{'path': photo, 'source': photo, 'kind': 'front', 'side': -1,
+                                             'off_front': 0.0, 'warn': ['blur', 'light']}]))
+    item = win.photo_list.item(0)
+    assert '⚠' in item.text() and 'buram' in item.toolTip(), (item.text(), item.toolTip())
+check('batch window (rows, duplicate IDs refused) and photo quality warnings', batch_and_photo_check)
+
+
 def generate_args():
     steps = win._generate_steps()
     args = steps[0][1]

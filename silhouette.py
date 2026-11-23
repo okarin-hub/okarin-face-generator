@@ -53,6 +53,42 @@ def classify(rgb):
     return 'profile', None, (-1 if off < 0 else 1)
 
 
+# a front photo good enough for the texture (calibrated on dev/testset: the faces that came out worst were these)
+MIN_EYE_PX = 80      # px between the outer eye corners: below it the texture is soft
+MIN_SHARP = 50       # variance of the Laplacian of the face at 256 px wide: below it the photo is blurred
+MAX_LIGHT = 0.2      # left / right cheek lightness difference: above it one side is in shadow
+MAX_OFF = 0.08       # |frontal - 0.5|: above it the head is turned
+
+
+def quality(rgb, lm):
+    """Warnings about a front photo for the texture: 'small' (low resolution face), 'blur', 'light' (one side in
+    shadow), 'turned' (not looking straight at the camera). [] = fine."""
+    import cv2
+    eye = float(np.linalg.norm(lm[33, :2] - lm[263, :2]))
+    out = []
+    if eye < MIN_EYE_PX:
+        out.append('small')
+    x0, y0 = np.maximum(lm[:, :2].min(0), 0).astype(int)
+    x1, y1 = lm[:, :2].max(0).astype(int)
+    g = cv2.cvtColor(np.ascontiguousarray(rgb[y0:y1, x0:x1]), cv2.COLOR_RGB2GRAY)
+    if g.size and g.shape[1] > 8:
+        g = cv2.resize(g, (256, max(int(256 * g.shape[0] / g.shape[1]), 8)))
+        if cv2.Laplacian(g, cv2.CV_32F).var() < MIN_SHARP:
+            out.append('blur')
+    L = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
+    r = max(int(eye * 0.12), 3)
+    cheeks = []
+    for i in (50, 280):   # cheek centres
+        x, y = lm[i, :2].astype(int)
+        p = L[max(y - r, 0):y + r, max(x - r, 0):x + r]
+        cheeks.append(float(p.mean()) if p.size else 0.0)
+    if max(cheeks) > 0 and abs(cheeks[0] - cheeks[1]) / max(cheeks) > MAX_LIGHT:
+        out.append('light')
+    if abs(frontal(lm) - 0.5) > MAX_OFF:
+        out.append('turned')
+    return out
+
+
 def frontal(lm):
     """Nose position between the cheeks: 0.5 = looking straight at the camera."""
     return float((lm[1, 0] - lm[234, 0]) / (lm[454, 0] - lm[234, 0] + 1e-9))

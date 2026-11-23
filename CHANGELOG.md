@@ -6,6 +6,23 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 Fase 1: Generate Massal, daftar Excel / CSV, cek kualitas foto
+- Arah baru (branch `v2-ai`; versi lama dibekukan di branch `v1-classic`, tag `v1-classic-final`).
+- **Generate massal** (tab 02 → *Generate massal (banyak pemain)…*): satu foto depan per pemain, Nama & Face ID
+  diketik atau dari **daftar Excel (.xlsx) / CSV / TXT** (kolom nama + Face ID, juga "ID Players.txt" Garuda) yang
+  dicocokkan otomatis dengan nama file foto (`Brenner_ref.png` → Brenner). Tiap baris: generate otomatis (base &
+  rambut terbaik), preview, disimpan sebagai **proyek** (tombol *Buka* membukanya di jendela utama untuk diedit);
+  opsi *Export + pasang ke game* langsung. Baris yang gagal (mis. tanpa wajah) ditandai, sisanya tetap jalan; ID ganda
+  ditolak; bertanya dulu bila ID sudah punya hasil di `work`.
+- **Cek kualitas foto utama** (tab 01): ⚠ di daftar foto dan status bar bila wajah terlalu kecil (< 80 px antar sudut
+  mata), buram, cahaya tidak rata (satu pipi > 20% lebih gelap) atau kepala tidak menghadap lurus — ambang dari 16 foto
+  uji (yang hasilnya paling jelek adalah yang kena tanda ini).
+- `roster.py` (Excel dibaca dengan pustaka standar, tanpa openpyxl; XML dengan DOCTYPE ditolak), `batch.py`; proyek
+  ditulis lewat satu fungsi bersama (`gui.write_project_files`); fitcache kini mencatat donor rambut (`hair_dir`).
+- Diuji: 3 baris lewat pipeline nyata (adi, cisse, gambar tanpa wajah) dari CSV → 2 selesai + proyek (base 151931 /
+  rambut 63677, base 153575 / rambut 102682), 1 gagal "no face found" tanpa menghentikan lainnya, 48 detik; proyek
+  batch dibuka di jendela utama dengan base & rambutnya. Swa-uji `python roster.py`; smoke test 15/15.
+
 ### Sculpt kepala + penyempurnaan sculpt
 - **Sub-tab baru tab 03 → Sculpt** (panel sculpt dipindah dari tab Rambut). Sasaran baru **Kepala (kulit wajah, leher,
   kulit kepala)**: kuas menggerakkan kulit; semua yang menempel ikut — rambut, kumis & jenggot 3D, bulu mata, garis

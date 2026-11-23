@@ -176,6 +176,41 @@ class DropLabel(FitLabel):
             self.on_files(paths)
 
 
+def work_files(pid, saved=False):
+    """Every work file of one face: its build folder and <kind>_<id>.* / <kind>_<id>_<part>.* files. saved: the
+    ones a project keeps - not prehair_<id>.pkl (a pickle: a project from someone else could run code with it;
+    without it the first hair change after opening is a full generate)."""
+    files = set(WORK.glob(f'*_{pid}.*')) | set(WORK.glob(f'*_{pid}_*.*'))
+    if saved:
+        files = {f for f in files if f.suffix != '.pkl'}
+    return ([WORK / pid] if (WORK / pid).is_dir() else []) + sorted(files)
+
+
+def write_project_files(pid, name, photos, state):
+    """proyek/<name> (<id>)/: the face's work files, its photos [(path, kind, off_front)] and state (the GUI's, see
+    Main.save_project) -> the folder. The old copy goes only once the new one is complete."""
+    import shutil
+    from export import safe_name
+    dst = PROJECTS / safe_name(f'{name or pid} ({pid})')
+    tmp = dst.with_name(dst.name + '.tmp')
+    shutil.rmtree(tmp, ignore_errors=True)
+    (tmp / 'work').mkdir(parents=True)
+    (tmp / 'foto').mkdir()
+    for f in work_files(pid, saved=True):
+        (shutil.copytree if f.is_dir() else shutil.copy2)(f, tmp / 'work' / f.name)
+    shots = []
+    for i, (src, kind, off) in enumerate(photos):
+        src = Path(src)
+        n = f'{i:02d}_{src.name}'
+        if src.exists():
+            shutil.copy2(src, tmp / 'foto' / n)
+        shots.append({'file': n, 'kind': kind, 'off_front': off})
+    (tmp / PROJECT_FILE).write_text(json.dumps({**state, 'photos': shots}, indent=1), encoding='utf-8')
+    shutil.rmtree(dst, ignore_errors=True)
+    tmp.rename(dst)
+    return dst
+
+
 class Main(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -284,6 +319,10 @@ class Main(QMainWindow):
         self.btn_regen = QPushButton('Generate ulang dengan pilihan ini')
         self.btn_regen.clicked.connect(self.generate)
         self.btn_next = QPushButton('NEXT ›  base berikutnya')
+        self.btn_batch = QPushButton('Generate massal (banyak pemain)…')
+        self.btn_batch.setToolTip('Banyak pemain sekaligus, satu foto depan per pemain; nama & Face ID bisa dari '
+                                  'daftar Excel / CSV. Tiap face disimpan sebagai proyek.')
+        self.btn_batch.clicked.connect(self.open_batch)
         self.btn_next.clicked.connect(self.next_base)
         form = QFormLayout()
         self.pick_btns = {}
@@ -355,6 +394,7 @@ class Main(QMainWindow):
         self.beard_box.currentIndexChanged.connect(lambda _i: self.beard_note.setVisible(bool(self.beard_box.currentData())))
         lay.addWidget(info)
         lay.addWidget(self.btn_auto)
+        lay.addWidget(self.btn_batch)
         lay.addLayout(form)
         # the hair candidates as pictures: a click puts that hair on (quick: the face of the last generate stays)
         from PySide6.QtCore import QSize
@@ -1915,6 +1955,9 @@ class Main(QMainWindow):
     def photos(self):
         return [self.photo_list.item(i).data(Qt.UserRole) for i in range(self.photo_list.count())]
 
+    WARN = Qt.UserRole + 3      # photo quality warnings (silhouette.quality), for the main photo
+    WARN_TEXT = {'small': 'wajah terlalu kecil / resolusi rendah', 'blur': 'foto buram',
+                 'light': 'cahaya tidak rata (satu sisi gelap)', 'turned': 'kepala tidak menghadap lurus'}
     KIND = Qt.UserRole + 1      # what the pipeline saw in the photo ('depan', '¾ kiri', ...)
     OFF_FRONT = Qt.UserRole + 2  # how far from looking straight at the camera (0 = frontal)
 
@@ -1964,6 +2007,7 @@ class Main(QMainWindow):
                 item.setData(self.KIND, names.get(r['kind']) or
                              (f'¾ {side}' if r['kind'] == 'turned' else f'samping {side}'))
                 item.setData(self.OFF_FRONT, r['off_front'])
+                item.setData(self.WARN, r.get('warn') or [])
         if not self._main_manual:  # the photo looking most straight at the camera leads
             cands = [(self.photo_list.item(i).data(self.OFF_FRONT), i) for i in range(self.photo_list.count())
                      if self.photo_list.item(i).data(self.OFF_FRONT) is not None]
@@ -2001,7 +2045,11 @@ class Main(QMainWindow):
             name = Path(item.data(Qt.UserRole)).name
             if item.data(self.KIND):
                 name = f'{item.data(self.KIND)} · {name}'
-            item.setText(f'★ utama · {name}' if i == 0 else f'tambahan · {name}')
+            warn = (item.data(self.WARN) or []) if i == 0 else []
+            item.setText((f'★ utama · {name}' if i == 0 else f'tambahan · {name}') + (' · ⚠' if warn else ''))
+            item.setToolTip('\n'.join(['⚠ ' + lang.T(self.WARN_TEXT[w]) for w in warn] +
+                                       ([lang.T('Foto depan terbaik: menghadap lurus, cahaya rata, tajam, wajah besar '
+                                                '(mis. foto profil resmi / studio).')] if warn else [])))
         # the name follows the main photo until the user types their own
         if self.photo and (not self.name.text() or self.name.text() == getattr(self, '_auto_name', None)):
             self._auto_name = Path(self.photo).stem
@@ -2010,7 +2058,10 @@ class Main(QMainWindow):
             self._main_manual = False
             self.drop.src = None
             self.drop.setPixmap(QPixmap())
-        self.statusBar().showMessage(f'{len(paths)} foto · utama: {Path(self.photo).name}' if paths else 'Belum ada foto.')
+        warn = (self.photo_list.item(0).data(self.WARN) or []) if paths else []
+        self.statusBar().showMessage((f'{len(paths)} foto · utama: {Path(self.photo).name}' +
+                                      (' · ⚠ ' + ', '.join(lang.T(self.WARN_TEXT[w]) for w in warn) if warn else ''))
+                                     if paths else 'Belum ada foto.')
 
     def _ready(self):
         if not self.photo:
@@ -2179,6 +2230,13 @@ class Main(QMainWindow):
                                       '--photo', self.photo, WORK / f'miniphoto_{pid}.png'],
                  lambda _o: self._show_preview(pid))]
 
+    def open_batch(self):
+        import batch
+        if getattr(self, '_batch', None) is None:
+            self._batch = batch.BatchDialog(self)
+        self._batch.show()
+        self._batch.raise_()
+
     def generate(self):
         if not self._ready() or self.base_box.count() == 0:
             return
@@ -2271,13 +2329,7 @@ class Main(QMainWindow):
     # ---- projects: a face saved to reopen and edit later --------------------------------------------------------
     @staticmethod
     def _work_files(pid, saved=False):
-        """Every work file of one face: its build folder and <kind>_<id>.* / <kind>_<id>_<part>.* files. saved: the
-        ones a project keeps - not prehair_<id>.pkl (a pickle: a project from someone else could run code with it;
-        without it the first hair change after opening is a full generate)."""
-        files = set(WORK.glob(f'*_{pid}.*')) | set(WORK.glob(f'*_{pid}_*.*'))
-        if saved:
-            files = {f for f in files if f.suffix != '.pkl'}
-        return ([WORK / pid] if (WORK / pid).is_dir() else []) + sorted(files)
+        return work_files(pid, saved)
 
     def save_project(self, auto=False):
         """The face of this ID into proyek/<name> (<id>)/: its work files, its photos and the GUI state (choices,
@@ -2290,32 +2342,17 @@ class Main(QMainWindow):
                 QMessageBox.warning(self, 'Simpan proyek', 'Belum ada face untuk ID ini. Jalankan Generate dulu.')
             return None
         self._save_layers(pid)  # texture edits not yet saved go along as layers
-        dst = PROJECTS / safe_name(f'{self.name.text() or pid} ({pid})')
-        tmp = dst.with_name(dst.name + '.tmp')
-        shutil.rmtree(tmp, ignore_errors=True)
-        (tmp / 'work').mkdir(parents=True)
-        (tmp / 'foto').mkdir()
-        for f in self._work_files(pid, saved=True):
-            (shutil.copytree if f.is_dir() else shutil.copy2)(f, tmp / 'work' / f.name)
-        photos = []
-        for i in range(self.photo_list.count()):
-            item = self.photo_list.item(i)
-            src = Path(item.data(Qt.UserRole))
-            name = f'{i:02d}_{src.name}'
-            if src.exists():
-                shutil.copy2(src, tmp / 'foto' / name)
-            photos.append({'file': name, 'kind': item.data(self.KIND), 'off_front': item.data(self.OFF_FRONT)})
+        photos = [(self.photo_list.item(i).data(Qt.UserRole), self.photo_list.item(i).data(self.KIND),
+                   self.photo_list.item(i).data(self.OFF_FRONT)) for i in range(self.photo_list.count())]
         boxes = {}
         for k, box in (('base', self.base_box), ('hair', self.hair_box), ('beard', self.beard_box)):
             boxes[k] = {'index': box.currentIndex(),
                         'items': [[box.itemText(i), box.itemData(i), box.itemData(i, RECOLOR_ROLE)] for i in range(box.count())]}
-        state = {'version': VERSION, 'pid': pid, 'name': self.name.text(), 'photos': photos, 'ranks': self.ranks,
+        state = {'version': VERSION, 'pid': pid, 'name': self.name.text(), 'ranks': self.ranks,
                  'boxes': boxes, 'hair_type': self.hair_type.currentData(), 'hair_len': self.hair_len.currentData(),
                  'sliders': {k: s.value() for k, s in self.sliders.items()},
                  'hair': {k: s.value() for k, s in getattr(self, 'hair', {}).items()}, 'tex': self.tex_values()}
-        (tmp / PROJECT_FILE).write_text(json.dumps(state, indent=1), encoding='utf-8')
-        shutil.rmtree(dst, ignore_errors=True)   # the old copy goes only once the new one is complete
-        tmp.rename(dst)
+        dst = write_project_files(pid, self.name.text(), photos, state)
         msg = lang.T('Proyek disimpan:') + f' {dst}'
         self.statusBar().showMessage(msg)
         self.log.appendPlainText(msg)

@@ -626,7 +626,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     # tab 04's beard presets fit its UV layout
     np.savez(Path(out_root) / f'fitcache_{player_id}.npz', sliders=json.dumps(sliders or {}),
              tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
-             base_dir=str(base_dir), **fit['cache'])
+             base_dir=str(base_dir), hair_dir=str(hair_dir or ''), **fit['cache'])
     print('written', out)
 
 
@@ -1030,7 +1030,8 @@ def prep(out_dir, paths):
         for f, c in zip(files, crops):
             kind, lm, side = silhouette.classify(c)
             rows.append({'path': str(f), 'source': str(p), 'kind': kind, 'side': side,
-                         'off_front': None if lm is None else abs(silhouette.frontal(lm) - 0.5)})
+                         'off_front': None if lm is None else abs(silhouette.frontal(lm) - 0.5),
+                         'warn': silhouette.quality(c, lm) if lm is not None else []})
     print('PREP_JSON ' + json.dumps(rows), flush=True)
 
 

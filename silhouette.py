@@ -216,6 +216,32 @@ def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=n
     return np.hstack([A, off[:, None]]), deg
 
 
+SIDE_POINTS = ('ujung hidung', 'sudut luar mata', 'bawah dagu')   # what the user clicks on a side photo, in order
+
+
+def side_landmarks(L, side):
+    """Landmark indices of SIDE_POINTS for a side photo (side: +1 face to image right): nose tip, the outer eye
+    corner on the cheek the camera sees (toward -side along x), chin."""
+    cx = L[[1, 9, 152], 0].mean()
+    eye = 33 if np.sign(L[33, 0] - cx) == -side else 263
+    return [1, eye, 152]
+
+
+def points_camera(X, pts, side):
+    """Side-view camera from points the user clicked: X (k, 3) model points, pts (k, 2) their pixels. A 2D similarity
+    (scale, in-plane tilt, offset) of the side projection (u, v) = (side * z, -y), least squares - the same camera
+    form profile_camera searches for. -> (M 2x4, tilt deg)."""
+    src = side * X[:, 2] - 1j * X[:, 1]
+    dst = pts[:, 0] + 1j * pts[:, 1]
+    sc, dc = src - src.mean(), dst - dst.mean()
+    a = (np.conj(sc) @ dc) / (np.conj(sc) @ sc)            # s * e^(i t)
+    off = dst.mean() - a * src.mean()
+    s, t = abs(a), np.angle(a)
+    R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+    A = s * R @ np.array([[0, 0, side], [0, -1, 0]], float)
+    return np.hstack([A, [[off.real], [off.imag]]]), float(np.degrees(t))
+
+
 def underjaw_corrections(b, deformed, M, rgb, side, chin_xy, face_px, front_z):
     """Side view: the jaw's underside, chin -> throat. Per image column between the chin and the
     throat, the lowest skin row above the air gap under the jaw, photo vs mesh; vertical gaps become
@@ -272,7 +298,13 @@ def spread(P_ok, pts, vecs):
     return corr * np.minimum(1, MAX_STEP / np.maximum(n, 1e-12))
 
 
-if __name__ == '__main__':  # self-check of spread(): near landmarks follow, far ones stay
+if __name__ == '__main__':  # self-checks: points_camera finds a known camera; spread(): near landmarks follow
+    X = np.array([[0.0, 1.60, 0.10], [0.045, 1.64, 0.06], [0.0, 1.52, 0.07]])
+    c, sn = np.cos(np.radians(8)), np.sin(np.radians(8))
+    Mt = 2500 * np.array([[c, -sn], [sn, c]]) @ np.array([[0, 0, -1.0], [0, -1, 0]])
+    Mt = np.hstack([Mt, [[300], [4400]]])
+    Mf, deg = points_camera(X, X @ Mt[:, :3].T + Mt[:, 3], -1)
+    assert np.allclose(Mf, Mt) and abs(deg - 8) < 1e-6, (Mf, deg)
     P = np.array([[0, 0, 0], [0.002, 0, 0], [0.05, 0, 0]], float)
     pts = np.stack([np.zeros(15), np.linspace(-0.007, 0.007, 15), np.zeros(15)], 1)  # an outline, ~1 mm apart
     vecs = np.tile([0, 0, 0.002], (15, 1))

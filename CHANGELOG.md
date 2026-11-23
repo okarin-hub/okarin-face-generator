@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: kunci kamera foto samping dengan 3 titik
+- Tombol baru **Tandai 3 titik samping…** di tab 01: pada foto samping 90° klik ujung hidung, sudut luar mata dan
+  bawah dagu (`sidepoints.py`). Kamera foto samping (miring kepala, skala, letak) dihitung dari titik itu, bukan
+  ditebak dari garis luarnya sendiri, dan foto itu kembali ikut membentuk profil - FLAME dicocokkan ke ketiga titik
+  sebagai titik wajah dan ke garis profil lewat kamera itu. Tanpa titik, foto samping tetap hanya untuk tekstur.
+- Ronaldo (foto samping dagu terangkat): selisih garis profil model vs foto dari dahi sampai dagu -1,2..+0,7 mm
+  (dulu dengan kamera tebakan -1,9..-3,5 mm); batang hidung lurus dan dagu maju seperti foto.
+- Titik disimpan per foto di proyek (`side_points`) dan dikirim ke fit.py lewat `--sidepts`.
+- Uji berjawaban pasti (foto samping kepala miring 10°, klik = posisi asli ± 3 px): hanya 2 dari 8 render samping
+  terbaca sebagai foto samping, jadi bukti masih tipis. Pasangan 1: garis tengah profil 1,10 -> 1,02 mm (foto depan
+  saja -> 3 titik); pasangan 2: 1,47 -> 1,87 (lebih buruk, tapi lebih baik dari kamera tebakan 2,03). Bobot garis
+  yang lebih ringan memperbaiki keduanya di uji ini (1,07 / 1,26) tapi profil foto asli Ronaldo meleset 2-5 mm,
+  jadi bawaan memakai bobot penuh. Perlu lebih banyak uji di foto asli.
+
 ### v2: kulit gelap tidak lagi terbaca jenggot, cambang base tidak tertinggal
 - Kulit gelap terbaca jenggot penuh (Matheus Blade: rahang bersih, skor 0,32 > 0,2): rahang yang lebih gelap dari
   pipinya karena bayangan dihitung jenggot. Kini skor tiap zona (kumis, dagu, rahang) dikali kekasaran teksturnya

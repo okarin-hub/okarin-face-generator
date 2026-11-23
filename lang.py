@@ -166,7 +166,14 @@ EN = {
     'Folder hasil (export)': 'Output folder (export)',
     'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
     'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
-    'Buka proyek…': 'Open project…', 'Pembacaan bentuk wajah': 'Face shape reading', 'Bentuk dari garis foto samping 90° (eksperimen)': 'Shape from the 90° side photo outline (experimental)',
+    'Buka proyek…': 'Open project…', 'Tandai 3 titik samping…': 'Mark 3 side points…', 'Tandai titik foto samping': 'Mark side photo points',
+    'Ulangi': 'Start over', 'Klik:': 'Click:', 'Selesai - klik OK.': 'Done - click OK.',
+    'ujung hidung': 'nose tip', 'sudut luar mata': 'outer eye corner', 'bawah dagu': 'under the chin',
+    'Pilih dulu foto samping di daftar.': 'Select the side photo in the list first.',
+    '(sudut mata: ujung luar mata yang terlihat; bawah dagu: titik terbawah dagu, bukan leher)':
+        '(eye corner: the outer corner of the visible eye; under the chin: the lowest point of the chin, not the neck)',
+    'Untuk foto samping 90°: klik ujung hidung, sudut luar mata dan bawah dagu. Sudut kamera foto samping (miring kepala, skala) jadi pasti, dan garis profilnya ikut membentuk wajah. Tanpa titik, foto samping hanya untuk tekstur.':
+        'For a 90° side photo: click the nose tip, the outer eye corner and under the chin. The side camera (head tilt, scale) is then exact and its profile outline shapes the face too. Without the points a side photo only gives texture.', 'Pembacaan bentuk wajah': 'Face shape reading', 'Bentuk dari garis foto samping 90° (eksperimen)': 'Shape from the 90° side photo outline (experimental)',
     'Mati: foto samping hanya untuk tekstur pipi / rahang dan Bandingkan. Hidup: garis profilnya ikut membentuk wajah - sudut kamera foto samping harus ditebak dari garis itu sendiri, dan di uji hasilnya rata-rata lebih buruk daripada foto depan saja (apalagi bila kepala di foto mendongak).':
         'Off: side photos only texture the cheeks / jaw and feed Compare. On: their profile outline shapes the face too - the side camera has to be guessed from that same outline, and in tests the result was worse on average than the front photo alone (more so when the head is tilted up in the photo).', 'Bandingkan: tumpuk foto samping': 'Compare: side photo overlay',
     'Bandingkan: berdampingan foto samping': 'Compare: side photo side by side',

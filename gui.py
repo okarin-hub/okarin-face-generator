@@ -196,7 +196,7 @@ def work_files(pid, saved=False):
 
 
 def write_project_files(pid, name, photos, state):
-    """proyek/<name> (<id>)/: the face's work files, its photos [(path, kind, off_front)] and state (the GUI's, see
+    """proyek/<name> (<id>)/: the face's work files, its photos [(path, kind, off_front[, side points])] and state (the GUI's, see
     Main.save_project) -> the folder. The old copy goes only once the new one is complete."""
     import shutil
     from export import safe_name
@@ -208,12 +208,12 @@ def write_project_files(pid, name, photos, state):
     for f in work_files(pid, saved=True):
         (shutil.copytree if f.is_dir() else shutil.copy2)(f, tmp / 'work' / f.name)
     shots = []
-    for i, (src, kind, off) in enumerate(photos):
+    for i, (src, kind, off, *pts) in enumerate(photos):
         src = Path(src)
         n = f'{i:02d}_{src.name}'
         if src.exists():
             shutil.copy2(src, tmp / 'foto' / n)
-        shots.append({'file': n, 'kind': kind, 'off_front': off})
+        shots.append({'file': n, 'kind': kind, 'off_front': off, **({'side_points': pts[0]} if pts and pts[0] else {})})
     (tmp / PROJECT_FILE).write_text(json.dumps({**state, 'photos': shots}, indent=1), encoding='utf-8')
     shutil.rmtree(dst, ignore_errors=True)
     tmp.rename(dst)
@@ -287,6 +287,12 @@ class Main(QMainWindow):
         rm.clicked.connect(self.remove_photo)
         row.addWidget(main_btn)
         row.addWidget(rm)
+        mark = QPushButton('Tandai 3 titik samping…')
+        mark.setToolTip('Untuk foto samping 90°: klik ujung hidung, sudut luar mata dan bawah dagu. Sudut kamera foto '
+                        'samping (miring kepala, skala) jadi pasti, dan garis profilnya ikut membentuk wajah. Tanpa '
+                        'titik, foto samping hanya untuk tekstur.')
+        mark.clicked.connect(self.mark_side_points)
+        row.addWidget(mark)
         photos_note = QLabel('Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk '
                              'Bandingkan. Foto tambahan: ¾ (±30–60°) kiri/kanan dan samping 90° kiri/kanan. '
                              'Foto ¾ ikut membentuk pipi & rahang dan memberi tekstur sisi wajah; foto samping 90° untuk '
@@ -541,7 +547,7 @@ class Main(QMainWindow):
         another hair needs only the hair step (fit.py hair)."""
         tex = {k: v for k, v in self.tex_values().items()
                if k not in texproj.HAIR + texproj.EYE + texproj.POST + texproj.HAIR_GEN}
-        return json.dumps([self.base_box.currentData(), self.photo, list(self.extra_photos),
+        return json.dumps([self.base_box.currentData(), self.photo, list(self.extra_photos), self.side_points(),
                            self.beard_box.currentData() if self.beard_box.isEnabled() else '',
                            {k: s.value() for k, s in self.sliders.items() if s.value()}, tex], sort_keys=True)
 
@@ -2024,6 +2030,28 @@ class Main(QMainWindow):
                  'light': 'cahaya tidak rata (satu sisi gelap)', 'turned': 'kepala tidak menghadap lurus'}
     KIND = Qt.UserRole + 1      # what the pipeline saw in the photo ('depan', '¾ kiri', ...)
     OFF_FRONT = Qt.UserRole + 2  # how far from looking straight at the camera (0 = frontal)
+    SIDEPTS = Qt.UserRole + 4   # side photo: the 3 points the user clicked (sidepoints.py), or None
+
+    def mark_side_points(self):
+        row = self.photo_list.currentRow()
+        if row < 0:
+            self.statusBar().showMessage(lang.T('Pilih dulu foto samping di daftar.'))
+            return
+        item = self.photo_list.item(row)
+        import sidepoints
+        dlg = sidepoints.SidePointsDialog(item.data(Qt.UserRole), self, item.data(self.SIDEPTS))
+        if dlg.exec():
+            item.setData(self.SIDEPTS, dlg.points)
+            self._sync_photos()
+
+    def side_points(self):
+        """{photo path: 3 clicked [x, y]} for the extra photos that have them."""
+        out = {}
+        for i in range(1, self.photo_list.count()):
+            pts = self.photo_list.item(i).data(self.SIDEPTS)
+            if pts:
+                out[self.photo_list.item(i).data(Qt.UserRole)] = pts
+        return out
 
     @staticmethod
     def _photo_item(p):
@@ -2109,6 +2137,8 @@ class Main(QMainWindow):
             name = Path(item.data(Qt.UserRole)).name
             if item.data(self.KIND):
                 name = f'{item.data(self.KIND)} · {name}'
+            if item.data(self.SIDEPTS):
+                name = f'{name} · 3 titik'
             warn = (item.data(self.WARN) or []) if i == 0 else []
             item.setText((f'★ utama · {name}' if i == 0 else f'tambahan · {name}') + (' · ⚠' if warn else ''))
             item.setToolTip('\n'.join(['⚠ ' + lang.T(self.WARN_TEXT[w]) for w in warn] +
@@ -2256,6 +2286,10 @@ class Main(QMainWindow):
             args += ['--beard', self.beard_box.currentData()]
         for p in self.extra_photos:  # 3/4 / side views: depth + side texture
             args += ['--extra', p]
+        if self.side_points():   # side photos with clicked points: their camera, and their profile shapes the face
+            pfile = WORK / f'sidepts_{pid}.json'
+            pfile.write_text(json.dumps(self.side_points()), encoding='utf-8')
+            args += ['--sidepts', pfile]
         if self.slider_values():
             sfile = WORK / f'sliders_{pid}.json'
             sfile.write_text(json.dumps(self.slider_values()), encoding='utf-8')
@@ -2410,7 +2444,8 @@ class Main(QMainWindow):
             return None
         self._save_layers(pid)  # texture edits not yet saved go along as layers
         photos = [(self.photo_list.item(i).data(Qt.UserRole), self.photo_list.item(i).data(self.KIND),
-                   self.photo_list.item(i).data(self.OFF_FRONT)) for i in range(self.photo_list.count())]
+                   self.photo_list.item(i).data(self.OFF_FRONT), self.photo_list.item(i).data(self.SIDEPTS))
+                  for i in range(self.photo_list.count())]
         boxes = {}
         for k, box in (('base', self.base_box), ('hair', self.hair_box), ('beard', self.beard_box)):
             boxes[k] = {'index': box.currentIndex(),
@@ -2472,6 +2507,10 @@ class Main(QMainWindow):
             item = self._photo_item(str(d / 'foto' / Path(p['file']).name))
             item.setData(self.KIND, p.get('kind'))
             item.setData(self.OFF_FRONT, p.get('off_front'))
+            pts = p.get('side_points')
+            if (isinstance(pts, list) and len(pts) == 3 and all(isinstance(q, list) and len(q) == 2 and
+                                                                all(isinstance(c, (int, float)) for c in q) for q in pts)):
+                item.setData(self.SIDEPTS, [[float(c) for c in q] for q in pts])
             self.photo_list.addItem(item)
         self._main_manual = True
         self.pid.setText(pid)

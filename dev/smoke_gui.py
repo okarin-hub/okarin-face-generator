@@ -233,6 +233,31 @@ def generate_args():
 check('generate command line', generate_args)
 
 
+def side_points_reach_generate_and_project():
+    import json
+    photo = win.photo
+    win.photo_list.clear()
+    for p in (photo, photo):
+        win.photo_list.addItem(win._photo_item(p))
+    key = win._face_key()
+    win.photo_list.item(1).setData(win.SIDEPTS, [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    win._sync_photos()
+    try:
+        assert '3 titik' in win.photo_list.item(1).text() and win._face_key() != key
+        args = win._generate_steps()[0][1]
+        f = args[args.index('--sidepts') + 1]
+        assert json.loads(f.read_text(encoding='utf-8')) == {photo: [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]}
+        d = gui.write_project_files('99999', 'Uji Titik', [(photo, 'depan', 0.0, None),
+                                                            (photo, 'samping kanan', 0.9, [[1, 2], [3, 4], [5, 6]])], {})
+        shots = json.loads((d / 'proyek.json').read_text(encoding='utf-8'))['photos']
+        assert 'side_points' not in shots[0] and shots[1]['side_points'] == [[1, 2], [3, 4], [5, 6]], shots
+    finally:
+        win.photo_list.clear()
+        win.photo_list.addItem(win._photo_item(photo))
+        win._sync_photos()
+check('side photo points reach generate and the project file', side_points_reach_generate_and_project)
+
+
 def rank_hints():
     sent = []
     run, win.run = win.run, lambda steps: sent.append(steps[0][1])

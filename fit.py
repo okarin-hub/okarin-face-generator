@@ -156,17 +156,19 @@ def photo_displacements(b, P, ok, lm_base, photos):
 AI_DEPTH = 0.8   # share of the depth model's reading used (dev/depth_audit.py: 20% less depth error on 300 bases)
 
 
-def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side_shape=0):
+def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side_shape=0, side_points=()):
     """sliders: {shape.py key: mm} added on top of the photo fit. extra_rgbs: more photos of the
     same person (3/4 or side views) that refine depth and feed the texture. face_model: the face's shape from the
     FLAME head model fitted to the photos (flame.py), carried onto the base as a dense field, instead of the
     landmarks' own displacements. side_shape: 90-degree side photos shape the profile too; off, they only texture
     (their camera must be guessed from the outline itself, and the guess - head tilt above all - turned into shape
-    error: 1.44 mm face error front only, 1.55 with a side photo, 1.67 with one 10 deg pitched)."""
+    error: 1.44 mm face error front only, 1.55 with a side photo, 1.67 with one 10 deg pitched). side_points: per
+    extra photo, None or the silhouette.SIDE_POINTS the user clicked on it ((3, 2) px): that side photo's camera
+    comes from them, and it shapes the profile whatever side_shape says."""
     r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b))
     lm_base = landmarks.detect(r['img'])
     lms, rgbs, sides = [landmarks.detect(photo_rgb)], [photo_rgb], [0]
-    profiles = []  # (rgb, side): 90-degree views, outline only
+    profiles = []  # (rgb, side, clicked points or None): 90-degree views, outline only
     for i, rgb in enumerate(extra_rgbs, 2):
         kind, lm, side = silhouette.classify(rgb)
         if kind in ('front', 'turned'):
@@ -174,8 +176,10 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
             rgbs.append(rgb)
             sides.append(side)
         elif kind == 'profile':
-            profiles.append((rgb, side))
-            print(f'photo {i}: side view ({"left" if side < 0 else "right"}), outline only')
+            pts = side_points[i - 2] if i - 2 < len(side_points) else None
+            profiles.append((rgb, side, None if pts is None else np.asarray(pts, float)))
+            print(f'photo {i}: side view ({"left" if side < 0 else "right"}), outline only'
+                  + (', camera from 3 clicked points' if pts is not None else ''))
         else:
             print(f'photo {i}: back of the head, not used for the face shape')
     lm_photo = lms[0]
@@ -184,9 +188,9 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     assert ok.sum() > 300, f'only {ok.sum()} landmarks landed on the mesh'
 
     D, views = photo_displacements(b, P, ok, lm_base, lms)
-    shaping = profiles if side_shape else []
-    if profiles and not side_shape:
-        print(f'{len(profiles)} side photo(s): texture only (Bentuk dari garis foto samping is off)')
+    shaping = [p for p in profiles if side_shape or p[2] is not None]
+    if len(shaping) < len(profiles):
+        print(f'{len(profiles) - len(shaping)} side photo(s): texture only (no clicked points, side outline off)')
     dense = None
     if face_model:
         import flame
@@ -305,9 +309,12 @@ def side_views(b, field, P, ok, lm_front, profiles):
     ears = P[[EAR_L, EAR_R]] + field(np.nan_to_num(P[[EAR_L, EAR_R]]))
     front_z = float(np.nanmin(np.where(np.isnan(P[[EAR_L, EAR_R], 2]), np.nan, ears[:, 2])))
     out = []
-    for rgb, side in profiles:
+    Pd = P + field(np.nan_to_num(P))
+    for rgb, side, pts in profiles:
         person, skin = silhouette.segment(rgb)
-        cam = silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin)
+        idx = silhouette.side_landmarks(Pd, side)
+        cam = (silhouette.points_camera(Pd[idx], pts, side) if pts is not None and ok[idx].all() else
+               silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin))
         if cam is not None:
             out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0], 'front_z': front_z})
     if len({o['toward'][0] for o in out}) == 1:
@@ -332,7 +339,7 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
     P, ok, v = cache['P'], cache['ok'], b['verts']
     front_z = np.nanmin(P[[EAR_L, EAR_R], 2]) + 0.01       # outline points must lie in front of the ears
     nose = np.argsort(np.linalg.norm(v - P[1], axis=1))[:6]
-    segs = [silhouette.segment(rgb) for rgb, _ in profiles]
+    segs = [silhouette.segment(p[0]) for p in profiles]
     # cameras once, before any outline correction, from landmarks the corrections don't move
     # (eyes, nose, mouth; not the face contour): refitting them each pass let the jaw outline drag
     # the camera sideways, narrowing one cheek and widening the other
@@ -346,8 +353,11 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
     M0, _ = texproj.fit_camera(P[inner] + field(P[inner]), lms[0][inner])
     s_front = np.sqrt(abs(np.linalg.det(M0[:, :2])))
     deformed0 = v + field(v)
-    pcams = [silhouette.profile_camera(deformed0, side, nose, rgb, s_front, person, skin)
-             for (rgb, side), (person, skin) in zip(profiles, segs)]
+    Pd = P + field(np.nan_to_num(P))
+    pcams = [silhouette.points_camera(Pd[silhouette.side_landmarks(Pd, side)], pts, side)
+             if pts is not None and ok[silhouette.side_landmarks(Pd, side)].all() else
+             silhouette.profile_camera(deformed0, side, nose, rgb, s_front, person, skin)
+             for (rgb, side, pts), (person, skin) in zip(profiles, segs)]
     for it in range(iterations):
         field, _ = shape.build_field(cache, None)
         deformed = v + field(v)
@@ -357,7 +367,7 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
             rows = np.arange(int(lm[[105, 334], 1].mean()), int(lm[CHIN, 1]))   # brows -> chin
             p, d = silhouette.view_corrections(b, deformed, cams[j], rgbs[j], sides[j], rows, front_z)
             pts.append(p); vecs.append(d)
-        for (rgb, side), cam in zip(profiles, pcams):
+        for (rgb, side, _pts), cam in zip(profiles, pcams):
             if cam is None:
                 continue
             M, tilt = cam
@@ -396,12 +406,12 @@ def save_debug(d, fit, photo, b, new_verts, new_tex, weight):
 
 
 def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sliders=None, tex_opts=None,
-         tex_edit=None, extra=(), beard_dir=None):
+         tex_edit=None, extra=(), beard_dir=None, side_points=None):
     rgb = np.asarray(Image.open(photo).convert('RGB'))
     extra_rgbs = [np.asarray(Image.open(p).convert('RGB')) for p in extra]
     if base_dir != 'auto':
         return make(base_dir, rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo, extra_rgbs,
-                    beard_dir, extra)
+                    beard_dir, extra, side_points)
     import library
     # the target player's own folder may already hold a face we generated: never use it as a base
     cands = library.rank(lib, rgb, top=5, exclude={player_id}, template_only=hair_dir is not None)
@@ -410,7 +420,7 @@ def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sli
     for c in cands:
         try:
             return make(c['path'], rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo,
-                        extra_rgbs, beard_dir, extra)
+                        extra_rgbs, beard_dir, extra, side_points)
         except (AssertionError, ValueError) as e:  # landmarks off the mesh, odd texture, ...
             print(f"base {c['id']} skipped: {e}")
     raise SystemExit('no usable base among the top candidates')
@@ -457,8 +467,9 @@ def texture_ok(name, before, after, share):
 
 
 def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', sliders=None, tex_opts=None,
-         tex_edit=None, photo=None, extra_rgbs=(), beard_dir=None, extra=()):
-    """extra: the extra photos' files, in extra_rgbs' order (the GUI's side-photo comparison)."""
+         tex_edit=None, photo=None, extra_rgbs=(), beard_dir=None, extra=(), side_points=None):
+    """extra: the extra photos' files, in extra_rgbs' order (the GUI's side-photo comparison). side_points: {photo
+    file: 3 clicked [x, y]} for side photos (silhouette.SIDE_POINTS)."""
     print('base', Path(base_dir).name)
     if texproj.options(tex_opts)['close_mouth']:  # a face in game stands with its mouth shut
         rgb = closed_mouth(rgb, 1)
@@ -467,7 +478,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         print('slider mm', {k: v for k, v in sliders.items() if v})
     b = base.load(base_dir)
     o = texproj.options(tex_opts)
-    fit = solve(b, rgb, sliders, extra_rgbs, depth=o['ai_depth'], face_model=o['face_model'], side_shape=o['side_shape'])
+    pts = {str(Path(k).resolve()): v for k, v in (side_points or {}).items()}
+    fit = solve(b, rgb, sliders, extra_rgbs, depth=o['ai_depth'], face_model=o['face_model'], side_shape=o['side_shape'],
+                side_points=[pts.get(str(Path(p).resolve())) for p in extra])
     # side photos' searched cameras and files, saved with the fit cache: the GUI lays each over the model
     sides = [(ph['M'], ph['toward'], str(Path(extra[k]).resolve())) for ph in fit['photos'] if 'M' in ph
              and not ph.get('mirror')
@@ -1183,7 +1196,8 @@ if __name__ == '__main__':
         i = args.index('--extra')
         extra.append(args[i + 1])
         args = args[:i] + args[i + 2:]
-    for flag in ('--sliders', '--tex'):  # <json file>: shape.py keys in mm / texproj.DEFAULTS keys
+    for flag in ('--sliders', '--tex', '--sidepts'):  # <json file>: shape.py keys in mm / texproj.DEFAULTS keys /
+        # {side photo file: 3 clicked [x, y]}
         if flag in args:
             i = args.index(flag)
             opt[flag] = json.loads(Path(args[i + 1]).read_text(encoding='utf-8'))
@@ -1204,4 +1218,4 @@ if __name__ == '__main__':
                     sliders=opt.get('--sliders'))
     else:
         main(*args[:6], sliders=opt.get('--sliders'), tex_opts=opt.get('--tex'), tex_edit=tex_edit, extra=extra,
-             beard_dir=beard_arg)
+             beard_dir=beard_arg, side_points=opt.get('--sidepts'))

@@ -74,7 +74,9 @@ def _camera(L, lm, use):
 
 
 AI_W = 1.0   # weight of the depth model's reading (depthface.predict) against a landmark's pixel residual
-SIL_W = 1.0  # weight of a side photo's outline, per image row, against a landmark's pixel residual
+SIDE_PT_W = 3.0   # weight of each clicked side-photo point against one front-photo landmark
+SIL_W = 1.0  # weight of a side photo's outline, per image row, against a landmark's pixel residual (0.3 with no
+             # base outline pass: better on 2 synthetic pitched pairs, but the real photo's profile 2-5 mm off)
 
 
 def _outline_rows(F, f_skin, M, side, rows, person, skin, front_z, basis):
@@ -112,8 +114,10 @@ def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
     FLAME's frame. Alternates per-photo cameras and one linear solve for the coefficients (identity shared by all
     photos, one expression since they are one shoot). depth: (468,) the front photo's landmark depth in metres from
     the depth model (depthface.predict, NaN = none), toward the camera, taken relative to its mean. profiles: side
-    photos [(rgb, side)] (silhouette.classify): FLAME's outline is fitted to theirs, forehead -> chin, through a
-    camera searched once the shape has settled (silhouette.profile_camera)."""
+    photos [(rgb, side, points or None)] (silhouette.classify): FLAME's outline is fitted to theirs, forehead ->
+    chin. With points (silhouette.SIDE_POINTS clicked on the photo, (3, 2) px) the camera comes from them every
+    round and they are fitted as landmarks too; without, it is searched once the shape has settled
+    (silhouette.profile_camera: head tilt guessed from the outline itself, which turned into shape error)."""
     m = model()
     ok = m['ok']
     beta, psi = np.zeros(N_SHAPE), np.zeros(N_EXPR)
@@ -121,7 +125,7 @@ def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
     sides = []
     if profiles:
         import silhouette
-        sides = [(rgb, side) + silhouette.segment(rgb) for rgb, side in profiles]
+        sides = [(p[0], p[1], p[2] if len(p) > 2 else None) + silhouette.segment(p[0]) for p in profiles]
         basis = np.concatenate([m['shape'][:, :, :N_SHAPE], m['expr'][:, :, :N_EXPR]], 2).astype(np.float64)
         f_skin = m['f'][(m['f'] < SKIN).all(1)]
         pcams = None
@@ -147,16 +151,30 @@ def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
                 rz = depth[d_use] - m['L0'][d_use] @ tw
                 rows.append(AI_W * (Jz - Jz.mean(0)))
                 rhs.append(AI_W * (rz - rz.mean()))
-        if sides and it >= 2:     # the first rounds settle the shape from the landmarks, then the side cameras
+        Bk = np.concatenate([m['Ls'], m['Le']], 2)
+        for rgb, side, pts, person, skin in sides:   # clicked points: landmarks of the side view, every round
+            if pts is None:
+                continue
+            import silhouette
+            idx = silhouette.side_landmarks(L, side)
+            M, _ = silhouette.points_camera(L[idx], pts, side)
+            sp = np.linalg.norm(M[0, :3])
+            rows.append(SIDE_PT_W * np.einsum('ij,njk->nik', M[:, :3], Bk[idx]).reshape(-1, Bk.shape[2]) / sp)
+            rhs.append(SIDE_PT_W * (pts - (m['L0'][idx] @ M[:, :3].T + M[:, 3])).reshape(-1) / sp)
+        if sides and it >= 2:     # the first rounds settle the shape from the landmarks, then the side outlines
             F = mesh(beta, psi)
             if pcams is None:
                 import silhouette
                 s_front = np.linalg.norm(cams[0][0, :3])
                 nose = np.argsort(np.linalg.norm(F[:SKIN] - L[1], axis=1))[:6]
-                pcams = [silhouette.profile_camera(F[:SKIN], side, nose, rgb, s_front, person, skin)
-                         for rgb, side, person, skin in sides]
+                pcams = [None if pts is not None else
+                         silhouette.profile_camera(F[:SKIN], side, nose, rgb, s_front, person, skin)
+                         for rgb, side, pts, person, skin in sides]
             front_z = L[[234, 454], 2].min() + 0.01
-            for (rgb, side, person, skin), cam in zip(sides, pcams):
+            for (rgb, side, pts, person, skin), cam in zip(sides, pcams):
+                if pts is not None:
+                    import silhouette
+                    cam = silhouette.points_camera(L[silhouette.side_landmarks(L, side)], pts, side)
                 if cam is None:
                     continue
                 M = cam[0]

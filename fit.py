@@ -481,6 +481,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         beard.NOSE_BOTTOM, beard.CHIN, beard.EAR_L, beard.EAR_R]
     assert not np.isnan(P[needed]).any(), 'beard landmarks missed the base mesh'
     zone = beard.zone(b['verts'], b['uvs'], b['tris'], P, size)
+    zone = zone * (1 - texproj.mouth_inside(b['verts'], b['uvs'], b['tris'], P, size))   # its dark is no beard
     fit['cache']['beardzone'] = (cv2.resize(zone, (256, 256), interpolation=cv2.INTER_AREA) * 255).astype(np.uint8)
     skin = beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, b['tex'][:, :, :3], size)
     pores = beard.cheek_centers(b['verts'], b['uvs'], b['tris'], P, size)

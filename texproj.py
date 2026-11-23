@@ -454,6 +454,51 @@ def hair_mask(tex_rgba):
     return np.maximum(hw, smoothstep(0.25, 0.45, cv2.GaussianBlur(hw, (0, 0), w / 128))).astype(np.float32)
 
 
+def mouth_inside(verts, uvs, tris, P, size):
+    """(size, size) 0..1: the inside of the mouth in UV. It is dark on the base; inside the beard zone beard.remove
+    took that dark for beard and painted it cheek skin (a skin-coloured mouth when it opens in game). Found on the
+    mesh: from the triangles in the lips' slit (behind their front, landmarks 13 / 14, between the corners 61 / 291),
+    spread to neighbours while they stay behind that front and out of sight from the front (a render): the lips
+    hide the inside, the skin round the mouth is seen (a plain depth test also took the chin fold and the cheeks by
+    the corners, and the spread went round the corners onto them)."""
+    m = np.zeros((size, size), np.float32)
+    if np.isnan(P[[13, 14, 61, 291]]).any():
+        return m
+    c = verts[tris].mean(1)
+    front, line = P[[13, 14], 2].mean(), P[[13, 14], 1].mean()
+    x0, x1 = sorted(P[[61, 291], 0])
+    seen = np.zeros(len(tris), bool)
+    tid = raster.render(verts, uvs, tris, np.zeros((1, 1, 3), np.uint8), size=1024, fast=True)['tri_id']
+    seen[np.unique(tid[tid >= 0])] = True
+    behind = ((c[:, 2] < front - 0.002) & (c[:, 0] > x0 - 0.003) & (c[:, 0] < x1 + 0.003)
+              & (np.abs(c[:, 1] - line) < 0.02) & ~seen)
+    pad = 0.2 * (x1 - x0)
+    seed = behind & (c[:, 0] > x0 + pad) & (c[:, 0] < x1 - pad) & (np.abs(c[:, 1] - line) < 0.004)
+    if not seed.any():
+        return m
+    edges = {}
+    for i, t in enumerate(tris):
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            edges.setdefault((min(a, b), max(a, b)), []).append(i)
+    nbr = [[] for _ in tris]
+    for ts in edges.values():
+        for i in ts:
+            nbr[i] += [j for j in ts if j != i]
+    inside = seed.copy()
+    todo = list(np.nonzero(seed)[0])
+    while todo:
+        i = todo.pop()
+        for j in nbr[i]:
+            if behind[j] and not inside[j]:
+                inside[j] = True
+                todo.append(j)
+    tri_id, _ = raster.uv_bake(uvs, tris, size)
+    m[tri_id >= 0] = inside[tri_id[tri_id >= 0]]
+    if m.mean() > 0.025:   # far more than a mouth (a base whose inside joins its head's): left as before
+        return np.zeros_like(m)
+    return cv2.GaussianBlur(cv2.dilate(m, np.ones((3, 3), np.uint8)), (0, 0), 1.0)
+
+
 def eye_mask(verts, uvs, P, size=256, groups=None, grow=1):
     """(size, size) uint8 0..255: the eye openings in UV (eyelid landmarks -> nearest vertex UV). The
     painted irises are dark and inside the alpha hair mask: without this the hair recolor tinted them.

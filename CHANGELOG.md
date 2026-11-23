@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 Fase 4b: bagian dalam mulut tidak lagi berwarna kulit
+- Di tekstur, pulau bagian dalam mulut (gelap di base) keluar berwarna kulit: ia masuk zona jenggot, dan
+  beard.remove menganggap gelapnya jenggot lalu mengecatnya warna pipi - di game mulut yang terbuka (selebrasi,
+  berteriak) tampak berisi kulit. Kini `texproj.mouth_inside` mencarinya di mesh (dari celah bibir, menjalar ke
+  segitiga yang ada di belakang depan bibir dan tidak terlihat dari depan) dan mengeluarkannya dari zona jenggot.
+  Dicek di 4 base; base yang bagian dalamnya menyatu dengan kepala (area terlalu luas) dibiarkan seperti dulu.
+- LaMa (inpainting, Apache-2.0, 208 MB) sudah diunduh ke `dev/ai_models/lama/` (tidak ikut git / rilis) tapi belum
+  dipakai: artefak yang terlihat di tekstur Ronaldo ternyata punya sebab yang bisa diperbaiki langsung.
+
 ### v2 Fase 4a: hapus bayangan dari bentuk 3D
 - Slider baru **Hapus bayangan dari bentuk 3D (%)** (Penempelan foto, bawaan 100). Dari bentuk 3D wajah dan kamera
   foto, cahaya foto diperkirakan sebagai 9 koefisien spherical harmonics (dicocokkan ke terang kulit polos terhadap

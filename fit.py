@@ -185,6 +185,10 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0):
     dense = None
     if face_model:
         import flame
+        if not (flame.DIR / 'flame.npz').exists():   # not in the repo: the user's own download (dev/flame_convert.py)
+            print('face model: models/flame/flame.npz missing, shape from the landmarks only')
+            face_model = 0
+    if face_model:
         pred = None
         if depth:
             import depthface
@@ -287,12 +291,14 @@ def side_views(b, field, P, ok, lm_front, profiles):
     M0, _ = texproj.fit_camera(P[inner] + field(P[inner]), lm_front[inner])
     s_front = np.sqrt(abs(np.linalg.det(M0[:, :2])))
     nose = np.argsort(np.linalg.norm(v - P[1], axis=1))[:6]
+    ears = P[[EAR_L, EAR_R]] + field(np.nan_to_num(P[[EAR_L, EAR_R]]))
+    front_z = float(np.nanmin(np.where(np.isnan(P[[EAR_L, EAR_R], 2]), np.nan, ears[:, 2])))
     out = []
     for rgb, side in profiles:
         person, skin = silhouette.segment(rgb)
         cam = silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin)
         if cam is not None:
-            out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0]})
+            out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0], 'front_z': front_z})
     return out
 
 
@@ -374,7 +380,7 @@ def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sli
     extra_rgbs = [np.asarray(Image.open(p).convert('RGB')) for p in extra]
     if base_dir != 'auto':
         return make(base_dir, rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo, extra_rgbs,
-                    beard_dir)
+                    beard_dir, extra)
     import library
     # the target player's own folder may already hold a face we generated: never use it as a base
     cands = library.rank(lib, rgb, top=5, exclude={player_id}, template_only=hair_dir is not None)
@@ -383,7 +389,7 @@ def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sli
     for c in cands:
         try:
             return make(c['path'], rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo,
-                        extra_rgbs, beard_dir)
+                        extra_rgbs, beard_dir, extra)
         except (AssertionError, ValueError) as e:  # landmarks off the mesh, odd texture, ...
             print(f"base {c['id']} skipped: {e}")
     raise SystemExit('no usable base among the top candidates')
@@ -430,7 +436,8 @@ def texture_ok(name, before, after, share):
 
 
 def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', sliders=None, tex_opts=None,
-         tex_edit=None, photo=None, extra_rgbs=(), beard_dir=None):
+         tex_edit=None, photo=None, extra_rgbs=(), beard_dir=None, extra=()):
+    """extra: the extra photos' files, in extra_rgbs' order (the GUI's side-photo comparison)."""
     print('base', Path(base_dir).name)
     if texproj.options(tex_opts)['close_mouth']:  # a face in game stands with its mouth shut
         rgb = closed_mouth(rgb, 1)
@@ -440,6 +447,12 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     b = base.load(base_dir)
     o = texproj.options(tex_opts)
     fit = solve(b, rgb, sliders, extra_rgbs, depth=o['ai_depth'], face_model=o['face_model'])
+    # side photos' searched cameras and files, saved with the fit cache: the GUI lays each over the model
+    sides = [(ph['M'], ph['toward'], str(Path(extra[k]).resolve())) for ph in fit['photos'] if 'M' in ph
+             for k, r in enumerate(extra_rgbs) if r is ph['rgb'] and k < len(extra)]
+    fit['cache'].update(side_M=np.array([m for m, _, _ in sides]).reshape(-1, 2, 4),
+                        side_dir=np.array([d for _, d, _ in sides], float).reshape(-1, 3),
+                        side_photo=json.dumps([f for _, _, f in sides]))
     print(fit['stats'])
     field = fit['field']
     new_verts = b['verts'] + field(b['verts'])

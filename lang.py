@@ -166,7 +166,9 @@ EN = {
     'Folder hasil (export)': 'Output folder (export)',
     'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
     'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
-    'Buka proyek…': 'Open project…', 'Bentuk wajah dari model kepala 3D FLAME (v2, eksperimen)': 'Face shape from the FLAME 3D head model (v2, experimental)',
+    'Buka proyek…': 'Open project…', 'Bandingkan: tumpuk foto samping': 'Compare: side photo overlay',
+    'Bandingkan: berdampingan foto samping': 'Compare: side photo side by side',
+    'Bandingkan foto samping butuh Generate dengan foto samping 90°.': 'Side photo comparison needs a Generate with a 90° side photo.', 'Bentuk wajah dari model kepala 3D FLAME (v2, eksperimen)': 'Face shape from the FLAME 3D head model (v2, experimental)',
     'Model kepala statistik FLAME 2023 Open (CC-BY-4.0) disesuaikan ke titik wajah semua foto (dan kedalaman AI), lalu perubahan bentuknya dipindah ke base secara rapat - bukan hanya di titik wajah. Hasilnya selalu bentuk wajah manusia yang wajar.':
         'The FLAME 2023 Open statistical head model (CC-BY-4.0) is fitted to the face points of all photos (and the AI depth), then its shape change is carried onto the base densely - not only at the face points. The result is always a plausible human face shape.', 'Kedalaman wajah dari AI (dari foto depan; v2)': 'Face depth from AI (from the front photo; v2)',
     'Foto depan tidak membawa kedalaman: mancung hidung, dahi dan dagu dari samping ikut base. Model AI kedalaman (Depth Anything V2 Small) membacanya dari foto depan, dikalibrasi pada 300 base (galat profil 20-35% lebih kecil); dipakai juga bila ada foto ¾ / samping.':

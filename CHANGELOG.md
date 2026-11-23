@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: FLAME jadi bawaan, telinga bersih dari foto samping, banding lewat foto samping
+- **Bentuk wajah dari FLAME kini bawaan aktif** (bila `models/flame/flame.npz` ada; tanpa file itu kembali ke cara
+  lama dengan pesan di log). Uji baru dengan foto samping **kepala miring ±10°** (seperti foto samping Ronaldo,
+  8 pasang, permukaan wajah / garis tengah): cara lama 1,82 / 2,26 mm, **FLAME 1,67 / 1,93**.
+- **Telinga belang** (laporan Ronaldo 2 foto): tekstur foto samping menempel di telinga base, yang jarang di tempat
+  yang sama. Foto samping kini hanya mewarnai wajah di depan telinga.
+- **Tampilan "Bandingkan: tumpuk / berdampingan foto samping"** di viewport: model dilihat lewat kamera foto samping.
+  Foto samping Ronaldo diambil dengan dagu terangkat ±11° dibanding foto depan (telinga & mata model jatuh tepat di
+  foto pada −11°, meleset pada 0° / −5°); di tampilan tegak profil memang tampak beda dari foto itu, dari sudut foto
+  samping ia menempel.
+- Dicoba lalu dibuang (tidak terbukti di uji kepala miring): kamera samping FLAME dipakai juga oleh pass garis tepi
+  base (1,65 → 1,67 mm, satu wajah jelas memburuk) dan garis bawah dagu ikut di FLAME (tanpa beda).
+
 ### v2 Fase 3b: bentuk wajah dari model kepala 3D FLAME (opsi, eksperimen)
 - Opsi baru **Bentuk wajah dari model kepala 3D FLAME** (Penempelan foto; bawaan mati). Model kepala statistik
   FLAME 2023 Open (Max Planck, **CC-BY-4.0**: boleh dibagikan, juga komersial, dengan atribusi) disesuaikan ke titik

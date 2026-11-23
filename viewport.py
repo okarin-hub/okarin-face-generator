@@ -151,6 +151,7 @@ class Viewport(QOpenGLWidget):
         self.hair_params = None
         self.mode, self.photo_alpha = 'free', 0.5  # free 3D | overlay (photo on top) | side by side
         self.photo, self.cam = None, None
+        self.cams, self.cam_idx = [], 0   # [(camera (M, toward), QImage)]: the main photo, then side photos
         self.new_skin = None  # texture waiting for upload (set_skin_texture before GL init)
         self.new_tex = {}     # hair strand textures waiting for upload (set_texture), by ftex name
         self.roll, self.pan_x, self.pan_y = 0.0, 0.0, 0.0  # middle drag turns freely, right drag pans
@@ -199,8 +200,14 @@ class Viewport(QOpenGLWidget):
                 if b - a == len(p['v']) and bk['beard_kind'][a:b].any():
                     p['beard'] = (bk['beard_kind'][a:b], bk['beard_out'][a:b], bk['beard_w'][a:b])
         photo = str(cache.pop('photo', ''))
-        self.cam = (cache.pop('cam_M'), cache.pop('cam_dir')) if 'cam_M' in cache else None
-        self.photo = QImage(photo) if photo and Path(photo).exists() else None
+        self.cams = []
+        if 'cam_M' in cache:
+            self.cams.append(((cache.pop('cam_M'), cache.pop('cam_dir')), photo))
+        if 'side_M' in cache:
+            files = json.loads(str(cache.pop('side_photo')))
+            self.cams += [((M, d), f) for M, d, f in zip(cache.pop('side_M'), cache.pop('side_dir'), files)]
+        self.cams = [(c, QImage(f) if f and Path(f).exists() else None) for c, f in self.cams]
+        self._pick_cam()
         pts = np.vstack([p['v'] for p in parts])
         self.shaper = shape.LiveShaper(cache, pts)
         self.base_disp = self.shaper.displacement(self.built_with)
@@ -223,6 +230,7 @@ class Viewport(QOpenGLWidget):
         self.parts = [dict(p, material='fox_skin_mat', opaque=True) for p in parts]
         self._follow_map = None
         self.shaper, self.cam, self.photo, self.masks, self.split, self.final_tex = None, None, None, {}, set(), set()
+        self.cams = []
         self.center, self.dist, self.yaw, self.pitch = QVector3D(*center), dist, 0.0, 0.0
         self.home_dist, self.fit_dist, self.user_zoom = dist, dist, False
         self._fit_aspect()
@@ -243,13 +251,20 @@ class Viewport(QOpenGLWidget):
         super().resizeEvent(e)
         self._fit_aspect()
 
-    def set_compare(self, mode, photo_alpha=None):
+    def set_compare(self, mode, photo_alpha=None, cam_idx=None):
         """'free' (orbit), 'overlay' (photo over the model, both through the photo's camera) or
-        'side' (photo | model through the photo's camera)."""
+        'side' (photo | model through the photo's camera). cam_idx: 0 = the main photo, 1.. = the side photos."""
         self.mode = mode
         if photo_alpha is not None:
             self.photo_alpha = photo_alpha
+        if cam_idx is not None:
+            self.cam_idx = cam_idx
+            self._pick_cam()
         self.update()
+
+    def _pick_cam(self):
+        cam, img = self.cams[self.cam_idx] if self.cam_idx < len(self.cams) else (None, None)
+        self.cam, self.photo = cam, img
 
     def can_compare(self):
         return self.cam is not None and self.photo is not None and not self.photo.isNull()

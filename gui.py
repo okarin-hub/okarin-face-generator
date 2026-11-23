@@ -639,18 +639,22 @@ class Main(QMainWindow):
     def _compare_bar(self, view):
         """Tampilan: free 3D | photo overlay (with model/photo transparency) | side by side."""
         mode = QComboBox()
-        for label, key in (('3D bebas', 'free'), ('Bandingkan: tumpuk foto', 'overlay'),
-                           ('Bandingkan: berdampingan', 'side')):
+        for label, key in (('3D bebas', ('free', 0)), ('Bandingkan: tumpuk foto', ('overlay', 0)),
+                           ('Bandingkan: berdampingan', ('side', 0)),
+                           ('Bandingkan: tumpuk foto samping', ('overlay', 1)),
+                           ('Bandingkan: berdampingan foto samping', ('side', 1))):
             mode.addItem(label, key)
         alpha = QSlider(Qt.Horizontal, minimum=0, maximum=100, value=50)
         alpha.setToolTip('Transparansi foto di atas model')
         alpha.setMaximumWidth(160)
 
         def apply(*_):
-            if mode.currentData() != 'free' and not view.can_compare():
-                self.statusBar().showMessage('Bandingkan butuh hasil Generate terbaru (kamera foto belum ada).')
-            alpha.setEnabled(mode.currentData() == 'overlay')
-            view.set_compare(mode.currentData(), alpha.value() / 100)
+            key, cam = mode.currentData()
+            view.set_compare(key, alpha.value() / 100, cam)
+            if key != 'free' and not view.can_compare():
+                self.statusBar().showMessage('Bandingkan foto samping butuh Generate dengan foto samping 90°.' if cam else
+                                             'Bandingkan butuh hasil Generate terbaru (kamera foto belum ada).')
+            alpha.setEnabled(key == 'overlay')
         mode.currentIndexChanged.connect(apply)
         alpha.valueChanged.connect(apply)
         alpha.setEnabled(False)

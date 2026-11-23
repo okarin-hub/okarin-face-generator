@@ -166,7 +166,9 @@ EN = {
     'Folder hasil (export)': 'Output folder (export)',
     'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
     'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
-    'Buka proyek…': 'Open project…', 'Mati (rambut donor)': 'Off (donor hair)', 'Tanam ulang helai (lanjutan, eksperimen)': 'Plant strands again (advanced, experimental)',
+    'Buka proyek…': 'Open project…', 'Kedalaman wajah dari AI (satu foto depan; v2, eksperimen)': 'Face depth from AI (one front photo; v2, experimental)',
+    'Satu foto depan tidak membawa kedalaman: mancung hidung, dahi dan dagu dari samping ikut base. Model AI kedalaman (Depth Anything V2 Small) membacanya dari foto, dikalibrasi pada 300 base (galat profil 20% lebih kecil). Tidak dipakai bila ada foto ¾ / samping.':
+        'One front photo carries no depth: nose projection, forehead and chin from the side follow the base. The AI depth model (Depth Anything V2 Small) reads it from the photo, calibrated on 300 bases (20% smaller profile error). Not used when there are ¾ / side photos.', 'Mati (rambut donor)': 'Off (donor hair)', 'Tanam ulang helai (lanjutan, eksperimen)': 'Plant strands again (advanced, experimental)',
     'Cangkang mengikuti foto (cara PK)': 'Shell following the photo (PK way)', 'Arah sisiran': 'Comb direction', 'Otomatis (menjauh dari ubun-ubun)': 'Automatic (away from the crown)',
     'Disisir ke belakang': 'Combed back', 'Disisir ke depan (poni)': 'Combed forward (fringe)',
     'Belah samping kiri pemain': "Side parting, player's left", 'Belah samping kanan pemain': "Side parting, player's right",

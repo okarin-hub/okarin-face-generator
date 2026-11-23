@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 Fase 3: kedalaman wajah dari AI untuk satu foto depan (opsi, eksperimen)
+- Satu foto depan tidak membawa kedalaman (mancung hidung, dahi, dagu dari samping ikut base). Opsi baru tab 03 →
+  Tekstur → Penempelan foto: **Kedalaman wajah dari AI (satu foto depan)**, bawaan mati. Model **Depth Anything V2
+  Small** (Apache-2.0, ONNX di CPU, ±0,4 detik; `depthface.py`) membaca kedalaman relatif wajah; kalibrasi ridge pada
+  bentuk 2D landmark + bacaan model, dilatih pada kedalaman asli 300 base Konami (`dev/depth_audit.py`,
+  `dev/depth_calib.py`, `models/depth/calib.npz`), mengubahnya menjadi kedalaman 430 landmark dalam meter; 80%-nya
+  dipakai sebagai bentuk z. Tidak dipakai bila ada foto ¾ / samping (kedalamannya dari foto itu).
+- Uji silang pada 300 base (render depan, 21 landmark profil): galat kedalaman 3,72 mm (bentuk rata-rata) → bentuk 2D
+  saja 3,23 mm → model AI saja 3,04 mm → **2D + AI 2,99 mm (20%)**. Keluaran model tanpa kalibrasi justru memperburuk
+  (6,95 mm).
+- 4 foto uji: perubahan halus tanpa artefak; ujung hidung adi -3,2 mm, rabiot +6,1 mm (hidungnya memang mancung).
+- Bobot model (99 MB) tidak masuk git: `dev/get_depth_model.py` mengunduhnya; ikut dibundel di rilis (models\).
+
 ### v2 rambut dari foto: mode cangkang (cara PK)
 - Opsi tab 03 → Rambut kini daftar pilihan: **Mati (rambut donor)** (bawaan), **Cangkang mengikuti foto (cara PK)**,
   **Tanam ulang helai (lanjutan, eksperimen)**.

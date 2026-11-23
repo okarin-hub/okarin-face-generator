@@ -152,7 +152,10 @@ def photo_displacements(b, P, ok, lm_base, photos):
     return D[ok], used
 
 
-def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
+AI_DEPTH = 0.8   # share of the depth model's reading used (dev/depth_audit.py: 20% less depth error on 300 bases)
+
+
+def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0):
     """sliders: {shape.py key: mm} added on top of the photo fit. extra_rgbs: more photos of the
     same person (3/4 or side views) that refine depth and feed the texture."""
     r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b))
@@ -176,6 +179,16 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=()):
     assert ok.sum() > 300, f'only {ok.sum()} landmarks landed on the mesh'
 
     D, views = photo_displacements(b, P, ok, lm_base, lms)
+    if depth and len(lms) == 1:  # one front photo has no depth of its own: the depth model's reading (depthface.py)
+        import depthface
+        pred = depthface.predict(photo_rgb, lm_photo)
+        if pred is not None:
+            m = ok & ~np.isnan(pred)
+            dz = np.zeros(468)
+            dz[m] = (pred[m] - pred[m].mean()) - (P[m, 2] - P[m, 2].mean())
+            D[:, 2] += AI_DEPTH * dz[ok]
+            print(f'AI depth: {int(m.sum())} landmarks, change {1000 * np.abs(dz[m]).mean():.1f} mm mean, '
+                  f'nose tip {1000 * dz[1]:+.1f} mm')
 
     # pins: lower neck (2 cm under the chin) and the back of the skull (behind the ears)
     v = b['verts']
@@ -406,7 +419,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     if sliders:
         print('slider mm', {k: v for k, v in sliders.items() if v})
     b = base.load(base_dir)
-    fit = solve(b, rgb, sliders, extra_rgbs)
+    fit = solve(b, rgb, sliders, extra_rgbs, depth=texproj.options(tex_opts)['ai_depth'])
     print(fit['stats'])
     field = fit['field']
     new_verts = b['verts'] + field(b['verts'])

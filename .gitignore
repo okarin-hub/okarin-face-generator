@@ -28,3 +28,5 @@ dev/testset/*
 dev/ai_models/
 dev/ai_cache/
 proyek/
+# Depth Anything V2 Small weights (99 MB, Apache-2.0): fetched by dev/get_depth_model.py, bundled into releases
+models/depth/model.onnx_data

@@ -1382,6 +1382,13 @@ class Main(QMainWindow):
         cm.setValue(texproj.DEFAULTS['close_mouth'])
         groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(cm)
         self.tex['close_mouth'] = cm
+        ad = CheckValue('Kedalaman wajah dari AI (satu foto depan; v2, eksperimen)')
+        ad.setValue(texproj.DEFAULTS['ai_depth'])
+        ad.setToolTip('Satu foto depan tidak membawa kedalaman: mancung hidung, dahi dan dagu dari samping ikut base. '
+                      'Model AI kedalaman (Depth Anything V2 Small) membacanya dari foto, dikalibrasi pada 300 base '
+                      '(galat profil 20% lebih kecil). Tidak dipakai bila ada foto ¾ / samping.')
+        groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(ad)
+        self.tex['ai_depth'] = ad
         bf = CheckValue('Paksa jenggot tekstur (walau foto terbaca tidak berjenggot)')
         bf.setValue(texproj.DEFAULTS['beard_force'])
         bf.setToolTip('Biasanya otomatis: kumis / jenggot dibuat di tekstur hanya bila foto berjenggot (dagu / rahang '

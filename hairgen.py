@@ -327,3 +327,54 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0):
     fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
     print(f'hair from photo: {planted} cards planted')
     return planted
+
+
+SHELL_MAX = 0.03   # m the shell rises at most above the scalp
+
+
+def shell(out, photo_hair, fit, P, keep=None):
+    """The PK way (v2 hair mode 2): no strand cards; the head shell (fox_head_shell, drawn with the face texture's
+    painted hair and its alpha) is lifted off the scalp as far as the photo's hair reaches there (hair_map /
+    thickness; at least MIN_T where the photo shows hair, 0 where it shows none), a solid cap of the photo's
+    outline. 3D beard / moustache cards (keep) stay; every other strand card is hidden. -> shell vertices lifted."""
+    import texproj
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    raw = fpk_path.read_bytes()
+    files = fpk.files(raw)
+    face, hair_m = Fmdl(files['face_high.fmdl']), Fmdl(files['hair_high.fmdl'])
+    v, t, n, cap = scalp(face, hair_m)
+    M, toward = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
+    hair, samples = hair_map(v, n, cap, P, M, toward, photo_hair)
+    if hair.sum() < 20:
+        print('hair shell: too little hair seen, the donor\'s hair is kept')
+        return 0
+    T = np.minimum(thickness(v, hair, samples), SHELL_MAX)
+    # soften the hairline: the lift fades over ~1 cm into the bare skin round it
+    for _ in range(3):
+        acc = np.zeros_like(T)
+        cnt = np.zeros_like(T)
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            np.add.at(acc, t[:, a], T[t[:, b]])
+            np.add.at(cnt, t[:, a], 1)
+        T = np.maximum(T * hair, 0.5 * (T + acc / np.maximum(cnt, 1)) * ~hair)
+    lifted = 0
+    for m in hair_m.meshes:
+        if m['material'].startswith('fox_head_shell'):
+            p = np.array(hair_m.positions(m))
+            i = _nearest(p, v)
+            p = p + n[i] * T[i][:, None]
+            hair_m.set_positions(m, [tuple(q) for q in p])
+            lifted += int((T[i] > 1e-4).sum())
+        elif m['material'].startswith('fox_hair'):
+            f = np.array(hair_m.faces(m))
+            fixed = (keep or {}).get(m['index'])
+            drop = np.ones(len(f), bool) if fixed is None else ~fixed[f].any(1)
+            f[drop] = f[drop][:, :1]
+            hair_m.set_faces(m, f)
+    if not lifted:   # nothing of the shell over the hair (a donor whose shell is elsewhere): the donor's hair stays
+        print("hair shell: the donor's head shell does not cover the photo's hair, the donor's hair is kept")
+        return 0
+    fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
+    print(f'hair shell: {lifted} shell points lifted, up to {1000 * T.max():.0f} mm '
+          f'(median on the hair {1000 * np.median(T[hair]):.0f} mm); strand cards hidden')
+    return lifted

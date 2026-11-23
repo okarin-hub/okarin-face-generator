@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 rambut dari foto: mode cangkang (cara PK)
+- Opsi tab 03 → Rambut kini daftar pilihan: **Mati (rambut donor)** (bawaan), **Cangkang mengikuti foto (cara PK)**,
+  **Tanam ulang helai (lanjutan, eksperimen)**.
+- Cangkang (`hairgen.shell`): tanpa kartu helai; head shell donor (lapisan rambut yang dicat dari tekstur wajah)
+  diangkat dari kulit kepala setebal rambut di foto (paling sedikit 5 mm di bagian berambut, paling banyak 3 cm, tepi
+  garis rambut memudar), sehingga siluet mengikuti foto seperti helm rambut PK. Kumis & jenggot 3D tetap.
+- Dicek di viewport GL: cisse (volume sesuai foto), 238282, camarda — tanpa papan / serpihan. Donor yang head shell-nya
+  kosong (semua titik di satu tempat, mis. 63677) otomatis tetap memakai rambut donor.
+- Perbaikan sampingan: pemeriksaan "helai terlalu ditarik" tidak lagi gagal bila semua kartu tersembunyi.
+
 ### v2 rambut dari foto: helai mengikuti arah helai di tekstur (tanpa "papan")
 - Laporan: di 3D GUI rambut dari foto tampak sebagai papan / serpihan, padahal render preview rapi. Penyebab: arah
   panjang tiap kartu diambil dari bentuk 3D-nya; pada kartu pendek (quad 4 titik, kebanyakan di bahan 44943 & 156823)

@@ -1500,7 +1500,10 @@ class Main(QMainWindow):
         bl = QVBoxLayout(beard)
         gen = QGroupBox('Rambut 3D dari foto (v2, eksperimen)')
         gl = QVBoxLayout(gen)
-        cb = CheckValue('Tanam ulang helai rambut mengikuti foto')
+        cb = ComboValue()
+        for label in ('Mati (rambut donor)', 'Tanam ulang helai (lanjutan, eksperimen)',
+                      'Cangkang mengikuti foto (cara PK)'):
+            cb.addItem(label)
         cb.setValue(texproj.DEFAULTS['hair_gen'])
         cb.setToolTip('Helai donor dipakai sebagai bahan saja: semuanya ditanam ulang di kulit kepala, di bagian yang '
                       'berambut di foto, setebal siluet rambut di foto, mengarah menjauh dari ubun-ubun. Cocok untuk '

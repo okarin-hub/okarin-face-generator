@@ -542,7 +542,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         if rec and not any(texproj.options(tex_opts)[k] for k in texproj.HAIR):  # the photo's hair colour, as the GUI
             tex_opts = {**(tex_opts or {}), **rec}
             print('hair colour to the photo', rec)
-    gen = bool(hair_dir) and bool(texproj.options(tex_opts)['hair_gen'])
+    gen = bool(hair_dir) and texproj.options(tex_opts)['hair_gen'] == 1   # 1 strands planted, 2 shell (no material)
     if gen:  # hair from the photo: neutral strands as the material, coloured to the photo's hair
         import hairgen
         mat, rec, buzz = hairgen.material(lib, rgb, player_id)
@@ -620,7 +620,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     import hairmatch
     photo_hair = hairmatch.segment_hair(rgb)
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
-    if gen:   # the material's cards planted again from the photo
+    if gen or (hair_dir and texproj.options(tex_opts)['hair_gen'] == 2):   # hair from the photo (hairgen.py)
         import hairgen
         files = fpk.files((Path(out) / '#Win' / 'face.fpk').read_bytes())
         hm, fm = Fmdl(files['hair_high.fmdl']), Fmdl(files['face_high.fmdl'])
@@ -635,7 +635,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                     k = np.zeros(m['vcount'], bool)
                     k[f_[kind_t > 0].ravel()] = True
                     keep[m['index']] = k
-        if not hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=int(texproj.options(tex_opts)['hair_gen_dir'])):
+        done = hairgen.shell(out, photo_hair, fit, P + field(P), keep) if texproj.options(tex_opts)['hair_gen'] == 2 else             hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=int(texproj.options(tex_opts)['hair_gen_dir']))
+        if not done:
             fit_hair_shape(out, photo_hair, fit, P)
     else:
         fit_hair_shape(out, photo_hair, fit, P)
@@ -681,7 +682,8 @@ def _stretch(hair_m, sl, head, keep):
         after = np.linalg.norm(moved[e[:, 0]] - moved[e[:, 1]], axis=1)
         ok = before > 1e-4
         ratios.append(after[ok] / before[ok])
-    return float(np.percentile(np.concatenate(ratios), 98)) if ratios else 1.0
+    r = np.concatenate(ratios) if ratios else np.zeros(0)
+    return float(np.percentile(r, 98)) if len(r) else 1.0   # no card edge left (all hidden): nothing stretched
 
 
 def fit_hair_shape(out, photo_hair, fit, P):

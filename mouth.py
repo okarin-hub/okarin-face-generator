@@ -16,7 +16,8 @@ CORNERS = (61, 291)
 LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185,
         78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191]
 EYES = (33, 263)
-OPEN = 0.04  # gap / eye distance above which the mouth counts as open
+OPEN = 0.015  # gap / eye distance above which the mouth counts as open (closed ~0.001; 0.04 left a toothy
+              # 0.02 open, and relaxing its smile then parted the lips further: 0.05, a pout in game)
 
 
 def tps(centers, values, smooth=1e-7):

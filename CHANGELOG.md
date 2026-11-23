@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: mulut sedikit terbuka ikut ditutup, mata tidak melotot di mode FLAME
+- Laporan (foto Arema, senyum tipis dengan gigi terlihat): mulut tidak tertutup dan malah monyong. Celah bibir
+  0,019 (jarak mata) di bawah batas "terbuka" 0,04, jadi hanya senyumnya yang dinetralkan - dan itu merenggangkan
+  bibir sampai 0,052. Batas kini 0,015 (mulut tertutup ±0,001): foto itu ditutup, celah 0,004, gigi hilang.
+- Mata melotot / tampak juling di mode FLAME: pass presisi titik wajah dilewati di mode itu, kelopak tetap selebar
+  base (bukaan 0,39 vs foto 0,34). Kini pass itu jalan di mode FLAME untuk kelopak mata & bibir saja, dan
+  kemajuannya diukur pada titik yang boleh bergerak (dulu semua titik: berhenti setelah 3 putaran). Arema: celah
+  kelopak kanan / kiri 0,128 / 0,117 -> 0,124 / 0,111 (tanpa FLAME 0,114 / 0,108; foto 0,105 / 0,108 - base ini
+  bermata besar).
+
 ### v2 Fase 4b: bagian dalam mulut tidak lagi berwarna kulit
 - Di tekstur, pulau bagian dalam mulut (gelap di base) keluar berwarna kulit: ia masuk zona jenggot, dan
   beard.remove menganggap gelapnya jenggot lalu mengecatnya warna pipi - di game mulut yang terbuka (selebrasi,

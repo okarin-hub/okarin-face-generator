@@ -226,8 +226,11 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     if dense is not None:
         cache['X_dense'], cache['D_dense'] = dense
     fit_outlines(b, cache, lms, rgbs, sides, views, shaping)
-    if dense is None:  # the face model already fits the landmarks; this pass made it worse (1.44 -> 1.55 mm, 10 pairs)
-        refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(shaping))
+    # the face model fits the landmarks broadly (the whole pass made it worse: 1.44 -> 1.55 mm, 10 pairs), but its
+    # eyelids stayed as open as the base's (0.39 vs the photo's 0.34) and the lips need the photo's line: those only
+    import mouth
+    refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(shaping), rounds=3 if dense is None else 8,
+           only=None if dense is None else list(shape.EYE_R) + list(shape.EYE_L) + mouth.LIPS)
     field, D = shape.build_field(cache, sliders)
 
     stats = {'landmarks_on_mesh': int(ok.sum()), 'pins': len(pins),
@@ -242,16 +245,19 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
             'photos': photos}
 
 
-def refine(b, cache, lm_photo, rounds=3, keep_outline=False):
+def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None):
     """Precision pass: render the reshaped head, find its landmarks again and move the mesh by what is still
     off from the photo (the first pass assumes a landmark moves as much as the mesh under it, which MediaPipe
     doesn't quite do), while that keeps improving. keep_outline: the face contour stays as the turned / side
-    photos set it (fit_outlines). Prints the remaining mean landmark gap (mm, in the photo plane)."""
+    photos set it (fit_outlines). only: landmark indices that may move (the rest stay as they are).
+    Prints the remaining mean landmark gap (mm, in the photo plane)."""
     P, ok, v = cache['P'], cache['ok'], b['verts']
     axes = np.array([1.0, 1.0, DEPTH])          # as the frontal photo: depth only weakly
     movable = ok.copy()
     if keep_outline:
         movable[texproj.FACE_OVAL] = False
+    if only is not None:
+        movable &= np.isin(np.arange(468), only)
     best = None
     for it in range(rounds + 1):
         field, _ = shape.build_field(cache, None)
@@ -268,7 +274,7 @@ def refine(b, cache, lm_photo, rounds=3, keep_outline=False):
         A_p = apply(similarity(to_3d(lm_photo)[use], Pd[use]), to_3d(lm_photo))
         A_r = apply(similarity(to_3d(lm)[use], Pd[use]), to_3d(lm))
         R = (A_p - A_r) * axes
-        gap = float(np.linalg.norm(R[use][:, :2], axis=1).mean() * 1000)
+        gap = float(np.linalg.norm(R[use & movable][:, :2], axis=1).mean() * 1000)   # what this pass may move
         print(f'precision pass {it}: landmark gap {gap:.2f} mm')
         if best is not None and gap > best[0] * 0.98:   # no longer improving: keep the best one
             break

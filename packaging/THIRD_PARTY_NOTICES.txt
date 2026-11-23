@@ -17,6 +17,12 @@ ONNX Runtime              MIT                             https://github.com/mic
 DINOv2 (small)            Apache-2.0                      https://github.com/facebookresearch/dinov2
   model in "models": dinov2_small_q.onnx (Meta AI; int8 ONNX export by Xenova on Hugging Face);
   curly_probe.npz is ours, trained on its outputs
+Depth Anything V2 Small   Apache-2.0                      https://github.com/DepthAnything/Depth-Anything-V2
+  models/depth: ONNX export of the weights; calib.npz is ours, fitted on its outputs
+FLAME 2023 Open           CC-BY-4.0                       https://flame.is.tue.mpg.de
+  models/flame: the head model (Max Planck Institute for Intelligent Systems; T. Li, T. Bolkart, M. J. Black,
+  H. Li, J. Romero, "Learning a model of facial shape and expression from 4D scans", SIGGRAPH Asia 2017),
+  converted to numpy arrays, values unchanged; mp_embed.npz (landmark positions on it) is ours
 Protocol Buffers          BSD-3-Clause                    https://github.com/protocolbuffers/protobuf
 OpenCV                    Apache-2.0                      https://opencv.org/
 NumPy                     BSD-3-Clause (and others)       https://numpy.org/

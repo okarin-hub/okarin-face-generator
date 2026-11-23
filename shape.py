@@ -381,14 +381,25 @@ class LiveShaper:
         sq = (self.pts ** 2).sum(1)[:, None] + (centers ** 2).sum(1)[None] - 2 * self.pts @ centers.T
         self.Kp = np.hstack([np.sqrt(np.maximum(sq, 0)), np.ones((len(self.pts), 1)), self.pts])
         self.n = n
+        dense = dense_field(cache)
+        self.dense = 0 if dense is None else dense(self.pts)   # fixed while sliders move
 
     def displacement(self, sliders):
         c = self.cache
         rhs = np.zeros((self.n + 4, 3))
         rhs[:self.n_lm] = c['D_photo'] + landmark_offsets(c['P'], sliders)[c['ok']]
-        d = self.Kp @ (self.inv @ rhs)
+        d = self.Kp @ (self.inv @ rhs) + self.dense
         head = head_field(c['P'], float(c['top_y']), sliders, c.get('ear_shift'), neck_of(c))
         return d if head is None else d + head(self.pts)
+
+
+def dense_field(cache):
+    """The face model's dense shape change (fit.solve with face_model, flame.transfer) as a field, or None: its own
+    RBF over the dense points, zero at the pins."""
+    if 'X_dense' not in cache or not len(cache['X_dense']):
+        return None
+    pins = cache['pins']
+    return rbf_field(np.vstack([cache['X_dense'], pins]), np.vstack([cache['D_dense'], np.zeros_like(pins)]))
 
 
 def build_field(cache, sliders):
@@ -396,7 +407,9 @@ def build_field(cache, sliders):
     (saved by fit.py as fitcache_<id>.npz, so the GUI can re-solve without MediaPipe)."""
     P, ok, pins = cache['P'], cache['ok'], cache['pins']
     D = cache['D_photo'] + landmark_offsets(P, sliders)[ok]
-    field = rbf_field(np.vstack([P[ok], pins]), np.vstack([D, np.zeros_like(pins)]))
+    lm_field = rbf_field(np.vstack([P[ok], pins]), np.vstack([D, np.zeros_like(pins)]))
+    dense = dense_field(cache)
+    field = lm_field if dense is None else (lambda pts: lm_field(pts) + dense(pts))
     head = head_field(P, float(cache['top_y']), sliders, cache.get('ear_shift'), neck_of(cache))
     if head is None:
         return field, D

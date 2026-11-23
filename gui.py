@@ -1382,13 +1382,20 @@ class Main(QMainWindow):
         cm.setValue(texproj.DEFAULTS['close_mouth'])
         groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(cm)
         self.tex['close_mouth'] = cm
-        ad = CheckValue('Kedalaman wajah dari AI (satu foto depan; v2, eksperimen)')
+        ad = CheckValue('Kedalaman wajah dari AI (dari foto depan; v2)')
         ad.setValue(texproj.DEFAULTS['ai_depth'])
-        ad.setToolTip('Satu foto depan tidak membawa kedalaman: mancung hidung, dahi dan dagu dari samping ikut base. '
-                      'Model AI kedalaman (Depth Anything V2 Small) membacanya dari foto, dikalibrasi pada 300 base '
-                      '(galat profil 20% lebih kecil). Tidak dipakai bila ada foto ¾ / samping.')
+        ad.setToolTip('Foto depan tidak membawa kedalaman: mancung hidung, dahi dan dagu dari samping ikut base. '
+                      'Model AI kedalaman (Depth Anything V2 Small) membacanya dari foto depan, dikalibrasi pada 300 base '
+                      '(galat profil 20-35% lebih kecil); dipakai juga bila ada foto ¾ / samping.')
         groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(ad)
         self.tex['ai_depth'] = ad
+        fm = CheckValue('Bentuk wajah dari model kepala 3D FLAME (v2, eksperimen)')
+        fm.setValue(texproj.DEFAULTS['face_model'])
+        fm.setToolTip('Model kepala statistik FLAME 2023 Open (CC-BY-4.0) disesuaikan ke titik wajah semua foto (dan '
+                      'kedalaman AI), lalu perubahan bentuknya dipindah ke base secara rapat - bukan hanya di titik '
+                      'wajah. Hasilnya selalu bentuk wajah manusia yang wajar.')
+        groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(fm)
+        self.tex['face_model'] = fm
         bf = CheckValue('Paksa jenggot tekstur (walau foto terbaca tidak berjenggot)')
         bf.setValue(texproj.DEFAULTS['beard_force'])
         bf.setToolTip('Biasanya otomatis: kumis / jenggot dibuat di tekstur hanya bila foto berjenggot (dagu / rahang '

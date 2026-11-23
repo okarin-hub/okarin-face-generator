@@ -33,6 +33,7 @@ DEFAULTS = {
     'donor_moustache': 0,  # 1 = keep its 3D moustache cards
     'close_mouth': 1,   # 1 = an open mouth in the photos (smile with teeth) is closed first (mouth.py)
     'ai_depth': 1,      # 1 = face depth (nose, brows, chin) read from the front photo by the depth model (depthface.py)
+    'face_model': 0,    # 1 = face shape from the FLAME head model fitted to the photos (flame.py; v2 phase 3b)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
 }
 POST = ('brightness', 'contrast', 'saturation', 'warmth')

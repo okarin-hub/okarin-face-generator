@@ -1,0 +1,4 @@
+FLAME 2023 Open - Max Planck Institute for Intelligent Systems, https://flame.is.tue.mpg.de
+Creative Commons Attribution 4.0 International (CC-BY-4.0): https://flame.is.tue.mpg.de/modellicense.html
+T. Li, T. Bolkart, M. J. Black, H. Li and J. Romero, Learning a model of facial shape and expression from 4D scans, ACM Transactions on Graphics (Proc. SIGGRAPH Asia), 2017.
+Converted from the original pickle to numpy arrays (dev/flame_convert.py); values unchanged.

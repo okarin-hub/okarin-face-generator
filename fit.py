@@ -156,9 +156,11 @@ def photo_displacements(b, P, ok, lm_base, photos):
 AI_DEPTH = 0.8   # share of the depth model's reading used (dev/depth_audit.py: 20% less depth error on 300 bases)
 
 
-def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0):
+def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0):
     """sliders: {shape.py key: mm} added on top of the photo fit. extra_rgbs: more photos of the
-    same person (3/4 or side views) that refine depth and feed the texture."""
+    same person (3/4 or side views) that refine depth and feed the texture. face_model: the face's shape from the
+    FLAME head model fitted to the photos (flame.py), carried onto the base as a dense field, instead of the
+    landmarks' own displacements."""
     r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b))
     lm_base = landmarks.detect(r['img'])
     lms, rgbs, sides = [landmarks.detect(photo_rgb)], [photo_rgb], [0]
@@ -180,7 +182,20 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0):
     assert ok.sum() > 300, f'only {ok.sum()} landmarks landed on the mesh'
 
     D, views = photo_displacements(b, P, ok, lm_base, lms)
-    if depth:  # the front photo has no depth of its own: the depth model's reading (depthface.py); 3/4 photos added none (dev/multiview_audit.py)
+    dense = None
+    if face_model:
+        import flame
+        pred = None
+        if depth:
+            import depthface
+            pred = depthface.predict(photo_rgb, lm_photo)
+        g = flame.fit(lms, depth=pred, profiles=profiles)
+        dense = flame.transfer(b['verts'], P, ok, g, flame.fit3d(P, ok, b['verts']))
+        D = np.zeros_like(D)     # the landmarks keep only what the precision / outline passes add
+        print(f'face model: {len(lms)} photo(s){" + AI depth" if pred is not None else ""}'
+              f'{f" + {len(profiles)} side outline(s)" if profiles else ""}, '
+              f'{len(dense[0])} face points, mean change {1000 * np.linalg.norm(dense[1], axis=1).mean():.1f} mm')
+    elif depth:  # the front photo has no depth of its own: the depth model's reading (depthface.py); 3/4 photos added none (dev/multiview_audit.py)
         import depthface
         pred = depthface.predict(photo_rgb, lm_photo)
         if pred is not None:
@@ -199,8 +214,11 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0):
     cache = {'P': P, 'ok': ok, 'D_photo': D, 'pins': pins, 'top_y': float(v[:, 1].max()),
              'eyes': texproj.eye_mask(v, b['uvs'], P), 'brows': texproj.brow_mask(v, b['uvs'], P)}
     cache['neck_axis'], cache['neck_ring'] = shape.neck_params(v, b['tris'], P)
+    if dense is not None:
+        cache['X_dense'], cache['D_dense'] = dense
     fit_outlines(b, cache, lms, rgbs, sides, views, profiles)
-    refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(profiles))
+    if dense is None:  # the face model already fits the landmarks; this pass made it worse (1.44 -> 1.55 mm, 10 pairs)
+        refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(profiles))
     field, D = shape.build_field(cache, sliders)
 
     stats = {'landmarks_on_mesh': int(ok.sum()), 'pins': len(pins),
@@ -420,7 +438,8 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     if sliders:
         print('slider mm', {k: v for k, v in sliders.items() if v})
     b = base.load(base_dir)
-    fit = solve(b, rgb, sliders, extra_rgbs, depth=texproj.options(tex_opts)['ai_depth'])
+    o = texproj.options(tex_opts)
+    fit = solve(b, rgb, sliders, extra_rgbs, depth=o['ai_depth'], face_model=o['face_model'])
     print(fit['stats'])
     field = fit['field']
     new_verts = b['verts'] + field(b['verts'])

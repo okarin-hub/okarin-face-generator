@@ -6,6 +6,27 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 Fase 3b: bentuk wajah dari model kepala 3D FLAME (opsi, eksperimen)
+- Opsi baru **Bentuk wajah dari model kepala 3D FLAME** (Penempelan foto; bawaan mati). Model kepala statistik
+  FLAME 2023 Open (Max Planck, **CC-BY-4.0**: boleh dibagikan, juga komersial, dengan atribusi) disesuaikan ke titik
+  wajah semua foto, kedalaman AI foto depan dan **garis tepi foto samping 90°**. Perubahan bentuknya (wajah foto
+  dikurangi wajah base, keduanya di FLAME) lalu dipindah ke base secara rapat (±650 titik permukaan wajah, bukan
+  hanya 468 titik wajah). Slider, GUI live, garis tepi dan foto ¾ tetap jalan seperti biasa.
+- Kenapa: cara lama hanya menggeser base di 468 titik; di antara titik (batang & bawah hidung, bibir) bentuk base
+  tetap, dan koreksi garis samping hanya menarik garis tengah (hidung paruh). FLAME selalu berbentuk wajah manusia,
+  jadi hidung / dagu bergeser utuh dengan volumenya.
+- Uji permukaan rapat (baru, jarak seluruh permukaan wajah ke jawaban, 10 pasang base): cara lama depan + AI
+  1,62 mm (garis tengah profil 1,74); **FLAME 1,44 (1,43)**. Pass presisi titik wajah dilewati pada mode ini (ia
+  memperburuk: 1,55). Dengan foto samping 90°: cara lama 1,69 (1,96), **FLAME 1,55 (1,63)**; dengan ¾ + samping:
+  1,66 (1,87) vs 1,62 (1,63). Catatan jujur: di uji render ini foto samping belum membuat FLAME lebih baik dari foto
+  depan saja (1,44) - satu pasang memburuk jelas (122040). Di foto asli Ronaldo garis samping jelas membantu: profil
+  menempel ke garis foto dari dahi sampai dagu (`work/flame_profil.jpg`).
+- File FLAME tidak ikut repo: unduh dari flame.is.tue.mpg.de (perlu akun), lalu
+  `.venv/Scripts/python.exe dev/flame_convert.py FLAME2023Open.zip` -> `models/flame/flame.npz` (dibaca tanpa
+  menjalankan kode pickle). `models/flame/mp_embed.npz` (letak 468 titik di FLAME) dibuat `dev/flame_embed.py`.
+- Atribusi FLAME & Depth Anything V2 ditambahkan ke THIRD_PARTY_NOTICES; tooltip "Kedalaman wajah dari AI"
+  diperbaiki (kini dipakai juga dengan foto ¾ / samping).
+
 ### v2 multi-foto: foto samping tidak lagi memipihkan hidung
 - Laporan: tampak samping Ronaldo jelek - hidung tipis seperti paruh, bibir maju. Penyebab: garis luar foto samping
   dibandingkan per baris piksel ke arah mendatar saja. Di bagian yang garisnya hampir datar (bawah hidung, bawah bibir,

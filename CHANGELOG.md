@@ -6,6 +6,23 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 Fase 2, tahap 2 (eksperimen): bahan helai netral + cat ke warna foto, arah sisiran
+- Bahan helai tidak lagi dari donor terpilih: satu donor **hitam netral** dengan helai terbanyak per jenis (lurus /
+  keriting, dari skor AI foto > 0,6) dipilih sekali dari library dan disimpan di `library\hairgen_pool.json` (bisa
+  diganti tangan: `{"straight": {"path": ...}, "curly": {...}}`). Warnanya dari foto lewat **cat (Warna pilihan)**
+  yang diskalakan dengan kecerahan bahan (recolor hitam ke cokelat / pirang hanya menghasilkan abu-abu); rambut sangat
+  gelap tanpa rona (biru dari cahaya).
+- Cepak / botak bila ≥ 3 dari 5 kandidat rambut foto bercategory cepak / botak: helai donor dibiarkan (dulu diukur dari
+  siluet mesh, yang 0 bila tengkorak base lebih besar dari siluet foto - rambut sisir belakang ikut dianggap cepak).
+  Tebal minimum 5 mm (rambut menempel rata di kepala).
+- **Arah sisiran** (tab 03 → Rambut, di bawah opsi): otomatis (menjauh dari ubun-ubun), ke belakang, ke depan,
+  belah kiri / kanan.
+- Helai dibuat rata ke kepala: tebal kartu dibatasi, lebarnya maks 12 mm (helai keriting yang terpelintir dulu
+  berduri).
+- Hasil 6 foto uji (vs donor): camarda, 635336 lebih bagus; rabiot (sisir belakang) bentuk lebih mirip, warna
+  sedikit abu; adi & nicola setara; cisse (keriting pendek) bahan keriting terpilih berupa twist, kurang mirip.
+- Dicoba & dibuang: bahan dipilih per warna terdekat (gaya ikut donornya: kepang, helai sedikit).
+
 ### v2 Fase 2, tahap 1 (eksperimen): rambut 3D ditanam ulang dari foto
 - Opsi baru tab 03 → Rambut → **Rambut 3D dari foto (v2, eksperimen)**, bawaan mati (`hairgen.py`). Helai donor dipakai
   hanya sebagai bahan; semuanya ditanam ulang di kulit kepala bangunan: di bagian yang berambut di foto (kamera foto

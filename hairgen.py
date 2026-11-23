@@ -16,10 +16,14 @@ import numpy as np
 import fpk
 from fmdl import Fmdl
 
-MIN_T, MAX_T = 0.003, 0.06      # m hair thickness over the scalp
-MIN_CUT = 0.004                 # m median outline thickness below which the photo's hair is a buzz cut: no cards
-POOL_CARDS = 100                # strip cards a donor needs to be the material (buzz cuts have none, some only patches)
+MIN_T, MAX_T = 0.005, 0.06      # m hair thickness over the scalp: where the base's skull is wider than the photo's
+                                # hair outline, the hair lies flat on it (it read 0: slicked-back hair taken as a buzz)
+POOL_CARDS = 150                # strip cards the material needs
 POOL_CACHE = 'hairgen_pool.json'
+# comb direction (tex option hair_gen_dir): 0 away from the crown, 1 back, 2 forward, 3 parted on the player's left,
+# 4 parted on the player's right
+DIRS = ('Otomatis (menjauh dari ubun-ubun)', 'Disisir ke belakang', 'Disisir ke depan (poni)',
+        'Belah samping kiri pemain', 'Belah samping kanan pemain')
 SIGMA = 0.03                    # m spread of the outline's thickness samples over the scalp
 
 
@@ -130,43 +134,105 @@ def card_count(face_dir):
                for m in fm.meshes if m['material'].startswith('fox_hair') and m['uv'])
 
 
-def pool(lib, rgb, player_id, current):
-    """(donor folder, its hair colour sliders to the photo's or None) whose cards are the material: the chosen one
-    when it has POOL_CARDS strip cards, else the photo's best hair candidate (hairmatch.rank, colour & look) that has
-    them, else the one with the most. Counts cached in <lib>."""
+def dye_to(material_lab, photo_lab):
+    """Hair colour settings (texproj hair_* / scalp_*) bringing a near-black, neutral material to the photo's hair
+    colour with the dye (Warna pilihan): recolouring black (hairmatch.recolor_to) can only turn it grey. The dye
+    scales with each texel's lightness (texproj.hair_color), so its colour is the photo's divided by the material's
+    factor; what exceeds white goes to the brightness slider."""
+    import hairmatch
+    lab = np.array(photo_lab, float)
+    # near-black hair has no reliable hue in a photo (a blue cast from the light): its tint fades out below mid-dark
+    lab[1:] = 128 + (lab[1:] - 128) * np.clip((lab[0] - 30) / 40, 0, 1)
+    t = hairmatch._lab_to_rgb(lab)
+    luma = float(material_lab[0]) / 255
+    k = min(max(luma / 0.25, 0.05), 1.6) ** 0.8
+    dye = t / k
+    over = float(dye.max())
+    dye = np.clip(dye / max(over, 1.0), 0, 1)
+    rgb = int(round(dye[0] * 255)) << 16 | int(round(dye[1] * 255)) << 8 | int(round(dye[2] * 255))
+    out = {}
+    for p in ('hair', 'scalp'):
+        out.update({f'{p}_dye': rgb, f'{p}_dye_amount': 100, f'{p}_bright': int(min(100, (over - 1) * 100)) if over > 1 else 0,
+                    f'{p}_sat': 0, f'{p}_hue': 0})
+    return out
+
+
+def material(lib, rgb, player_id):
+    """The strands every photo's hair is grown from: -> (donor folder or None, hair colour settings, buzz). A
+    near-black, neutral donor (no tint, so any colour can be dyed on: dye_to) with the most strip cards among the
+    library's short / medium cuts, curly or straight as the photo's hair. Set by hand in <lib>/hairgen_pool.json
+    ({"straight": {"path": ...}, "curly": {...}}), else picked once and kept there. buzz: most of the photo's best
+    hair candidates are buzz cuts / bald - no cards then."""
     import json
+    import hairmatch
+    import landmarks
+    import library
+    lm = landmarks.detect(rgb)
+    rows, _ = hairmatch.rank(lib, rgb, lm, top=5, exclude={player_id})
+    style = hairmatch._style_of(lib)
+    buzz = sum(1 for r in rows if (style(r['path']) or (None, None))[1] in ('buzz', 'bald')) >= 3
+    curly = hairmatch.HAIR_TYPE == 'curly' if hairmatch.HAIR_TYPE else (hairmatch.photo_curly(rgb, lm) or 0) > 0.6
     f = Path(lib) / POOL_CACHE
     try:
         cache = json.loads(f.read_text()) if f.exists() else {}
     except ValueError:
         cache = {}
-
-    def count(d):
-        k = str(Path(d).name)
-        if k not in cache:
+    key = 'curly' if curly else 'straight'
+    colors = None
+    if not isinstance(cache.get(key), dict) or not Path(cache[key].get('path', '')).exists():
+        colors = {}
+        for line in (Path(lib) / 'hair_index.jsonl').read_text(encoding='utf-8').splitlines():
+            r = json.loads(line)
+            colors[library.norm(r['path'])] = r.get('color_lab')
+        cands = []
+        for rec in library.load(lib):
+            c = colors.get(library.norm(rec['path']))
+            cu, length = style(rec['path']) or (None, None)
+            if c and length in ('short', 'medium') and bool(cu) == curly and 30 < c[0] < 90:
+                cands.append((abs(c[1] - 128) + abs(c[2] - 128), rec['path'], c))
+        best = (0, None, None)
+        for _chroma, path, c in sorted(cands, key=lambda x: x[0])[:40]:
             try:
-                cache[k] = card_count(d)
+                n = card_count(path)
             except (OSError, KeyError, ValueError):
-                cache[k] = 0
-        return cache[k]
-    best, recolor = current, None
-    if not current or count(current) < POOL_CARDS:
-        import hairmatch
-        import landmarks
-        rows, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=15, exclude={player_id})
-        cands = [(count(r['path']), i) for i, r in enumerate(rows)]
-        good = [c for c in cands if c[0] >= POOL_CARDS]
-        pick = good[0] if good else max(cands, default=None)
-        if pick is not None:
-            best, recolor = rows[pick[1]]['path'], rows[pick[1]].get('recolor') or {}
-    try:
-        f.write_text(json.dumps(cache))
-    except OSError:
-        pass
-    return best, recolor
+                n = 0
+            if n > best[0]:
+                best = (n, path, c)
+        if best[1] is None:
+            return None, {}, buzz
+        cache[key] = {'path': best[1], 'cards': best[0], 'color_lab': best[2]}
+        try:
+            f.write_text(json.dumps(cache, indent=1))
+        except OSError:
+            pass
+    m = cache[key]
+    if not m.get('color_lab'):   # set by hand without its colour
+        if colors is None:
+            colors = {library.norm(json.loads(l)['path']): json.loads(l).get('color_lab')
+                      for l in (Path(lib) / 'hair_index.jsonl').read_text(encoding='utf-8').splitlines()}
+        m['color_lab'] = colors.get(library.norm(m['path'])) or [35, 128, 128]
+    photo_col = hairmatch.photo_features(rgb, lm)[2]
+    return m['path'], dye_to(m['color_lab'], photo_col) if photo_col is not None else {}, buzz
 
 
-def regrow(out, photo_hair, fit, P, keep=None, seed=0):
+def comb(R, Rn, crown, cx, mode):
+    """Direction along the scalp at root R (normal Rn) for a comb mode (DIRS)."""
+    if mode == 1:
+        D = np.array([0.0, -0.35, -1.0])
+    elif mode == 2:
+        D = np.array([0.0, -0.35, 1.0]) if R[1] > crown[1] - 0.06 else np.array([0.0, -1.0, 0.0])
+    elif mode in (3, 4):
+        part = cx + (0.03 if mode == 3 else -0.03)      # the player's left is +x in the model
+        D = np.array([np.sign(R[0] - part), -0.4, 0.0])
+    else:
+        D = R - crown
+    D = D - Rn * (D @ Rn)
+    if np.linalg.norm(D) < 1e-4:   # at the crown itself: backward
+        D = np.array([0.0, 0.0, -1.0]) - Rn * -Rn[2]
+    return D / np.linalg.norm(D)
+
+
+def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0):
     """Plant the built face's hair_high cards again from the photo (module doc). keep: {mesh index: bool per
     vertex} not to touch (3D beard). -> number of cards planted."""
     import texproj
@@ -182,9 +248,6 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0):
           f'{1000 * np.median(list(samples.values()) or [0]):.0f} mm median ({len(samples)} samples)')
     if hair.sum() < 20:
         print('hair from photo: too little hair seen, the donor\'s hair is kept')
-        return 0
-    if np.median(list(samples.values()) or [0]) < MIN_CUT:
-        print('hair from photo: a buzz cut (thinner than 4 mm at the outline): the donor\'s hair is kept')
         return 0
     rng = np.random.default_rng(seed)
     # roots: area-weighted on the triangles whose corners all have hair
@@ -221,11 +284,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0):
             Rn = bc @ n[tri[k]]
             Rn /= np.linalg.norm(Rn)
             Tr = float(bc @ T[tri[k]])
-            D = R - crown
-            D -= Rn * (D @ Rn)
-            if np.linalg.norm(D) < 1e-4:   # at the crown itself: backward
-                D = np.array([0.0, 0.0, -1.0]) - Rn * -Rn[2]
-            D /= np.linalg.norm(D)
+            D = comb(R, Rn, crown, float(np.median(v[hair, 0])), mode)
             L = float(np.clip(2.0 * Tr + 0.012, 0.012, 0.07))
             while L > 0.008 and not hair[_nearest((R + D * L)[None], v)[0]]:
                 L *= 0.8
@@ -240,6 +299,9 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0):
                 continue
             side = np.cross(nq, D)
             side /= np.linalg.norm(side, axis=1, keepdims=True) + 1e-12
+            # flat to the head: a twisted (curly) card's own depth stood out as spikes, a wide one as a flap
+            hgt = np.clip(hgt, -0.3 * layer - 0.001, 0.3 * layer + 0.001)
+            wid = wid * min(1.0, 0.012 / max(np.ptp(wid), 1e-6))
             pts[ids] = line + side * wid[:, None] + nq * hgt[:, None]
             planted += 1
         hair_m.set_positions(m, [tuple(p) for p in pts])

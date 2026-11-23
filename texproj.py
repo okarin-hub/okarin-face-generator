@@ -50,7 +50,8 @@ BEARD_TEX = ('beard', 'barba', 'bigote', 'moustache', 'mustache')
 # one, so a hue shift would do nothing); eye_color = 0xRRGGBB, eye_amount %, eye_bright %
 DEFAULTS.update({'eye_color': 0x6B4423, 'eye_amount': 0, 'eye_bright': 0, 'own_eyes': 0})
 DEFAULTS['hair_gen'] = 0   # 1 = the hair's cards planted again from the photo (hairgen.py)
-HAIR_GEN = ('hair_gen',)   # a hair step option: changing it needs no full generate
+DEFAULTS['hair_gen_dir'] = 0   # its comb direction (hairgen.DIRS)
+HAIR_GEN = ('hair_gen', 'hair_gen_dir')   # hair step options: changing them needs no full generate
 EYE = ('eye_color', 'eye_amount', 'eye_bright', 'own_eyes')   # own_eyes: owneye.py
 
 

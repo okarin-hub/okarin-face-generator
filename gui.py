@@ -103,6 +103,15 @@ class CheckValue(QCheckBox):
     def setValue(self, v):
         self.setChecked(bool(v))
 
+class ComboValue(QComboBox):
+    """Combo box with the slider interface (value / setValue = item index) the option dicts use."""
+    def value(self):
+        return max(self.currentIndex(), 0)
+
+    def setValue(self, v):
+        self.setCurrentIndex(int(v))
+
+
 class ColorValue(QPushButton):
     """Color button with the slider interface (value / setValue 0xRRGGBB) the option dicts use."""
     from PySide6.QtCore import Signal
@@ -1499,6 +1508,16 @@ class Main(QMainWindow):
                       'untuk melihatnya.')
         gl.addWidget(cb)
         self.tex['hair_gen'] = cb
+        import hairgen
+        d = ComboValue()
+        for label in hairgen.DIRS:
+            d.addItem(label)
+        d.setToolTip('Arah helai yang ditanam (bila rambut 3D dari foto dicentang).')
+        row = QHBoxLayout()
+        row.addWidget(QLabel('Arah sisiran'))
+        row.addWidget(d, 1)
+        gl.addLayout(row)
+        self.tex['hair_gen_dir'] = d
         col.addWidget(gen)
         for key, label in (('donor_moustache', 'Pakai kumis 3D dari donor rambut / base'),
                            ('donor_beard', 'Pakai jenggot 3D dari donor rambut / base')):

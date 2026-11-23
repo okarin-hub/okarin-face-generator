@@ -542,15 +542,20 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         if rec and not any(texproj.options(tex_opts)[k] for k in texproj.HAIR):  # the photo's hair colour, as the GUI
             tex_opts = {**(tex_opts or {}), **rec}
             print('hair colour to the photo', rec)
-    if hair_dir and texproj.options(tex_opts)['hair_gen']:  # hair from the photo: a donor with many cards as material
+    gen = bool(hair_dir) and bool(texproj.options(tex_opts)['hair_gen'])
+    if gen:  # hair from the photo: neutral strands as the material, coloured to the photo's hair
         import hairgen
-        pool, rec = hairgen.pool(lib, rgb, player_id, hair_dir)
-        if pool != hair_dir:
-            print('hair from photo: card material from', Path(pool).name, f'(the chosen {Path(hair_dir).name} has few cards)')
-            if rec is not None:  # the colour match (brightness, saturation, hue) was the chosen donor's: the material's
-                tex_opts = {**(tex_opts or {}), **{f'{p}_{k}': 0 for p in ('hair', 'scalp') for k in ('bright', 'sat', 'hue')},
-                            **rec}
-        hair_dir = pool
+        mat, rec, buzz = hairgen.material(lib, rgb, player_id)
+        if buzz or mat is None:
+            print('hair from photo: ' + ('a buzz cut / bald by the photo\'s best candidates: the donor\'s hair is kept'
+                                         if buzz else 'no strand material in the library: the donor\'s hair is kept'))
+            gen = False
+        else:
+            print('hair from photo: strands from', Path(mat).name)
+            # the colour match (brightness, saturation, hue) was the chosen donor's: the material's own, to the photo's
+            tex_opts = {**(tex_opts or {}), **{f'{p}_{k}': 0 for p in ('hair', 'scalp') for k in ('bright', 'sat', 'hue')},
+                        **rec}
+            hair_dir = mat
     if hair_dir:  # donor hair: its hair_high.fmdl, hair textures and scalp paint
         print('hair from', Path(hair_dir).name)
         try:
@@ -615,7 +620,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     import hairmatch
     photo_hair = hairmatch.segment_hair(rgb)
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
-    if texproj.options(tex_opts)['hair_gen'] and hair_dir:   # the donor's cards planted again from the photo
+    if gen:   # the material's cards planted again from the photo
         import hairgen
         files = fpk.files((Path(out) / '#Win' / 'face.fpk').read_bytes())
         hm, fm = Fmdl(files['hair_high.fmdl']), Fmdl(files['face_high.fmdl'])
@@ -630,7 +635,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                     k = np.zeros(m['vcount'], bool)
                     k[f_[kind_t > 0].ravel()] = True
                     keep[m['index']] = k
-        if not hairgen.regrow(out, photo_hair, fit, P + field(P), keep):
+        if not hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=int(texproj.options(tex_opts)['hair_gen_dir'])):
             fit_hair_shape(out, photo_hair, fit, P)
     else:
         fit_hair_shape(out, photo_hair, fit, P)

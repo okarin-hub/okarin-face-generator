@@ -166,7 +166,10 @@ EN = {
     'Folder hasil (export)': 'Output folder (export)',
     'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
     'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
-    'Buka proyek…': 'Open project…', 'Rambut 3D dari foto (v2, eksperimen)': '3D hair from the photo (v2, experimental)',
+    'Buka proyek…': 'Open project…', 'Arah sisiran': 'Comb direction', 'Otomatis (menjauh dari ubun-ubun)': 'Automatic (away from the crown)',
+    'Disisir ke belakang': 'Combed back', 'Disisir ke depan (poni)': 'Combed forward (fringe)',
+    'Belah samping kiri pemain': "Side parting, player's left", 'Belah samping kanan pemain': "Side parting, player's right",
+    'Arah helai yang ditanam (bila rambut 3D dari foto dicentang).': 'Direction of the planted strands (when 3D hair from the photo is on).', 'Rambut 3D dari foto (v2, eksperimen)': '3D hair from the photo (v2, experimental)',
     'Tanam ulang helai rambut mengikuti foto': 'Plant the hair strands again to follow the photo',
     'Helai donor dipakai sebagai bahan saja: semuanya ditanam ulang di kulit kepala, di bagian yang berambut di foto, setebal siluet rambut di foto, mengarah menjauh dari ubun-ubun. Cocok untuk rambut pendek - sedang; donor dengan banyak helai memberi rambut yang lebih padat. TERAPKAN untuk melihatnya.':
         "The donor's strands are only material: all are planted again on the scalp where the photo shows hair, as thick as the photo's hair outline, pointing away from the crown. For short to medium hair; a donor with many strands gives denser hair. APPLY to see it.", 'wajah terlalu kecil / resolusi rendah': 'face too small / low resolution', 'foto buram': 'blurred photo',

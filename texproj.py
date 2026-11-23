@@ -33,6 +33,7 @@ DEFAULTS = {
     'donor_moustache': 0,  # 1 = keep its 3D moustache cards
     'close_mouth': 1,   # 1 = an open mouth in the photos (smile with teeth) is closed first (mouth.py)
     'ai_depth': 1,      # 1 = face depth (nose, brows, chin) read from the front photo by the depth model (depthface.py)
+    'side_shape': 0,    # 1 = 90-degree side photos' outline shapes the profile too (else: texture only)
     'face_model': 1,    # 1 = face shape from the FLAME head model fitted to the photos (flame.py; v2 phase 3b;
                         # dense face error 1.44 vs 1.62 mm front only, 1.67 vs 1.82 front + pitched side)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
@@ -659,7 +660,11 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
         my = np.full((size, size), -1, np.float32)
         mx[ys, xs], my[ys, xs] = pix[:, 0], pix[:, 1]
         photo = cv2.remap(rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
-        mask = cv2.remap(photo_mask(rgb, lm, o, neck=i > 0 or o['photo_neck'] > 0), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        pm = photo_mask(rgb, lm, o, neck=i > 0 or o['photo_neck'] > 0)
+        if 'front_z' in ph:  # side view: its camera is guessed and the profile is not fitted to it - off the outline
+            k = int(0.08 * np.sqrt((pm > 0.5).sum())) | 1     # band (nose ridge, lips, chin) it took the background
+            pm = cv2.erode(pm, np.ones((k, k), np.uint8))
+        mask = cv2.remap(pm, mx, my, cv2.INTER_LINEAR, borderValue=0)
         w = np.zeros((size, size), np.float32)
         w[ys, xs] = smoothstep(lo, lo + 0.3, facing) * seen
         if 'front_z' in ph:  # side view: face only, not the ear - its ear seldom sits where the base's does (smears)

@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: foto samping 90° kini untuk tekstur saja (bawaan)
+- Laporan (Ronaldo 2 foto, depan vs depan + samping): dengan foto samping hasilnya malah lebih jelek. Uji
+  sepakat: FLAME foto depan saja 1,44 mm, + foto samping 1,55, + foto samping kepala miring 10° 1,67. Sebab: kamera
+  foto samping (kemiringan kepala, skala, letak) harus ditebak dari garis luar itu sendiri, dan salah tebak (mis.
+  dagu terangkat 11°) berubah jadi salah bentuk.
+- Kini foto samping hanya memberi tekstur pipi / rahang dan dipakai Bandingkan; bentuknya dari foto depan (+ ¾).
+  Opsi **Bentuk dari garis foto samping 90° (eksperimen)** di Penempelan foto untuk menyalakannya lagi.
+- Tekstur foto samping tidak lagi diambil di pita tepi profil (batang hidung, bibir, dagu): tanpa pencocokan garis
+  luar, hidung model sedikit melewati hidung foto dan latar putih foto ikut terambil (hidung putih).
+- Arah lanjut agar foto samping bisa membentuk profil: kunci kameranya dari titik pasti di foto samping (sudut mata,
+  lubang telinga, ujung hidung - diklik pengguna atau AI pendeteksi titik profil), bukan dari garis luar.
+
 ### v2: FLAME jadi bawaan, telinga bersih dari foto samping, banding lewat foto samping
 - **Bentuk wajah dari FLAME kini bawaan aktif** (bila `models/flame/flame.npz` ada; tanpa file itu kembali ke cara
   lama dengan pesan di log). Uji baru dengan foto samping **kepala miring ±10°** (seperti foto samping Ronaldo,

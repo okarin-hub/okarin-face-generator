@@ -289,8 +289,8 @@ class Main(QMainWindow):
         row.addWidget(rm)
         photos_note = QLabel('Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk '
                              'Bandingkan. Foto tambahan: ¾ (±30–60°) kiri/kanan dan samping 90° kiri/kanan. '
-                             'Garis luar wajahnya (pipi, rahang, profil jidat–dagu) dipakai untuk membentuk wajah; '
-                             'foto ¾ juga untuk tekstur sisi wajah. Foto belakang diabaikan.')
+                             'Foto ¾ ikut membentuk pipi & rahang dan memberi tekstur sisi wajah; foto samping 90° untuk '
+                             'tekstur dan Bandingkan (bentuk dari profilnya: opsi di tab Tekstur). Foto belakang diabaikan.')
         photos_note.setWordWrap(True)
         self.name = QLineEdit(placeholderText='Nama pemain')
         self.pid = QLineEdit(placeholderText='Face ID / Player ID, contoh 100117')
@@ -1400,6 +1400,13 @@ class Main(QMainWindow):
                       'wajah. Hasilnya selalu bentuk wajah manusia yang wajar.')
         groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(fm)
         self.tex['face_model'] = fm
+        ss = CheckValue('Bentuk dari garis foto samping 90° (eksperimen)')
+        ss.setValue(texproj.DEFAULTS['side_shape'])
+        ss.setToolTip('Mati: foto samping hanya untuk tekstur pipi / rahang dan Bandingkan. Hidup: garis profilnya ikut '
+                      'membentuk wajah - sudut kamera foto samping harus ditebak dari garis itu sendiri, dan di uji '
+                      'hasilnya rata-rata lebih buruk daripada foto depan saja (apalagi bila kepala di foto mendongak).')
+        groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(ss)
+        self.tex['side_shape'] = ss
         bf = CheckValue('Paksa jenggot tekstur (walau foto terbaca tidak berjenggot)')
         bf.setValue(texproj.DEFAULTS['beard_force'])
         bf.setToolTip('Biasanya otomatis: kumis / jenggot dibuat di tekstur hanya bila foto berjenggot (dagu / rahang '

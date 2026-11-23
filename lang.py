@@ -17,11 +17,11 @@ EN = {
     'Siap. Tambahkan foto depan untuk memulai.': 'Ready. Add a front photo to start.',
     'Tambah foto…': 'Add photos…', 'Jadikan utama': 'Make main', 'Hapus foto': 'Remove photo',
     'Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk Bandingkan. Foto tambahan: ¾ (±30–60°) '
-    'kiri/kanan dan samping 90° kiri/kanan. Garis luar wajahnya (pipi, rahang, profil jidat–dagu) dipakai untuk '
-    'membentuk wajah; foto ¾ juga untuk tekstur sisi wajah. Foto belakang diabaikan.':
+    'kiri/kanan dan samping 90° kiri/kanan. Foto ¾ ikut membentuk pipi & rahang dan memberi tekstur sisi wajah; '
+    'foto samping 90° untuk tekstur dan Bandingkan (bentuk dari profilnya: opsi di tab Tekstur). Foto belakang diabaikan.':
         'The main photo (★, front) picks the base & hair and is used by Compare. Extra photos: ¾ (±30–60°) '
-        'left/right and 90° side views. Their face outline (cheeks, jaw, forehead-to-chin profile) shapes the face; '
-        '¾ photos also texture the sides. Back views are ignored.',
+        'left/right and 90° side views. ¾ photos shape the cheeks & jaw and texture the sides; 90° side photos give '
+        'texture and Compare (shape from their profile: option in the Texture tab). Back views are ignored.',
     'Lanjut ke Generate →': 'Continue to Generate →', 'Nama': 'Name', 'ID': 'ID',
     'Satu klik: memilih base dan rambut paling mirip dari library, membentuk mesh mengikuti 468 titik wajah, '
     'memproyeksikan foto ke tekstur, menghapus berewok base, menggeser bola mata, lalu merender preview.':
@@ -166,7 +166,9 @@ EN = {
     'Folder hasil (export)': 'Output folder (export)',
     'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
     'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
-    'Buka proyek…': 'Open project…', 'Bandingkan: tumpuk foto samping': 'Compare: side photo overlay',
+    'Buka proyek…': 'Open project…', 'Bentuk dari garis foto samping 90° (eksperimen)': 'Shape from the 90° side photo outline (experimental)',
+    'Mati: foto samping hanya untuk tekstur pipi / rahang dan Bandingkan. Hidup: garis profilnya ikut membentuk wajah - sudut kamera foto samping harus ditebak dari garis itu sendiri, dan di uji hasilnya rata-rata lebih buruk daripada foto depan saja (apalagi bila kepala di foto mendongak).':
+        'Off: side photos only texture the cheeks / jaw and feed Compare. On: their profile outline shapes the face too - the side camera has to be guessed from that same outline, and in tests the result was worse on average than the front photo alone (more so when the head is tilted up in the photo).', 'Bandingkan: tumpuk foto samping': 'Compare: side photo overlay',
     'Bandingkan: berdampingan foto samping': 'Compare: side photo side by side',
     'Bandingkan foto samping butuh Generate dengan foto samping 90°.': 'Side photo comparison needs a Generate with a 90° side photo.', 'Bentuk wajah dari model kepala 3D FLAME (v2, eksperimen)': 'Face shape from the FLAME 3D head model (v2, experimental)',
     'Model kepala statistik FLAME 2023 Open (CC-BY-4.0) disesuaikan ke titik wajah semua foto (dan kedalaman AI), lalu perubahan bentuknya dipindah ke base secara rapat - bukan hanya di titik wajah. Hasilnya selalu bentuk wajah manusia yang wajar.':

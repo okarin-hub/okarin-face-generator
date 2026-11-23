@@ -156,11 +156,13 @@ def photo_displacements(b, P, ok, lm_base, photos):
 AI_DEPTH = 0.8   # share of the depth model's reading used (dev/depth_audit.py: 20% less depth error on 300 bases)
 
 
-def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0):
+def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side_shape=0):
     """sliders: {shape.py key: mm} added on top of the photo fit. extra_rgbs: more photos of the
     same person (3/4 or side views) that refine depth and feed the texture. face_model: the face's shape from the
     FLAME head model fitted to the photos (flame.py), carried onto the base as a dense field, instead of the
-    landmarks' own displacements."""
+    landmarks' own displacements. side_shape: 90-degree side photos shape the profile too; off, they only texture
+    (their camera must be guessed from the outline itself, and the guess - head tilt above all - turned into shape
+    error: 1.44 mm face error front only, 1.55 with a side photo, 1.67 with one 10 deg pitched)."""
     r = raster.render(b['verts'], b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b))
     lm_base = landmarks.detect(r['img'])
     lms, rgbs, sides = [landmarks.detect(photo_rgb)], [photo_rgb], [0]
@@ -182,6 +184,9 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0):
     assert ok.sum() > 300, f'only {ok.sum()} landmarks landed on the mesh'
 
     D, views = photo_displacements(b, P, ok, lm_base, lms)
+    shaping = profiles if side_shape else []
+    if profiles and not side_shape:
+        print(f'{len(profiles)} side photo(s): texture only (Bentuk dari garis foto samping is off)')
     dense = None
     if face_model:
         import flame
@@ -193,11 +198,11 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0):
         if depth:
             import depthface
             pred = depthface.predict(photo_rgb, lm_photo)
-        g = flame.fit(lms, depth=pred, profiles=profiles)
+        g = flame.fit(lms, depth=pred, profiles=shaping)
         dense = flame.transfer(b['verts'], P, ok, g, flame.fit3d(P, ok, b['verts']))
         D = np.zeros_like(D)     # the landmarks keep only what the precision / outline passes add
         print(f'face model: {len(lms)} photo(s){" + AI depth" if pred is not None else ""}'
-              f'{f" + {len(profiles)} side outline(s)" if profiles else ""}, '
+              f'{f" + {len(shaping)} side outline(s)" if shaping else ""}, '
               f'{len(dense[0])} face points, mean change {1000 * np.linalg.norm(dense[1], axis=1).mean():.1f} mm')
     elif depth:  # the front photo has no depth of its own: the depth model's reading (depthface.py); 3/4 photos added none (dev/multiview_audit.py)
         import depthface
@@ -220,9 +225,9 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0):
     cache['neck_axis'], cache['neck_ring'] = shape.neck_params(v, b['tris'], P)
     if dense is not None:
         cache['X_dense'], cache['D_dense'] = dense
-    fit_outlines(b, cache, lms, rgbs, sides, views, profiles)
+    fit_outlines(b, cache, lms, rgbs, sides, views, shaping)
     if dense is None:  # the face model already fits the landmarks; this pass made it worse (1.44 -> 1.55 mm, 10 pairs)
-        refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(profiles))
+        refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(shaping))
     field, D = shape.build_field(cache, sliders)
 
     stats = {'landmarks_on_mesh': int(ok.sum()), 'pins': len(pins),
@@ -446,7 +451,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         print('slider mm', {k: v for k, v in sliders.items() if v})
     b = base.load(base_dir)
     o = texproj.options(tex_opts)
-    fit = solve(b, rgb, sliders, extra_rgbs, depth=o['ai_depth'], face_model=o['face_model'])
+    fit = solve(b, rgb, sliders, extra_rgbs, depth=o['ai_depth'], face_model=o['face_model'], side_shape=o['side_shape'])
     # side photos' searched cameras and files, saved with the fit cache: the GUI lays each over the model
     sides = [(ph['M'], ph['toward'], str(Path(extra[k]).resolve())) for ph in fit['photos'] if 'M' in ph
              for k, r in enumerate(extra_rgbs) if r is ph['rgb'] and k < len(extra)]

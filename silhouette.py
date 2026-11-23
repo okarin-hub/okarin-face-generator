@@ -227,6 +227,35 @@ def side_landmarks(L, side):
     return [1, eye, 152]
 
 
+def order_side_points(pts, side):
+    """The 3 clicked points in SIDE_POINTS order whatever order they were clicked in: the chin is the lowest, the nose
+    tip the one furthest toward where the face looks (side), the eye corner the rest. (A user who clicked the chin
+    second and the eye third got the camera turned ~90 degrees and a wrecked face.)"""
+    pts = np.asarray(pts, float)
+    chin = int(np.argmax(pts[:, 1]))
+    rest = [i for i in range(3) if i != chin]
+    nose = max(rest, key=lambda i: side * pts[i, 0])
+    eye = rest[0] if rest[1] == nose else rest[1]
+    return pts[[nose, eye, chin]]
+
+
+MAX_TILT, MAX_MISFIT = 35.0, 0.15   # degrees; rms point misfit as a share of the points' spread
+
+
+def check_points_camera(X, pts, side):
+    """points_camera with a sanity check -> (M, tilt) or (None, why): the head turned more than MAX_TILT, or the
+    clicked triangle not the shape of the face's (mirrored: two points swapped, or clicked off the features)."""
+    M, tilt = points_camera(X, pts, side)
+    fit = X @ M[:, :3].T + M[:, 3]
+    spread = np.sqrt(((pts - pts.mean(0)) ** 2).sum(1).mean())
+    misfit = np.sqrt(((fit - pts) ** 2).sum(1).mean()) / max(spread, 1e-6)
+    if abs(tilt) > MAX_TILT:
+        return None, f'head tilt {tilt:+.0f} deg'
+    if misfit > MAX_MISFIT:
+        return None, f'points do not match the face ({misfit:.2f} misfit)'
+    return M, tilt
+
+
 def points_camera(X, pts, side):
     """Side-view camera from points the user clicked: X (k, 3) model points, pts (k, 2) their pixels. A 2D similarity
     (scale, in-plane tilt, offset) of the side projection (u, v) = (side * z, -y), least squares - the same camera
@@ -305,6 +334,10 @@ if __name__ == '__main__':  # self-checks: points_camera finds a known camera; s
     Mt = np.hstack([Mt, [[300], [4400]]])
     Mf, deg = points_camera(X, X @ Mt[:, :3].T + Mt[:, 3], -1)
     assert np.allclose(Mf, Mt) and abs(deg - 8) < 1e-6, (Mf, deg)
+    clicked = X @ Mt[:, :3].T + Mt[:, 3]
+    assert np.allclose(order_side_points(clicked[[0, 2, 1]], -1), clicked)       # chin clicked second, eye third
+    assert check_points_camera(X, clicked, -1)[0] is not None
+    assert check_points_camera(X, clicked[[0, 2, 1]], -1)[0] is None             # left swapped: refused
     P = np.array([[0, 0, 0], [0.002, 0, 0], [0.05, 0, 0]], float)
     pts = np.stack([np.zeros(15), np.linspace(-0.007, 0.007, 15), np.zeros(15)], 1)  # an outline, ~1 mm apart
     vecs = np.tile([0, 0, 0.002], (15, 1))

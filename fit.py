@@ -188,6 +188,17 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     assert ok.sum() > 300, f'only {ok.sum()} landmarks landed on the mesh'
 
     D, views = photo_displacements(b, P, ok, lm_base, lms)
+    for k, (rgb, side, pts) in enumerate(profiles):   # clicked points: in any order; a wrong set is dropped
+        if pts is None:
+            continue
+        pts = silhouette.order_side_points(pts, side)
+        idx = silhouette.side_landmarks(P, side)
+        why = 'landmarks off the mesh' if not ok[idx].all() else silhouette.check_points_camera(P[idx], pts, side)[1]
+        if isinstance(why, str):
+            print(f'WARNING side photo points not used ({why}): mark nose tip, outer eye corner and under the chin '
+                  f'again; the side photo gives texture only')
+            pts = None
+        profiles[k] = (rgb, side, pts)
     shaping = [p for p in profiles if side_shape or p[2] is not None]
     if len(shaping) < len(profiles):
         print(f'{len(profiles) - len(shaping)} side photo(s): texture only (no clicked points, side outline off)')

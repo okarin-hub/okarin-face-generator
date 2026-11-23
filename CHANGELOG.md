@@ -14,6 +14,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Ronaldo (foto samping dagu terangkat): selisih garis profil model vs foto dari dahi sampai dagu -1,2..+0,7 mm
   (dulu dengan kamera tebakan -1,9..-3,5 mm); batang hidung lurus dan dagu maju seperti foto.
 - Titik disimpan per foto di proyek (`side_points`) dan dikirim ke fit.py lewat `--sidepts`.
+- Urutan klik tidak lagi penting (laporan: dagu diklik kedua, mata ketiga -> kamera terputar, wajah hancur): dagu =
+  titik terbawah, ujung hidung = yang paling maju ke arah wajah menghadap. Titik yang tidak masuk akal (kepala
+  miring > 35°, atau segitiga ketiga titik tidak berbentuk wajah) diabaikan dengan WARNING di log; foto samping
+  lalu hanya untuk tekstur. Catatan: titik mata sensitif - tengah mata vs sudut luar mengubah miring kepala ±6°.
 - Uji berjawaban pasti (foto samping kepala miring 10°, klik = posisi asli ± 3 px): hanya 2 dari 8 render samping
   terbaca sebagai foto samping, jadi bukti masih tipis. Pasangan 1: garis tengah profil 1,10 -> 1,02 mm (foto depan
   saja -> 3 titik); pasangan 2: 1,47 -> 1,87 (lebih buruk, tapi lebih baik dari kamera tebakan 2,03). Bobot garis

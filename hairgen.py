@@ -269,6 +269,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0):
             continue
         cards, _f = _cards(hair_m, m)
         pts = np.array(hair_m.positions(m))
+        uvs = np.array(hair_m.uvs(m))
         fixed = (keep or {}).get(m['index'])
         for ids in cards:
             if fixed is not None and fixed[ids].any():
@@ -277,6 +278,13 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0):
             c = V.mean(0)
             _, _, vt = np.linalg.svd(V - c, full_matrices=False)
             a, b = vt[0], vt[1]
+            # the strand runs along the atlas's v: a short quad's long side is often across the strands, and laid along
+            # the comb it showed as a flat plank of strand ends
+            g = np.linalg.lstsq(V - c, uvs[ids, 1] - uvs[ids, 1].mean(), rcond=None)[0]
+            g -= vt[2] * (g @ vt[2])
+            if np.linalg.norm(g) > 1e-9:
+                a = g / np.linalg.norm(g)
+                b = np.cross(vt[2], a)
             s = (V - c) @ a
             # the root is the end nearer the scalp
             ends = [c + a * s.min(), c + a * s.max()]
@@ -293,7 +301,10 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0):
             Rn /= np.linalg.norm(Rn)
             Tr = float(bc @ T[tri[k]])
             D = comb(R, Rn, crown, float(np.median(v[hair, 0])), mode)
-            L = float(np.clip(2.0 * Tr + 0.012, 0.012, 0.07))
+            # a card bends only at its vertices: a straight one (a quad, 4-6 vertices) longer than ~3 cm stood off the
+            # curved scalp as a plank in the 3D view and game (its chord rises 1.5 mm per 3 cm on a 9 cm head)
+            bend = len(np.unique(np.round(u, 3)))
+            L = float(np.clip(2.0 * Tr + 0.012, 0.012, 0.07 if bend > 3 else 0.03))
             while L > 0.008 and not hair[_nearest((R + D * L)[None], v)[0]]:
                 L *= 0.8
             layer = rng.uniform(0.35, 1.0) * min(max(Tr, MIN_T), MAX_LAYER)

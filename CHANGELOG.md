@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 rambut dari foto: helai mengikuti arah helai di tekstur (tanpa "papan")
+- Laporan: di 3D GUI rambut dari foto tampak sebagai papan / serpihan, padahal render preview rapi. Penyebab: arah
+  panjang tiap kartu diambil dari bentuk 3D-nya; pada kartu pendek (quad 4 titik, kebanyakan di bahan 44943 & 156823)
+  sisi panjangnya sering melintang helai di atlas, jadi ditaruh mengikuti sisiran ia tampil sebagai papan ujung helai
+  (terlihat jelas di viewport yang memakai alpha-test). Kini arah kartu = arah v di atlas teksturnya. Kartu yang
+  hanya bisa lurus (≤ 3 baris titik) paling panjang 3 cm.
+- Dicek dengan tangkapan viewport GL sungguhan (bukan hanya render preview): cisse (Keriting) & 238282 jauh lebih
+  rapi; sisa beberapa serpihan kecil di tepi siluet.
+
 ### v2 rambut dari foto: tanpa duri & serpihan, jenis rambut pilihan menentukan bahan
 - Audit build pengguna (160545 cisse, 153143 diego, 162670 mamadou): helai "duri" berdiri di atas kepala dan
   "serpihan" di pelipis. Penyebab: helai ditaruh sampai setebal siluet rambut foto (cisse 2 cm) - beberapa ratus helai

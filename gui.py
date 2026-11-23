@@ -2216,6 +2216,7 @@ class Main(QMainWindow):
             return self._hair_steps(pid)
         self._pending_built = key
         args = ['fit.py', self.base_box.currentData(), self.photo, WORK, pid, self.lib.text()]
+        hint = ['--hairtype', self.hair_type.currentData()] if self.hair_type.currentData() else []
         if self.hair_box.currentData():
             args.append(self.hair_box.currentData())
         if self.beard_box.currentData() and self.beard_box.isEnabled():
@@ -2235,7 +2236,7 @@ class Main(QMainWindow):
         if lfile.exists():
             args += ['--texedit', lfile]
         face = WORK / pid
-        return [('Membuat face', args, None),
+        return [('Membuat face', args + hint, None),
                 ('Merender preview', ['portrait.py', face, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png',
                                       '--photo', self.photo, WORK / f'miniphoto_{pid}.png'],
                  lambda _o: self._show_preview(pid))]
@@ -2244,6 +2245,8 @@ class Main(QMainWindow):
         """Only the hair step, on the face of the last full generate (same base, photo, shape and texture
         settings): another donor and its colour, the hair sliders, then the preview."""
         args = ['fit.py', 'hair', WORK, pid, self.hair_box.currentData() or '', self.lib.text()]
+        if self.hair_type.currentData():   # also the strands of the hair grown from the photo (hairgen.material)
+            args += ['--hairtype', self.hair_type.currentData()]
         if self.slider_values():
             sfile = WORK / f'sliders_{pid}.json'
             sfile.write_text(json.dumps(self.slider_values()), encoding='utf-8')

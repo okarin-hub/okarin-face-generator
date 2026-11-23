@@ -16,6 +16,8 @@ import numpy as np
 import fpk
 from fmdl import Fmdl
 
+MAX_LAYER = 0.008               # m highest a card lies above the scalp: a few hundred cards spread through a 2 cm thick
+                                # shell (a curly outline) stood out one by one as floating sticks
 MIN_T, MAX_T = 0.005, 0.06      # m hair thickness over the scalp: where the base's skull is wider than the photo's
                                 # hair outline, the hair lies flat on it (it read 0: slicked-back hair taken as a buzz)
 POOL_CARDS = 150                # strip cards the material needs
@@ -174,7 +176,10 @@ def material(lib, rgb, player_id):
     # buzz cut / bald (no cards) or long hair (braids, dreads, hair to the shoulders: beyond short cards planted on the
     # scalp): the donor's own hair is kept
     buzz = sum(1 for x in lengths if x in ('buzz', 'bald')) >= 3 or sum(1 for x in lengths if x == 'long') >= 3
-    curly = hairmatch.HAIR_TYPE == 'curly' if hairmatch.HAIR_TYPE else (hairmatch.photo_curly(rgb, lm) or 0) > 0.6
+    # curly: the AI reading wavers round its threshold for the same photo (0.56-0.73 for cisse), so the photo's best
+    # hair candidates vote too
+    voted = sum(1 for r in rows if (style(r['path']) or (None, None))[0]) >= 3
+    curly = hairmatch.HAIR_TYPE == 'curly' if hairmatch.HAIR_TYPE else voted or (hairmatch.photo_curly(rgb, lm) or 0) > 0.6
     f = Path(lib) / POOL_CACHE
     try:
         cache = json.loads(f.read_text()) if f.exists() else {}
@@ -291,7 +296,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0):
             L = float(np.clip(2.0 * Tr + 0.012, 0.012, 0.07))
             while L > 0.008 and not hair[_nearest((R + D * L)[None], v)[0]]:
                 L *= 0.8
-            layer = rng.uniform(0.35, 1.0) * max(Tr, MIN_T)
+            layer = rng.uniform(0.35, 1.0) * min(max(Tr, MIN_T), MAX_LAYER)
             line = R[None] + D[None] * (u * L)[:, None]          # the card's centre line, then onto the head
             q = _nearest(line, v)
             nq = n[q]
@@ -304,7 +309,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0):
             side /= np.linalg.norm(side, axis=1, keepdims=True) + 1e-12
             # flat to the head: a twisted (curly) card's own depth stood out as spikes, a wide one as a flap
             hgt = np.clip(hgt, -0.3 * layer - 0.001, 0.3 * layer + 0.001)
-            wid = wid * min(1.0, 0.012 / max(np.ptp(wid), 1e-6))
+            wid = wid * min(1.0, min(0.012, 0.6 * L) / max(np.ptp(wid), 1e-6))   # a short card wide = a flake
             pts[ids] = line + side * wid[:, None] + nq * hgt[:, None]
             planted += 1
         hair_m.set_positions(m, [tuple(p) for p in pts])

@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 rambut dari foto: tanpa duri & serpihan, jenis rambut pilihan menentukan bahan
+- Audit build pengguna (160545 cisse, 153143 diego, 162670 mamadou): helai "duri" berdiri di atas kepala dan
+  "serpihan" di pelipis. Penyebab: helai ditaruh sampai setebal siluet rambut foto (cisse 2 cm) - beberapa ratus helai
+  tersebar di cangkang setebal itu tampak satu per satu melayang; helai yang dipendekkan di garis rambut tetap selebar
+  12 mm. Kini helai paling tinggi 8 mm di atas kulit kepala dan lebarnya ≤ 0,6 × panjangnya.
+- Cisse di GUI mendapat bahan lurus: skor AI keriting foto yang sama naik-turun di sekitar ambang (0,56-0,73). Kini
+  kandidat rambut foto ikut memilih (≥ 3 dari 5 keriting), dan **Jenis rambut** di tab 02 (Lurus / Keriting) kini juga
+  dikirim ke generate & ganti rambut, menentukan bahan helai.
+- Diego (kepang panjang) memakai helai donor (rambut panjang tidak ditanam ulang); garis kulit kepala di antara kepang
+  berasal dari donor 178372. Mamadou 162670 di `work` dibuat tanpa opsi ini (hair_gen 0 di fitcache).
+- Dicek: cisse (Keriting) dan 238282 tanpa duri / serpihan dari depan, ¾ dan belakang.
+
 ### v2 Fase 2: bahan keriting pilihan (44943), rambut panjang tetap donor
 - Bahan helai keriting diganti ke **44943** (afro pendek padat, dipilih dari 16 kandidat hitam netral di library;
   tersimpan sebagai pilihan tangan di `library\hairgen_pool.json`). Cisse kini afro pendek, bukan twist.

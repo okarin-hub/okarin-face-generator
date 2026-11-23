@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 Fase 2: bahan keriting pilihan (44943), rambut panjang tetap donor
+- Bahan helai keriting diganti ke **44943** (afro pendek padat, dipilih dari 16 kandidat hitam netral di library;
+  tersimpan sebagai pilihan tangan di `library\hairgen_pool.json`). Cisse kini afro pendek, bukan twist.
+- Rambut panjang (kepang, gimbal, sebahu) — ≥ 3 dari 5 kandidat rambut foto berkategori panjang — tetap memakai helai
+  donor, seperti cepak / botak: penanaman helai pendek di kulit kepala membuatnya jadi rambut pendek (p270039).
+
 ### v2 Fase 2, tahap 2 (eksperimen): bahan helai netral + cat ke warna foto, arah sisiran
 - Bahan helai tidak lagi dari donor terpilih: satu donor **hitam netral** dengan helai terbanyak per jenis (lurus /
   keriting, dari skor AI foto > 0,6) dipilih sekali dari library dan disimpan di `library\hairgen_pool.json` (bisa

@@ -547,7 +547,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         import hairgen
         mat, rec, buzz = hairgen.material(lib, rgb, player_id)
         if buzz or mat is None:
-            print('hair from photo: ' + ('a buzz cut / bald by the photo\'s best candidates: the donor\'s hair is kept'
+            print('hair from photo: ' + ('a buzz cut, bald or long hair by the photo\'s best candidates: the donor\'s hair is kept'
                                          if buzz else 'no strand material in the library: the donor\'s hair is kept'))
             gen = False
         else:

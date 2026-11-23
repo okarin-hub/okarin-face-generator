@@ -170,7 +170,10 @@ def material(lib, rgb, player_id):
     lm = landmarks.detect(rgb)
     rows, _ = hairmatch.rank(lib, rgb, lm, top=5, exclude={player_id})
     style = hairmatch._style_of(lib)
-    buzz = sum(1 for r in rows if (style(r['path']) or (None, None))[1] in ('buzz', 'bald')) >= 3
+    lengths = [(style(r['path']) or (None, None))[1] for r in rows]
+    # buzz cut / bald (no cards) or long hair (braids, dreads, hair to the shoulders: beyond short cards planted on the
+    # scalp): the donor's own hair is kept
+    buzz = sum(1 for x in lengths if x in ('buzz', 'bald')) >= 3 or sum(1 for x in lengths if x == 'long') >= 3
     curly = hairmatch.HAIR_TYPE == 'curly' if hairmatch.HAIR_TYPE else (hairmatch.photo_curly(rgb, lm) or 0) > 0.6
     f = Path(lib) / POOL_CACHE
     try:

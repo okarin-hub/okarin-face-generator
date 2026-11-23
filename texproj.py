@@ -728,7 +728,11 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
         only_main_side[ys, xs] = 1 - smoothstep(0.020, 0.040, np.sqrt(d2))
     # the front-most of the two ear landmarks, for both sides: they can sit 7 mm apart in depth, and the deeper one
     # let the photo paint the edge of that ear (a pale dash)
-    ear_z = None if ears is None else float(np.max(np.asarray(ears, float)[:, 2]))
+    ear_z = None
+    if ears is not None:   # at ear height only (beard.EAR_LOBE): below the lobe the jaw runs back under the ear
+        ears = np.asarray(ears, float)
+        import beard
+        ear_z = np.where(pos[:, 1] > ears[:, 1].mean() - beard.EAR_LOBE, ears[:, 2].max(), -10.0)   # -10 m: no limit (inf made the smoothstep NaN)
     num = np.zeros_like(base)
     den = np.zeros((size, size), np.float32)
     skin_num = np.zeros((size, size), np.float32)
@@ -755,7 +759,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
         w[ys, xs] = smoothstep(lo, lo + 0.3, facing) * seen
         fz = ph.get('front_z', ear_z)   # face only, not the ears (side views: their own, front & 3/4: ear_z)
         if fz is not None:
-            w[ys, xs] *= smoothstep(fz - 0.004, fz + 0.012, pos[:, 2])
+            w[ys, xs] *= smoothstep(fz - 0.002, fz + 0.006, pos[:, 2])   # a soft 12 mm left the cheek by the ear bare
         w = cv2.GaussianBlur(w, (0, 0), 1.5) * mask  # soften the occlusion edge
         if not (w > 0.5).any():
             continue

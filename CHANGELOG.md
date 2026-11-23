@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: kulit gelap tidak lagi terbaca jenggot, cambang base tidak tertinggal
+- Kulit gelap terbaca jenggot penuh (Matheus Blade: rahang bersih, skor 0,32 > 0,2): rahang yang lebih gelap dari
+  pipinya karena bayangan dihitung jenggot. Kini skor tiap zona (kumis, dagu, rahang) dikali kekasaran teksturnya
+  dibanding pipi - rambut berserat (0,72-2,2), bayangan halus (rahang Matheus 0,38). Matheus: rahang 0, kumis +
+  kambing seperti foto. Set uji berlabel (16 foto): semua bacaan jenggot sama seperti sebelumnya.
+- Jambang belang (Arema, base 122869 berjenggot lebat): batas telinga kemarin juga dipakai di bawah daun telinga,
+  jadi jenggot rahang base di bawah telinga tidak dibersihkan. Batas itu kini hanya setinggi telinga (sampai daun
+  telinga, 2 cm di bawah titik telinga); zona jenggot di sana 10 mm di depan telinga, foto mulai mewarnai 2 mm
+  di belakangnya (dulu memudar 12 mm ke depan).
+- Mata: diukur pada foto Matheus - pass kelopak membantu (bukaan 0,125 / 0,121 -> 0,118 / 0,113; foto 0,105 /
+  0,102); sisa bukaan lebih lebar berasal dari base.
+
 ### v2: foto depan tidak lagi mewarnai telinga
 - Laporan: bidang pucat bertepi tajam di bagian dalam / depan kedua telinga. Pemisah kulit AI menghitung telinga di
   foto sebagai kulit wajah, jadi foto depan ikut menempel ke telinga model, yang jarang di tempat yang sama

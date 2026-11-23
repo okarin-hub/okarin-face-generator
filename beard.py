@@ -35,8 +35,11 @@ def zone(verts, uvs, tris, P, size, feather=6.0):
     # each side against its own ear landmark: with the deeper of the two for both (they can sit 7 mm apart) and 15 mm
     # behind it, the zone took the front of the other ear - beard.remove / paint left a pale smooth patch on it
     own = np.where((x - cx) * (P[EAR_L, 0] - cx) > 0, EAR_L, EAR_R)
-    front = z > P[[EAR_L, EAR_R], 2].max() + 0.004   # where the photos start painting (texproj.project, ears):
-    # behind it the base's own sideburn stays - cleared there, nothing painted it back (a pale strip by the ear)
+    # at ear height: just behind where the photos start painting (texproj.project, ears) - further back it cleared
+    # skin nothing painted again (a pale strip by the ear); below the ear lobe the jaw runs back under it, as before
+    # (stopping at the ear's front there left a bearded base's jaw beard as dark stripes)
+    ear_band = y > P[[EAR_L, EAR_R], 1].mean() - EAR_LOBE
+    front = np.where(ear_band, z > P[[EAR_L, EAR_R], 2].max() - 0.010, z > P[[EAR_L, EAR_R], 2].min() - 0.015)
     inside_ears = np.abs(x - cx) < np.abs(P[own, 0] - cx) + 0.002
     above_neck = y > P[CHIN, 1] - 0.05
     lower_face = y < P[NOSE_BOTTOM, 1] + 0.002                      # moustache, beard, chin, under-chin
@@ -152,6 +155,7 @@ JAW_ANGLE = (172, 397)                  # where the jaw turns up to the ear
 # the face's edge in front of each ear, tragus down to the ear lobe (where a sideburn joins the beard),
 # and the temple point above: (player's right, player's left)
 SIDEBURN = (([234, 93, 132], 127), ([454, 323, 361], 356))
+EAR_LOBE = 0.02                         # m, ear landmarks (234 / 454, tragus) down to the ear lobe
 SIDEBURN_MIN = 0.2                      # sideburn-ness of that strip (darkness + grain, as the zones) that counts
 # beard-ness of a zone (photo_beard: darkness against the cheeks + strand grain) that counts as a beard /
 # moustache: bearded photos 0.30-0.44 (a light beard 0.35-0.39), clean-shaven / light stubble 0.03-0.17
@@ -224,8 +228,11 @@ def photo_beard(rgb, lm):
                         + 0.08 * max(float(np.median(grain[strip])) - 2, 0))
     # how bearded each zone is: its darkness against the cheek, plus its grain over twice the cheek's (a light
     # beard on light skin is barely darker but full of strands: 3.5-3.9; stubble / shadow / clean 0.8-1.8)
-    stats = {k: float((cheek[0] - lab0[..., 0][z]).mean() / max(cheek[0], 1)
-                      + 0.08 * max(float(np.median(grain[z])) - 2, 0)) if z.any() else 0.0
+    # and only when the zone is at least about as grainy as the cheek: a darker but smoother zone is shade, not hair
+    # (a clean jaw on dark skin: 32% darker than its lit cheek, grain 0.38 of the cheek's; hair 0.72-2.2)
+    stats = {k: float(((cheek[0] - lab0[..., 0][z]).mean() / max(cheek[0], 1)
+                       + 0.08 * max(float(np.median(grain[z])) - 2, 0))
+                      * np.clip((float(np.median(grain[z])) - 0.45) / 0.3, 0, 1)) if z.any() else 0.0
              for k, z in zones.items()}
     stats.update(sb)
     dense = hair > 0.6

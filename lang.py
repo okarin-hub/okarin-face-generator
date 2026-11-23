@@ -166,7 +166,14 @@ EN = {
     'Folder hasil (export)': 'Output folder (export)',
     'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
     'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
-    'Buka proyek…': 'Open project…', 'Simpan proyek': 'Save project', 'Buka proyek': 'Open project',
+    'Buka proyek…': 'Open project…', 'Sculpt': 'Sculpt',
+    'Sculpt 3D: kepala, rambut, kumis & jenggot (seperti Blender)': 'Sculpt 3D: head, hair, moustache & beard (like Blender)',
+    'Tekan / tarik (Draw; Shift = masuk)': 'Draw (push out; Shift = in)',
+    'Kepala (kulit wajah, leher, kulit kepala)': 'Head (face, neck and scalp skin)',
+    'Rambut + kumis & jenggot': 'Hair + moustache & beard',
+    '↶  Undo': '↶  Undo', '↷  Redo': '↷  Redo', 'Reset sasaran ini': 'Reset this target', 'Reset semua sculpt': 'Reset all sculpt',
+    'Mode sculpt aktif: titik biru = yang bisa digerakkan, pink = yang kena kuas (oranye = sisi simetri). Klik kiri + seret di 3D (paling kuat di tengah, memudar ke tepi; hanya lapisan terdepan). Kepala: rambut, kumis & jenggot, bulu mata dan bola mata ikut bergeser bersama kulit di bawahnya. Putar: Alt + seret atau klik tengah; geser tampilan: klik kanan; Ctrl+Z = undo, Ctrl+Y = redo. Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.':
+        'Sculpt mode on: blue points can be moved, pink ones are under the brush (orange = mirrored side). Left-drag in 3D (strongest in the middle, fading to the edge; front layer only). Head: hair, moustache & beard, eyelashes and eyeballs move with the skin under them. Orbit: Alt + drag or the middle button; pan: right button; Ctrl+Z = undo, Ctrl+Y = redo. Saved per ID automatically; used on APPLY / EXPORT.', 'Simpan proyek': 'Save project', 'Buka proyek': 'Open project',
     'Buka proyek face': 'Open face project',
     'Buka face yang pernah disimpan (otomatis tiap export, atau lewat Simpan proyek) untuk diedit lagi.':
         'Open a saved face (saved on every export, or with Save project) to edit it again.',

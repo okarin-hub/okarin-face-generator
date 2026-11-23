@@ -6,6 +6,25 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Sculpt kepala + penyempurnaan sculpt
+- **Sub-tab baru tab 03 → Sculpt** (panel sculpt dipindah dari tab Rambut). Sasaran baru **Kepala (kulit wajah, leher,
+  kulit kepala)**: kuas menggerakkan kulit; semua yang menempel ikut — rambut, kumis & jenggot 3D, bulu mata, garis
+  mata, lapisan eyeOcclusion, bola mata sendiri dan head shell mengikuti titik kulit terdekatnya, bola mata game
+  (face_diff) ikut rata-rata lapisan eyeOcclusion-nya. Di 3D bagian kecil ikut langsung saat menyeret, rambut &
+  janggut menyusul saat tombol dilepas.
+- Kuas baru **Tekan / tarik (Draw)**: mendorong area keluar searah rata-rata normalnya (Shift = masuk) — cocok untuk
+  membentuk kepala (Inflate mendorong tiap titik ke arah normalnya sendiri: menggembung).
+- Kuas di kulit hanya mengenai permukaan yang menghadap kamera (bukan sisi belakang hidung / pipi).
+- **Redo** (tombol dan Ctrl+Y), **Reset sasaran ini** (mis. hanya sculpt kepala) di samping **Reset semua sculpt**.
+- Sculpt yang belum di-TERAPKAN kini terdeteksi sebagai perubahan: Export / Pasang ke game menerapkannya dulu (dulu
+  file yang terpasang bisa tanpa goresan terakhir).
+- Saat TERAPKAN, sculpt kepala dipasang paling akhir (setelah rambut, janggut, bola mata sendiri) dan dicatat di
+  sculptbuilt, jadi 3D hanya menampilkan goresan baru di atasnya.
+- Diuji: build nyata (adi, base 151931, rambut 63677) dengan sculpt hidung +5 mm & ubun-ubun +6 mm → kulit bergeser
+  persis, rambut ikut naik (maks 6 mm), sisanya diam; setelah TERAPKAN tidak ada sculpt "belum diterapkan"; satu
+  goresan baru terdeteksi. Logika viewport dicek tanpa layar (dorongan ubun-ubun tidak menggeser mata / janggut yang
+  terlihat). Smoke test 14/14 (termasuk sasaran kepala, Draw, reset per sasaran, redo).
+
 ### Ujung atas cambang tanpa gerigi "sisir"
 - Laporan (face 185200, foto bercambang tebal): tepi cambang di depan telinga bergerigi seperti sisir. Penyebab:
   strip cambang yang dilukis (`beard.paint`) naik sampai sedikit di bawah tinggi mata dan berhenti dalam 1 cm; di tepi

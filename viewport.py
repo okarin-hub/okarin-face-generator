@@ -5,10 +5,13 @@ every slider change moves the vertices by LiveShaper's displacement relative to 
 the folder was built with. Drag to orbit, wheel to zoom, double-click to reset the view.
 
 Sculpt (set_sculpt_brush): left drag under a round brush, most in the middle, fading to the edge; only the
-front-most layer under the brush (within 3 cm of it). Brushes: grab (moves the points with the cursor, Blender's
-Grab), smooth (evens out kinks), inflate (pushes out along the surface normal; Shift: in). Mirror: the same on
-the other side of the head. Target: hair, 3D beard / moustache, or both. The points it can move are drawn. Offsets are kept per mesh ('hair_high.fmdl:<index>' -> (N, 3) m) on top of the build;
-the build's own (sculptbuilt) are subtracted, like the sliders it was built with.
+front-most layer under the brush (within 3 cm of it; skin: only what faces the camera). Brushes: grab (moves the
+points with the cursor, Blender's Grab), draw (pushes the area out along its mean normal, Blender's Draw; Shift: in),
+smooth (evens out kinks), inflate (pushes out along each point's normal; Shift: in). Mirror: the same on the other
+side of the head. Target: the head's skin, hair, 3D beard / moustache, or hair and beard. The points it can move are
+drawn. Offsets are kept per mesh ('hair_high.fmdl:<index>' -> (N, 3) m) on top of the build; the build's own
+(sculptbuilt) are subtracted, like the sliders it was built with. What a head stroke moves carries over to everything
+on the skin (hair, beard, eyeballs, head shell): each of their points takes the offset of the nearest skin point.
 """
 import json
 from pathlib import Path
@@ -159,7 +162,8 @@ class Viewport(QOpenGLWidget):
         self.setMouseTracking(True)
         self.brush = None  # sculpt brush {'radius': px, 'strength': 0..1, 'mode', 'mirror', 'target', 'points'}
         self.setFocusPolicy(Qt.ClickFocus)  # Ctrl+Z after a stroke
-        self.sculpt, self.sculpt_built, self.sculpt_undo = {}, {}, []
+        self.sculpt, self.sculpt_built, self.sculpt_undo, self.sculpt_redo = {}, {}, [], []
+        self._follow_map = None   # head sculpt: per non-skin part, its points' nearest skin point (_follow)
         self._sliders, self._cursor, self._grab = {}, None, None
 
     # ---- scene ------------------------------------------------------------------------
@@ -201,6 +205,7 @@ class Viewport(QOpenGLWidget):
         self.shaper = shape.LiveShaper(cache, pts)
         self.base_disp = self.shaper.displacement(self.built_with)
         self.parts = parts
+        self._follow_map = None
         skin = np.vstack([p['v'] for p in parts if p['opaque']])
         c = (skin.min(0) + skin.max(0)) / 2
         self.center = QVector3D(float(c[0]), float(skin[:, 1].max() - 0.12), float(c[2]))
@@ -216,6 +221,7 @@ class Viewport(QOpenGLWidget):
         """Show given meshes instead of a face folder (arm / thigh preview): dicts with v, uv, t, tex,
         tex_name. No sliders, colors or photo comparison."""
         self.parts = [dict(p, material='fox_skin_mat', opaque=True) for p in parts]
+        self._follow_map = None
         self.shaper, self.cam, self.photo, self.masks, self.split, self.final_tex = None, None, None, {}, set(), set()
         self.center, self.dist, self.yaw, self.pitch = QVector3D(*center), dist, 0.0, 0.0
         self.home_dist, self.fit_dist, self.user_zoom = dist, dist, False
@@ -323,8 +329,8 @@ class Viewport(QOpenGLWidget):
     def sculpt_key(p):
         return f"{p.get('fmdl', '')}:{p.get('index', -1)}"
 
-    def _sculpt_delta(self, p):
-        """This part's sculpt offsets relative to the build's (zeros when none / another mesh)."""
+    def _own_delta(self, p):
+        """This part's own sculpt offsets relative to the build's (zeros when none / another mesh)."""
         n = len(p['v'])
         k = self.sculpt_key(p)
         d = np.zeros((n, 3), np.float32)
@@ -332,6 +338,43 @@ class Viewport(QOpenGLWidget):
             a = src.get(k)
             if a is not None and len(a) == n:
                 d += sign * a
+        return d
+
+    @staticmethod
+    def is_skin(p):
+        return bool(p['opaque']) and p['material'].startswith('fox_skin')
+
+    def _head_sculpted(self):
+        keys = {self.sculpt_key(p) for p in self.parts if self.is_skin(p)}
+        return any(k in keys and np.abs(a).max() > 1e-7 for src in (self.sculpt, self.sculpt_built) for k, a in src.items())
+
+    def _follow(self):
+        """(skin part indices, {other part index: its points' nearest point in the stacked skin}), built once."""
+        if self._follow_map is None:
+            skin = [i for i, p in enumerate(self.parts) if self.is_skin(p)]
+            S = np.vstack([self.parts[i]['v'] for i in skin]).astype(np.float32)
+            ss = (S ** 2).sum(1)
+            near = {}
+            for i, p in enumerate(self.parts):
+                if i in skin:
+                    continue
+                v = np.asarray(p['v'], np.float32)
+                idx = np.empty(len(v), np.int64)
+                for a in range(0, len(v), 2048):
+                    c = v[a:a + 2048]
+                    idx[a:a + 2048] = ((c ** 2).sum(1)[:, None] + ss[None] - 2 * c @ S.T).argmin(1)
+                near[i] = idx
+            self._follow_map = (skin, near)
+        return self._follow_map
+
+    def _sculpt_delta(self, p):
+        """This part's sculpt offsets relative to the build's, with what the head sculpt carries over to it."""
+        d = self._own_delta(p)
+        if not self.is_skin(p) and self._head_sculpted():
+            skin, near = self._follow()
+            i = next((j for j, q in enumerate(self.parts) if q is p), None)
+            if i in near:
+                d = d + np.vstack([self._own_delta(self.parts[j]) for j in skin])[near[i]]
         return d
 
     def set_sculpt(self, offsets, built):
@@ -346,18 +389,41 @@ class Viewport(QOpenGLWidget):
         self.setCursor(Qt.CrossCursor if brush else Qt.ArrowCursor)
         self.update()
 
+    def _snapshot(self):
+        return {k: v.copy() for k, v in self.sculpt.items()}
+
     def undo_sculpt(self):
         if self.sculpt_undo:
+            self.sculpt_redo.append(self._snapshot())
             self.sculpt = self.sculpt_undo.pop()
             self.set_sliders(self._sliders)
             self.sculpted.emit()
 
-    def clear_sculpt(self):
-        if self.sculpt:
-            self.sculpt_undo.append({k: v.copy() for k, v in self.sculpt.items()})
-            self.sculpt = {}
+    def redo_sculpt(self):
+        if self.sculpt_redo:
+            self.sculpt_undo.append(self._snapshot())
+            self.sculpt = self.sculpt_redo.pop()
             self.set_sliders(self._sliders)
             self.sculpted.emit()
+
+    def clear_sculpt(self, target=None):
+        """All sculpt offsets, or only those of what target (as the brush's) can move."""
+        if not self.sculpt:
+            return
+        before = self._snapshot()
+        if target is None:
+            self.sculpt = {}
+        else:
+            brush, self.brush = self.brush, dict(self.brush or {}, target=target)
+            for p in self.parts:
+                a, m = self.sculpt.get(self.sculpt_key(p)), self._eligible(p)
+                if a is not None and m is not None and len(a) == len(m):
+                    a[m] = 0
+            self.brush = brush
+        self.sculpt_undo.append(before)
+        self.sculpt_redo = []
+        self.set_sliders(self._sliders)
+        self.sculpted.emit()
 
     def _write(self, p, g):
         v = (p['nosc'] + self._sculpt_delta(p)).astype(np.float32)
@@ -568,13 +634,19 @@ class Viewport(QOpenGLWidget):
         if self.brush and e.button() == Qt.LeftButton and not (e.modifiers() & Qt.AltModifier):
             self._grab = self._brush_weights(e.position().x(), e.position().y())
             if self._grab:
-                self.sculpt_undo = (self.sculpt_undo + [{k: v.copy() for k, v in self.sculpt.items()}])[-30:]
+                self.sculpt_undo = (self.sculpt_undo + [self._snapshot()])[-30:]
+                self.sculpt_redo = []
 
     def _eligible(self, p):
-        """Bool per vertex: what the brush may move in this part (hair / 3D beard / both), or None: nothing."""
-        if p['opaque'] or not hairshape.is_hair(p['material'], p['tex_name']) or 'nosc' not in p:
-            return None
+        """Bool per vertex: what the brush may move in this part (the head's skin / hair / 3D beard / both), or None:
+        nothing."""
         target = (self.brush or {}).get('target', 'hair')
+        if 'nosc' not in p:
+            return None
+        if target == 'head':
+            return np.ones(len(p['v']), bool) if self.is_skin(p) else None
+        if p['opaque'] or not hairshape.is_hair(p['material'], p['tex_name']):
+            return None
         kind = p['beard'][0] if p.get('beard') is not None else np.zeros(len(p['v']), np.uint8)
         m = np.ones(len(p['v']), bool) if target == 'all' else (kind > 0 if target == 'beard' else kind == 0)
         return m if m.any() else None
@@ -602,6 +674,8 @@ class Viewport(QOpenGLWidget):
             v = np.asarray(p['cur'], np.float64)
             c = np.hstack([v, np.ones((len(v), 1))]) @ self._mvp.T
             ok = (c[:, 3] > 1e-6) & allowed
+            if self.is_skin(p):  # skin: what faces the camera, not the far side of the nose / cheek
+                ok &= (normals(v.astype(np.float32), p['t']) @ self._mv[:3, :3].T)[:, 2] > 0.05
             sx = (c[:, 0] / np.where(ok, c[:, 3], 1) + 1) / 2 * w_
             sy = (1 - c[:, 1] / np.where(ok, c[:, 3], 1)) / 2 * h_
             d = np.hypot(sx - x, sy - y)
@@ -664,6 +738,11 @@ class Viewport(QOpenGLWidget):
                 a = self._offsets(p)
                 if mode == 'grab':
                     a[idx] += w[:, None] * (move * [flip, 1, 1])
+                elif mode == 'draw':  # the area out along its mean normal (0.4 mm per step at full strength)
+                    nrm = normals(np.asarray(p['cur'], np.float32), p['t'])[idx]
+                    n = (nrm * w[:, None]).sum(0)
+                    n /= np.linalg.norm(n) + 1e-9
+                    a[idx] += w[:, None] * n[None] * (-0.0004 if shift else 0.0004)
                 elif mode == 'inflate':  # 0.4 mm per step at full strength, along the surface normal
                     nrm = normals(np.asarray(p['cur'], np.float32), p['t'])[idx]
                     a[idx] += w[:, None] * nrm * (-0.0004 if shift else 0.0004)
@@ -677,6 +756,9 @@ class Viewport(QOpenGLWidget):
                     avg = acc[idx] / np.maximum(cnt[idx], 1)[:, None]
                     a[idx] += w[:, None] * 0.5 * (avg - a[idx])
                 touched.add(i)
+        if any(self.is_skin(self.parts[i]) for i in touched):  # the small things on the skin follow live
+            touched |= {i for i, p in enumerate(self.parts) if not self.is_skin(p)
+                        and not hairshape.is_hair(p['material'], p['tex_name'])}
         self.makeCurrent()
         for i in touched:
             self._write(self.parts[i], self.gpu[i])
@@ -685,6 +767,9 @@ class Viewport(QOpenGLWidget):
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Z and e.modifiers() & Qt.ControlModifier:
             self.undo_sculpt()
+            return
+        if e.key() == Qt.Key_Y and e.modifiers() & Qt.ControlModifier:
+            self.redo_sculpt()
             return
         super().keyPressEvent(e)
 
@@ -743,6 +828,8 @@ class Viewport(QOpenGLWidget):
         self.last = None
         if self._grab:
             self._grab = None
+            if (self.brush or {}).get('target') == 'head':  # the hair and beard on the skin catch up
+                self.set_sliders(self._sliders)
             self.sculpted.emit()
             return
         if e.button() == Qt.LeftButton and getattr(self, 'dragged', 99) < 4 and getattr(self, '_mvp', None) is not None:

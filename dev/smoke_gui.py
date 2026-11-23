@@ -232,6 +232,12 @@ def sculpt_panel():
     assert win.view.brush and win.view.brush['radius'] == win.sculpt_radius.value()
     win.sculpt_radius.setValue(80)
     assert win.view.brush['radius'] == 80
+    win.sculpt_target.setCurrentIndex(win.sculpt_target.findData('head'))
+    win.sculpt_mode.setCurrentIndex(win.sculpt_mode.findData('draw'))
+    assert win.view.brush['target'] == 'head' and win.view.brush['mode'] == 'draw'
+    win.view.clear_sculpt('head')      # nothing sculpted: nothing happens
+    win.view.redo_sculpt()
+    win.sculpt_target.setCurrentIndex(win.sculpt_target.findData('hair'))
     win.sculpt_btn.setChecked(False)
     assert win.view.brush is None
 check('sculpt panel drives the 3D brush', sculpt_panel)

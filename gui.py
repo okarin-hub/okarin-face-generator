@@ -559,6 +559,7 @@ class Main(QMainWindow):
         side.addTab(area, 'Bentuk')
         side.addTab(self._tex_panel(), 'Tekstur')
         side.addTab(self._hair_panel(), 'Rambut')
+        side.addTab(self._sculpt_tab(), 'Sculpt')
         self.view = viewport.Viewport()
         self.view.sculpted.connect(self._sculpt_saved)
         hint = QLabel('Seret = putar · roda mouse = zoom · klik ganda = tampak depan.')
@@ -1454,7 +1455,6 @@ class Main(QMainWindow):
             bl.addWidget(cb)
             self.tex[key] = cb
         col.addWidget(beard)
-        col.addWidget(self._sculpt_box())
         reset = QPushButton('Reset rambut')
         reset.clicked.connect(lambda: [s.setValue(0) for k, s in list(self.hair.items()) +
                                        [(k, self.tex[k]) for k in texproj.HAIR]])
@@ -1470,7 +1470,7 @@ class Main(QMainWindow):
 
     def _sculpt_box(self):
         """Sculpt the 3D hair by hand (viewport.py brush): drag points in the 3D view of this tab."""
-        box = QGroupBox('Sculpt rambut 3D (geser titik, seperti Blender)')
+        box = QGroupBox('Sculpt 3D: kepala, rambut, kumis & jenggot (seperti Blender)')
         lay = QVBoxLayout(box)
         self.sculpt_btn = QPushButton('Mode sculpt', checkable=True)
         lay.addWidget(self.sculpt_btn)
@@ -1480,12 +1480,13 @@ class Main(QMainWindow):
         row, self.sculpt_strength = self._val_slider(5, 100, 70, '%')
         form.addRow('Kekuatan', row)
         self.sculpt_mode = QComboBox()
-        for label, key in (('Geser (Grab)', 'grab'), ('Haluskan (Smooth)', 'smooth'),
-                           ('Kembungkan (Inflate; Shift = kempiskan)', 'inflate')):
+        for label, key in (('Geser (Grab)', 'grab'), ('Tekan / tarik (Draw; Shift = masuk)', 'draw'),
+                           ('Haluskan (Smooth)', 'smooth'), ('Kembungkan (Inflate; Shift = kempiskan)', 'inflate')):
             self.sculpt_mode.addItem(label, key)
         form.addRow('Kuas', self.sculpt_mode)
         self.sculpt_target = QComboBox()
-        for label, key in (('Rambut', 'hair'), ('Kumis & jenggot 3D', 'beard'), ('Semua', 'all')):
+        for label, key in (('Kepala (kulit wajah, leher, kulit kepala)', 'head'), ('Rambut', 'hair'),
+                           ('Kumis & jenggot 3D', 'beard'), ('Rambut + kumis & jenggot', 'all')):
             self.sculpt_target.addItem(label, key)
         form.addRow('Sasaran', self.sculpt_target)
         self.sculpt_mirror = QCheckBox('Simetri kiri-kanan')
@@ -1495,14 +1496,16 @@ class Main(QMainWindow):
         form.addRow(self.sculpt_points)
         lay.addLayout(form)
         acts = QHBoxLayout()
-        undo, reset = QPushButton('↶  Undo sculpt'), QPushButton('Reset sculpt')
-        acts.addWidget(undo)
-        acts.addWidget(reset)
+        undo, redo = QPushButton('↶  Undo'), QPushButton('↷  Redo')
+        reset, reset_all = QPushButton('Reset sasaran ini'), QPushButton('Reset semua sculpt')
+        for b in (undo, redo, reset, reset_all):
+            acts.addWidget(b)
         lay.addLayout(acts)
         hint = QLabel('Mode sculpt aktif: titik biru = yang bisa digerakkan, pink = yang kena kuas (oranye = sisi '
                       'simetri). Klik kiri + seret di 3D (paling kuat di tengah, memudar ke tepi; hanya lapisan '
-                      'terdepan). Putar: Alt + seret atau klik tengah; geser tampilan: klik kanan; Ctrl+Z = undo. '
-                      'Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.')
+                      'terdepan). Kepala: rambut, kumis & jenggot, bulu mata dan bola mata ikut bergeser bersama '
+                      'kulit di bawahnya. Putar: Alt + seret atau klik tengah; geser tampilan: klik kanan; '
+                      'Ctrl+Z = undo, Ctrl+Y = redo. Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.')
         hint.setWordWrap(True)
         hint.setObjectName('hint')
         lay.addWidget(hint)
@@ -1522,8 +1525,19 @@ class Main(QMainWindow):
         self.sculpt_mirror.toggled.connect(brush)
         self.sculpt_points.toggled.connect(brush)
         undo.clicked.connect(lambda: self.view.undo_sculpt())   # the 3D view is made after this panel
-        reset.clicked.connect(lambda: self.view.clear_sculpt())
+        redo.clicked.connect(lambda: self.view.redo_sculpt())
+        reset.clicked.connect(lambda: self.view.clear_sculpt(self.sculpt_target.currentData()))
+        reset_all.clicked.connect(lambda: self.view.clear_sculpt())
         return box
+
+    def _sculpt_tab(self):
+        area = QScrollArea(widgetResizable=True)
+        inner = QWidget()
+        col = QVBoxLayout(inner)
+        col.addWidget(self._sculpt_box())
+        col.addStretch()
+        area.setWidget(inner)
+        return area
 
     @staticmethod
     def _sculpt_file(pid, built=False):
@@ -2242,7 +2256,9 @@ class Main(QMainWindow):
         except (OSError, ValueError, KeyError):
             return False
         now_sl = {k: v for k, v in self.slider_values().items() if v}
-        return now_sl != built_sl or {**texproj.DEFAULTS, **self.tex_values()} != built_tex
+        # sculpt strokes after the build: shown live in 3D, written only by TERAPKAN (export left them out)
+        sculpt = any(np.abs(self.view._own_delta(p)).max() > 1e-6 for p in getattr(self.view, 'parts', []))
+        return now_sl != built_sl or {**texproj.DEFAULTS, **self.tex_values()} != built_tex or sculpt
 
     def restore(self):
         if not self.pid.text() or not self.cpk_root.text():

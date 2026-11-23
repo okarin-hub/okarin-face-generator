@@ -618,6 +618,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             pts = Pf[idx][~np.isnan(Pf[idx][:, 0])]
             lids['R' if pts[:, 0].mean() < 0 else 'L'] = pts
         owneye.graft(out, (lids['R'], lids['L']), o['eye_color'], o['eye_amount'], lib)
+    sculpt_head(out, out_root, player_id)   # last: everything on the skin, the own eyeballs too, follows it
     import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
     fit['cache']['body_src'] = json.dumps(body.prepare(out, tex, out_root, player_id, lib))
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
@@ -713,7 +714,7 @@ def sculpt_hair(hair_m, out_root, player_id):
     with np.load(f) as z:
         for m in hair_m.meshes:
             k = f'hair_high.fmdl__{m["index"]}'
-            if k in z.files:
+            if k in z.files and not m['material'].startswith('fox_skin'):   # the skin: sculpt_head
                 pts = np.array(hair_m.positions(m))
                 off = z[k]
                 if len(off) == len(pts):
@@ -722,6 +723,65 @@ def sculpt_hair(hair_m, out_root, player_id):
     if used:
         np.savez_compressed(built, **used)
         print(f'hand sculpt on {len(used)} hair meshes')
+    return len(used)
+
+
+def sculpt_head(out, out_root, player_id):
+    """The GUI's head sculpt (viewport.py, target 'head': offsets of the skin meshes of face_high / hair_high in
+    sculpt_<id>.npz) on the finished build: the skin moves by them, everything else on it (eyelashes, eye layers, own
+    eyeballs, head shell, hair, beard) by the offset of its nearest skin point, the game's eyeballs (face_diff.bin)
+    by their eyeOcclusion layer's mean. What went in is added to sculptbuilt_<id>.npz. -> skin meshes changed."""
+    f = Path(out_root) / f'sculpt_{player_id}.npz'
+    if not f.exists():
+        return 0
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    raw = fpk_path.read_bytes()
+    files = fpk.files(raw)
+    fms = {n: Fmdl(files[n]) for n in ('face_high.fmdl', 'hair_high.fmdl') if n in files}
+    skin_pts, skin_off, used = [], [], {}
+    with np.load(f) as z:
+        for n, fm in fms.items():
+            for m in fm.meshes:
+                k = f'{n}__{m["index"]}'
+                if m['material'].startswith('fox_skin') and k in z.files:
+                    pts = np.array(fm.positions(m))
+                    if len(z[k]) == len(pts) and np.abs(z[k]).max() > 1e-7:
+                        used[k] = z[k]
+                        skin_pts.append(pts)
+                        skin_off.append(z[k])
+    if not used:
+        return 0
+    S, D = np.vstack(skin_pts).astype(np.float32), np.vstack(skin_off).astype(np.float32)
+    ss = (S ** 2).sum(1)
+    eyes = []
+    for n, fm in fms.items():
+        for m in fm.meshes:
+            pts = np.array(fm.positions(m))
+            k = f'{n}__{m["index"]}'
+            if k in used:
+                off = used[k]
+            else:
+                idx = np.empty(len(pts), np.int64)
+                for a in range(0, len(pts), 2048):
+                    c = pts[a:a + 2048].astype(np.float32)
+                    idx[a:a + 2048] = ((c ** 2).sum(1)[:, None] + ss[None] - 2 * c @ S.T).argmin(1)
+                off = D[idx]
+                if m['material'].startswith('fox_eyeOcclusion'):
+                    eyes.append((pts, off))
+            if np.abs(off).max() > 1e-7:
+                fm.set_positions(m, [tuple(q) for q in pts + off])
+    new = {n: bytes(fm.data) for n, fm in fms.items()}
+    if 'face_diff.bin' in files and eyes:
+        P = np.vstack([p for p, _ in eyes])
+        O = np.vstack([o for _, o in eyes])
+        side = P[:, 0] < 0
+        if side.any() and (~side).any():
+            new['face_diff.bin'] = facediff.move_eyes(files['face_diff.bin'], O[side].mean(0), O[~side].mean(0))
+    fpk_path.write_bytes(fpk.replace(raw, new))
+    built = Path(out_root) / f'sculptbuilt_{player_id}.npz'
+    prev = dict(np.load(built)) if built.exists() else {}
+    np.savez_compressed(built, **{**prev, **used})
+    print(f'head sculpt on {len(used)} skin meshes')
     return len(used)
 
 

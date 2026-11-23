@@ -12,6 +12,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   (foto dengan latar putih: telinga terang). Aturan foto samping kini berlaku juga untuk foto depan / ¾: tidak
   ada foto yang mewarnai di belakang depan telinga (titik 234 / 454); telinga tetap tekstur base.
 - Uji foto depan 10 pasang setelah pass kelopak & bibir: 1,50 / 1,43 mm (sebelumnya 1,47 / 1,43).
+- Sisa bidang pucat halus di depan telinga kiri: zona jenggot (cambang) dibatasi 15 mm di belakang telinga yang
+  paling dalam, jadi ia membersihkan cambang base sampai ke telinga sementara foto sudah berhenti di depannya -
+  kulit polos tersisa. Kini zona jenggot dan foto berhenti di batas yang sama: depan telinga yang paling depan dari
+  kedua titik telinga (bisa berbeda 7 mm; dengan titik yang lebih dalam foto mewarnai pinggir telinga kanan).
 
 ### v2: mulut sedikit terbuka ikut ditutup, mata tidak melotot di mode FLAME
 - Laporan (foto Arema, senyum tipis dengan gigi terlihat): mulut tidak tertutup dan malah monyong. Celah bibir

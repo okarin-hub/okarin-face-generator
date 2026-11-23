@@ -32,9 +32,12 @@ def zone(verts, uvs, tris, P, size, feather=6.0):
     cx = (P[EAR_L, 0] + P[EAR_R, 0]) / 2
     eye_y = P[list(EYE_OUTER), 1].mean()
     eye_half = abs(P[EYE_OUTER[0], 0] - P[EYE_OUTER[1], 0]) / 2
-    ear_x = abs(P[EAR_L, 0] - P[EAR_R, 0]) / 2
-    front = z > min(P[EAR_L, 2], P[EAR_R, 2]) - 0.015
-    inside_ears = np.abs(x - cx) < ear_x + 0.002
+    # each side against its own ear landmark: with the deeper of the two for both (they can sit 7 mm apart) and 15 mm
+    # behind it, the zone took the front of the other ear - beard.remove / paint left a pale smooth patch on it
+    own = np.where((x - cx) * (P[EAR_L, 0] - cx) > 0, EAR_L, EAR_R)
+    front = z > P[[EAR_L, EAR_R], 2].max() + 0.004   # where the photos start painting (texproj.project, ears):
+    # behind it the base's own sideburn stays - cleared there, nothing painted it back (a pale strip by the ear)
+    inside_ears = np.abs(x - cx) < np.abs(P[own, 0] - cx) + 0.002
     above_neck = y > P[CHIN, 1] - 0.05
     lower_face = y < P[NOSE_BOTTOM, 1] + 0.002                      # moustache, beard, chin, under-chin
     # beyond the eye's outer corner up to eye level, where a bearded face's hair transplant zone starts

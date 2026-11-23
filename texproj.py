@@ -694,7 +694,7 @@ FEATURES = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 2
             263, 249, 390, 373, 374, 380, 381, 382, 362, 466, 388, 387, 386, 385, 384, 398]
 
 
-def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, ear_z=None):
+def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, ears=None):
     """photos: [{'rgb', 'lm' (all 468), 'vis' (bool 468), 'points' (mesh points of lm[vis])}] or,
     for side views, [{'rgb', 'lm': None, 'M' (2x4 camera), 'toward'}]; the first is the main frontal
     photo. Each photo is projected through its own camera, kept where the surface faces it, lies on
@@ -702,8 +702,8 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
     the ones before it where they overlap (same skin, different exposure), then they are blended,
     favouring the one looking at each texel most directly; the result is pulled to the base skin
     tone once. features: 3D points (reshaped mesh) of the FEATURES landmarks: near them only the
-    main photo paints. ear_z: depth of the front of the ears (landmarks 234 / 454 on the reshaped mesh): no photo
-    paints behind it - the segmenter counts a photo's ears as face skin, and they seldom sit where the base's do
+    main photo paints. ears: the ear landmarks 234 / 454 on the reshaped mesh (2, 3): no photo paints behind the
+    front of the ears - the segmenter counts a photo's ears as face skin, and they seldom sit where the base's do
     (a pale patch with hard edges on the ear). base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW,
     bare photo skin HxW 0..1 for mirror_gain)."""
     o = options(opts)
@@ -726,6 +726,9 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
         only_main[ys, xs] = 1 - smoothstep(0.010, 0.024, np.sqrt(d2))
         # a side view's camera is only guessed: kept further off the features (its brow landed above the model's)
         only_main_side[ys, xs] = 1 - smoothstep(0.020, 0.040, np.sqrt(d2))
+    # the front-most of the two ear landmarks, for both sides: they can sit 7 mm apart in depth, and the deeper one
+    # let the photo paint the edge of that ear (a pale dash)
+    ear_z = None if ears is None else float(np.max(np.asarray(ears, float)[:, 2]))
     num = np.zeros_like(base)
     den = np.zeros((size, size), np.float32)
     skin_num = np.zeros((size, size), np.float32)

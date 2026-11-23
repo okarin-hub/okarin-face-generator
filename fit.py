@@ -494,10 +494,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     base_tex, nrm = beard.remove(b['tex'], nrm, zone, skin, pores=pores)
 
     feats = [i for i in texproj.FEATURES if fit['ok'][i]]
-    ears = [i for i in (EAR_L, EAR_R) if fit['ok'][i]]
-    ear_z = float(np.mean(fit['P'][ears, 2] + field(fit['P'][ears])[:, 2])) if ears else None
+    ears = fit['P'][[EAR_L, EAR_R]] + field(fit['P'][[EAR_L, EAR_R]])   # fill_missing: both are there
     tex, weight, bare = texproj.project(new_verts, b['uvs'], b['tris'], base_tex, fit['photos'], tex_opts,
-                                        features=fit['P'][feats] + field(fit['P'][feats]), ear_z=ear_z)
+                                        features=fit['P'][feats] + field(fit['P'][feats]), ears=ears)
     import hairmatch
     import library
     tpl = hairmatch.template_paths(lib)

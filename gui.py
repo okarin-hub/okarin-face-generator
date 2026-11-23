@@ -287,12 +287,8 @@ class Main(QMainWindow):
         rm.clicked.connect(self.remove_photo)
         row.addWidget(main_btn)
         row.addWidget(rm)
-        mark = QPushButton('Tandai titik samping…')
-        mark.setToolTip('Untuk foto samping 90°: klik ujung hidung, sudut luar mata, bawah dagu dan depan lubang '
-                        'telinga (urutan bebas). Sudut kamera foto samping (miring kepala, skala) jadi pasti, dan garis '
-                        'profilnya ikut membentuk wajah. Tanpa titik, foto samping hanya untuk tekstur.')
-        mark.clicked.connect(self.mark_side_points)
-        row.addWidget(mark)
+        # the side points button (mark_side_points) is hidden: shaping the profile from a side photo did not beat the
+        # front photo alone (tests and the user's own); projects that carry points still use them
         photos_note = QLabel('Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk '
                              'Bandingkan. Foto tambahan: ¾ (±30–60°) kiri/kanan dan samping 90° kiri/kanan. '
                              'Foto ¾ ikut membentuk pipi & rahang dan memberi tekstur sisi wajah; foto samping 90° untuk '

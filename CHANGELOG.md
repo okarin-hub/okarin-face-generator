@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: tombol titik foto samping disembunyikan
+- Dicoba pengguna (Ronaldo, 4 titik): profil tidak jauh lebih baik, tampak depan memburuk (mulut melebar, pipi
+  berubah). Sejalan dengan uji: bentuk terbaik tetap dari foto depan + FLAME + AI kedalaman. Tombol **Tandai titik
+  samping…** disembunyikan; foto samping kembali hanya untuk tekstur. Kodenya tetap (proyek yang sudah membawa
+  titik masih memakainya).
+
 ### v2: kunci kamera foto samping dengan 3 titik
 - Tombol baru **Tandai 3 titik samping…** di tab 01: pada foto samping 90° klik ujung hidung, sudut luar mata dan
   bawah dagu (`sidepoints.py`). Kamera foto samping (miring kepala, skala, letak) dihitung dari titik itu, bukan

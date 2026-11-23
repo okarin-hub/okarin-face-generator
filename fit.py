@@ -304,6 +304,16 @@ def side_views(b, field, P, ok, lm_front, profiles):
         cam = silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin)
         if cam is not None:
             out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0], 'front_z': front_z})
+    if len({o['toward'][0] for o in out}) == 1:
+        # one side only: also mirrored onto the other cheek (a face is near symmetric; the front photo sees that
+        # cheek edge-on, stretched). Pixel of point x = M @ (mirror of x about the face's midline x0)
+        mid = P[[1, 9, 152]]
+        x0 = float(np.mean(mid[:, 0] + field(mid)[:, 0]))
+        o = out[0]
+        Mm = o['M'].copy()
+        Mm[:, 3] += 2 * x0 * o['M'][:, 0]
+        Mm[:, 0] *= -1
+        out.append(dict(o, M=Mm, toward=[-o['toward'][0], 0.0, 0.0], mirror=True))
     return out
 
 
@@ -454,6 +464,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     fit = solve(b, rgb, sliders, extra_rgbs, depth=o['ai_depth'], face_model=o['face_model'], side_shape=o['side_shape'])
     # side photos' searched cameras and files, saved with the fit cache: the GUI lays each over the model
     sides = [(ph['M'], ph['toward'], str(Path(extra[k]).resolve())) for ph in fit['photos'] if 'M' in ph
+             and not ph.get('mirror')
              for k, r in enumerate(extra_rgbs) if r is ph['rgb'] and k < len(extra)]
     fit['cache'].update(side_M=np.array([m for m, _, _ in sides]).reshape(-1, 2, 4),
                         side_dir=np.array([d for _, d, _ in sides], float).reshape(-1, 3),

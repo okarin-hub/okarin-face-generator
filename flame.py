@@ -16,6 +16,16 @@ _model = None
 SKIN = 3931      # FLAME vertices before this are the head's skin (after: eyeballs)
 
 
+def _inner():
+    """(468,) bool: landmarks that are points of the face, not of its outline: MediaPipe's face-oval landmarks sit
+    wherever the silhouette is in that view (a base's left one 14 mm further back than its right: the cheek in front
+    of that ear was pushed 11 mm out, the ear looked sunk)."""
+    import texproj
+    m = np.ones(468, bool)
+    m[texproj.FACE_OVAL] = False
+    return m
+
+
 def model():
     """dict: v (5023,3) mean, f (9976,3), shape (5023,3,300), expr (5023,3,100), and the landmark embedding
     L0 (468,3), Ls (468,3,N_SHAPE), Le (468,3,N_EXPR), ok (468,) when mp_embed.npz exists."""
@@ -130,7 +140,7 @@ def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
             rows.append(w * J)
             rhs.append(w * r)
             if depth is not None and not cams[1:]:   # front photo: its depth axis points at the camera
-                d_use = use & np.isfinite(depth)
+                d_use = use & np.isfinite(depth) & _inner()   # the depth map at the face's edge is part background
                 tw = -np.cross(M[0, :3], M[1, :3])
                 tw /= np.linalg.norm(tw)
                 Jz = np.einsum('j,njk->nk', tw, np.concatenate([m['Ls'], m['Le']], 2)[d_use])
@@ -189,13 +199,14 @@ def fit3d(P, ok, verts=None, iterations=6, icp=4):
     m = model()
     use = ok & m['ok']
     k = N_SHAPE + N_EXPR
-    Bl = np.concatenate([m['Ls'], m['Le']], 2)[use].reshape(-1, k)
+    lmu = use & _inner()                 # the outline: by the surface fit below, not by where its landmarks landed
+    Bl = np.concatenate([m['Ls'], m['Le']], 2)[lmu].reshape(-1, k)
     x = np.zeros(k)
     lam = np.eye(k) * (PRIOR * 1e-3) ** 2
     for _ in range(iterations):
         L = landmarks(x[:N_SHAPE], x[N_SHAPE:])
         s, R, t = _similarity(L[use], P[use])
-        q = ((P[use] - t) @ R / s - m['L0'][use]).reshape(-1)        # target in FLAME's frame
+        q = ((P[lmu] - t) @ R / s - m['L0'][lmu]).reshape(-1)        # target in FLAME's frame
         x = np.linalg.solve(Bl.T @ Bl + lam, Bl.T @ q)
     if verts is not None:
         V = np.asarray(verts, np.float64)
@@ -214,7 +225,7 @@ def fit3d(P, ok, verts=None, iterations=6, icp=4):
             Bd = Ball[near].reshape(-1, k)
             qd = (Vf[j[near]] - v0[near]).reshape(-1)
             w = np.sqrt(len(q) / max(len(qd), 1))                        # surface weighs as much as the landmarks
-            q = ((P[use] - t) @ R / s - m['L0'][use]).reshape(-1)
+            q = ((P[lmu] - t) @ R / s - m['L0'][lmu]).reshape(-1)
             A = np.vstack([Bl, w * Bd])
             x = np.linalg.solve(A.T @ A + lam, A.T @ np.concatenate([q, w * qd]))
     L = landmarks(x[:N_SHAPE], x[N_SHAPE:])

@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: satu foto samping menambal kedua sisi, telinga kiri tidak tenggelam
+- **Satu foto samping kini dicerminkan ke pipi seberang** (bila foto sisi itu tidak ada): pipi itu dulu ditarik dari
+  foto depan yang melihatnya miring (bidang pucat melar di depan telinga). Kamera cermin = kamera foto samping
+  dengan titik dicerminkan terhadap garis tengah wajah.
+- **Telinga kiri tenggelam** (Ronaldo, dari bawah): titik kontur wajah MediaPipe (face oval) duduk di mana pun
+  siluetnya di pandangan itu - di base titik kiri (454) 14 mm lebih ke belakang daripada kanan (234). FLAME base
+  mengikutinya dan pipi di depan telinga kiri terdorong 10 mm ke depan. Kini FLAME pada base tidak memakai titik
+  kontur (permukaannya dicocokkan langsung), dan kedalaman AI tidak dibaca di titik kontur (peta kedalaman di tepi
+  wajah bercampur latar): dorongan dekat telinga kiri 10 -> 6 mm (kanan 3). Uji foto depan 10 pasang: 1,47 / 1,43
+  mm (sebelumnya 1,44 / 1,43).
+
 ### v2: opsi pembacaan bentuk wajah di tab 01, tekstur foto samping tanpa alis ganda
 - Kotak **Pembacaan bentuk wajah** di tab 01 FOTO: Kedalaman wajah dari AI, Bentuk wajah dari FLAME, Bentuk dari
   garis foto samping 90° - dipilih sebelum Generate (dulu di tab 03 Tekstur, baru terpakai saat TERAPKAN).

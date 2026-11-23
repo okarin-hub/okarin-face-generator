@@ -36,7 +36,11 @@ def classify(rgb):
     try:
         lm = landmarks.detect(rgb)
         t = frontal(lm)
-        if -0.1 < t < 1.1:
+        # a 90-degree side view can still get a whole face mesh from MediaPipe, squeezed (ear to ear about 0.8 eye
+        # widths, a real face 1.6): taken as a front photo it was projected over the face and fitted (a contact sheet's
+        # right profile, frontal 0.48). Those go on to the side-view reading below
+        span = abs(lm[454, 0] - lm[234, 0]) / max(float(np.linalg.norm(lm[33, :2] - lm[263, :2])), 1e-6)
+        if -0.1 < t < 1.1 and span > 1.25:
             return ('front' if 0.35 < t < 0.65 else 'turned'), lm, (-1 if t < 0.5 else 1)
     except ValueError:
         pass

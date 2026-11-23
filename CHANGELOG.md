@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 multi-foto: foto profil tidak lagi dianggap foto depan, AI kedalaman bawaan aktif
+- Laporan (lembar 6 foto Ronaldo, hasil kacau): foto "90° kanan" terbaca sebagai foto **depan** - MediaPipe tetap
+  memberi jaring wajah pada profil, tapi gepeng (telinga-ke-telinga 0,8 lebar mata; wajah depan ±1,6). Foto itu lalu
+  ditempel ke tekstur dan ikut membentuk wajah seperti foto depan. Kini jaring seperti itu dibaca sebagai profil
+  (garis luar saja); keenam foto lembar itu kini terbaca benar.
+- Uji multi-foto berjawaban pasti (`dev/multiview_audit.py`: satu base sebagai "orang", dirender depan / ¾ 35° /
+  samping 90°, base lain di-fit; 10 pasang, galat kedalaman 23 landmark profil): depan 5,12 mm; depan + ¾ 5,10 (foto ¾
+  hampir tidak menambah kedalaman); + samping 5,22; **depan + AI 3,36; depan + ¾ + AI 3,27 (terbaik)**; + samping + AI
+  3,41. Peredaman kedalaman foto ¾ bukan penyebabnya (tanpa peredaman 5,17).
+- Karena itu **Kedalaman wajah dari AI kini bawaan aktif** dan juga dipakai bila ada foto ¾ / samping (dulu hanya satu
+  foto). Ronaldo: profil hidung kini lurus & mancung seperti foto.
+- Catatan: kalibrasi AI & uji sama-sama dari render base (hasil di foto asli bisa lebih rendah); foto samping 90°
+  kadang memperburuk (1 dari 10 pasang) - belum diselidiki.
+
 ### v2 Fase 3: kedalaman wajah dari AI untuk satu foto depan (opsi, eksperimen)
 - Satu foto depan tidak membawa kedalaman (mancung hidung, dahi, dagu dari samping ikut base). Opsi baru tab 03 →
   Tekstur → Penempelan foto: **Kedalaman wajah dari AI (satu foto depan)**, bawaan mati. Model **Depth Anything V2

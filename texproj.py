@@ -32,7 +32,7 @@ DEFAULTS = {
     'donor_beard': 0,   # 1 = keep the 3D beard cards of the hair donor / base (fit.post_hair)
     'donor_moustache': 0,  # 1 = keep its 3D moustache cards
     'close_mouth': 1,   # 1 = an open mouth in the photos (smile with teeth) is closed first (mouth.py)
-    'ai_depth': 0,      # 1 = one front photo: face depth (nose, brows, chin) read by the depth model (depthface.py)
+    'ai_depth': 1,      # 1 = face depth (nose, brows, chin) read from the front photo by the depth model (depthface.py)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
 }
 POST = ('brightness', 'contrast', 'saturation', 'warmth')

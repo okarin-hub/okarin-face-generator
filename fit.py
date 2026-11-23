@@ -42,6 +42,7 @@ from make_test import build
 # face rendered front + 3/4, fitted onto another base) showed that depth adds nothing (0.5 was
 # slightly worse than 0); depth comes from photos that see it in their image plane (3/4 views).
 DEPTH = 0.0
+DEPTH_DAMP = 1.0   # a weakly seen axis (one 3/4 photo's depth) is scaled by its total weight to this power
 CHIN, EAR_L, EAR_R = 152, 234, 454
 
 
@@ -148,7 +149,7 @@ def photo_displacements(b, P, ok, lm_base, photos):
         den += w
         used.append({'vis': vis, 'yaw': yaw})
         print(f'photo {i + 1}: yaw {yaw:+.0f} deg, {int(vis.sum())} landmarks')
-    D = np.where(den > 0, num / np.maximum(den, 1e-9), 0) * np.minimum(den, 1)
+    D = np.where(den > 0, num / np.maximum(den, 1e-9), 0) * np.minimum(den, 1) ** DEPTH_DAMP
     return D[ok], used
 
 
@@ -179,7 +180,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0):
     assert ok.sum() > 300, f'only {ok.sum()} landmarks landed on the mesh'
 
     D, views = photo_displacements(b, P, ok, lm_base, lms)
-    if depth and len(lms) == 1:  # one front photo has no depth of its own: the depth model's reading (depthface.py)
+    if depth:  # the front photo has no depth of its own: the depth model's reading (depthface.py); 3/4 photos added none (dev/multiview_audit.py)
         import depthface
         pred = depthface.predict(photo_rgb, lm_photo)
         if pred is not None:

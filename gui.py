@@ -290,8 +290,11 @@ class Main(QMainWindow):
         photos_note = QLabel('Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk '
                              'Bandingkan. Foto tambahan: ¾ (±30–60°) kiri/kanan dan samping 90° kiri/kanan. '
                              'Foto ¾ ikut membentuk pipi & rahang dan memberi tekstur sisi wajah; foto samping 90° untuk '
-                             'tekstur dan Bandingkan (bentuk dari profilnya: opsi di tab Tekstur). Foto belakang diabaikan.')
+                             'tekstur dan Bandingkan. Foto belakang diabaikan.')
         photos_note.setWordWrap(True)
+        # how the face shape is read, chosen before Generate; filled by _tab_shape (the options live in self.tex)
+        shape_box = QGroupBox('Pembacaan bentuk wajah')
+        self.shape_opts = QVBoxLayout(shape_box)
         self.name = QLineEdit(placeholderText='Nama pemain')
         self.pid = QLineEdit(placeholderText='Face ID / Player ID, contoh 100117')
         self.pid.setValidator(QIntValidator(1, 999999999))
@@ -304,6 +307,7 @@ class Main(QMainWindow):
         side.addWidget(self.photo_list)
         side.addLayout(row)
         side.addWidget(photos_note)
+        side.addWidget(shape_box)
         side.addLayout(form)
         side.addWidget(QLabel('ID = pemain di PES 2021 yang wajahnya akan diganti.'))
         side.addStretch()
@@ -1391,21 +1395,21 @@ class Main(QMainWindow):
         ad.setToolTip('Foto depan tidak membawa kedalaman: mancung hidung, dahi dan dagu dari samping ikut base. '
                       'Model AI kedalaman (Depth Anything V2 Small) membacanya dari foto depan, dikalibrasi pada 300 base '
                       '(galat profil 20-35% lebih kecil); dipakai juga bila ada foto ¾ / samping.')
-        groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(ad)
+        self.shape_opts.addWidget(ad)
         self.tex['ai_depth'] = ad
-        fm = CheckValue('Bentuk wajah dari model kepala 3D FLAME (v2, eksperimen)')
+        fm = CheckValue('Bentuk wajah dari model kepala 3D FLAME (v2)')
         fm.setValue(texproj.DEFAULTS['face_model'])
         fm.setToolTip('Model kepala statistik FLAME 2023 Open (CC-BY-4.0) disesuaikan ke titik wajah semua foto (dan '
                       'kedalaman AI), lalu perubahan bentuknya dipindah ke base secara rapat - bukan hanya di titik '
                       'wajah. Hasilnya selalu bentuk wajah manusia yang wajar.')
-        groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(fm)
+        self.shape_opts.addWidget(fm)
         self.tex['face_model'] = fm
         ss = CheckValue('Bentuk dari garis foto samping 90° (eksperimen)')
         ss.setValue(texproj.DEFAULTS['side_shape'])
         ss.setToolTip('Mati: foto samping hanya untuk tekstur pipi / rahang dan Bandingkan. Hidup: garis profilnya ikut '
                       'membentuk wajah - sudut kamera foto samping harus ditebak dari garis itu sendiri, dan di uji '
                       'hasilnya rata-rata lebih buruk daripada foto depan saja (apalagi bila kepala di foto mendongak).')
-        groups['Penempelan foto (diterapkan saat TERAPKAN)'].addRow(ss)
+        self.shape_opts.addWidget(ss)
         self.tex['side_shape'] = ss
         bf = CheckValue('Paksa jenggot tekstur (walau foto terbaca tidak berjenggot)')
         bf.setValue(texproj.DEFAULTS['beard_force'])

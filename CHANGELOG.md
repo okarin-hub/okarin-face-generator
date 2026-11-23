@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: opsi pembacaan bentuk wajah di tab 01, tekstur foto samping tanpa alis ganda
+- Kotak **Pembacaan bentuk wajah** di tab 01 FOTO: Kedalaman wajah dari AI, Bentuk wajah dari FLAME, Bentuk dari
+  garis foto samping 90° - dipilih sebelum Generate (dulu di tab 03 Tekstur, baru terpakai saat TERAPKAN).
+- Tekstur foto samping kini 2-4 cm menjauh dari mata & alis (foto lain: 1-2,4 cm): kameranya hanya ditebak, alis di
+  foto samping jatuh di atas alis model (garis gelap kedua + bidang pucat di pelipis, Ronaldo). Pipi dekat telinga
+  tetap dari foto samping (lebih tajam daripada tarikan foto depan).
+
 ### v2: foto samping 90° kini untuk tekstur saja (bawaan)
 - Laporan (Ronaldo 2 foto, depan vs depan + samping): dengan foto samping hasilnya malah lebih jelek. Uji
   sepakat: FLAME foto depan saja 1,44 mm, + foto samping 1,55, + foto samping kepala miring 10° 1,67. Sebab: kamera

@@ -638,11 +638,14 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
     base = base_tex_rgba[:, :, :3].astype(np.float32)
     lo = o['side_limit'] / 100
     only_main = np.zeros((size, size), np.float32)
+    only_main_side = np.zeros((size, size), np.float32)
     if features is not None and len(features):
         d2 = np.full(len(pos), np.inf)
         for q in np.asarray(features):
             d2 = np.minimum(d2, ((pos - q) ** 2).sum(1))
         only_main[ys, xs] = 1 - smoothstep(0.010, 0.024, np.sqrt(d2))
+        # a side view's camera is only guessed: kept further off the features (its brow landed above the model's)
+        only_main_side[ys, xs] = 1 - smoothstep(0.020, 0.040, np.sqrt(d2))
     num = np.zeros_like(base)
     den = np.zeros((size, size), np.float32)
     skin_num = np.zeros((size, size), np.float32)
@@ -689,7 +692,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
         # and eyelids; the main photo gets priority so the middle of the face comes from one photo
         f = np.zeros((size, size), np.float32)
         f[ys, xs] = np.clip(facing, 0, 1) ** BLEND_SHARPNESS * (FRONT_PRIORITY if i == 0 else 1)
-        bw = w * (f + 1e-4) * (1 if i == 0 else 1 - only_main)
+        bw = w * (f + 1e-4) * (1 if i == 0 else 1 - (only_main_side if 'front_z' in ph else only_main))
         num += photo * bw[..., None]
         den += bw
         if lm is not None:  # bare skin (mirror_gain); side views add none

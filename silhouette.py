@@ -163,10 +163,13 @@ def view_corrections(b, deformed, M, rgb, side, rows, front_z):
     size = int(max(*rgb.shape[:2], pix[:, 0].max() + 2, pix[:, 1].max() + 2))
     xm, pts = model_edges(pix, deformed @ toward, b['tris'], b['verts'], side, rows, size)
     xp = photo_edges(person, skin, side, rows)
-    use = ~np.isnan(xm) & ~np.isnan(xp) & (pts[:, 2] > front_z)   # skip ears / back of the head
-    gap = (xp - xm)[use]                                              # px, + = photo further right
-    step = np.linalg.pinv(M[:, :3]) @ np.array([1.0, 0.0])            # model vector for +1 px in x
-    return pts[use], gap[:, None] * step[None]
+    s = np.gradient(xp)                                               # photo outline slope, px x per row
+    use = ~np.isnan(xm) & ~np.isnan(xp) & ~np.isnan(s) & (pts[:, 2] > front_z)   # skip ears / back of the head
+    # the row gap taken across the outline: where it runs nearly flat (under the nose, lips, chin) a row's x gap is
+    # mostly a height mismatch, and taken whole it pushed the nose tip 7 mm back (Ronaldo profile, tip-subnasale 12 -> 3)
+    g = (xp - xm)[use] / (1 + s[use] ** 2)                            # px, + = photo further right
+    step = np.linalg.pinv(M[:, :3])                                   # model vectors for +1 px in x, y
+    return pts[use], np.stack([g, -g * s[use]], 1) @ step.T
 
 
 def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=np.arange(-20, 20.5, 1.0),

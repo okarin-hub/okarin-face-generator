@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 multi-foto: foto samping tidak lagi memipihkan hidung
+- Laporan: tampak samping Ronaldo jelek - hidung tipis seperti paruh, bibir maju. Penyebab: garis luar foto samping
+  dibandingkan per baris piksel ke arah mendatar saja. Di bagian yang garisnya hampir datar (bawah hidung, bawah bibir,
+  bawah dagu) selisih mendatar itu sebenarnya selisih tinggi, dan dipakai utuh ia mendorong ujung hidung ~7 mm ke
+  belakang (ujung hidung - pangkal hidung 11,8 → 3,2 mm).
+- Kini selisih diambil tegak lurus garis luar foto (berlaku juga untuk foto ¾). Ronaldo: ujung hidung - pangkal 11,2 mm,
+  ujung - cuping 19,1 mm (base 19,5); hidung kembali bervolume, bibir tidak lagi menonjol.
+- Uji multi-foto (`dev/multiview_audit.py`, 10 pasang, galat kedalaman): + samping 5,22 → 5,18 mm; + ¾ + samping + AI
+  3,41 → 3,38; + samping + AI 3,48 → 3,44; konfigurasi tanpa foto samping tetap (±0,02). Render uji tidak miring, jadi
+  kesalahan lama lebih kecil di sana daripada di foto asli.
+- Catatan: foto samping Ronaldo diambil dengan dagu terangkat ±10°; tampak samping lurus di viewport memang sedikit
+  beda dari foto (dagu tampak lebih mundur), bentuknya sendiri mengikuti foto.
+
 ### v2 multi-foto: foto profil tidak lagi dianggap foto depan, AI kedalaman bawaan aktif
 - Laporan (lembar 6 foto Ronaldo, hasil kacau): foto "90° kanan" terbaca sebagai foto **depan** - MediaPipe tetap
   memberi jaring wajah pada profil, tapi gepeng (telinga-ke-telinga 0,8 lebar mata; wajah depan ±1,6). Foto itu lalu

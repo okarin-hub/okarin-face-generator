@@ -14,6 +14,29 @@ N_SHAPE, N_EXPR = 100, 30     # components used (of 300 / 100): the rest is deta
 PRIOR = 0.5                   # weight of the coefficients' unit-normal prior, per landmark pixel residual
 _model = None
 SKIN = 3931      # FLAME vertices before this are the head's skin (after: eyeballs)
+TRAGUS = (1203, 427)   # vertex in front of the ear canal, on the x < 0 / x > 0 ear (picked on the mean head)
+
+
+def tragus(side):
+    """FLAME vertex of the ear a side photo shows (side +1: face to image right; that camera sees x < 0)."""
+    return TRAGUS[0] if side > 0 else TRAGUS[1]
+
+
+def base_tragus(base, side, verts):
+    """That ear point on a base (verts: its mesh) -> (3,). FLAME fitted to the face only (fit3d) puts its ears 1-1.5 cm
+    off the base's, so its ear (3 cm round the tragus) is slid onto the base's ear surface (closest points,
+    translation only) before the point is read."""
+    F = _apply(base['T'], mesh(base['beta'], base['psi'])[:SKIN])
+    vi = tragus(side)
+    patch = F[np.linalg.norm(F - F[vi], axis=1) < 0.03]
+    V = np.asarray(verts, float)
+    V = V[np.linalg.norm(V - F[vi], axis=1) < 0.06]
+    shift = np.zeros(3)
+    for _ in range(8):
+        q = patch + shift
+        d2 = ((q[:, None] - V[None]) ** 2).sum(-1)
+        shift += (V[d2.argmin(1)] - q).mean(0)
+    return F[vi] + shift
 
 
 def _inner():
@@ -157,10 +180,16 @@ def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
                 continue
             import silhouette
             idx = silhouette.side_landmarks(L, side)
-            M, _ = silhouette.points_camera(L[idx], pts, side)
+            X0, B = m['L0'][idx], Bk[idx]
+            if len(pts) == 4:   # the ear: a FLAME vertex
+                vi = tragus(side)
+                X0 = np.vstack([X0, m['v'][vi]])
+                B = np.concatenate([B, np.concatenate([m['shape'][vi, :, :N_SHAPE], m['expr'][vi, :, :N_EXPR]], 1)[None]])
+            X = X0 + B @ np.concatenate([beta, psi])
+            M, _ = silhouette.points_camera(X, pts, side)
             sp = np.linalg.norm(M[0, :3])
-            rows.append(SIDE_PT_W * np.einsum('ij,njk->nik', M[:, :3], Bk[idx]).reshape(-1, Bk.shape[2]) / sp)
-            rhs.append(SIDE_PT_W * (pts - (m['L0'][idx] @ M[:, :3].T + M[:, 3])).reshape(-1) / sp)
+            rows.append(SIDE_PT_W * np.einsum('ij,njk->nik', M[:, :3], B).reshape(-1, B.shape[2]) / sp)
+            rhs.append(SIDE_PT_W * (pts - (X0 @ M[:, :3].T + M[:, 3])).reshape(-1) / sp)
         if sides and it >= 2:     # the first rounds settle the shape from the landmarks, then the side outlines
             F = mesh(beta, psi)
             if pcams is None:
@@ -174,7 +203,8 @@ def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
             for (rgb, side, pts, person, skin), cam in zip(sides, pcams):
                 if pts is not None:
                     import silhouette
-                    cam = silhouette.points_camera(L[silhouette.side_landmarks(L, side)], pts, side)
+                    ear = F[tragus(side)] if len(pts) == 4 else None
+                    cam = silhouette.points_camera(silhouette.side_model_points(L, side, ear), pts, side)
                 if cam is None:
                     continue
                 M = cam[0]

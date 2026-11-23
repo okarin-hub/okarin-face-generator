@@ -216,7 +216,9 @@ def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=n
     return np.hstack([A, off[:, None]]), deg
 
 
-SIDE_POINTS = ('ujung hidung', 'sudut luar mata', 'bawah dagu')   # what the user clicks on a side photo, in order
+# what the user clicks on a side photo (any order). The ear is far from the nose: it fixes the head tilt (with eye,
+# nose and chin only, 10 px of normal click spread swung the tilt by 8-9 degrees: Ronaldo -9 vs -1)
+SIDE_POINTS = ('ujung hidung', 'sudut luar mata', 'bawah dagu', 'depan lubang telinga')
 
 
 def side_landmarks(L, side):
@@ -228,15 +230,23 @@ def side_landmarks(L, side):
 
 
 def order_side_points(pts, side):
-    """The 3 clicked points in SIDE_POINTS order whatever order they were clicked in: the chin is the lowest, the nose
-    tip the one furthest toward where the face looks (side), the eye corner the rest. (A user who clicked the chin
-    second and the eye third got the camera turned ~90 degrees and a wrecked face.)"""
+    """The 3 or 4 clicked points in SIDE_POINTS order whatever order they were clicked in: the chin is the lowest, the
+    ear the one furthest back, the nose tip the one furthest toward where the face looks (side), the eye corner the
+    rest. (A user who clicked the chin second and the eye third got the camera turned ~90 degrees.)"""
     pts = np.asarray(pts, float)
     chin = int(np.argmax(pts[:, 1]))
-    rest = [i for i in range(3) if i != chin]
+    rest = [i for i in range(len(pts)) if i != chin]
+    ear = [min(rest, key=lambda i: side * pts[i, 0])] if len(pts) == 4 else []
+    rest = [i for i in rest if i not in ear]
     nose = max(rest, key=lambda i: side * pts[i, 0])
     eye = rest[0] if rest[1] == nose else rest[1]
-    return pts[[nose, eye, chin]]
+    return pts[[nose, eye, chin] + ear]
+
+
+def side_model_points(L, side, ear=None):
+    """The model points of SIDE_POINTS: landmarks for nose, eye corner, chin, then the ear's (3,) when given."""
+    X = L[side_landmarks(L, side)]
+    return X if ear is None else np.vstack([X, ear])
 
 
 MAX_TILT, MAX_MISFIT = 35.0, 0.15   # degrees; rms point misfit as a share of the points' spread
@@ -336,6 +346,9 @@ if __name__ == '__main__':  # self-checks: points_camera finds a known camera; s
     assert np.allclose(Mf, Mt) and abs(deg - 8) < 1e-6, (Mf, deg)
     clicked = X @ Mt[:, :3].T + Mt[:, 3]
     assert np.allclose(order_side_points(clicked[[0, 2, 1]], -1), clicked)       # chin clicked second, eye third
+    X4 = np.vstack([X, [-0.07, 1.60, -0.04]])                                     # + the ear, behind
+    c4 = X4 @ Mt[:, :3].T + Mt[:, 3]
+    assert np.allclose(order_side_points(c4[[3, 2, 0, 1]], -1), c4)
     assert check_points_camera(X, clicked, -1)[0] is not None
     assert check_points_camera(X, clicked[[0, 2, 1]], -1)[0] is None             # left swapped: refused
     P = np.array([[0, 0, 0], [0.002, 0, 0], [0.05, 0, 0]], float)

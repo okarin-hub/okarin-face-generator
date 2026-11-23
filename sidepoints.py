@@ -1,4 +1,5 @@
-"""Dialog: the user clicks silhouette.SIDE_POINTS (nose tip, outer eye corner, under the chin) on a 90-degree side photo.
+"""Dialog: the user clicks silhouette.SIDE_POINTS (nose tip, outer eye corner, under the chin, front of the ear canal) on
+a 90-degree side photo, in any order (fit.solve sorts them).
 They lock that photo's camera (head tilt, scale, position) so its profile outline can shape the face (fit.solve,
 side_points); without them the camera was guessed from the outline itself."""
 from PySide6.QtCore import QPointF, Qt
@@ -8,7 +9,7 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QP
 import lang
 import silhouette
 
-COLORS = ('#ff3b6b', '#3bd1ff', '#ffd23b')
+COLORS = ('#ff3b6b', '#3bd1ff', '#ffd23b', '#7dff6b')
 
 
 class _Canvas(QLabel):
@@ -54,13 +55,13 @@ class _Canvas(QLabel):
 
 
 class SidePointsDialog(QDialog):
-    """exec() == Accepted -> self.points: [(x, y)] * 3 in photo pixels."""
+    """exec() == Accepted -> self.points: [(x, y)] * 4 in photo pixels."""
 
     def __init__(self, path, parent=None, points=None):
         super().__init__(parent)
         self.setWindowTitle(lang.T('Tandai titik foto samping'))
         self.canvas = _Canvas(path, self._update)
-        self.canvas.points = [tuple(p) for p in (points or [])][:3]
+        self.canvas.points = [tuple(p) for p in (points or [])][:len(silhouette.SIDE_POINTS)]
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         reset = QPushButton(lang.T('Ulangi'))
@@ -89,10 +90,11 @@ class SidePointsDialog(QDialog):
         self._update()
 
     def _update(self):
-        n = len(self.canvas.points)
+        n, total = len(self.canvas.points), len(silhouette.SIDE_POINTS)
         names = [lang.T(x) for x in silhouette.SIDE_POINTS]
         steps = '  ·  '.join(f'{k + 1}. {"✔ " if k < n else ""}{t}' for k, t in enumerate(names))
-        nxt = (lang.T('Klik:') + f' {names[n]}') if n < 3 else lang.T('Selesai - klik OK.')
-        self.hint.setText(f'{steps}\n{nxt}  ' + lang.T('(sudut mata: ujung luar mata yang terlihat; bawah dagu: '
-                                                     'titik terbawah dagu, bukan leher)'))
-        self.buttons.button(QDialogButtonBox.Ok).setEnabled(n == 3)
+        nxt = (lang.T('Klik:') + f' {names[n]}') if n < total else lang.T('Selesai - klik OK.')
+        self.hint.setText(f'{steps}\n{nxt}  ' + lang.T('(sudut mata: ujung luar mata yang terlihat; bawah dagu: titik '
+                                                     'terbawah dagu, bukan leher; telinga: tonjolan kecil di depan '
+                                                     'lubang telinga)'))
+        self.buttons.button(QDialogButtonBox.Ok).setEnabled(n == total)

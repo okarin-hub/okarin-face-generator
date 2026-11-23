@@ -287,10 +287,10 @@ class Main(QMainWindow):
         rm.clicked.connect(self.remove_photo)
         row.addWidget(main_btn)
         row.addWidget(rm)
-        mark = QPushButton('Tandai 3 titik samping…')
-        mark.setToolTip('Untuk foto samping 90°: klik ujung hidung, sudut luar mata dan bawah dagu. Sudut kamera foto '
-                        'samping (miring kepala, skala) jadi pasti, dan garis profilnya ikut membentuk wajah. Tanpa '
-                        'titik, foto samping hanya untuk tekstur.')
+        mark = QPushButton('Tandai titik samping…')
+        mark.setToolTip('Untuk foto samping 90°: klik ujung hidung, sudut luar mata, bawah dagu dan depan lubang '
+                        'telinga (urutan bebas). Sudut kamera foto samping (miring kepala, skala) jadi pasti, dan garis '
+                        'profilnya ikut membentuk wajah. Tanpa titik, foto samping hanya untuk tekstur.')
         mark.clicked.connect(self.mark_side_points)
         row.addWidget(mark)
         photos_note = QLabel('Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk '
@@ -2138,7 +2138,7 @@ class Main(QMainWindow):
             if item.data(self.KIND):
                 name = f'{item.data(self.KIND)} · {name}'
             if item.data(self.SIDEPTS):
-                name = f'{name} · 3 titik'
+                name = f'{name} · titik ✔'
             warn = (item.data(self.WARN) or []) if i == 0 else []
             item.setText((f'★ utama · {name}' if i == 0 else f'tambahan · {name}') + (' · ⚠' if warn else ''))
             item.setToolTip('\n'.join(['⚠ ' + lang.T(self.WARN_TEXT[w]) for w in warn] +
@@ -2508,7 +2508,7 @@ class Main(QMainWindow):
             item.setData(self.KIND, p.get('kind'))
             item.setData(self.OFF_FRONT, p.get('off_front'))
             pts = p.get('side_points')
-            if (isinstance(pts, list) and len(pts) == 3 and all(isinstance(q, list) and len(q) == 2 and
+            if (isinstance(pts, list) and len(pts) in (3, 4) and all(isinstance(q, list) and len(q) == 2 and
                                                                 all(isinstance(c, (int, float)) for c in q) for q in pts)):
                 item.setData(self.SIDEPTS, [[float(c) for c in q] for q in pts])
             self.photo_list.addItem(item)

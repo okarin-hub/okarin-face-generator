@@ -188,33 +188,43 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     assert ok.sum() > 300, f'only {ok.sum()} landmarks landed on the mesh'
 
     D, views = photo_displacements(b, P, ok, lm_base, lms)
-    for k, (rgb, side, pts) in enumerate(profiles):   # clicked points: in any order; a wrong set is dropped
-        if pts is None:
-            continue
-        pts = silhouette.order_side_points(pts, side)
-        idx = silhouette.side_landmarks(P, side)
-        why = 'landmarks off the mesh' if not ok[idx].all() else silhouette.check_points_camera(P[idx], pts, side)[1]
-        if isinstance(why, str):
-            print(f'WARNING side photo points not used ({why}): mark nose tip, outer eye corner and under the chin '
-                  f'again; the side photo gives texture only')
-            pts = None
-        profiles[k] = (rgb, side, pts)
-    shaping = [p for p in profiles if side_shape or p[2] is not None]
-    if len(shaping) < len(profiles):
-        print(f'{len(profiles) - len(shaping)} side photo(s): texture only (no clicked points, side outline off)')
-    dense = None
+    gb = None   # FLAME fitted to the base: the dense transfer, and the ear point of the clicked side points
     if face_model:
         import flame
         if not (flame.DIR / 'flame.npz').exists():   # not in the repo: the user's own download (dev/flame_convert.py)
             print('face model: models/flame/flame.npz missing, shape from the landmarks only')
             face_model = 0
+        else:
+            gb = flame.fit3d(P, ok, b['verts'])
+    for k, (rgb, side, pts) in enumerate(profiles):   # clicked points: in any order; a wrong set is dropped
+        ear = None
+        if pts is not None:
+            pts = silhouette.order_side_points(pts, side)
+            if len(pts) == 4 and gb is not None:
+                ear = flame.base_tragus(gb, side, b['verts'])
+            pts = pts[:3] if ear is None else pts   # no face model: no ear point on the base
+            idx = silhouette.side_landmarks(P, side)
+            why = ('landmarks off the mesh' if not ok[idx].all() else
+                   silhouette.check_points_camera(silhouette.side_model_points(P, side, ear), pts, side)[1])
+            if isinstance(why, str):
+                print(f'WARNING side photo points not used ({why}): mark nose tip, outer eye corner, under the chin '
+                      f'and the front of the ear canal again; the side photo gives texture only')
+                pts, ear = None, None
+            else:
+                print(f'side photo points: head tilt {silhouette.points_camera(silhouette.side_model_points(P, side, ear), pts, side)[1]:+.0f} deg'
+                      f'{" (ear point used)" if ear is not None else ""}')
+        profiles[k] = (rgb, side, pts, ear)
+    shaping = [p for p in profiles if side_shape or p[2] is not None]
+    if len(shaping) < len(profiles):
+        print(f'{len(profiles) - len(shaping)} side photo(s): texture only (no clicked points, side outline off)')
+    dense = None
     if face_model:
         pred = None
         if depth:
             import depthface
             pred = depthface.predict(photo_rgb, lm_photo)
         g = flame.fit(lms, depth=pred, profiles=shaping)
-        dense = flame.transfer(b['verts'], P, ok, g, flame.fit3d(P, ok, b['verts']))
+        dense = flame.transfer(b['verts'], P, ok, g, gb)
         D = np.zeros_like(D)     # the landmarks keep only what the precision / outline passes add
         print(f'face model: {len(lms)} photo(s){" + AI depth" if pred is not None else ""}'
               f'{f" + {len(shaping)} side outline(s)" if shaping else ""}, '
@@ -321,10 +331,11 @@ def side_views(b, field, P, ok, lm_front, profiles):
     front_z = float(np.nanmin(np.where(np.isnan(P[[EAR_L, EAR_R], 2]), np.nan, ears[:, 2])))
     out = []
     Pd = P + field(np.nan_to_num(P))
-    for rgb, side, pts in profiles:
+    for rgb, side, pts, ear in profiles:
         person, skin = silhouette.segment(rgb)
         idx = silhouette.side_landmarks(Pd, side)
-        cam = (silhouette.points_camera(Pd[idx], pts, side) if pts is not None and ok[idx].all() else
+        X = silhouette.side_model_points(Pd, side, None if ear is None else ear + field(ear[None])[0])
+        cam = (silhouette.points_camera(X, pts, side) if pts is not None and ok[idx].all() else
                silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin))
         if cam is not None:
             out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0], 'front_z': front_z})
@@ -365,10 +376,11 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
     s_front = np.sqrt(abs(np.linalg.det(M0[:, :2])))
     deformed0 = v + field(v)
     Pd = P + field(np.nan_to_num(P))
-    pcams = [silhouette.points_camera(Pd[silhouette.side_landmarks(Pd, side)], pts, side)
+    pcams = [silhouette.points_camera(silhouette.side_model_points(
+                 Pd, side, None if ear is None else ear + field(ear[None])[0]), pts, side)
              if pts is not None and ok[silhouette.side_landmarks(Pd, side)].all() else
              silhouette.profile_camera(deformed0, side, nose, rgb, s_front, person, skin)
-             for (rgb, side, pts), (person, skin) in zip(profiles, segs)]
+             for (rgb, side, pts, ear), (person, skin) in zip(profiles, segs)]
     for it in range(iterations):
         field, _ = shape.build_field(cache, None)
         deformed = v + field(v)
@@ -378,7 +390,7 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
             rows = np.arange(int(lm[[105, 334], 1].mean()), int(lm[CHIN, 1]))   # brows -> chin
             p, d = silhouette.view_corrections(b, deformed, cams[j], rgbs[j], sides[j], rows, front_z)
             pts.append(p); vecs.append(d)
-        for (rgb, side, _pts), cam in zip(profiles, pcams):
+        for (rgb, side, *_), cam in zip(profiles, pcams):
             if cam is None:
                 continue
             M, tilt = cam

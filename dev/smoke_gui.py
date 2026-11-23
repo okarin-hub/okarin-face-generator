@@ -243,7 +243,7 @@ def side_points_reach_generate_and_project():
     win.photo_list.item(1).setData(win.SIDEPTS, [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
     win._sync_photos()
     try:
-        assert '3 titik' in win.photo_list.item(1).text() and win._face_key() != key
+        assert 'titik' in win.photo_list.item(1).text() and win._face_key() != key
         args = win._generate_steps()[0][1]
         f = args[args.index('--sidepts') + 1]
         assert json.loads(f.read_text(encoding='utf-8')) == {photo: [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]}

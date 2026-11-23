@@ -18,6 +18,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   titik terbawah, ujung hidung = yang paling maju ke arah wajah menghadap. Titik yang tidak masuk akal (kepala
   miring > 35°, atau segitiga ketiga titik tidak berbentuk wajah) diabaikan dengan WARNING di log; foto samping
   lalu hanya untuk tekstur. Catatan: titik mata sensitif - tengah mata vs sudut luar mengubah miring kepala ±6°.
+- **Titik ke-4: depan lubang telinga.** Dengan 3 titik (hidung, mata, dagu) yang saling dekat, selisih klik wajar
+  10-13 px memutar kepala 8-9° (Ronaldo: klik pengguna +3°, klik lain -5°; wajah jadi jelek). Telinga jauh dari
+  hidung (~155 px): kini kedua set klik +2° / -2°, profil hampir sama. Titik telinga di base: vertex tragus FLAME
+  (1203 / 427), lalu potongan telinga FLAME digeser menempel ke telinga base (FLAME hanya dicocokkan ke wajah,
+  telinganya meleset 1-1,5 cm). Proyek lama dengan 3 titik tetap jalan (tanpa telinga).
 - Uji berjawaban pasti (foto samping kepala miring 10°, klik = posisi asli ± 3 px): hanya 2 dari 8 render samping
   terbaca sebagai foto samping, jadi bukti masih tipis. Pasangan 1: garis tengah profil 1,10 -> 1,02 mm (foto depan
   saja -> 3 titik); pasangan 2: 1,47 -> 1,87 (lebih buruk, tapi lebih baik dari kamera tebakan 2,03). Bobot garis

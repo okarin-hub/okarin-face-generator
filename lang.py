@@ -166,7 +166,10 @@ EN = {
     'Folder hasil (export)': 'Output folder (export)',
     'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
     'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
-    'Buka proyek…': 'Open project…', 'wajah terlalu kecil / resolusi rendah': 'face too small / low resolution', 'foto buram': 'blurred photo',
+    'Buka proyek…': 'Open project…', 'Rambut 3D dari foto (v2, eksperimen)': '3D hair from the photo (v2, experimental)',
+    'Tanam ulang helai rambut mengikuti foto': 'Plant the hair strands again to follow the photo',
+    'Helai donor dipakai sebagai bahan saja: semuanya ditanam ulang di kulit kepala, di bagian yang berambut di foto, setebal siluet rambut di foto, mengarah menjauh dari ubun-ubun. Cocok untuk rambut pendek - sedang; donor dengan banyak helai memberi rambut yang lebih padat. TERAPKAN untuk melihatnya.':
+        "The donor's strands are only material: all are planted again on the scalp where the photo shows hair, as thick as the photo's hair outline, pointing away from the crown. For short to medium hair; a donor with many strands gives denser hair. APPLY to see it.", 'wajah terlalu kecil / resolusi rendah': 'face too small / low resolution', 'foto buram': 'blurred photo',
     'cahaya tidak rata (satu sisi gelap)': 'uneven light (one side dark)', 'kepala tidak menghadap lurus': 'head not facing the camera',
     'Foto depan terbaik: menghadap lurus, cahaya rata, tajam, wajah besar (mis. foto profil resmi / studio).':
         'Best front photo: facing straight, even light, sharp, a large face (e.g. an official / studio portrait).', 'Generate Massal': 'Batch generate', 'Generate massal (banyak pemain)…': 'Batch generate (many players)…',

@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 Fase 2, tahap 1 (eksperimen): rambut 3D ditanam ulang dari foto
+- Opsi baru tab 03 → Rambut → **Rambut 3D dari foto (v2, eksperimen)**, bawaan mati (`hairgen.py`). Helai donor dipakai
+  hanya sebagai bahan; semuanya ditanam ulang di kulit kepala bangunan: di bagian yang berambut di foto (kamera foto
+  + segmentasi rambut; bagian yang tak terlihat = berambut sampai tengkuk, tidak di telinga), setebal siluet rambut di
+  foto, mengarah menjauh dari ubun-ubun dan membungkus kepala; kartu yang "melompat" saat dibungkus disembunyikan;
+  kumis & jenggot 3D tetap.
+- Bahan otomatis: bila donor terpilih punya < 100 helai (donor cepak hanya punya shell, sebagian hanya potongan
+  besar), dipakai kandidat rambut foto berikutnya yang punya, dengan penyamaan warnanya sendiri. Bila siluet rambut
+  < 4 mm (cepak), helai donor dibiarkan.
+- Hasil 6 foto uji: bagus untuk rambut pendek yang garis rambutnya jelas (adi, 635336), setara pada cepak; lebih
+  jelek pada keriting pendek gelap (cisse: berduri di belakang), rambut disisir ke belakang (rabiot: tebal terbaca
+  0 karena tengkorak base lebih besar dari siluet foto) dan bila tekstur helai bahan berbeda warna (nicola). Karena
+  itu masih eksperimen dan tidak dipakai bawaan.
+
 ### v2 Fase 1: Generate Massal, daftar Excel / CSV, cek kualitas foto
 - Arah baru (branch `v2-ai`; versi lama dibekukan di branch `v1-classic`, tag `v1-classic-final`).
 - **Generate massal** (tab 02 → *Generate massal (banyak pemain)…*): satu foto depan per pemain, Nama & Face ID

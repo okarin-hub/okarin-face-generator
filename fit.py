@@ -542,6 +542,15 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         if rec and not any(texproj.options(tex_opts)[k] for k in texproj.HAIR):  # the photo's hair colour, as the GUI
             tex_opts = {**(tex_opts or {}), **rec}
             print('hair colour to the photo', rec)
+    if hair_dir and texproj.options(tex_opts)['hair_gen']:  # hair from the photo: a donor with many cards as material
+        import hairgen
+        pool, rec = hairgen.pool(lib, rgb, player_id, hair_dir)
+        if pool != hair_dir:
+            print('hair from photo: card material from', Path(pool).name, f'(the chosen {Path(hair_dir).name} has few cards)')
+            if rec is not None:  # the colour match (brightness, saturation, hue) was the chosen donor's: the material's
+                tex_opts = {**(tex_opts or {}), **{f'{p}_{k}': 0 for p in ('hair', 'scalp') for k in ('bright', 'sat', 'hue')},
+                            **rec}
+        hair_dir = pool
     if hair_dir:  # donor hair: its hair_high.fmdl, hair textures and scalp paint
         print('hair from', Path(hair_dir).name)
         try:
@@ -606,7 +615,25 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     import hairmatch
     photo_hair = hairmatch.segment_hair(rgb)
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
-    fit_hair_shape(out, photo_hair, fit, P)
+    if texproj.options(tex_opts)['hair_gen'] and hair_dir:   # the donor's cards planted again from the photo
+        import hairgen
+        files = fpk.files((Path(out) / '#Win' / 'face.fpk').read_bytes())
+        hm, fm = Fmdl(files['hair_high.fmdl']), Fmdl(files['face_high.fmdl'])
+        skin = np.vstack([np.array(f_.positions(m)) for f_ in (fm, hm) for m in f_.meshes
+                          if m['material'].startswith('fox_skin_mat')])
+        keep = {}   # the 3D beard / moustache stays
+        for m in hm.meshes:
+            if m['material'].startswith('fox_hair'):
+                f_ = np.array(hm.faces(m))
+                kind_t = hair.beard_faces(np.array(hm.positions(m)), f_, skin, P)
+                if kind_t.any():
+                    k = np.zeros(m['vcount'], bool)
+                    k[f_[kind_t > 0].ravel()] = True
+                    keep[m['index']] = k
+        if not hairgen.regrow(out, photo_hair, fit, P + field(P), keep):
+            fit_hair_shape(out, photo_hair, fit, P)
+    else:
+        fit_hair_shape(out, photo_hair, fit, P)
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
     eye_color(out, tex_opts, out_root, player_id, lib)
     o = texproj.options(tex_opts)
@@ -1093,7 +1120,8 @@ if __name__ == '__main__':
         with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'rb') as f:   # written by the last full generate
             st = pickle.load(f)
         tex = opt.get('--tex') or {}
-        tex = {**st['tex_opts'], **{k: v for k, v in tex.items() if k in texproj.HAIR + texproj.EYE + texproj.POST}}
+        tex = {**st['tex_opts'], **{k: v for k, v in tex.items()
+                                    if k in texproj.HAIR + texproj.EYE + texproj.POST + texproj.HAIR_GEN}}
         print('quick hair swap: face of the last generate kept')
         finish_hair(st, args[3] or None, args[4] if len(args) > 4 else 'library', tex, tex_edit, args[1], args[2],
                     sliders=opt.get('--sliders'))

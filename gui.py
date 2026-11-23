@@ -526,7 +526,8 @@ class Main(QMainWindow):
     def _face_key(self):
         """What the face of a build depends on, the hair aside: when it is the same as the last full generate's,
         another hair needs only the hair step (fit.py hair)."""
-        tex = {k: v for k, v in self.tex_values().items() if k not in texproj.HAIR + texproj.EYE + texproj.POST}
+        tex = {k: v for k, v in self.tex_values().items()
+               if k not in texproj.HAIR + texproj.EYE + texproj.POST + texproj.HAIR_GEN}
         return json.dumps([self.base_box.currentData(), self.photo, list(self.extra_photos),
                            self.beard_box.currentData() if self.beard_box.isEnabled() else '',
                            {k: s.value() for k, s in self.sliders.items() if s.value()}, tex], sort_keys=True)
@@ -1488,6 +1489,17 @@ class Main(QMainWindow):
             col.addWidget(box)
         beard = QGroupBox('Kumis && jenggot 3D (diterapkan saat TERAPKAN)')
         bl = QVBoxLayout(beard)
+        gen = QGroupBox('Rambut 3D dari foto (v2, eksperimen)')
+        gl = QVBoxLayout(gen)
+        cb = CheckValue('Tanam ulang helai rambut mengikuti foto')
+        cb.setValue(texproj.DEFAULTS['hair_gen'])
+        cb.setToolTip('Helai donor dipakai sebagai bahan saja: semuanya ditanam ulang di kulit kepala, di bagian yang '
+                      'berambut di foto, setebal siluet rambut di foto, mengarah menjauh dari ubun-ubun. Cocok untuk '
+                      'rambut pendek - sedang; donor dengan banyak helai memberi rambut yang lebih padat. TERAPKAN '
+                      'untuk melihatnya.')
+        gl.addWidget(cb)
+        self.tex['hair_gen'] = cb
+        col.addWidget(gen)
         for key, label in (('donor_moustache', 'Pakai kumis 3D dari donor rambut / base'),
                            ('donor_beard', 'Pakai jenggot 3D dari donor rambut / base')):
             cb = CheckValue(label)

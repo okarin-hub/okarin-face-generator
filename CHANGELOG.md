@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: foto depan tidak lagi mewarnai telinga
+- Laporan: bidang pucat bertepi tajam di bagian dalam / depan kedua telinga. Pemisah kulit AI menghitung telinga di
+  foto sebagai kulit wajah, jadi foto depan ikut menempel ke telinga model, yang jarang di tempat yang sama
+  (foto dengan latar putih: telinga terang). Aturan foto samping kini berlaku juga untuk foto depan / ¾: tidak
+  ada foto yang mewarnai di belakang depan telinga (titik 234 / 454); telinga tetap tekstur base.
+- Uji foto depan 10 pasang setelah pass kelopak & bibir: 1,50 / 1,43 mm (sebelumnya 1,47 / 1,43).
+
 ### v2: mulut sedikit terbuka ikut ditutup, mata tidak melotot di mode FLAME
 - Laporan (foto Arema, senyum tipis dengan gigi terlihat): mulut tidak tertutup dan malah monyong. Celah bibir
   0,019 (jarak mata) di bawah batas "terbuka" 0,04, jadi hanya senyumnya yang dinetralkan - dan itu merenggangkan

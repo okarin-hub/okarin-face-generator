@@ -694,7 +694,7 @@ FEATURES = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 2
             263, 249, 390, 373, 374, 380, 381, 382, 362, 466, 388, 387, 386, 385, 384, 398]
 
 
-def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
+def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, ear_z=None):
     """photos: [{'rgb', 'lm' (all 468), 'vis' (bool 468), 'points' (mesh points of lm[vis])}] or,
     for side views, [{'rgb', 'lm': None, 'M' (2x4 camera), 'toward'}]; the first is the main frontal
     photo. Each photo is projected through its own camera, kept where the surface faces it, lies on
@@ -702,7 +702,9 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
     the ones before it where they overlap (same skin, different exposure), then they are blended,
     favouring the one looking at each texel most directly; the result is pulled to the base skin
     tone once. features: 3D points (reshaped mesh) of the FEATURES landmarks: near them only the
-    main photo paints. base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW,
+    main photo paints. ear_z: depth of the front of the ears (landmarks 234 / 454 on the reshaped mesh): no photo
+    paints behind it - the segmenter counts a photo's ears as face skin, and they seldom sit where the base's do
+    (a pale patch with hard edges on the ear). base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW,
     bare photo skin HxW 0..1 for mirror_gain)."""
     o = options(opts)
     size = base_tex_rgba.shape[0]
@@ -748,8 +750,9 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
         mask = cv2.remap(pm, mx, my, cv2.INTER_LINEAR, borderValue=0)
         w = np.zeros((size, size), np.float32)
         w[ys, xs] = smoothstep(lo, lo + 0.3, facing) * seen
-        if 'front_z' in ph:  # side view: face only, not the ear - its ear seldom sits where the base's does (smears)
-            w[ys, xs] *= smoothstep(ph['front_z'] - 0.004, ph['front_z'] + 0.012, pos[:, 2])
+        fz = ph.get('front_z', ear_z)   # face only, not the ears (side views: their own, front & 3/4: ear_z)
+        if fz is not None:
+            w[ys, xs] *= smoothstep(fz - 0.004, fz + 0.012, pos[:, 2])
         w = cv2.GaussianBlur(w, (0, 0), 1.5) * mask  # soften the occlusion edge
         if not (w > 0.5).any():
             continue

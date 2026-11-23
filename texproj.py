@@ -18,6 +18,7 @@ BROWS, CHIN = (105, 334), 152
 DEFAULTS = {
     'skin_match': 100,  # %, photo skin tone pulled to the base ("warna kulit ikut base")
     'delight': 51,      # %, flatten the photo's low-frequency lighting (studio shading)
+    'delight3d': 100,   # %, take out the shading the face's own 3D shape casts in the photo's light (delight_sh)
     'base_color': 70,   # %, large-scale skin colour & shading from the base, the photo's detail on top
     'feather': 3,       # seam softness, % of brow-to-chin height
     'shrink': 6,        # face-oval erosion, % of brow-to-chin height
@@ -324,6 +325,38 @@ def delight(photo, w, strength):
     level = L[w > 0.5].mean() if (w > 0.5).any() else L.mean()
     lab[:, :, 0] = L - strength * (low - level)
     return np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB) * 255, 0, 255)
+
+
+def sh_basis(n):
+    """(N, 9) second-order spherical harmonics of unit normals n (N, 3), up to constant factors."""
+    x, y, z = n[:, 0], n[:, 1], n[:, 2]
+    return np.stack([np.ones_like(x), x, y, z, x * y, x * z, y * z, x * x - y * y, 3 * z * z - 1], 1)
+
+
+def delight_sh(photo, nrm, skin, strength):
+    """Take out the shading the face's 3D shape casts: the photo's light as 9 spherical-harmonic coefficients,
+    fitted to the bare-skin lightness against the surface normals (one skin albedo assumed, so what follows the
+    normals - the shadowed side of the nose, under the brows, the jaw turning away - is light), then every texel
+    divided by its shading. photo (S,S,3) float; nrm (S,S,3) unit normals (0 off the mesh); skin (S,S) 0..1 bare
+    skin seen by this photo. -> (photo, shading (S,S) mean 1 on the skin) - the photo as it is when too little skin."""
+    sel = (skin > 0.5) & (np.abs(nrm).sum(-1) > 0)
+    if strength <= 0 or sel.sum() < 2000:
+        return photo, None
+    lum = photo.mean(-1)
+    ys, xs = np.nonzero(sel)
+    Y = sh_basis(nrm[ys, xs])
+    L = lum[ys, xs]
+    keep = L > np.percentile(L, 5)                  # stubble pores, moles: not light
+    a = np.linalg.lstsq(Y[keep], L[keep], rcond=None)[0]
+    r = L - Y @ a                                   # once more without the worst outliers (freckles, highlights)
+    keep &= np.abs(r) < 2.5 * r[keep].std()
+    a = np.linalg.lstsq(Y[keep], L[keep], rcond=None)[0]
+    on = np.abs(nrm).sum(-1) > 0
+    S = np.ones(lum.shape, np.float32)
+    S[on] = sh_basis(nrm[on]) @ a
+    S /= (S[ys, xs][keep]).mean()
+    S = np.clip(S, 0.5, 1.6)
+    return photo / (S ** strength)[..., None], S
 
 
 def base_lowfreq(photo, base, cover, amount):
@@ -675,6 +708,11 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None):
         w = cv2.GaussianBlur(w, (0, 0), 1.5) * mask  # soften the occlusion edge
         if not (w > 0.5).any():
             continue
+        if lm is not None and o['delight3d'] > 0:   # side views: their skin is half background-lit cheek, left as is
+            nimg = np.zeros((size, size, 3), np.float32)
+            nimg[ys, xs] = nrm
+            sk = cv2.remap(skin_mask(rgb, lm), mx, my, cv2.INTER_LINEAR, borderValue=0) * (w > 0.5)
+            photo, _ = delight_sh(photo, nimg, sk, o['delight3d'] / 100)
         photo = delight(photo, w, o['delight'] / 100)
         both = (w > 0.5) & (den > 1e-6)
         if both.sum() > 500:  # same skin seen before: match this photo's colours to the earlier ones

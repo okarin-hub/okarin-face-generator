@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2 Fase 4a: hapus bayangan dari bentuk 3D
+- Slider baru **Hapus bayangan dari bentuk 3D (%)** (Penempelan foto, bawaan 100). Dari bentuk 3D wajah dan kamera
+  foto, cahaya foto diperkirakan sebagai 9 koefisien spherical harmonics (dicocokkan ke terang kulit polos terhadap
+  arah permukaan), lalu bayangan yang dibuat bentuk wajah dibagi keluar: sisi hidung, bawah alis, rahang yang
+  menjauh dari cahaya. "Hapus bayangan foto" yang lama hanya meratakan perubahan terang yang sangat lebar.
+- Uji berjawaban pasti `dev/delight_audit.py`: base dirender dengan cahaya keras (kiri / kanan / atas) dipakai
+  sebagai foto, ditempel balik, dibandingkan dengan tekstur aslinya (6 base, sisa cahaya di kulit): tanpa 23,4%,
+  cara lama 16,8%, **3D 6,7%** (3D + cara lama 6,9%). Bentuk di uji ini persis; di foto asli hasilnya lebih kecil.
+- Hanya foto depan / ¾ (foto samping 90° tidak). Riset model AI (Fase 4): penghapus bayangan wajah terbuka
+  terbaik (OpenDelight) GPL-3.0, Marigold IID berbasis Stable Diffusion (berat, CPU lambat), compphoto Intrinsic
+  paten tertunda - karena itu cara 3D ini dulu; LaMa (Apache-2.0) disiapkan untuk mengisi area rusak (4b).
+
 ### v2: satu foto samping menambal kedua sisi, telinga kiri tidak tenggelam
 - **Satu foto samping kini dicerminkan ke pipi seberang** (bila foto sisi itu tidak ada): pipi itu dulu ditarik dari
   foto depan yang melihatnya miring (bidang pucat melar di depan telinga). Kamera cermin = kamera foto samping

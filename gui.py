@@ -1339,6 +1339,7 @@ class Main(QMainWindow):
     # key: (group, label, min, max) — values and defaults as in texproj.DEFAULTS
     TEX_CONTROLS = {
         'delight':    ('Penempelan foto (diterapkan saat TERAPKAN)', 'Hapus bayangan foto (%)', 0, 100),
+        'delight3d':  ('Penempelan foto (diterapkan saat TERAPKAN)', 'Hapus bayangan dari bentuk 3D (%)', 0, 100),
         'skin_match': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Warna kulit ikut base (%)', 0, 100),
         'base_color': ('Penempelan foto (diterapkan saat TERAPKAN)', 'Kekuatan warna base (%)', 0, 100),
         'feather':    ('Penempelan foto (diterapkan saat TERAPKAN)', 'Kehalusan sambungan', 0, 12),

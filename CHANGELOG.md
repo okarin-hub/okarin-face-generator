@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: tato leher bawaan base dihapus, bercak jenggot di pipi hilang
+- Tato di leher tekstur base ikut terbawa ke hasil, karena foto hanya menempel wajah dan leher atas ("BLESSED" dari
+  base 140018 di 635336, tulisan besar base 101455 di Julian Guevara). Kini sebelum foto ditempel
+  (`beard.neck_ink`): di bawah garis rahang (di luar telinga, zona jenggot dan kerah), garis gelap tipis (8 px) dan
+  tulisan tebal (24 px) ditambal dari kulit sekitarnya (push_pull), dua kali.
+- Nicola: bercak abu-abu bertepi bertangga di pipi atas. beard.paint mengecat jenggot sampai pipi atas, preset
+  jenggot menggantinya hanya di areanya sendiri - sisa cat di atasnya tertinggal. Kini di luar jangkauan preset yang
+  tampil adalah tekstur sebelum cat (`beard.put_preset(..., under=)`). Julian dan Luiz (jenggot penuh) tidak berubah.
+- `fit.py` kini mengimpor json di tingkat modul (make() dari luar CLI gagal: NameError).
+
 ### v2: tinggi kepala otomatis dari foto (rambut tipis)
 - Bentuk tengkorak di atas alis dulu selalu milik base: Nicola (kepala lonjong, cepak) di base 104265 jadi bulat
   rendah (ubun-ubun 0,50 x lebar pipi, foto 0,60). Kini setelah face dibangun, render depannya dibaca seperti foto

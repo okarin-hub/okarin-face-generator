@@ -17,6 +17,7 @@ usage: python fit.py <base face dir | auto> <photo> <out root> <player id> [libr
         a hair donor dir transplants that base's hair onto the result, see hair.py;
         hair "auto" picks the donor by silhouette + color, see hairmatch.py)
 """
+import json
 import sys
 from pathlib import Path
 import cv2
@@ -583,6 +584,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     skin = beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, b['tex'][:, :, :3], size)
     pores = beard.cheek_centers(b['verts'], b['uvs'], b['tris'], P, size)
     base_tex, nrm = beard.remove(b['tex'], nrm, zone, skin, pores=pores)
+    base_tex, n_ink = beard.neck_ink(b['verts'], b['uvs'], b['tris'], P, base_tex, zone)   # the base's neck tattoos
+    if n_ink:
+        print(f'base neck ink painted over ({n_ink} texels)')
 
     feats = [i for i in texproj.FEATURES if fit['ok'][i]]
     ears = fit['P'][[EAR_L, EAR_R]] + field(fit['P'][[EAR_L, EAR_R]])   # fill_missing: both are there
@@ -644,7 +648,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                                              (0, 0), k)
                 with_preset = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5),
                                                guide=(even, weight, pattern[0] if pattern is not None else None,
-                                                      allow))
+                                                      allow), under=projected)
                 if texture_ok('beard preset', tex, with_preset, 0.35):
                     tex = with_preset
                     fit['cache']['beard_preset'] = file.name

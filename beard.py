@@ -101,6 +101,50 @@ def cheek_roughness(img, centers, hairy, sigma):
     return hp[r:-r, r:-r].reshape(-1, img.shape[2]).std(0)
 
 
+INK_DROP = 12        # Lab L: a neck texel this much darker than its 8 px surroundings is ink (a tattoo's lines)
+JAW_OVAL = [132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361]   # face oval, lower half
+
+
+def neck_ink(verts, uvs, tris, P, tex_rgba, zone=None):
+    """The base's own neck tattoos off its texture (-> (texture, ink texel count)): below the ear lobes, outside the
+    beard zone and the collar, thin dark marks are painted over from the skin round them (push_pull). The photo
+    paints the face and upper neck only, so base 140018's "BLESSED" under the ear came along on 635336."""
+    size = tex_rgba.shape[0]
+    ys, xs, pos = texel_positions(verts, uvs, tris, size)
+    x, y = pos[:, 0], pos[:, 1]
+    region = np.zeros((size, size), bool)
+    # under the jaw line (face oval from ear lobe to ear lobe through the chin), 5 mm clear of it; beyond the jaw
+    # angles, under the ear lobes: the mouth and chin sit below the lobes too
+    jaw = P[JAW_OVAL]
+    jaw = jaw[~np.isnan(jaw[:, 0])]
+    jaw = jaw[np.argsort(jaw[:, 0])]
+    lobe = np.nanmean(P[[EAR_L, EAR_R], 1]) - EAR_LOBE
+    under = np.minimum(np.interp(x, jaw[:, 0], jaw[:, 1], left=lobe, right=lobe), lobe) - 0.005
+    import shape
+    cx, half = shape._ears(P)   # ear lobes hang below the lobe line: anything out beside the tragus stays
+    sel = (y < under) & (y > verts[:, 1].min() + 0.015) & (np.abs(x - cx) < half - 0.005)
+    region[ys[sel], xs[sel]] = True
+    if zone is not None:
+        region &= zone < 0.05
+    inside = cv2.erode(region.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+    out, n = tex_rgba, 0
+    for _ in range(2):   # twice: a bold stroke's dark core is wider than the 24 px look round it (101455)
+        L = cv2.cvtColor(np.ascontiguousarray(out[:, :, :3]), cv2.COLOR_RGB2LAB)[:, :, 0].astype(np.float32)
+        # thin lines against 8 px round them; bold lettering (101455's script on Julian) against 24 px
+        ink = ((L < cv2.GaussianBlur(L, (0, 0), 8) - INK_DROP) | (L < cv2.GaussianBlur(L, (0, 0), 24) - 1.5 * INK_DROP)) & inside
+        if not ink.any():
+            break
+        n += int(ink.sum())
+        # filled from the skin round it (push_pull), wide enough to take the strokes' soft grey rim too: cv2.inpaint
+        # drew from that rim and left bold lettering as a grey smear
+        ink = cv2.dilate(ink.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))).astype(np.float32)
+        rgb = out[:, :, :3].astype(np.float32)
+        m = cv2.GaussianBlur(ink, (0, 0), 2)[..., None]
+        out = out.copy()
+        out[:, :, :3] = np.clip(rgb * (1 - m) + push_pull(rgb, 1 - ink) * m + 0.5, 0, 255).astype(np.uint8)
+    return out, n
+
+
 def remove(tex_rgba, nrm_rgba, w, skin, strength=1.0, pores=()):
     """Returns cleaned (bsm RGBA, nrm RGBA). w = zone weight, skin = reference RGB (cheek tone).
     Inside the zone, beard (darker than the cheek skin, or painted hair in the alpha mask) is
@@ -734,10 +778,12 @@ def face_beard(lib, face_dir, size=1024):
     return crop, reg, idx['box']
 
 
-def put_preset(tex_rgba, base_rgba, lib, file, amount=1.0, guide=None):
+def put_preset(tex_rgba, base_rgba, lib, file, amount=1.0, guide=None, under=None):
     """tex with the preset beard file put on (texedit.beard_preset: the old beard in the beard area
     cleared to the base's skin in this face's colour, the preset's strands and hair mask on; guide: the
-    photo's own beard where it sees the face, see there)."""
+    photo's own beard where it sees the face, see there). under (RGBA, tex's size): what shows where the preset
+    does not reach, in place of tex - the texture before beard.paint, whose cheek strokes above the preset's area
+    stayed as grey blotches with a stepped top (Nicola)."""
     import json
     from PIL import Image
     import texedit
@@ -747,7 +793,11 @@ def put_preset(tex_rgba, base_rgba, lib, file, amount=1.0, guide=None):
     layer = texedit.new_layer(*tex_rgba.shape[:2])
     texedit.beard_preset(layer, tex_rgba, np.asarray(Image.open(file).convert('RGBA')), reg, idx['box'], amount,
                          base_rgba, guide)
-    return texedit.composite(tex_rgba, layer)
+    out = texedit.composite(tex_rgba, layer)
+    if under is None:
+        return out
+    off = 1 - layer['mask'].astype(np.float32)[..., None] / 255     # untouched by the preset: under shows (soft edge)
+    return np.clip(out + (under.astype(np.float32) - tex_rgba) * off + 0.5, 0, 255).astype(np.uint8)
 
 
 if __name__ == '__main__' and len(sys.argv) > 2 and sys.argv[1] == 'presets':  # beard.py presets <library>

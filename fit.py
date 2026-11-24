@@ -287,6 +287,7 @@ def match_lids(b, cache, lm_photo, rounds=6):
     P, ok, v = cache['P'], cache['ok'], b['verts']
     at = np.cumsum(ok) - 1                       # landmark index -> row of D_photo
     want = eye_aperture(lm_photo)
+    want = np.maximum(want, 0.75 * want.max())   # a wink / half-shut eye in the photo is not copied (0.095 vs 0.293)
     for it in range(rounds):
         field, _ = shape.build_field(cache, None)
         r = raster.render(v + field(v), b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b, lambda p: p + field(p)))

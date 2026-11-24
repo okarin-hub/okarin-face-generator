@@ -10,6 +10,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Mata melotot (Arema): langkah baru `fit.match_lids` sesudah bentuk - render kepala, ukur celah kelopak / lebar tiap
   mata, geser kelopak atas & bawah mata itu sampai sama dengan foto (sampai 6 putaran). Arema: 0,386 / 0,376 ->
   0,333 / 0,337 (foto 0,333 / 0,342); kelopak atas kini menutup bagian atas iris seperti di foto.
+  Mata yang di foto jauh lebih tertutup dari pasangannya (kedip) tidak ditiru: target minimal 0,75 x mata yang lebih
+  terbuka.
+- Audit 9 foto Arema (generate otomatis penuh, `work/audit_arema_1.jpg`, `_2.jpg`): kelopak pas di semua foto asli
+  (selisih <= 0,01). Catatan untuk tahap berikut: mata tampak melirik ke atas di Julian Guevara & Luiz Gustavo (sudah
+  ada sebelum langkah kelopak); rambut keriting / sebahu dapat donor pendek (Betinho, Arema); jenggot 3D donor rambut
+  muncul pada foto berkumis saja (Pablo Oliviera); alis kemerahan & jenggot tipis (Luiz Gustavo); foto bukan orang
+  (patung e4ae9124) tetap diproses.
 - Rambut cokelat tua tetap cokelat pada foto berambut hitam (donor 181563, L 41): aturan "keduanya gelap, tak perlu
   diwarnai" kini hanya untuk donor netral (hitam / abu, chroma < 8).
 

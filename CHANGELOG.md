@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: slider Tinggi kepala atas sampai +-20 mm
+- Bentuk tengkorak di atas alis tetap milik base (tidak diambil dari foto): Nicola (kepala lonjong, cepak) di base
+  104265 jadi bulat rendah - ubun-ubun 0,50 x lebar pipi, foto 0,60. Perlu +-14 mm, slider dulu mentok di 10 mm; kini
+  20 (+15 mm: 0,58).
+- Otomatis belum: mesh wajah PES tidak mencakup seluruh tengkorak (atasnya sering head shell di model rambut), jadi
+  tinggi kepala baru bisa diukur setelah rambut terpasang (dua kali bangun), dan hanya andal untuk rambut cepak.
+
 ### v2: telinga tidak lagi gepeng di satu sisi (bentuk wajah FLAME)
 - 635336: telinga kanan tipis / gepeng (kedalaman 32 -> 19 mm), yang kiri utuh. Dua sebab:
   - transfer bentuk FLAME meminjam gerakan dari bagian FLAME yang tidak dipegang foto (telinga, kulit kepala) untuk

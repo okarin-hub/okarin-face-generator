@@ -192,7 +192,8 @@ RANGE_MM = 10
 LIMIT_MM = {'upper_lip_height': 4, 'lower_lip_height': 4, 'upper_lip_forward': 5, 'lower_lip_forward': 5,
             'lip_peaks': 3, 'lip_seam': 3, 'upper_lid': 3, 'lower_lid': 3, 'eye_inner_height': 4,
             'eye_inner_width': 4, 'eye_outer_width': 6, 'brow_inner': 6, 'brow_arch': 6, 'brow_distance': 8,
-            'nostril_height': 4, 'cheek_hollow': 8, 'jaw_line_height': 8, 'neck_size': 20}
+            'nostril_height': 4, 'cheek_hollow': 8, 'jaw_line_height': 8, 'neck_size': 20,
+            'head_height': 20}   # Nicola's tall dome on a round base: +14 mm
 
 
 def limit(key):

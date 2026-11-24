@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: warna rambut donor dibaca dari tampilannya, bukan dari tekstur
+- Laporan Arema: rambut keluar pirang padahal foto hitam. Warna donor diukur dari median tekstur helai; untuk donor
+  pirang 137158 itu terbaca gelap (L 32, yang terlihat 65 - tekstur penuh bagian gelap / akar), jadi pewarnaan ulang
+  menganggap "sudah hitam" dan tidak mengubah apa-apa. Kini warnanya diukur dari render depan donor dengan dan tanpa
+  kartu rambutnya, di atas alis (`hairmatch.visible_color`, `library/hair_color.jsonl`, dibangun dengan
+  `.venv/Scripts/python.exe hairmatch.py colors library`; 9336 donor template, ±25 menit). Arema: rambut kini
+  digelapkan penuh, hitam seperti foto. Pemilihan donor ikut memakai warna ini.
+- Pemilihan donor rambut di set uji tetap hit@1 4/16 (MRR 0,263). Dicoba dan dibuang karena memburuk: bobot warna
+  lebih besar (0,6-2,5) dan pembanding panjang rambut di sisi wajah (MRR 0,26 -> 0,17-0,22). Masalah utamanya
+  siluet: 10 dari 16 foto donor yang dipilih manusia tidak masuk 60 besar.
+
 ### v2: tombol titik foto samping disembunyikan
 - Dicoba pengguna (Ronaldo, 4 titik): profil tidak jauh lebih baik, tampak depan memburuk (mulut melebar, pipi
   berubah). Sejalan dengan uji: bentuk terbaik tetap dari foto depan + FLAME + AI kedalaman. Tombol **Tandai titik

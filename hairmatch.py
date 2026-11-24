@@ -204,6 +204,61 @@ def hair_color(face_dir, hair_fmdl, face_rgba):
     return lab_median(face_rgba[:, :, :3][sel]) if sel.sum() > 500 else None
 
 
+COLOR_FILE = 'hair_color.jsonl'   # hair colour as seen on the donor's front render (visible_color), one line per base
+
+
+def visible_color(face_dir, size=320):
+    """Median Lab of the hair as it shows on the donor's front render above the brows (rendered with and without
+    its hair cards: what changed is hair; below the brows a beard would count). The strand texture's median read
+    a blonde donor as dark (137158: L 32 against 65 seen) - its recolour then did nothing and the face came out
+    blonde - and another the other way (181563: 51 against 40). None without hair there."""
+    import portrait
+    parts = portrait.load_scene(face_dir)
+    full, frame = portrait.render(parts, size=size)
+    cards = [p for p in parts if p.get('fmdl') == 'hair_high.fmdl' and not p['opaque']]
+    if not cards:
+        return None
+    bare, _ = portrait.render([p for p in parts if not any(p is c for c in cards)], size=size, frame=frame)
+    changed = np.abs(full - bare).sum(-1) > 0.15
+    changed[int(size * 0.42):] = False        # above the brows (portrait framing: nose tip at 0.57 of the height)
+    sel = changed & (full[..., 3] > 0.6)
+    if sel.sum() < 150:
+        return None
+    rgb = np.clip(full[..., :3][sel] / full[..., 3][sel][:, None] * 255, 0, 255).astype(np.uint8)
+    return lab_median(rgb)
+
+
+def _color_one(path):
+    try:
+        c = visible_color(Path(path))
+        return {'path': path, 'lab': None if c is None else np.round(c, 1).tolist()}
+    except Exception as e:  # noqa: BLE001 (a broken base: no colour, the index's own stays)
+        return {'path': path, 'skip': f'{type(e).__name__}: {e}'[:120]}
+
+
+def index_colors(lib, workers=None):
+    """visible_color of every template base not done yet -> <lib>/hair_color.jsonl (hairmatch.py colors <lib>)."""
+    import library
+    out = Path(lib) / COLOR_FILE
+    done = {library.norm(r['path']) for r in library._read(out)}
+    ok = template_paths(lib)
+    todo = [r['path'] for r in library.load(lib) if library.norm(r['path']) not in done
+            and (ok is None or library.norm(r['path']) in ok)]
+    print(f'{len(todo)} bases to go', flush=True)
+    with Pool(workers or library.default_workers()) as pool, out.open('a') as f:
+        for i, rec in enumerate(pool.imap_unordered(_color_one, todo, chunksize=8), 1):
+            f.write(json.dumps(rec) + '\n')
+            if i % 200 == 0:
+                f.flush()
+                print(f'{i}/{len(todo)}', flush=True)
+
+
+def _visible_colors(lib):
+    """{normalised path: Lab} from hair_color.jsonl ({} before it is built)."""
+    import library
+    return {library.norm(r['path']): r['lab'] for r in library._read(Path(lib) / COLOR_FILE) if r.get('lab')}
+
+
 def _index_one(rec):
     try:
         mask, color = base_features(rec)
@@ -297,6 +352,10 @@ def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hai
         return (a & b & z).sum() / max(u, 1)
     rows = []
     latest = {library.norm(r['path']): r for r in library._read(Path(lib) / 'hair_index.jsonl')}  # re-indexed: last wins
+    seen = _visible_colors(lib)   # the colour the donor shows; the strand texture's median where not built yet
+    for k, c in seen.items():
+        if k in latest:
+            latest[k] = {**latest[k], 'color_lab': c}
     for key, r in latest.items():
         if 'mask' not in r or key not in paths:
             continue
@@ -527,6 +586,8 @@ def _type_cache(lib, data=None):
 if __name__ == '__main__':
     if sys.argv[1] == 'index':
         index(sys.argv[2], *(int(a) for a in sys.argv[3:4]))
+    elif sys.argv[1] == 'colors':  # hairmatch.py colors <library dir> [workers]: visible hair colours
+        index_colors(sys.argv[2], *(int(a) for a in sys.argv[3:4]))
     elif sys.argv[1] == 'flag':  # hairmatch.py flag <library dir> [template face dir | .npy] [workers]
         f = flag_templates(sys.argv[2], *sys.argv[3:4], *(int(a) for a in sys.argv[4:5]))
         print(f'{sum(f.values())} of {len(f)} bases use the template UV layout')

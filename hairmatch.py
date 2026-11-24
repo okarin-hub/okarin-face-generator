@@ -478,6 +478,9 @@ def _lab_to_rgb(lab):
     return cv2.cvtColor(np.array([[lab]], np.uint8), cv2.COLOR_LAB2RGB)[0, 0].astype(np.float32) / 255
 
 
+SCALP_MAX = 30   # most brightness / saturation put on the painted scalp hair (recolor_to)
+
+
 def recolor_to(donor_lab, photo_lab):
     """Hair colour slider values (texproj hair_* and scalp_*: bright, sat, hue) that bring the donor's strand colour
     to the photo's hair colour, through texproj.hair_color itself; {} when unknown or both near-black. Colour weighs
@@ -512,7 +515,11 @@ def recolor_to(donor_lab, photo_lab):
                 best = (d, b, sat)
     _, b, sat = best
     out = {'bright': b, 'sat': sat, 'hue': int(round(h))}
-    return {f'{part}_{k}': v for part in ('hair', 'scalp') for k, v in out.items() if v}
+    rec = {f'{part}_{k}': v for part in ('hair', 'scalp') for k, v in out.items() if v}
+    for k in ('scalp_bright', 'scalp_sat'):   # painted scalp hair is strands over skin: lifted twice as light, the
+        if k in rec:                          # skin in its soft edge came out a pale / orange line round the
+            rec[k] = min(rec[k], SCALP_MAX)   # hairline (QC, Camarda: +100 / +70); the cards take the full change
+    return rec
 
 
 # straightness = how aligned the strands are (structure-tensor coherence, 0..1). Donors (their strand atlas):

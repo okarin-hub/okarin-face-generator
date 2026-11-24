@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### QC sebelum rilis: 4 perbaikan dari lembar uji 27 foto
+- Foto tanpa wajah orang (gambar desain tato di folder Arema) tetap jalan dan menghasilkan kepala rusak: MediaPipe
+  menemukan "wajah" di pola. Kini dicek bagian oval wajah yang benar-benar kulit wajah (`silhouette.face_share`:
+  foto asli 0,92-1,00, gambar 0,00): generate berhenti dengan pesan jelas, tab 01 menandai foto itu.
+- Bercak putih di dagu berjenggot (images (1)): hapus bayangan 3D (`delight_sh`) ikut menerangkan jenggot di
+  proyeksi, langkah jenggot lalu membacanya sebagai kulit polos. Kini jenggot (`beard.photo_beard`) tidak ikut
+  diterangkan; audit cahaya tetap 6,7 % (membedakan lewat gelap-terang saja merusaknya ke 14 %).
+- Garis pucat / oranye di sekeliling garis rambut (Camarda, rambut foto cokelat terang di donor gelap): pewarnaan
+  cat rambut kulit kepala +100 terang menerangkan tepi lembutnya (campuran helai dan kulit). Cat kulit kepala kini
+  maks. +30 terang / saturasi (`hairmatch.SCALP_MAX`); kartu rambut tetap penuh.
+- `dev/benchmark.py --render` kini memberi nilai per face (bentuk, warna kulit, warna rambut, ubun-ubun) dan memakai
+  jenggot 3D otomatis seperti GUI.
+
 ### v2: tato leher bawaan base dihapus, bercak jenggot di pipi hilang
 - Tato di leher tekstur base ikut terbawa ke hasil, karena foto hanya menempel wajah dan leher atas ("BLESSED" dari
   base 140018 di 635336, tulisan besar base 101455 di Julian Guevara). Kini sebelum foto ditempel

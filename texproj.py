@@ -345,7 +345,7 @@ def sh_basis(n):
     return np.stack([np.ones_like(x), x, y, z, x * y, x * z, y * z, x * x - y * y, 3 * z * z - 1], 1)
 
 
-def delight_sh(photo, nrm, skin, strength):
+def delight_sh(photo, nrm, skin, strength, fur=None):
     """Take out the shading the face's 3D shape casts: the photo's light as 9 spherical-harmonic coefficients,
     fitted to the bare-skin lightness against the surface normals (one skin albedo assumed, so what follows the
     normals - the shadowed side of the nose, under the brows, the jaw turning away - is light), then every texel
@@ -368,7 +368,12 @@ def delight_sh(photo, nrm, skin, strength):
     S[on] = sh_basis(nrm[on]) @ a
     S /= (S[ys, xs][keep]).mean()
     S = np.clip(S, 0.5, 1.6)
-    return photo / (S ** strength)[..., None], S
+    # not on the beard (fur: beard.photo_beard's hair map, in texture space): lifted with the skin's shading it came
+    # out pale, the beard steps read it as bare skin and a bearded chin went white (QC, images (1)). By the beard
+    # reader, not by darkness: a hard shadow is as dark (that cost the known-light audit 6.6 -> 14 %)
+    k = 1.0 if fur is None else (1 - np.clip(fur, 0, 1))
+    out = photo / (1 + (S ** strength - 1) * k)[..., None]
+    return out, S
 
 
 def base_lowfreq(photo, base, cover, amount):
@@ -783,7 +788,10 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
             nimg = np.zeros((size, size, 3), np.float32)
             nimg[ys, xs] = nrm
             sk = cv2.remap(skin_mask(rgb, lm), mx, my, cv2.INTER_LINEAR, borderValue=0) * (w > 0.5)
-            photo, _ = delight_sh(photo, nimg, sk, o['delight3d'] / 100)
+            import beard
+            fur = cv2.GaussianBlur(beard.photo_beard(rgb, lm)[0].astype(np.float32), (0, 0), 2)
+            fur = cv2.remap(np.clip(fur * 2, 0, 1), mx, my, cv2.INTER_LINEAR, borderValue=0)
+            photo, _ = delight_sh(photo, nimg, sk, o['delight3d'] / 100, fur)
         photo = delight(photo, w, o['delight'] / 100)
         both = (w > 0.5) & (den > 1e-6)
         if both.sum() > 500:  # same skin seen before: match this photo's colours to the earlier ones

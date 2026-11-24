@@ -2048,7 +2048,8 @@ class Main(QMainWindow):
         return [self.photo_list.item(i).data(Qt.UserRole) for i in range(self.photo_list.count())]
 
     WARN = Qt.UserRole + 3      # photo quality warnings (silhouette.quality), for the main photo
-    WARN_TEXT = {'small': 'wajah terlalu kecil / resolusi rendah', 'blur': 'foto buram',
+    WARN_TEXT = {'noface': 'tidak ada wajah orang di foto (gambar / desain?)',
+                 'small': 'wajah terlalu kecil / resolusi rendah', 'blur': 'foto buram',
                  'light': 'cahaya tidak rata (satu sisi gelap)', 'turned': 'kepala tidak menghadap lurus'}
     KIND = Qt.UserRole + 1      # what the pipeline saw in the photo ('depan', '¾ kiri', ...)
     OFF_FRONT = Qt.UserRole + 2  # how far from looking straight at the camera (0 = frontal)

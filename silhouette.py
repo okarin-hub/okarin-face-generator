@@ -64,10 +64,33 @@ MAX_LIGHT = 0.2      # left / right cheek lightness difference: above it one sid
 MAX_OFF = 0.08       # |frontal - 0.5|: above it the head is turned
 
 
-def quality(rgb, lm):
-    """Warnings about a front photo for the texture: 'small' (low resolution face), 'blur', 'light' (one side in
-    shadow), 'turned' (not looking straight at the camera). [] = fine."""
+MIN_FACE_SKIN = 0.5   # share of the landmark face oval the segmenter calls face skin: photos 0.92-1.00, a drawing 0.00
+
+
+def face_share(rgb, lm):
+    """How much of the landmark face oval is face skin to the segmenter: MediaPipe's landmarker also puts a face on
+    a drawing or a pattern (a tattoo design, QC: a broken head came out of it)."""
     import cv2
+    import hairmatch
+    import texproj
+    m = np.zeros(rgb.shape[:2], np.uint8)
+    cv2.fillConvexPoly(m, cv2.convexHull(np.round(lm[texproj.FACE_OVAL, :2]).astype(np.int32)), 1)
+    return float((hairmatch.segment(rgb, FACE_SKIN) > 0.5)[m > 0].mean()) if m.any() else 0.0
+
+
+def check_face(rgb, lm):
+    """Stops a generate on a photo with no person's face in it (face_share), with a message the GUI log shows."""
+    if face_share(rgb, lm) < MIN_FACE_SKIN:
+        raise SystemExit('ERROR: foto ini tidak berisi wajah orang (gambar / desain?) - pilih foto wajah pemain. '
+                         '/ This photo has no person\'s face in it - choose a face photo.')
+
+
+def quality(rgb, lm):
+    """Warnings about a front photo for the texture: 'noface' (no person's face: a drawing), 'small' (low resolution
+    face), 'blur', 'light' (one side in shadow), 'turned' (not looking straight at the camera). [] = fine."""
+    import cv2
+    if face_share(rgb, lm) < MIN_FACE_SKIN:
+        return ['noface']
     eye = float(np.linalg.norm(lm[33, :2] - lm[263, :2]))
     out = []
     if eye < MIN_EYE_PX:

@@ -476,6 +476,7 @@ def save_debug(d, fit, photo, b, new_verts, new_tex, weight):
 def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sliders=None, tex_opts=None,
          tex_edit=None, extra=(), beard_dir=None, side_points=None):
     rgb = landmarks.load_photo(photo)
+    silhouette.check_face(rgb, landmarks.detect(rgb))
     extra_rgbs = [landmarks.load_photo(p) for p in extra]
     if base_dir != 'auto':
         return make(base_dir, rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo, extra_rgbs,
@@ -1324,6 +1325,7 @@ def rank_json(photo, player_id, lib='library', top=5):
     import landmarks
     import library
     rgb = landmarks.load_photo(photo)
+    silhouette.check_face(rgb, landmarks.detect(rgb))
     bases = library.rank(lib, rgb, top=top, exclude={player_id}, template_only=True)  # GUI moves a donor's hair by default
     if not bases:  # no base flagged template UV (library not flagged, or own-mesh heads only): any base, own hair
         bases = library.rank(lib, rgb, top=top, exclude={player_id})

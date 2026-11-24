@@ -15,6 +15,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   jenggot menggantinya hanya di areanya sendiri - sisa cat di atasnya tertinggal. Kini di luar jangkauan preset yang
   tampil adalah tekstur sebelum cat (`beard.put_preset(..., under=)`). Julian dan Luiz (jenggot penuh) tidak berubah.
 - `fit.py` kini mengimpor json di tingkat modul (make() dari luar CLI gagal: NameError).
+- Uji di GUI (635336): "BLE" dari "BLESSED" masih ada - bagian atas tato masuk zona jenggot, yang dikecualikan;
+  kini tidak (jenggot base sudah dihapus sebelumnya).
+- Garis putih bertitik di bawah jenggot (635336): foto terpotong di tengah jenggot, baris terakhirnya (sisa latar,
+  kerah kaos) ikut tertempel dan berhenti mendadak. Bobot foto kini memudar sebelum tepi gambar
+  (`texproj.photo_mask`).
+- Foto cut-out (latar transparan) kini dimuat di atas latar terang (`landmarks.load_photo`): warna sampah di bawah
+  piksel transparan (hijau di 635336) dulu ikut terbaca dan tertempel di leher.
 
 ### v2: tinggi kepala otomatis dari foto (rambut tipis)
 - Bentuk tengkorak di atas alis dulu selalu milik base: Nicola (kepala lonjong, cepak) di base 104265 jadi bulat

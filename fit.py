@@ -475,8 +475,8 @@ def save_debug(d, fit, photo, b, new_verts, new_tex, weight):
 
 def main(base_dir, photo, out_root, player_id, lib='library', hair_dir=None, sliders=None, tex_opts=None,
          tex_edit=None, extra=(), beard_dir=None, side_points=None):
-    rgb = np.asarray(Image.open(photo).convert('RGB'))
-    extra_rgbs = [np.asarray(Image.open(p).convert('RGB')) for p in extra]
+    rgb = landmarks.load_photo(photo)
+    extra_rgbs = [landmarks.load_photo(p) for p in extra]
     if base_dir != 'auto':
         return make(base_dir, rgb, out_root, player_id, hair_dir, lib, sliders, tex_opts, tex_edit, photo, extra_rgbs,
                     beard_dir, extra, side_points)
@@ -584,7 +584,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     skin = beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, b['tex'][:, :, :3], size)
     pores = beard.cheek_centers(b['verts'], b['uvs'], b['tris'], P, size)
     base_tex, nrm = beard.remove(b['tex'], nrm, zone, skin, pores=pores)
-    base_tex, n_ink = beard.neck_ink(b['verts'], b['uvs'], b['tris'], P, base_tex, zone)   # the base's neck tattoos
+    base_tex, n_ink = beard.neck_ink(b['verts'], b['uvs'], b['tris'], P, base_tex)   # the base's neck tattoos
     if n_ink:
         print(f'base neck ink painted over ({n_ink} texels)')
 
@@ -1298,7 +1298,7 @@ def prep(out_dir, paths):
     out_dir.mkdir(parents=True, exist_ok=True)
     rows = []
     for p in paths:
-        rgb = np.asarray(Image.open(p).convert('RGB'))
+        rgb = landmarks.load_photo(p)
         crops = silhouette.split_sheet(rgb)
         files = [p]
         if len(crops) > 1:
@@ -1320,7 +1320,7 @@ def rank_json(photo, player_id, lib='library', top=5):
     import hairmatch
     import landmarks
     import library
-    rgb = np.asarray(Image.open(photo).convert('RGB'))
+    rgb = landmarks.load_photo(photo)
     bases = library.rank(lib, rgb, top=top, exclude={player_id}, template_only=True)  # GUI moves a donor's hair by default
     if not bases:  # no base flagged template UV (library not flagged, or own-mesh heads only): any base, own hair
         bases = library.rank(lib, rgb, top=top, exclude={player_id})

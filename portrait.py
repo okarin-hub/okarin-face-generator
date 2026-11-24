@@ -239,7 +239,7 @@ def photo_miniface(photo, out_size=MINI):
     import cv2
     import hairmatch
     import landmarks
-    rgb = np.asarray(Image.open(photo).convert('RGB'))
+    rgb = landmarks.load_photo(photo)
     lm = landmarks.detect(rgb)
     alpha = 1 - hairmatch.segment(rgb, BACKGROUND_CLASS)
     alpha = np.clip((alpha - 0.15) / 0.7, 0, 1).astype(np.float32)  # firm edge, a little soft

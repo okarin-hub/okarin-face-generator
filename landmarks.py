@@ -7,6 +7,16 @@ MODEL = Path(__file__).with_name('models') / 'face_landmarker.task'
 _detector = None
 
 
+def load_photo(path):
+    """A photo file as RGB uint8; a cut-out (transparent background) on a light backdrop, as the donor renders are
+    read: the RGB under its transparent pixels is junk (635336: green), and dropping the alpha painted it under the
+    chin and along the neck."""
+    im = Image.open(path)
+    if im.mode in ('RGBA', 'LA', 'P') and 'A' in im.convert('RGBA').getbands():
+        im = Image.alpha_composite(Image.new('RGBA', im.size, (235, 235, 235, 255)), im.convert('RGBA'))
+    return np.asarray(im.convert('RGB'))
+
+
 def _detect(rgb):
     global _detector
     import mediapipe as mp

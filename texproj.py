@@ -207,6 +207,11 @@ def photo_mask(rgb, lm, o, neck=False):
         m = np.maximum(m, cv2.erode(body, np.ones((ke, ke), np.uint8)) * fade[:, None])
     kh = max(3, int(face_h * 0.02)) | 1                               # keep clear of hair edges
     m[cv2.dilate(hair, np.ones((kh, kh), np.uint8)) > 0] = 0
+    # off the photo's own edges: a photo cut off through the beard (635336) painted its last rows - cut-out fringe,
+    # the shirt collar - as a pale dotted line under the chin, where the paint stopped dead
+    edge = max(face_h * 0.06, 2.0)
+    yy, xx = np.ogrid[:h, :w]
+    m = m * np.clip(np.minimum(np.minimum(yy, h - 1 - yy), np.minimum(xx, w - 1 - xx)) / edge, 0, 1)
     k = int(face_h * o['shrink'] / 100) | 1
     if k > 1:
         m = cv2.erode(m, np.ones((k, k), np.uint8))

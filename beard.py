@@ -105,9 +105,9 @@ INK_DROP = 12        # Lab L: a neck texel this much darker than its 8 px surrou
 JAW_OVAL = [132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361]   # face oval, lower half
 
 
-def neck_ink(verts, uvs, tris, P, tex_rgba, zone=None):
-    """The base's own neck tattoos off its texture (-> (texture, ink texel count)): below the ear lobes, outside the
-    beard zone and the collar, thin dark marks are painted over from the skin round them (push_pull). The photo
+def neck_ink(verts, uvs, tris, P, tex_rgba):
+    """The base's own neck tattoos off its texture (-> (texture, ink texel count)): under the jaw line, clear of the ears
+    and the collar (the beard zone too: its beard is off already - leaving it out kept "BLE" of "BLESSED"), thin dark marks are painted over from the skin round them (push_pull). The photo
     paints the face and upper neck only, so base 140018's "BLESSED" under the ear came along on 635336."""
     size = tex_rgba.shape[0]
     ys, xs, pos = texel_positions(verts, uvs, tris, size)
@@ -124,8 +124,6 @@ def neck_ink(verts, uvs, tris, P, tex_rgba, zone=None):
     cx, half = shape._ears(P)   # ear lobes hang below the lobe line: anything out beside the tragus stays
     sel = (y < under) & (y > verts[:, 1].min() + 0.015) & (np.abs(x - cx) < half - 0.005)
     region[ys[sel], xs[sel]] = True
-    if zone is not None:
-        region &= zone < 0.05
     inside = cv2.erode(region.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
     out, n = tex_rgba, 0
     for _ in range(2):   # twice: a bold stroke's dark core is wider than the 24 px look round it (101455)

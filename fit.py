@@ -256,6 +256,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     import mouth
     refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(shaping), rounds=3 if dense is None else 8,
            only=None if dense is None else list(shape.EYE_R) + list(shape.EYE_L) + mouth.LIPS)
+    match_lids(b, cache, lm_photo)
     field, D = shape.build_field(cache, sliders)
 
     stats = {'landmarks_on_mesh': int(ok.sum()), 'pins': len(pins),
@@ -268,6 +269,48 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     return {'field': field, 'stats': stats, 'render': r, 'lm_base': lm_base, 'cache': cache,
             'lm_photo': lm_photo, 'ok': ok, 'P': fill_missing(P, lm_base), 'points': P[ok] + field(P[ok]),
             'photos': photos}
+
+
+EYES_LM = ((159, 145, 33, 133), (386, 374, 263, 362))   # per eye: upper lid, lower lid, two corners
+
+
+def eye_aperture(lm):
+    """(2,) lid gap / eye width of each eye in a landmark set (image plane)."""
+    return np.array([np.linalg.norm(lm[u, :2] - lm[d, :2]) / max(np.linalg.norm(lm[a, :2] - lm[c, :2]), 1e-6)
+                     for u, d, a, c in EYES_LM])
+
+
+def match_lids(b, cache, lm_photo, rounds=6):
+    """Each eye opened / closed until its lid gap / width on a render matches the photo's: the general landmark passes
+    left the lids as open as the base's (Arema on base 122869: 0.124 / 0.111 against 0.105 / 0.108 - a staring
+    look). Moves that eye's upper and lower lid landmarks toward / away from each other (as the eye_open slider)."""
+    P, ok, v = cache['P'], cache['ok'], b['verts']
+    at = np.cumsum(ok) - 1                       # landmark index -> row of D_photo
+    want = eye_aperture(lm_photo)
+    for it in range(rounds):
+        field, _ = shape.build_field(cache, None)
+        r = raster.render(v + field(v), b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b, lambda p: p + field(p)))
+        try:
+            lm = landmarks.detect(r['img'])
+        except (AssertionError, ValueError, RuntimeError):
+            return
+        got = eye_aperture(lm)
+        print(f'eyelids {it}: render {np.round(got, 3)} photo {np.round(want, 3)}')
+        if np.abs(got - want).max() < 0.004:
+            return
+        D = cache['D_photo'].copy()
+        for (u, d, a, c), g, w in zip(EYES_LM, got, want):
+            Pd = P + field(np.nan_to_num(P))
+            width = np.linalg.norm(Pd[a] - Pd[c])
+            gap = 2.0 * (g - w) * width           # metres to close (+) or open (-); 2: the render's reading follows half
+            side = shape.EYE_R if u in shape.EYE_R else shape.EYE_L
+            for i in shape.UPPER_LIDS:
+                if i in side and ok[i]:
+                    D[at[i], 1] -= gap / 2
+            for i in shape.LOWER_LIDS:
+                if i in side and ok[i]:
+                    D[at[i], 1] += gap / 2
+        cache['D_photo'] = D
 
 
 def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None):

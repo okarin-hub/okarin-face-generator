@@ -421,7 +421,9 @@ def recolor_to(donor_lab, photo_lab):
     if donor_lab is None or photo_lab is None:
         return {}
     want = np.array(photo_lab, float) - [PHOTO_HAIR_L_BIAS, 0, 0]
-    if donor_lab[0] <= DARK_L and want[0] <= DARK_L:
+    # both near-black: nothing to do - unless the donor is dark but coloured (auburn 181563: L 41 at chroma 14 stayed
+    # brown on black-haired Arema); black hair is grey-ish, chroma < 8
+    if donor_lab[0] <= DARK_L and want[0] <= DARK_L and np.hypot(donor_lab[1] - 128, donor_lab[2] - 128) < 8:
         return {}
     src, dst = _lab_to_rgb(donor_lab), _lab_to_rgb(np.clip(want, 0, 255))
     e1, e2 = np.array([1, -1, 0]) / np.sqrt(2), np.array([1, 1, -2]) / np.sqrt(6)

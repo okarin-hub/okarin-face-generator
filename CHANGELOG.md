@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: bukaan mata sama dengan foto, rambut cokelat tua ikut digelapkan
+- Mata melotot (Arema): langkah baru `fit.match_lids` sesudah bentuk - render kepala, ukur celah kelopak / lebar tiap
+  mata, geser kelopak atas & bawah mata itu sampai sama dengan foto (sampai 6 putaran). Arema: 0,386 / 0,376 ->
+  0,333 / 0,337 (foto 0,333 / 0,342); kelopak atas kini menutup bagian atas iris seperti di foto.
+- Rambut cokelat tua tetap cokelat pada foto berambut hitam (donor 181563, L 41): aturan "keduanya gelap, tak perlu
+  diwarnai" kini hanya untuk donor netral (hitam / abu, chroma < 8).
+
 ### v2: pilih rambut donor manual lebih mudah
 - Strip kandidat rambut di tab 02 kini 24 (dulu 8).
 - **Pilih manual (rambut)**: daftar diurutkan dari yang paling mirip foto (300 teratas dari ranking), sisanya per

@@ -586,7 +586,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     # where the photo really paints only: at the edges the base still shows through (its own dark temple hair under a
     # thin photo cover read as shaded skin and was lifted into a pale blotch: camarda on 161890)
     painted = bare * np.clip((weight - 0.35) / 0.25, 0, 1)   # (the blotch: 27% cover)
-    shadow = texproj.mirror_gain(tex, painted, lift) if tpl and library.norm(base_dir) in tpl else None
+    # fill: carried on over the nose wings and the inner eye corners too (not bare skin, so never lifted: a
+    # one-sided shadow stayed there as an orange-brown patch beside the nose, Arema)
+    shadow = texproj.mirror_gain(tex, painted, lift, fill=True) if tpl and library.norm(base_dir) in tpl else None
     # the beard guide (shape & darkness from the photo) read in even light: in shadow it read denser on one side
     even = texproj.relight(tex, texproj.mirror_gain(tex, bare, lift, fill=True)) if shadow is not None else tex
     amount = texproj.options(tex_opts)['photo_beard'] / 100

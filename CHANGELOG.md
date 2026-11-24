@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: bayangan satu sisi dari foto tidak lagi jadi bercak oranye
+- Arema: pita cokelat-oranye di sisi hidung & sudut dalam mata. Penyeimbang bayangan satu sisi (mirror_gain) hanya
+  bekerja di "kulit polos", dan sayap hidung / sudut mata dikeluarkan dari situ - bayangan foto di sana tidak pernah
+  diterangkan. Kini penyeimbang diteruskan ke area itu dari kulit sekitarnya (mode isi, seperti untuk jenggot), dan
+  bagian yang diterangkan mengambil warna (a, b) dari sisi cermin yang terang - bayangan foto lebih merah dari kulit
+  yang terang, diterangkan dengan warnanya sendiri ia jadi oranye.
+
 ### v2: peringatan bila jenis rambut di foto tidak terbaca pasti
 - Audit Arema: Betinho (keriting bervolume) dapat donor cepak lurus. Pemisah rambut AI membaca rambut keritingnya
   rendah & tipis di latar terang, dan pembacaan keriting (AI 0,32, keselarasan helai 0,66) jatuh di zona tidak pasti

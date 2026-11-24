@@ -302,9 +302,16 @@ def base_nostrils(tex, base_rgba, zone):
 
 
 def relight(tex, gain):
-    """tex (H, W, 3+ uint8) with its Lab L multiplied by gain (H, W); other channels kept."""
+    """tex (H, W, 3+ uint8, template layout) with its Lab L multiplied by gain (H, W); where lifted, its colour
+    (a, b) taken from the mirrored lit side: a shadow in a photo is redder than the lit skin, lifted with its own
+    colour it showed as orange-brown patches beside the nose (Arema). Other channels kept."""
     lab = cv2.cvtColor(tex[..., :3].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     lab[..., 0] = np.clip(lab[..., 0] * gain, 0, 100)
+    # the colour from the mirrored (lit) side, smoothed (the template layout is mirrored about u = 0.5, as for
+    # mirror_gain): where lifted by 30 % or more, all of it
+    lit = cv2.GaussianBlur(lab[:, ::-1, 1:], (0, 0), max(tex.shape[0] / 200, 1))
+    w = np.clip((gain - 1) / 0.3, 0, 1)[..., None]
+    lab[..., 1:] = lab[..., 1:] * (1 - w) + lit * w
     out = tex.copy()
     out[..., :3] = np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB) * 255 + 0.5, 0, 255).astype(np.uint8)
     return out

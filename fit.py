@@ -1251,7 +1251,8 @@ def rank_json(photo, player_id, lib='library', top=5):
     lm = landmarks.detect(rgb)
     order, _ = hairmatch.rank(lib, rgb, lm, top=300, exclude={player_id})
     col = hairmatch.photo_features(rgb, lm)[2]
-    print('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': order[:max(top, 24)],
+    read = hairmatch.type_reading(hairmatch.photo_type(rgb, lm))   # the GUI says so when it is unsure
+    print('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': order[:max(top, 24)], 'hair_read': read,
                                      'hair_order': [h['id'] for h in order],
                                      'photo_hair_lab': None if col is None else np.round(col, 1).tolist()}), flush=True)
 

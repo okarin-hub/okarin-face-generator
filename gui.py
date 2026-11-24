@@ -367,6 +367,13 @@ class Main(QMainWindow):
         self.hair_len.setToolTip('Rambut panjang yang diikat atau disisir ke belakang terlihat pendek dari depan: pilih '
                                  'panjangnya lalu klik BUAT FACE OTOMATIS lagi.')
         form.addRow('Panjang rambut', self.hair_len)
+        # the curl reading is unsure (curls on a light background read thin and short: Betinho got a buzz cut)
+        self.hair_hint = QLabel('Jenis rambut di foto tidak terbaca pasti. Bila keriting / bergelombang tebal, pilih '
+                                'Jenis rambut "Keriting" (dan Panjang rambut) lalu klik BUAT FACE OTOMATIS lagi.')
+        self.hair_hint.setWordWrap(True)
+        self.hair_hint.setObjectName('hint')
+        self.hair_hint.hide()
+        form.addRow('', self.hair_hint)
         row = QHBoxLayout()
         row.addWidget(self.btn_regen)
         row.addWidget(self.btn_next)
@@ -2276,6 +2283,7 @@ class Main(QMainWindow):
             self.hair_box.addItem(f"#{i}  rambut {h['id']}  ·  siluet {h['iou']}  ·  warna {h['color_dist']}", h['path'])
             self.hair_box.setItemData(i, h.get('recolor') or {}, RECOLOR_ROLE)
         self.hair_box.setCurrentIndex(1 if self.ranks['hairs'] else 0)
+        self.hair_hint.setVisible(self.ranks.get('hair_read') == 'unsure' and not self.hair_type.currentData())
         self._fill_hair_strip()
         self.beard_box.setCurrentIndex(0)  # a new face: the moustache / beard from its hair again
         for i in range(self.beard_box.count() - 1, 0, -1):

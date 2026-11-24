@@ -67,7 +67,11 @@ def ranked():
     win.pid.setText('99999')
     win.photo = str(next((ROOT / 'dev' / 'testset').glob('*.jpg')))
     win.queue = []
-    win._ranked('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs}))
+    win._ranked('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs, 'hair_read': 'unsure'}))
+    assert not win.hair_hint.isHidden(), 'unsure hair type: the hint shows'
+    win.queue = []
+    win._ranked('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs, 'hair_read': 'straight'}))
+    assert win.hair_hint.isHidden()
     labels = [q[0] for q in win.queue]
     assert labels[:2] == ['Membuat face', 'Merender preview'], labels
     assert win.base_box.count() == 3 and win.hair_box.count() == 4

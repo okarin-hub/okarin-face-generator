@@ -392,9 +392,8 @@ def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hai
     # (the silhouette alone took braids for long straight hair pulled back)
     if HAIR_TYPE:
         ph = {'straight': 1.0, 'curly': 0.0}.get(HAIR_TYPE)
-    else:  # an AI reading of curls first (it only ever says "curly"), else the strand coherence
-        c = photo_curly(rgb, lm)
-        ph = 0.0 if c is not None and c >= CURLY_AI else photo_straightness(rgb, lm)
+    else:
+        ph = photo_type(rgb, lm)
     cache = _type_cache(lib)
     typed = []
     for total, s, cd, key in rows[:max(40, top)]:
@@ -539,6 +538,20 @@ def photo_curly(rgb, lm):
     o = sess.run(None, {'pixel_values': x.transpose(2, 0, 1)[None].astype(np.float32)})[0]
     e = np.concatenate([o[0, 0], o[0, 1:].mean(0)])
     return float(1 / (1 + np.exp(-(e / np.linalg.norm(e)) @ w - b)))
+
+
+def photo_type(rgb, lm):
+    """How straight the photo's hair reads, 0 (curly) .. 1 (straight), None without hair: an AI reading of curls first
+    (it only ever says "curly"), else the strand coherence. Between CURLY_PHOTO and STRAIGHT_PHOTO it is unsure."""
+    c = photo_curly(rgb, lm)
+    return 0.0 if c is not None and c >= CURLY_AI else photo_straightness(rgb, lm)
+
+
+def type_reading(ph):
+    """'curly' / 'straight' / 'unsure' for photo_type's value (None: no hair seen, 'unsure')."""
+    if ph is None:
+        return 'unsure'
+    return 'curly' if ph < CURLY_PHOTO else ('straight' if ph > STRAIGHT_PHOTO else 'unsure')
 
 
 def photo_straightness(rgb, lm):

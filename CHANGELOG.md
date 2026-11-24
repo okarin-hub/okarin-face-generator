@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: peringatan bila jenis rambut di foto tidak terbaca pasti
+- Audit Arema: Betinho (keriting bervolume) dapat donor cepak lurus. Pemisah rambut AI membaca rambut keritingnya
+  rendah & tipis di latar terang, dan pembacaan keriting (AI 0,32, keselarasan helai 0,66) jatuh di zona tidak pasti
+  - sama dengan beberapa foto lurus (0,64-0,66), jadi ambangnya tidak bisa digeser. Dicoba juga kekasaran garis tepi
+  rambut dan kelembutan tepi: tidak memisahkan keriting dari lurus.
+- Pilihan manual sudah bekerja: Jenis rambut Keriting + Panjang Sedang memberi donor keriting bervolume (59333,
+  160235) di urutan teratas. Kini tab 02 menampilkan peringatan bila pembacaan tidak pasti (`hairmatch.photo_type`,
+  `type_reading`), menyarankan memilih Jenis / Panjang rambut lalu BUAT FACE OTOMATIS lagi.
+
 ### v2: jenggot terang di kulit terang tidak lagi terbaca kambing; alis tidak ikut memerah
 - Luiz Gustavo (jenggot penuh cokelat muda): rahang hanya sedikit lebih gelap dari pipi (skor 0,20), jadi terbaca
   kambing dan jenggot hanya di dagu. Kambing kini juga melihat kekasaran rahang (`beard.is_goatee`): rahang berserat

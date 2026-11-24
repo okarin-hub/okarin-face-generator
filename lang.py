@@ -166,7 +166,8 @@ EN = {
     'Folder hasil (export)': 'Output folder (export)',
     'Folder cpk Sider (berisi Asset\\…), mis. livecpk\\faces': 'Sider cpk folder (contains Asset\\…), e.g. livecpk\\faces',
     'Install langsung ke game (face lama disimpan sebagai <ID>.bak)': 'Install straight into the game (old face kept as <ID>.bak)',
-    'Buka proyek…': 'Open project…', 'Tandai titik samping…': 'Mark side points…', 'depan lubang telinga': 'front of the ear canal', 'Tandai titik foto samping': 'Mark side photo points',
+    'Buka proyek…': 'Open project…', 'Jenis rambut di foto tidak terbaca pasti. Bila keriting / bergelombang tebal, pilih Jenis rambut "Keriting" (dan Panjang rambut) lalu klik BUAT FACE OTOMATIS lagi.':
+        'The hair type in the photo is not clear. If it is curly / thick wavy, set Hair type to "Curly" (and Hair length), then click CREATE FACE AUTOMATICALLY again.', 'Tandai titik samping…': 'Mark side points…', 'depan lubang telinga': 'front of the ear canal', 'Tandai titik foto samping': 'Mark side photo points',
     'Ulangi': 'Start over', 'Klik:': 'Click:', 'Selesai - klik OK.': 'Done - click OK.',
     'ujung hidung': 'nose tip', 'sudut luar mata': 'outer eye corner', 'bawah dagu': 'under the chin',
     'Pilih dulu foto samping di daftar.': 'Select the side photo in the list first.',

@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: foto berkumis saja tidak lagi dapat jenggot rahang
+- Audit Arema (Pablo Oliviera, kumis saja): preset jenggot dipilih karena kumis terbaca, dan preset itu (100.png)
+  berisi kumis + jenggot penuh - jenggot rahang terlukis di tekstur. Kini untuk foto tanpa jenggot, seperti untuk
+  kambing, preset hanya mengisi area yang dilukis dari foto (kumis), sedikit dilebarkan (3x) agar kumis tetap setebal
+  foto. Wajah berjenggot penuh tidak berubah.
+
 ### v2: mata tidak lagi melirik ke atas
 - Audit Arema: Julian Guevara & Luiz Gustavo tampak melirik ke atas (putih mata di bawah iris). Bola mata game
   mengikuti rata-rata gerak kelopak, dan itu meninggalkan iris terlalu tinggi di celah kelopak baru (Luiz: posisi iris

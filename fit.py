@@ -622,9 +622,11 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 file, entry, diff, thick = pick
                 # shape & darkness from the photo where it sees the face, strands from the preset
                 allow = None
-                if rep.get('goatee'):  # what beard.paint put on (chin, moustache), widened a little
+                # a goatee, or a moustache alone: only what beard.paint put on (chin, moustache), widened a little -
+                # a moustache-only photo got a preset's full jaw beard (Pablo Oliviera)
+                if rep.get('goatee') or not rep['has_beard']:
                     d = np.abs(tex[..., :3].astype(np.float32) - projected[..., :3]).max(2) > 12
-                    k = max(int(size / 128), 1)
+                    k = max(int(size / 128), 1) * (1 if rep.get('goatee') else 3)   # a moustache: its full width
                     allow = cv2.GaussianBlur(cv2.dilate(d.astype(np.float32), np.ones((2 * k + 1, 2 * k + 1), np.uint8)),
                                              (0, 0), k)
                 with_preset = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5),

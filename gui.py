@@ -24,6 +24,7 @@ from version import VERSION
 
 # packaged (PyInstaller): user data next to the exe, pipeline steps run by OkarinFaceGeneratorWorker.exe
 FROZEN = getattr(sys, 'frozen', False)
+BEARD_AUTO_ROLE = 0x0102  # on the beard list: a pick of the ranking (beard3d), its 3D cards only (fit.py auto:<dir>)
 RECOLOR_ROLE = 0x0101  # Qt.UserRole + 1 on the hair list: that donor's colour slider values (hairmatch.recolor_to)
 APP = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 WORKER = APP / 'OkarinFaceGeneratorWorker.exe'
@@ -2288,6 +2289,12 @@ class Main(QMainWindow):
         self.beard_box.setCurrentIndex(0)  # a new face: the moustache / beard from its hair again
         for i in range(self.beard_box.count() - 1, 0, -1):
             self.beard_box.removeItem(i)
+        # 3D moustache / beard bases most like the photo's beard (beard3d.rank); the first one is used
+        for i, bd in enumerate(self.ranks.get('beards') or [], 1):
+            self.beard_box.addItem(f"#{i}  jenggot {bd['id']}  ·  kecocokan {bd['score']}", bd['path'])
+            self.beard_box.setItemData(i, True, BEARD_AUTO_ROLE)
+        if self.beard_box.count() > 1:
+            self.beard_box.setCurrentIndex(1)
         self.queue[:0] = self._generate_steps()
 
     def _generate_steps(self):
@@ -2301,7 +2308,8 @@ class Main(QMainWindow):
         if self.hair_box.currentData():
             args.append(self.hair_box.currentData())
         if self.beard_box.currentData() and self.beard_box.isEnabled():
-            args += ['--beard', self.beard_box.currentData()]
+            auto = 'auto:' if self.beard_box.currentData(BEARD_AUTO_ROLE) else ''
+            args += ['--beard', auto + self.beard_box.currentData()]
         for p in self.extra_photos:  # 3/4 / side views: depth + side texture
             args += ['--extra', p]
         if self.side_points():   # side photos with clicked points: their camera, and their profile shapes the face

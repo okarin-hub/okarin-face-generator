@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: jenggot 3D dipilih otomatis dari foto
+- Baru `beard3d.py`: indeks sekali jalan (`.venv/Scripts/python.exe beard3d.py index library`, ±10 menit, 2430 dari
+  9336 donor punya kumis / jenggot 3D) - per donor letak kartu jenggot & kumisnya, dan tampilan depannya dibaca dengan
+  pendeteksi jenggot yang sama dengan foto (letak + seberapa tebal kumis / dagu / rahang). Ranking: kemiripan letak
+  dan ketebalan; donor berjenggot untuk foto berkumis saja turun; skor < 0,2 = tidak ada donor yang mirip (kumis tebal
+  Pablo Oliviera), jenggot 3D tidak dipasang.
+- Tab 02 mengisi daftar Kumis & jenggot 3D dengan 8 teratas dan memilih yang pertama. Pilihan otomatis hanya mengambil
+  kartu 3D-nya (jenggot lukis tetap dari foto) dan mewarnainya ke warna helai jenggot foto (sepertiga piksel jenggot
+  tergelap). Pilih manual tetap mengambil kartu + jenggot lukis base itu.
+- Kartu dari base jenggot kini tidak ikut terhapus oleh opsi "jenggot 3D dari donor rambut" (yang mati secara bawaan
+  menghapus semua kartu jenggot, termasuk yang dipilih). CLI: `--beard auto` atau `--beard auto:<folder>`.
+- Luiz Gustavo: jenggot penuh cokelat (base 132278), Julian Guevara: jenggot lebat (63560).
+
 ### v2: lengan & paha selalu ikut, polos dan sewarna kulit wajah
 - Tekstur lengan (arm_bsm) dan paha (thigh_bsm) kini selalu ditulis ke folder face (dulu hanya bila ada tato
   dilukis di tab 04; selebihnya game memakai lengan bawaannya). Tato dari tab 04 tetap di atasnya.

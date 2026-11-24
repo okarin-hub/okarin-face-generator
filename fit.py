@@ -545,6 +545,17 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         print('slider mm', {k: v for k, v in sliders.items() if v})
     b = base.load(base_dir)
     o = texproj.options(tex_opts)
+    # an automatic beard base (beard3d.py: 'auto', or 'auto:<folder>' for a pick from the GUI's ranking) gives only its
+    # 3D cards, recoloured to the photo's beard; the painted beard stays the photo's (a chosen one gives both: its
+    # painted beard replaced the photo's, black on a brown-bearded face, a thinner moustache)
+    beard_auto = bool(beard_dir) and str(beard_dir).startswith('auto')
+    if beard_dir == 'auto':
+        import beard3d
+        picks = beard3d.rank(lib, rgb, landmarks.detect(rgb), top=1, exclude={player_id})
+        beard_dir = picks[0]['path'] if picks else None
+        print('3D beard base', Path(beard_dir).name if beard_dir else 'none (no beard in the photo / no index)')
+    elif beard_auto:
+        beard_dir = str(beard_dir)[5:]
     pts = {str(Path(k).resolve()): v for k, v in (side_points or {}).items()}
     fit = solve(b, rgb, sliders, extra_rgbs, depth=o['ai_depth'], face_model=o['face_model'], side_shape=o['side_shape'],
                 side_points=[pts.get(str(Path(p).resolve())) for p in extra])
@@ -611,14 +622,14 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         # a beard base chosen: its texture beard replaces this one below, which only left its outline behind (the
         # clearing of it followed its strand-lined edge: a pale band with a jagged top across the cheek, 185200);
         # the report still tells whether the face is bearded
-        if not beard_dir and texture_ok('photo beard', tex, painted, 0.35):
+        if (not beard_dir or beard_auto) and texture_ok('photo beard', tex, painted, 0.35):
             tex, nrm = painted, nrm_p
         rep['library_pattern'] = pattern is not None
         print('photo beard', rep)
         bearded = bool((rep['has_beard'] and not rep.get('goatee')) or o['beard_force'])  # sideburns on the texture
         # the closest library beard (a Konami texture, as in tab 04 Janggut) in place of the painted one; not when
         # a beard base was chosen (its own texture beard goes on below)
-        if o['beard_preset'] and template and not beard_dir and (rep['has_beard'] or rep['has_moustache']):
+        if o['beard_preset'] and template and (not beard_dir or beard_auto) and (rep['has_beard'] or rep['has_moustache']):
             pick = beard.pick_preset(lib, projected, weight)
             if pick:
                 file, entry, diff, thick = pick
@@ -640,7 +651,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 print(f'beard preset {file.name} from {Path(entry["source"]).name} (difference {diff:.3f}, '
                       f'thickness {thick:.2f})')
 
-    if beard_dir:  # an explicitly chosen beard base: its painted beard too, not only its 3D cards (plople_'s idea)
+    if beard_dir and not beard_auto:  # an explicitly chosen beard base: its painted beard too, not only its 3D cards
         import hairmatch
         import library  # (texedit is imported at the top: a local import here made it local to all of make())
         tpl = hairmatch.template_paths(lib)
@@ -659,7 +670,8 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
             print('beard base texture skipped: base or beard base is not a template-UV face')
 
     # everything the hair step needs, so another hair donor can be tried without redoing the face (fit.py hair)
-    state = {'rgb': rgb, 'photo': str(photo or ''), 'base_dir': str(base_dir), 'beard_dir': beard_dir, 'tex': tex,
+    state = {'rgb': rgb, 'photo': str(photo or ''), 'base_dir': str(base_dir), 'beard_dir': beard_dir,
+             'beard_auto': beard_auto, 'tex': tex,
              'nrm': nrm, 'weight': weight, 'bearded': bearded, 'shadow': shadow, 'base_tex': base_tex, 'P': P,
              'fit': {k: fit[k] for k in ('cache', 'points', 'lm_photo', 'ok', 'P')}, 'sliders': sliders,
              'tex_opts': {k: v for k, v in (tex_opts or {}).items() if k not in texproj.HAIR}}
@@ -734,6 +746,12 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                 fpk_files['hair_high.fmdl'] = grafted
                 extra_tex = extra_tex | beard_tex
                 print('3D moustache / beard from', Path(beard_dir).name, f'({n} card meshes)')
+                if st.get('beard_auto') and not any(texproj.options(tex_opts)[k] for k in texproj.HAIR if k.startswith('beard3d_')):
+                    import beard3d
+                    rec = beard3d.recolor(beard_tex, rgb, st['fit']['lm_photo'])
+                    if rec:
+                        tex_opts = {**(tex_opts or {}), **rec}
+                        print('3D beard colour to the photo', rec)
             else:
                 print('beard base', Path(beard_dir).name, 'has no 3D moustache / beard: kept the hair base\'s')
         except AssertionError as e:  # non-template head on either side
@@ -1018,7 +1036,9 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             kind_v = np.zeros(len(pts), np.uint8)
             np.maximum.at(kind_v, f.ravel(), np.repeat(kind_t, 3))
             beard[m['index']] = hairshape.beard_data(pts, kind_v, skin)
-            drop = np.isin(kind_t, gone)
+            # a chosen / automatic beard base's cards (beard_graft renames their textures beard_*) stay; only the hair
+            # donor's own are taken off unless kept
+            drop = np.isin(kind_t, gone) & (not Path(tex_of(m)).name.startswith('beard_'))
             if drop.any():
                 f[drop] = f[drop][:, :1]  # degenerate (a, a, a): not drawn, buffers keep their size
                 hair_m.set_faces(m, f)
@@ -1254,8 +1274,10 @@ def rank_json(photo, player_id, lib='library', top=5):
     order, _ = hairmatch.rank(lib, rgb, lm, top=300, exclude={player_id})
     col = hairmatch.photo_features(rgb, lm)[2]
     read = hairmatch.type_reading(hairmatch.photo_type(rgb, lm))   # the GUI says so when it is unsure
+    import beard3d
+    beards = beard3d.rank(lib, closed_mouth(rgb, 1), lm, top=8, exclude={player_id})
     print('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': order[:max(top, 24)], 'hair_read': read,
-                                     'hair_order': [h['id'] for h in order],
+                                     'hair_order': [h['id'] for h in order], 'beards': beards,
                                      'photo_hair_lab': None if col is None else np.round(col, 1).tolist()}), flush=True)
 
 

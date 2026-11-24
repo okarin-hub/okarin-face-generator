@@ -549,13 +549,21 @@ class Main(QMainWindow):
 
     def _hair_recolor(self):
         """The hair colour sliders (3D strands, painted scalp) set to bring the chosen donor's colour to the photo's
-        (hairmatch.recolor_to, from the ranking); a manual pick or the base's own hair: its own colour."""
+        (hairmatch.recolor_to, from the ranking or, for a manual pick, pick_manual); the base's own hair: its own."""
         rec = self.hair_box.currentData(RECOLOR_ROLE) or {}
         for part in ('hair', 'scalp'):
             for k in ('bright', 'sat', 'hue'):  # the dye a user chose stays
                 key = f'{part}_{k}'
                 if key in self.tex:
                     self.tex[key].setValue(int(rec.get(key, 0)))
+
+    def _visible_hair_colors(self):
+        """hairmatch.visible_color of every donor (library/hair_color.jsonl), read once per library."""
+        import hairmatch
+        lib = self.lib.text()
+        if getattr(self, '_hair_cols', (None,))[0] != lib:
+            self._hair_cols = (lib, hairmatch._visible_colors(lib))
+        return self._hair_cols[1]
 
     def pick_manual(self, kind):
         import library
@@ -565,15 +573,21 @@ class Main(QMainWindow):
         if kind in ('hair', 'beard'):  # only template-UV heads can donate hair / a beard
             ok = hairmatch.template_paths(self.lib.text())
             recs = [r for r in recs if ok is None or library.norm(r['path']) in ok]
+        # hair: the best matches to the photo first (the ranking's order), the rest by ID
+        order = {i: n for n, i in enumerate(self.ranks.get('hair_order') or [])} if kind == 'hair' else {}
         title = {'base': 'Pilih base face', 'hair': 'Pilih rambut (donor)',
                  'beard': 'Pilih kumis & jenggot 3D (donor)'}[kind]
-        dlg = picker.Picker(self, title, sorted(recs, key=lambda r: r['id']), Path(self.lib.text()) / 'thumbs', kind)
+        dlg = picker.Picker(self, title, sorted(recs, key=lambda r: (order.get(r['id'], len(order)), r['id'])),
+                            Path(self.lib.text()) / 'thumbs', kind)
         if dlg.exec() and dlg.path:
             if self.hair_box.count() == 0:
                 self.hair_box.addItem('Bawaan base (tidak dipindah)', '')
             box, at = {'base': (self.base_box, 0), 'hair': (self.hair_box, 1),  # after "bawaan" / "dari rambut"
                        'beard': (self.beard_box, 1)}[kind]
             box.insertItem(at, f'manual  ·  {Path(dlg.path).name}', dlg.path)
+            if kind == 'hair':   # its colour to the photo's, as a ranked donor's (before the index change applies it)
+                col = self._visible_hair_colors().get(library.norm(dlg.path))
+                box.setItemData(at, hairmatch.recolor_to(col, self.ranks.get('photo_hair_lab')), RECOLOR_ROLE)
             box.setCurrentIndex(at)
             self.statusBar().showMessage(f'{title}: {Path(dlg.path).name}. Klik "Generate ulang dengan pilihan ini".')
 

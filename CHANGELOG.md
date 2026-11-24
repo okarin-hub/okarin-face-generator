@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: pilih rambut donor manual lebih mudah
+- Strip kandidat rambut di tab 02 kini 24 (dulu 8).
+- **Pilih manual (rambut)**: daftar diurutkan dari yang paling mirip foto (300 teratas dari ranking), sisanya per
+  ID - jadi filter kategori (mis. Panjang) langsung menampilkan rambut panjang yang paling cocok di atas.
+- Rambut pilihan manual kini diwarnai mengikuti foto seperti kandidat otomatis (dulu warnanya sendiri: donor pirang
+  tetap pirang).
+
 ### v2: warna rambut donor dibaca dari tampilannya, bukan dari tekstur
 - Laporan Arema: rambut keluar pirang padahal foto hitam. Warna donor diukur dari median tekstur helai; untuk donor
   pirang 137158 itu terbaca gelap (L 32, yang terlihat 65 - tekstur penuh bagian gelap / akar), jadi pewarnaan ulang

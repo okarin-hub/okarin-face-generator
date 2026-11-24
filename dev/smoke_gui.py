@@ -301,6 +301,44 @@ def sliders():
 check('shape / hair sliders and texture defaults', sliders)
 
 
+def manual_hair_pick_order_and_colour():
+    import picker
+    import hairmatch
+    import library
+    lib = win.lib.text()
+    cols = win._visible_hair_colors()
+    ok = hairmatch.template_paths(lib)
+    recs = [r for r in library.load(lib) if (ok is None or library.norm(r['path']) in ok) and library.norm(r['path']) in cols]
+    if len(recs) < 3:
+        return  # no visible colours built for this library
+    blonde = max(recs[:400], key=lambda r: cols[library.norm(r['path'])][0])
+    old = dict(win.ranks)
+    win.ranks.update(hair_order=[recs[2]['id'], recs[1]['id']], photo_hair_lab=[20.0, 130.0, 130.0])
+    seen, Picker = [], picker.Picker
+
+    class Fake:
+        def __init__(self, parent, title, records, thumbs, kind):
+            seen.extend(records[:2])
+            self.path = blonde['path']
+
+        def exec(self):
+            return True
+    picker.Picker = Fake
+    try:
+        win.pick_manual('hair')
+        assert [r['id'] for r in seen] == [recs[2]['id'], recs[1]['id']], seen   # the ranking's order first
+        assert win.hair_box.currentData() == blonde['path']
+        assert win.tex['hair_bright'].value() < 0, win.tex['hair_bright'].value()   # a light donor darkened
+    finally:
+        picker.Picker = Picker
+        win.ranks.clear()
+        win.ranks.update(old)
+        win.hair_box.removeItem(win.hair_box.currentIndex())
+        win.tex['hair_bright'].setValue(0)
+        win.tex['hair_sat'].setValue(0)
+check('manual hair pick: best matches first, colour to the photo', manual_hair_pick_order_and_colour)
+
+
 def picker_categories():
     import library
     import picker

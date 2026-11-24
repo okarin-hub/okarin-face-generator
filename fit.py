@@ -1185,9 +1185,14 @@ def rank_json(photo, player_id, lib='library', top=5):
     bases = library.rank(lib, rgb, top=top, exclude={player_id}, template_only=True)  # GUI moves a donor's hair by default
     if not bases:  # no base flagged template UV (library not flagged, or own-mesh heads only): any base, own hair
         bases = library.rank(lib, rgb, top=top, exclude={player_id})
-    # more hair candidates than bases: tab 02 shows them as a row of pictures to try one by one (fit.py hair)
-    hairs, _ = hairmatch.rank(lib, rgb, landmarks.detect(rgb), top=max(top, 8), exclude={player_id})
-    print('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs}), flush=True)
+    # more hair candidates than bases: tab 02 shows them as a row of pictures to try one by one (fit.py hair); the
+    # manual picker lists donors in this order (best first) and recolours a pick to the photo's hair colour
+    lm = landmarks.detect(rgb)
+    order, _ = hairmatch.rank(lib, rgb, lm, top=300, exclude={player_id})
+    col = hairmatch.photo_features(rgb, lm)[2]
+    print('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': order[:max(top, 24)],
+                                     'hair_order': [h['id'] for h in order],
+                                     'photo_hair_lab': None if col is None else np.round(col, 1).tolist()}), flush=True)
 
 
 if __name__ == '__main__':

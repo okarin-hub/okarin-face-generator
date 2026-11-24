@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: lengan & paha selalu ikut, polos dan sewarna kulit wajah
+- Tekstur lengan (arm_bsm) dan paha (thigh_bsm) kini selalu ditulis ke folder face (dulu hanya bila ada tato
+  dilukis di tab 04; selebihnya game memakai lengan bawaannya). Tato dari tab 04 tetap di atasnya.
+- Dipilih yang benar-benar polos: dari 40 tekstur library terdekat warnanya, yang pertama tanpa coretan garis halus
+  (`body.ink`: smiley di paha, tulisan "2002" lolos dari pemindaian lama); warnanya diukur di panel kulit saja
+  (dulu ikut latar polos tekstur: lengan lebih pucat / merah dari wajah) lalu digeser ke kulit wajah.
+- Paha butuh Thighmod di game (catatan lama: Garuda mengabaikan tekstur paha per pemain).
+
 ### v2: bayangan satu sisi dari foto tidak lagi jadi bercak oranye
 - Arema: pita cokelat-oranye di sisi hidung & sudut dalam mata. Penyeimbang bayangan satu sisi (mirror_gain) hanya
   bekerja di "kulit polos", dan sayap hidung / sudut mata dikeluarkan dari situ - bayangan foto di sana tidak pernah

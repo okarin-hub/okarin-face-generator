@@ -8,8 +8,8 @@ matches the player:
 - a base's own arm / thigh texture belongs to that base's player (his tattoos): never copied over;
 - the GUI paints on a clean one from the library (no tattoo detail), the one closest to the face's
   skin tone and shifted to it (armraw_<id>.png / thighraw_<id>.png);
-- the texture is written into the face folder only when it was painted on (tab 04 layer
-  texedit_<id>_arm.npz / _thigh.npz), otherwise the game keeps its own arms and legs.
+- the texture is always written into the face folder (arms and legs in game in the face's skin tone, no tattoos),
+  with what was painted on it in tab 04 (layer texedit_<id>_arm.npz / _thigh.npz) on top.
 
 The arm / hand / thigh models come from the game's own Data folder when its archives are readable
 (fetch_models, tab 07; e.g. Football Life, not the encrypted ones): tab 04 then previews on them and
@@ -139,6 +139,17 @@ def face_skin(tex_rgba):
     return np.median(_lab(tex_rgba[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)]).reshape(-1, 3), axis=0)
 
 
+def ink(rgb, mask):
+    """Share of the skin (mask > 0) taken by thin dark marks - tattoo lines, a small drawing - at 512 px: texels 12
+    darker than their surroundings at a small scale. describe()'s broad test let a smiley on a thigh through."""
+    small = cv2.resize(np.ascontiguousarray(rgb[:, :, :3]), (512, 512), interpolation=cv2.INTER_AREA)
+    m = cv2.resize(mask.astype(np.uint8), (512, 512), interpolation=cv2.INTER_NEAREST) > 0
+    m = cv2.erode(m.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0       # not the panels' own edges
+    L = _lab(small)[:, :, 0]
+    dark = L < cv2.GaussianBlur(L, (0, 0), 4) - 12
+    return float(dark[m].mean()) if m.any() else 1.0
+
+
 def skin_texture(tpl_rgb, tpl_lab, skin_lab, part):
     """The template shifted to the player's skin (Lab offset; its detail stays)."""
     lab = _lab(tpl_rgb) + (np.asarray(skin_lab, np.float32) - np.asarray(tpl_lab, np.float32))
@@ -148,7 +159,8 @@ def skin_texture(tpl_rgb, tpl_lab, skin_lab, part):
 
 def prepare(out, tex_rgba, out_root, player_id, lib):
     """After a build: the base's arm / thigh textures out of the face folder; a clean skin for each part
-    saved as <part>raw_<id>.png for tab 04; painted parts written back. -> {part: template path}."""
+    saved as <part>raw_<id>.png for tab 04, and written into the face folder (with tab 04's tattoos when
+    painted). -> {part: template path}."""
     import ftex
     import texedit
     texdir = Path(out) / 'sourceimages' / '#windx11'
@@ -165,21 +177,35 @@ def prepare(out, tex_rgba, out_root, player_id, lib):
         if not tpl.get(part):
             continue
         weight = np.array([0.6, 1.0, 1.0])  # tone (a, b) matters more than brightness for picking
-        best = min(tpl[part], key=lambda t: float((((np.array(t['lab']) - skin) * weight) ** 2).sum()))
-        try:
-            data = Path(best['path']).read_bytes()
-            rgb = np.asarray(ftex.to_image(data).convert('RGB'))
-        except (OSError, ValueError) as e:
-            print(f'{part} texture skipped: {e}')
+        near = sorted(tpl[part], key=lambda t: float((((np.array(t['lab']) - skin) * weight) ** 2).sum()))[:40]
+        # the closest in tone that is really clean (its tone is shifted anyway): a small line tattoo or a date passes
+        # the library scan's test (a smiley, "2002" on light-skin thighs); none clean: the cleanest of them
+        picks = []
+        for t in near:
+            try:
+                d = Path(t['path']).read_bytes()
+                r = np.asarray(ftex.to_image(d).convert('RGB'))
+            except (OSError, ValueError):
+                continue
+            m = layout(lib, part, r) > 127
+            picks.append((ink(r, m), len(picks), t, d, r, m))
+            if picks[-1][0] < 0.0004:
+                break
+        if not picks:
+            print(f'{part} texture skipped: no readable template')
             continue
-        raw = skin_texture(rgb, best['lab'], skin, part)
+        _, _, best, data, rgb, m = picks[-1] if picks[-1][0] < 0.0004 else min(picks, key=lambda x: x[:2])
+        # the template's own skin tone on its skin panels (the median of the whole texture took its background)
+        tone = np.median(_lab(rgb)[m], axis=0) if m.any() else best['lab']
+        raw = skin_texture(rgb, tone, skin, part)
         Image.fromarray(raw).save(Path(out_root) / f'{part}raw_{player_id}.png')
         Image.fromarray(layout(lib, part, rgb)).save(Path(out_root) / f'{part}mask_{player_id}.png')
         src[part] = best['path']
         layer = texedit.load_layer(texedit.hair_layer_path(out_root, player_id, part), raw)
-        if layer is not None and layer['mask'].any():
-            (texdir / name).write_bytes(_encode(part, data, texedit.composite(raw, layer)))
-            print(f'{part} texture with tattoos written ({name})')
+        tattoo = layer is not None and layer['mask'].any()
+        (texdir / name).write_bytes(_encode(part, data, texedit.composite(raw, layer) if tattoo else raw))
+        print(f'{part} texture written ({name}, skin {np.round(skin).astype(int).tolist()}'
+              f'{", with tattoos" if tattoo else ", plain"})')
     return src
 
 
@@ -428,16 +454,12 @@ def preview_mesh(mask, part, rings=24, around=32):
 
 
 def bake(face_dir, raw_png, layer_path, part, fitcache):
-    """GUI save: <part> texture (clean skin + tab 04 layer) into the face folder, or out of it when
-    the layer is empty."""
-    import ftex
+    """GUI save: <part> texture (clean skin in the face's tone + tab 04 layer, if any) into the face folder."""
     import texedit
     f = Path(face_dir) / 'sourceimages' / '#windx11' / PARTS[part]
     raw = np.asarray(Image.open(raw_png).convert('RGBA'))
     layer = texedit.load_layer(layer_path, raw)
-    if layer is None or not layer['mask'].any():
-        f.unlink(missing_ok=True)
-        return f
     src = json.loads(str(np.load(fitcache)['body_src']))[part]
-    f.write_bytes(_encode(part, Path(src).read_bytes(), texedit.composite(raw, layer)))
+    tattoo = layer is not None and layer['mask'].any()
+    f.write_bytes(_encode(part, Path(src).read_bytes(), texedit.composite(raw, layer) if tattoo else raw))
     return f

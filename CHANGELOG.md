@@ -6,6 +6,29 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+## 0.2.0-beta — 2026-11-24
+
+Versi "v2 AI": bentuk wajah dari model kepala 3D (FLAME) dan kedalaman AI, rambut dan jenggot 3D dipilih dari foto
+seperti foto dibaca, tato bawaan base dihapus, lengan & paha ikut. Dicek: audit kode, smoke test GUI, QC 4 putaran
+pada 25 foto (16 set uji + 9 Arema) dengan nilai per face; 3 regresi dari QC pengguna diperbaiki sebelum rilis.
+
+### Ringkasan untuk pengguna
+- **Bentuk wajah lebih mirip foto**: model kepala 3D FLAME 2023 + pembacaan kedalaman AI (Depth Anything V2). Bisa
+  dimatikan di tab 01 (*Pembacaan bentuk wajah*).
+- **Rambut**: donor dibaca dari tampilannya seperti foto; pilihan manual **Jenis** (Lurus / Keriting) dan **Panjang**
+  di tab 02 kini lebih berpengaruh (rambut panjang diikat / ke belakang); peringatan bila jenis rambut tidak pasti.
+- **Jenggot 3D otomatis**: daftar *Kumis & jenggot 3D* terisi kandidat dari foto, yang pertama dipakai dan diwarnai
+  ke jenggot foto.
+- **Tinggi kepala** disamakan dengan foto untuk rambut tipis; slider *Tinggi kepala atas* sampai ±20 mm.
+- **Tato leher bawaan base** dihapus; telinga tidak gepeng; bercak jenggot / garis rambut pucat berkurang.
+- **Lengan & paha** selalu ikut, polos dan sewarna kulit (paha butuh Thighmod di game).
+- Foto **tanpa wajah orang** (gambar / desain) ditolak dengan pesan jelas; foto cut-out transparan didukung.
+- **Foto samping** kini hanya untuk menambal tekstur samping (konturnya terbukti memperburuk hasil).
+- **Untuk pengguna yang update**: salin `library\`, `work\` dan `proyek\` dari versi lama, lalu klik **Bangun /
+  perbarui library** sekali (tab 07): menambah warna rambut donor, *rambut donor seperti foto* (±1 jam) dan indeks
+  jenggot 3D (±10 menit). Tanpa itu generate tetap jalan, hanya rambut / jenggot 3D memakai cara lama / tidak ada.
+- Belum dicek di game: posisi iris, lengan & paha, jenggot 3D, tinggi kepala.
+
 ### QC sebelum rilis: 4 perbaikan dari lembar uji 27 foto
 - QC pengguna (dibanding 0.1.7): mata kanan 6cb9ed81 menonjol. Bacaan kedalaman AI menarik satu mata 10,6 mm ke
   depan, yang lain 3,9 (tanpa AI: 0 / 2). Kini bila kedalaman AI menggeser mata lebih dari 6 mm atau kiri-kanan

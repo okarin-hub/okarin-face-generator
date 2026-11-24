@@ -808,6 +808,22 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                 # same channel layout as Konami's DXT5 ones: X in R, Y in G)
                 textures=extra_tex | {'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
                                       'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True)})
+    # the head's height above the brows, hair included, as the photo's: the skull up there is the base's (Nicola's
+    # tall dome came out as base 104265's round, low one). Measured on this build, since the top of a PES head is
+    # often the hair model's head shell, and before the hair is fitted to the photo: that fit raised the crown of a
+    # short head with a tuft (jambul) of hair standing up, which then read as hair volume (635336: 11 mm). The slider
+    # (Tinggi kepala atas) adds to it, as in the GUI's live view (shape.build_field): this build had the slider's
+    # height only, so the photo's crown is that much higher again
+    if crown and hair_dir and hair_dir != 'auto':
+        Pf = P + field(np.nan_to_num(P))
+        gap = crown_gap(out, rgb, np.linalg.norm(Pf[234, :2] - Pf[454, :2]))
+        lim = shape.limit('head_height') / 1000
+        h = 0.0 if gap is None else float(np.clip(gap + (sliders or {}).get('head_height', 0) / 1000, -lim, lim))
+        if abs(h) >= CROWN_MIN:
+            st['fit']['cache']['head_auto'] = h
+            print(f'head height to the photo: {h * 1000:+.1f} mm, built again')
+            return finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders,
+                               crown=False)
     import hairmatch
     photo_hair = hairmatch.segment_hair(rgb)
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
@@ -852,19 +868,6 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
              tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
              base_dir=str(base_dir), hair_dir=str(hair_dir or ''), **fit['cache'])
     print('written', out)
-    # the head's height above the brows, hair included, as the photo's: the skull up there is the base's (Nicola's
-    # tall dome came out as base 104265's round, low one). Measured on the build, since the top of a PES head is
-    # often the hair model's head shell. The slider (Tinggi kepala atas) adds to it, as in the GUI's live view
-    # (shape.build_field): this build had the slider's height only, so the photo's crown is that much higher again
-    if crown and hair_dir:
-        Pf = P + field(np.nan_to_num(P))
-        gap = crown_gap(out, rgb, np.linalg.norm(Pf[234, :2] - Pf[454, :2]))
-        lim = shape.limit('head_height') / 1000
-        h = 0.0 if gap is None else float(np.clip(gap + (sliders or {}).get('head_height', 0) / 1000, -lim, lim))
-        if abs(h) >= CROWN_MIN:
-            st['fit']['cache']['head_auto'] = h
-            print(f'head height to the photo: {h * 1000:+.1f} mm, built again')
-            finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders, crown=False)
 
 
 CROWN_MIN = 0.003    # m: a smaller gap is left alone

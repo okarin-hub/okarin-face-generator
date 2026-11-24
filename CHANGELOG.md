@@ -34,6 +34,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Hanya bila rambut donor di ubun-ubun tipis (<= 6 mm: build dengan vs tanpa kartu rambut, `portrait.as_photo(...,
   cards=False)`): selebihnya beda ubun-ubun = volume rambut, bukan tengkorak (Rabiot terbaca -15,5 mm). 8 foto uji:
   dipakai Nicola +13,8, 635336 +10,8, Camarda +4,5; dilewati Betinho, Simon, 16497807, Cisse, Rabiot.
+- Tinggi kepala kini diukur sebelum rambut disesuaikan ke siluet foto. Dulu sesudahnya: penyesuaian itu menaikkan
+  jambul rambut untuk mengejar ubun-ubun foto di kepala yang terlalu pendek (segitiga di puncak, 635336), lalu
+  terbaca sebagai volume rambut (11 mm) dan koreksinya dilewati. Kini 635336 +16,3 mm, rambut hanya turun 4,7 mm,
+  puncak mulus; penyesuaian rambut juga hanya jalan sekali.
 - Slider Tinggi kepala atas kini tambahan di atas nilai otomatis (sama dengan tampilan 3D GUI); rentang +-20 mm.
 - Mesh wajah PES tidak mencakup seluruh tengkorak (atasnya sering head shell di model rambut), jadi diukur pada build.
 - `portrait.as_photo` sempat terdefinisi dua kali (patch indeks rambut tertempel dua kali): dirapikan.

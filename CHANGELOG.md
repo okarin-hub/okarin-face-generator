@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: jenggot terang di kulit terang tidak lagi terbaca kambing; alis tidak ikut memerah
+- Luiz Gustavo (jenggot penuh cokelat muda): rahang hanya sedikit lebih gelap dari pipi (skor 0,20), jadi terbaca
+  kambing dan jenggot hanya di dagu. Kambing kini juga melihat kekasaran rahang (`beard.is_goatee`): rahang berserat
+  (>= 1,6 x pipi) dan agak gelap (>= 0,15) = jenggot penuh. Set uji berlabel 16 foto: semua bacaan tetap sama.
+- Alis kemerahan: penyesuaian warna kulit foto ke base (lebih merah muda) ikut menggeser warna alis / jenggot gelap.
+  Geseran warna itu kini memudar untuk bagian yang jauh lebih gelap dari kulit (seperti kecerahannya sejak dulu).
+  Luiz: kroma alis 19 -> 16 (foto 9); sisanya dari alis base.
+
 ### v2: foto berkumis saja tidak lagi dapat jenggot rahang
 - Audit Arema (Pablo Oliviera, kumis saja): preset jenggot dipilih karena kumis terbaca, dan preset itu (100.png)
   berisi kumis + jenggot penuh - jenggot rahang terlukis di tekstur. Kini untuk foto tanpa jenggot, seperti untuk

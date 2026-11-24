@@ -401,6 +401,10 @@ def match_tone(src, ref, w, amount):
     # beard) at full depth: they stay as dark as in the photo
     d, t = s[..., 0] - ms[0], 1.5 * ss[0]
     out[..., 0] = ms[0] + amount * (mr[0] - ms[0]) + np.where(d > -t, d * g[0], -t * g[0] + (d + t))
+    # colour likewise: the skin's shift toward the base's tone fades out over the next spread, so brows and beard
+    # keep the photo's own colour (a pinker base turned dark brown brows red-brown: Luiz Gustavo, chroma 9 -> 19)
+    k = np.clip(2 + d / t, 0, 1)[..., None]
+    out[..., 1:] = s[..., 1:] + k * (out[..., 1:] - s[..., 1:])
     return np.clip(cv2.cvtColor(out, cv2.COLOR_LAB2RGB) * 255, 0, 255)
 
 

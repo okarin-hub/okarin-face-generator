@@ -71,7 +71,7 @@ def beard_reads(items):
         rgb = np.asarray(Image.open(TESTSET / r['foto']).convert('RGB'))
         _, st, *_ = beard.photo_beard(rgb, landmarks.detect(rgb))
         has_b = max(st['chin'], st['jaw']) > beard.BEARD_MIN
-        goatee = has_b and st['jaw'] < 0.3 and st['jaw'] < 0.75 * st['chin']   # as beard.paint
+        goatee = has_b and beard.is_goatee(st)   # as beard.paint
         read = 'kambing' if goatee else ('jenggot' if has_b else ('kumis' if st['moustache'] > beard.MOUSTACHE_MIN
                                                                     else 'klimis'))
         res.append({'foto': r['foto'], 'label': r['jenggot'], 'read': read,

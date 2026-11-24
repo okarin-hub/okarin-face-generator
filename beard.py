@@ -162,6 +162,15 @@ SIDEBURN_MIN = 0.2                      # sideburn-ness of that strip (darkness 
 BEARD_MIN = MOUSTACHE_MIN = 0.2
 
 
+def is_goatee(stats):
+    """A chin beard with a shaved jaw: the jaw clearly less bearded than the chin - unless the jaw is full of strands
+    and somewhat dark (a light beard on fair skin: Luiz Gustavo, jaw 0.20 at grain 2.05; goatees 0.63-1.02, full
+    beards 1.71-4.31; stubble that only shows as grain, jaw < 0.15, stays a goatee: Simon Graves)."""
+    if stats.get('jaw_grain', 0) >= 1.6 and stats['jaw'] >= 0.15:
+        return False
+    return stats['jaw'] < 0.3 and stats['jaw'] < 0.75 * stats['chin']
+
+
 def _score(lab, ref):
     """Beard-ness score of Lab pixels against the cheek's Lab (remove()'s test: darker or greyer, not redder)."""
     chroma = np.hypot(lab[..., 1] - 128, lab[..., 2] - 128)
@@ -235,6 +244,7 @@ def photo_beard(rgb, lm):
                       * np.clip((float(np.median(grain[z])) - 0.45) / 0.3, 0, 1)) if z.any() else 0.0
              for k, z in zones.items()}
     stats.update(sb)
+    stats['jaw_grain'] = float(np.median(grain[zones['jaw']])) if zones['jaw'].any() else 0.0
     dense = hair > 0.6
     col = np.median(lab0[dense], axis=0) if dense.sum() > 50 else cheek * [0.45, 1, 1] + [0, 0, 0]
     # beard colour: L as a share of the cheek's (on the texture's skin tone, pulled to the base, it stays as
@@ -274,7 +284,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     moustache_on = force or stats['moustache'] > MOUSTACHE_MIN
     # a goatee: the chin bearded, the jaw clearly less and below a real beard's (a shaved jaw still scores ~0.25
     # from its shadow and skin texture); then the beard stays on the chin and sideburns are the head hair's
-    goatee = beard_on and not force and stats['jaw'] < 0.3 and stats['jaw'] < 0.75 * stats['chin']
+    goatee = beard_on and not force and is_goatee(stats)
     if goatee:
         stats = {**stats, 'sideburn_r': 0.0, 'sideburn_l': 0.0}
     report = {**{k: round(v, 3) for k, v in stats.items() if not k.startswith('sideburn')},

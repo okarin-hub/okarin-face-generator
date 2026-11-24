@@ -405,6 +405,10 @@ def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hai
         u = ((a | b) & z).sum()
         if u < 20 and (a & z).sum() < 6:  # no hair there on either side: a match (not when the photo has some:
             return 1.0                    # a little hair by the ears is long hair pulled back)
+        if z is zones[1] and HAIR_LEN == 'long':
+            # long by hand: hair tied / slicked back, or cut off with the background, hides what hangs beside the
+            # face - only the photo's own side hair has to be covered (Rabiot: the loose long donors were #800)
+            return (a & b & z).sum() / max((a & z).sum(), 1) if (a & z).sum() >= 6 else 1.0
         return (a & b & z).sum() / max(u, 1)
     rows = []
     latest = {library.norm(r['path']): r for r in library._read(Path(lib) / 'hair_index.jsonl')}  # re-indexed: last wins
@@ -458,7 +462,9 @@ def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hai
     typed = []
     for total, s, cd, key in rows[:max(40, top)]:
         st = strand_straightness(paths[key]['path'], cache)
-        clash = st is not None and ph is not None and ((ph > STRAIGHT_PHOTO and st < CURLY_DONOR) or
+        # "straight" said by hand is sure: donors between the bars (braids, dreadlocks 0.62-0.68) are not straight
+        bar = STRAIGHT_DONOR if HAIR_TYPE == 'straight' else CURLY_DONOR
+        clash = st is not None and ph is not None and ((ph > STRAIGHT_PHOTO and st < bar) or
                                                        (ph < CURLY_PHOTO and st > STRAIGHT_DONOR))
         typed.append((total - TYPE_PENALTY * clash, s, cd, key))
     _type_cache(lib, cache)

@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: rambut panjang diikat / ke belakang (pilihan manual)
+- Dari depan, rambut panjang yang diikat / disisir ke belakang tampak pendek, jadi mode otomatis tetap tidak bisa
+  tahu. Bila Panjang rambut dipilih "Panjang", rambut donor yang terurai di samping / bawah kini tidak dihitung salah
+  (foto tidak memperlihatkannya: diikat, atau terpotong saat latar dihapus); hanya rambut samping yang memang terlihat
+  di foto yang harus tertutup. 635336: donor berlabel #691 -> #98, 8 besar kini rambut panjang ke belakang.
+- Bila Jenis rambut dipilih "Lurus", donor dengan helai di antara lurus dan keriting (kepang, gimbal: kelurusan
+  0,62-0,68) ikut turun (batas 0,7, dulu 0,6). Foto rambut lurus di set uji: kepang / gimbal di 8 besar 5 -> 0, #1 tetap
+  6 dari 11. Mode otomatis tidak berubah. Cek: `.venv/Scripts/python.exe dev/hair_manual_eval.py`.
+- Rabiot masih jauh (#557): donor berlabelnya rambut terurai bervolume, fotonya rata ke belakang.
+
 ### v2: donor rambut juga dibaca seperti foto
 - Baru indeks `hair_look.jsonl` (`.venv/Scripts/python.exe hairmatch.py looks library`, ±1 jam): tiap donor dirender
   dari depan berlatar terang (`portrait.as_photo`, bingkai lebih lebar agar rambut tinggi tidak terpotong) lalu rambutnya

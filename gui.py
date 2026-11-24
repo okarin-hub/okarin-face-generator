@@ -1999,6 +1999,10 @@ class Main(QMainWindow):
                    lambda _o: self._load_sources()),
                   # after the flags: categories are made for template-UV donors only
                   ('Mengelompokkan donor rambut & jenggot', ['donorstyle.py', 'build', lib], None),
+                  # donors read from their renders, as a photo is: visible hair colour, hair, 3D beard
+                  ('Membaca warna rambut donor', ['hairmatch.py', 'colors', lib], None),
+                  ('Membaca rambut donor seperti foto', ['hairmatch.py', 'looks', lib], None),
+                  ('Mengindeks jenggot 3D', ['beard3d.py', 'index', lib], None),
                   ('Membuat preset jenggot', ['beard.py', 'presets', lib], None)]
         self.run(steps)
 

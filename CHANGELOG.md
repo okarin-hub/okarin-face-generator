@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: donor rambut juga dibaca seperti foto
+- Baru indeks `hair_look.jsonl` (`.venv/Scripts/python.exe hairmatch.py looks library`, ±1 jam): tiap donor dirender
+  dari depan berlatar terang (`portrait.as_photo`, bingkai lebih lebar agar rambut tinggi tidak terpotong) lalu rambutnya
+  dibaca dengan segmenter yang sama dengan foto. Dulu siluet donor hanya dari geometri mesh, foto dari segmenter -
+  dua ukuran berbeda.
+- Skor siluet = 0,8 x mesh + 0,2 x render (`hairmatch.LOOK_W`). Set uji 17 foto: tepat #1 4 -> 5, MRR 0,25 -> 0,30
+  (Betinho 165035: #7 -> #1). Turun: cisse #12 -> #47, nicola #21 -> #65. Bobot 0,3-0,5 sama #1-nya tapi lebih banyak
+  yang turun; render saja (1,0) lebih buruk (#1 2 foto).
+- Menu Library > bangun indeks kini juga menjalankan warna rambut donor, indeks rambut-seperti-foto dan jenggot 3D.
+
 ### v2: jenggot 3D dipilih otomatis dari foto
 - Baru `beard3d.py`: indeks sekali jalan (`.venv/Scripts/python.exe beard3d.py index library`, ±10 menit, 2430 dari
   9336 donor punya kumis / jenggot 3D) - per donor letak kartu jenggot & kumisnya, dan tampilan depannya dibaca dengan

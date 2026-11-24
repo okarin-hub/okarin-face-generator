@@ -259,6 +259,62 @@ def _visible_colors(lib):
     return {library.norm(r['path']): r['lab'] for r in library._read(Path(lib) / COLOR_FILE) if r.get('lab')}
 
 
+LOOK_FILE = 'hair_look.jsonl'   # the donor's hair as the segmenter reads its front render (donor_look)
+# score = (1 - LOOK_W) x silhouette from the meshes + LOOK_W x silhouette as the segmenter reads the donor's render:
+# the photo's mask comes from the segmenter, the meshes' from geometry - measured alike, as beard3d.py does
+LOOK_W = 0.2
+
+
+def photo_rule(mask):
+    """Hair (bool) from a canonical segmenter mask: above the brows > 0.5, below > 0.25 (long hair hanging beside
+    the face gets low confidence)."""
+    upper = np.zeros(mask.shape, bool)
+    upper[:BROW_Y] = True
+    return np.where(upper, mask > 0.5, mask > 0.25)
+
+
+def donor_look(face_dir):
+    """The donor's canonical hair mask (bool) read from its front render exactly as a photo's is."""
+    import landmarks
+    import portrait
+    rgb = portrait.as_photo(face_dir)
+    return photo_rule(photo_features(rgb, landmarks.detect(rgb))[0])
+
+
+def _look_one(path):
+    try:
+        return {'path': path, 'look': base64.b64encode(np.packbits(donor_look(Path(path)))).decode()}
+    except Exception as e:  # noqa: BLE001 (a broken base: the mesh silhouette alone)
+        return {'path': path, 'skip': f'{type(e).__name__}: {e}'[:120]}
+
+
+def index_looks(lib, workers=None):
+    """donor_look of every template base not done yet -> <lib>/hair_look.jsonl (hairmatch.py looks <lib>)."""
+    import library
+    out = Path(lib) / LOOK_FILE
+    done = {library.norm(r['path']) for r in library._read(out)}
+    ok = template_paths(lib)
+    todo = [r['path'] for r in library.load(lib) if library.norm(r['path']) not in done
+            and (ok is None or library.norm(r['path']) in ok)]
+    print(f'{len(todo)} bases to go', flush=True)
+    with Pool(workers or library.default_workers()) as pool, out.open('a') as f:
+        for i, rec in enumerate(pool.imap_unordered(_look_one, todo, chunksize=8), 1):
+            f.write(json.dumps(rec) + '\n')
+            if i % 200 == 0:
+                f.flush()
+                print(f'{i}/{len(todo)}', flush=True)
+
+
+def _unpack_mask(s):
+    return np.unpackbits(np.frombuffer(base64.b64decode(s), np.uint8))[:W * H].reshape(H, W).astype(bool)
+
+
+def _looks(lib):
+    """{normalised path: packed look mask} from hair_look.jsonl ({} before it is built)."""
+    import library
+    return {library.norm(r['path']): r['look'] for r in library._read(Path(lib) / LOOK_FILE) if r.get('look')}
+
+
 def _index_one(rec):
     try:
         mask, color = base_features(rec)
@@ -339,7 +395,7 @@ def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hai
     upper[BROW_Y:] = False
     # long hair hanging beside the face / neck (often pulled back, curly, thin) gets low confidence from the
     # segmenter: below the brows a lower bar, or it was dropped and a buzz cut matched "no hair there"
-    pm = np.where(upper, mask > 0.5, mask > 0.25)
+    pm = photo_rule(mask)
     fore = np.zeros_like(v)
     y0, y1, x0, x1 = FOREHEAD
     fore[y0:y1, x0:x1] = v[y0:y1, x0:x1]
@@ -353,14 +409,18 @@ def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hai
     rows = []
     latest = {library.norm(r['path']): r for r in library._read(Path(lib) / 'hair_index.jsonl')}  # re-indexed: last wins
     seen = _visible_colors(lib)   # the colour the donor shows; the strand texture's median where not built yet
+    looks = _looks(lib) if LOOK_W else {}
     for k, c in seen.items():
         if k in latest:
             latest[k] = {**latest[k], 'color_lab': c}
     for key, r in latest.items():
         if 'mask' not in r or key not in paths:
             continue
-        bm = np.unpackbits(np.frombuffer(base64.b64decode(r['mask']), np.uint8))[:W * H].reshape(H, W).astype(bool)
+        bm = _unpack_mask(r['mask'])
         score = np.mean([iou(pm, bm, z) for z in zones])
+        if key in looks:
+            lk = _unpack_mask(looks[key])
+            score = (1 - LOOK_W) * score + LOOK_W * np.mean([iou(pm, lk, z) for z in zones])
         cd = 0.0
         if color is not None and r['color_lab']:
             d = np.array(r['color_lab'], float) - (color - [PHOTO_HAIR_L_BIAS, 0, 0])
@@ -601,6 +661,8 @@ def _type_cache(lib, data=None):
 if __name__ == '__main__':
     if sys.argv[1] == 'index':
         index(sys.argv[2], *(int(a) for a in sys.argv[3:4]))
+    elif sys.argv[1] == 'looks':  # hairmatch.py looks <library dir> [workers]: donors' hair as the segmenter reads it
+        index_looks(sys.argv[2], *(int(a) for a in sys.argv[3:4]))
     elif sys.argv[1] == 'colors':  # hairmatch.py colors <library dir> [workers]: visible hair colours
         index_colors(sys.argv[2], *(int(a) for a in sys.argv[3:4]))
     elif sys.argv[1] == 'flag':  # hairmatch.py flag <library dir> [template face dir | .npy] [workers]

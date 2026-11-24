@@ -10,6 +10,8 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - QC pengguna (dibanding 0.1.7): mata kanan 6cb9ed81 menonjol. Bacaan kedalaman AI menarik satu mata 10,6 mm ke
   depan, yang lain 3,9 (tanpa AI: 0 / 2). Kini bila kedalaman AI menggeser mata lebih dari 6 mm atau kiri-kanan
   berbeda lebih dari 3 mm, bentuk wajah dibuat tanpa bacaan itu (`fit.eye_push`); dari 25 foto uji hanya 6cb9ed81.
+- Masih di 6cb9ed81: penyamaan bukaan kelopak dengan foto (`fit.match_lids`) membuka mata kiri lebih lebar dari base,
+  putih bola mata terlihat sekeliling iris - melotot. Kini kelopak hanya ditutup ke arah foto, tidak dibuka.
 - Hapus bayangan dari bentuk 3D kini mati secara bawaan (slider tetap ada): di audit cahaya buatan lebih baik, tapi
   di foto nyata menambah bercak di samping mulut dan kulit lebih oranye dari 0.1.7 (Pablo Oliviera, 116934015).
 - Foto tanpa wajah orang (gambar desain tato di folder Arema) tetap jalan dan menghasilkan kepala rusak: MediaPipe

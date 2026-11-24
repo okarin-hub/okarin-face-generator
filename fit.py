@@ -288,7 +288,7 @@ def eye_aperture(lm):
 
 
 def match_lids(b, cache, lm_photo, rounds=6):
-    """Each eye opened / closed until its lid gap / width on a render matches the photo's: the general landmark passes
+    """Each eye closed (never opened: see below) until its lid gap / width on a render matches the photo's: the general landmark passes
     left the lids as open as the base's (Arema on base 122869: 0.124 / 0.111 against 0.105 / 0.108 - a staring
     look). Moves that eye's upper and lower lid landmarks toward / away from each other (as the eye_open slider)."""
     P, ok, v = cache['P'], cache['ok'], b['verts']
@@ -303,6 +303,8 @@ def match_lids(b, cache, lm_photo, rounds=6):
         except (AssertionError, ValueError, RuntimeError):
             return
         got = eye_aperture(lm)
+        if it == 0:   # closed toward the photo's, never opened wider than the base's: opened, the eyeball's white
+            want = np.minimum(want, got)   # showed round the iris - a staring, bulging eye (QC: 6cb9ed81)
         print(f'eyelids {it}: render {np.round(got, 3)} photo {np.round(want, 3)}')
         if np.abs(got - want).max() < 0.004:
             return

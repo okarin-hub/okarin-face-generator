@@ -20,6 +20,9 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 - Garis putih bertitik di bawah jenggot (635336): foto terpotong di tengah jenggot, baris terakhirnya (sisa latar,
   kerah kaos) ikut tertempel dan berhenti mendadak. Bobot foto kini memudar sebelum tepi gambar
   (`texproj.photo_mask`).
+- Uji di GUI kedua: huruf teratas "B" masih ada. Garis rahang diambil dari oval wajah sampai ke dekat telinga, yang
+  naik hampir tegak - dibaca per x, batasnya di dekat telinga jadi setinggi cuping. Kini rahang hanya dari sudut rahang
+  ke sudut rahang (172-397); di belakangnya sampai garis cuping, dan pelindung telinga hanya di atas garis cuping.
 - Foto cut-out (latar transparan) kini dimuat di atas latar terang (`landmarks.load_photo`): warna sampah di bawah
   piksel transparan (hijau di 635336) dulu ikut terbaca dan tertempel di leher.
 

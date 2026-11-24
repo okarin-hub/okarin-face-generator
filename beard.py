@@ -102,7 +102,9 @@ def cheek_roughness(img, centers, hairy, sigma):
 
 
 INK_DROP = 12        # Lab L: a neck texel this much darker than its 8 px surroundings is ink (a tattoo's lines)
-JAW_OVAL = [132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361]   # face oval, lower half
+# the jaw line from one jaw angle to the other through the chin (the oval on up to the ears, 58 / 288 / 132 / 361,
+# climbs nearly straight: read by x it put the line by the ear up at the lobe and left "BLESSED"'s top letter)
+JAW_OVAL = [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397]
 
 
 def neck_ink(verts, uvs, tris, P, tex_rgba):
@@ -119,10 +121,15 @@ def neck_ink(verts, uvs, tris, P, tex_rgba):
     jaw = jaw[~np.isnan(jaw[:, 0])]
     jaw = jaw[np.argsort(jaw[:, 0])]
     lobe = np.nanmean(P[[EAR_L, EAR_R], 1]) - EAR_LOBE
-    under = np.minimum(np.interp(x, jaw[:, 0], jaw[:, 1], left=lobe, right=lobe), lobe) - 0.005
+    # behind the jaw angles right up to the lobe line (the top letter of "BLESSED" sat just under the lobe)
+    under = np.where((x > jaw[0, 0]) & (x < jaw[-1, 0]),
+                     np.minimum(np.interp(x, jaw[:, 0], jaw[:, 1]), lobe) - 0.005, lobe + 0.002)
     import shape
-    cx, half = shape._ears(P)   # ear lobes hang below the lobe line: anything out beside the tragus stays
-    sel = (y < under) & (y > verts[:, 1].min() + 0.015) & (np.abs(x - cx) < half - 0.005)
+    # the ear: out beside the tragus, above the lobe line (its dark folds are up there; the estimated line ran through
+    # "BLESSED"'s top letter, well under 140018's actual lobe)
+    cx, half = shape._ears(P)
+    ear = (np.abs(x - cx) > half - 0.005) & (y > lobe + 0.003)
+    sel = (y < under) & (y > verts[:, 1].min() + 0.015) & ~ear
     region[ys[sel], xs[sel]] = True
     inside = cv2.erode(region.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
     out, n = tex_rgba, 0

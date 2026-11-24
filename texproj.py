@@ -18,7 +18,9 @@ BROWS, CHIN = (105, 334), 152
 DEFAULTS = {
     'skin_match': 100,  # %, photo skin tone pulled to the base ("warna kulit ikut base")
     'delight': 51,      # %, flatten the photo's low-frequency lighting (studio shading)
-    'delight3d': 100,   # %, take out the shading the face's own 3D shape casts in the photo's light (delight_sh)
+    'delight3d': 0,     # %, take out the shading the face's own 3D shape casts in the photo's light (delight_sh); off
+                        # by default: better on the known-light audit, but on real photos (QC) blotches by the mouth and
+                        # a lighter, oranger skin than 0.1.7 (Pablo Oliviera, 116934015) - a slider for one-sided light
     'base_color': 70,   # %, large-scale skin colour & shading from the base, the photo's detail on top
     'feather': 3,       # seam softness, % of brow-to-chin height
     'shrink': 6,        # face-oval erosion, % of brow-to-chin height

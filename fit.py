@@ -226,6 +226,12 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
             pred = depthface.predict(photo_rgb, lm_photo)
         g = flame.fit(lms, depth=pred, profiles=shaping)
         dense = flame.transfer(b['verts'], P, ok, g, gb)
+        if pred is not None:   # the depth reading may not push an eye out: a bulging eye (QC: 6cb9ed81, 8 mm)
+            plain = flame.transfer(b['verts'], P, ok, flame.fit(lms, profiles=shaping), gb)
+            push = eye_push(dense, P) - eye_push(plain, P)
+            if np.abs(push).max() > EYE_PUSH_MAX or abs(push[0] - push[1]) > EYE_PUSH_SIDES:
+                print(f'AI depth left out: it moved the eyes {np.round(push * 1000, 1)} mm deep (one eye only / too far)')
+                pred, dense = None, plain
         D = np.zeros_like(D)     # the landmarks keep only what the precision / outline passes add
         print(f'face model: {len(lms)} photo(s){" + AI depth" if pred is not None else ""}'
               f'{f" + {len(shaping)} side outline(s)" if shaping else ""}, '
@@ -869,6 +875,23 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
              tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
              base_dir=str(base_dir), hair_dir=str(hair_dir or ''), **fit['cache'])
     print('written', out)
+
+
+# m an eye may move in depth for the AI depth reading alone, and the two eyes apart: a reading deep-setting or
+# raising both a little is the face's own (16497807, adi, Betinho: 3.3-3.8 mm, even), one eye alone is not
+EYE_PUSH_MAX, EYE_PUSH_SIDES = 0.006, 0.003
+
+
+def eye_push(dense, P):
+    """(2,) mean depth (z) change of the face model's field round each eye (EYE_R, EYE_L), from flame.transfer's
+    (points, displacements)."""
+    pts, disp = dense
+    out = []
+    for eye in (shape.EYE_R, shape.EYE_L):
+        c = np.nanmean(P[list(eye)], 0)
+        near = np.linalg.norm(pts - c, axis=1) < 0.015
+        out.append(float(disp[near, 2].mean()) if near.any() else 0.0)
+    return np.array(out)
 
 
 CROWN_MIN = 0.003    # m: a smaller gap is left alone

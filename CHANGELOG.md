@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: mata tidak lagi melirik ke atas
+- Audit Arema: Julian Guevara & Luiz Gustavo tampak melirik ke atas (putih mata di bawah iris). Bola mata game
+  mengikuti rata-rata gerak kelopak, dan itu meninggalkan iris terlalu tinggi di celah kelopak baru (Luiz: posisi iris
+  0,33 dari kelopak atas, foto 0,43). Kini posisi iris di foto dibaca (`landmarks.irises`, titik iris MediaPipe) dan
+  tiap bola mata digeser naik / turun sampai irisnya setinggi itu di antara kelopak model (maks 3 mm,
+  `facediff.iris_fix`). Lapisan eyeOcclusion kini ikut bergeser bersama bola mata (dulu ikut medan bentuk sendiri),
+  jadi pratinjau dan game sama. Luiz 0,33 -> 0,40, Julian normal, Matheus 0,51 -> 0,46 (foto 0,39; batas 3 mm).
+- Belum dicek di game sungguhan.
+
 ### v2: bukaan mata sama dengan foto, rambut cokelat tua ikut digelapkan
 - Mata melotot (Arema): langkah baru `fit.match_lids` sesudah bentuk - render kepala, ukur celah kelopak / lebar tiap
   mata, geser kelopak atas & bawah mata itu sampai sama dengan foto (sampai 6 putaran). Arema: 0,386 / 0,376 ->

@@ -27,6 +27,40 @@ def eye_deltas(P, field):
         d['R' if pts[:, 0].mean() < 0 else 'L'] = field(pts).mean(0)
     assert set(d) == {'R', 'L'}, 'could not tell the eyes apart'
     return d['R'], d['L']
+LIDS = ((159, 145), (386, 374))   # upper / lower lid middle of EYE_CONTOURS[0] / [1]
+IRIS_MAX = 0.003                  # m, most an eyeball is moved up / down to put its iris where the photo's is
+
+
+def iris_heights(lm_photo, irises):
+    """Where each iris sits between its lids in the photo, 0 = upper lid, 1 = lower: per EYE_CONTOURS eye, or None
+    each. Clipped to 0.3-0.55 (a glance up / down is not copied)."""
+    out = []
+    for (u, d) in LIDS:
+        if irises is None:
+            out.append(None)
+            continue
+        c = irises[np.argmin(np.linalg.norm(irises - lm_photo[u, :2], axis=1))]
+        out.append(float(np.clip((c[1] - lm_photo[u, 1]) / max(lm_photo[d, 1] - lm_photo[u, 1], 1e-6), 0.3, 0.55)))
+    return out
+
+
+def iris_fix(P, field, d_eye, centres, heights):
+    """eye_deltas made to also put each iris (the eyeball's centre height, looking straight) at the photo's height
+    between the reshaped lids: following the lids' mean alone left it high (Luiz Gustavo 0.33 against 0.43 in the
+    photo: white under the iris, a look up). centres: {'R', 'L'} the base's eyeball centres (portrait.eyeballs).
+    -> (right, left) deltas (m)."""
+    out = {'R': np.array(d_eye[0], float), 'L': np.array(d_eye[1], float)}
+    for (u, d), idx, t in zip(LIDS, EYE_CONTOURS, heights):
+        pts = P[idx]
+        side = 'R' if np.nanmean(pts[:, 0]) < 0 else 'L'
+        if t is None or side not in centres or np.isnan(P[[u, d], 1]).any():
+            continue
+        yu, yd = (P[[u, d]] + field(P[[u, d]]))[:, 1]
+        want = yu - t * (yu - yd)
+        out[side][1] += float(np.clip(want - (centres[side][1] + out[side][1]), -IRIS_MAX, IRIS_MAX))
+    return out['R'], out['L']
+
+
 LOCAL_TO_WORLD = np.array([[0, 0, -1],   # world x = -local z
                            [1, 0, 0],    # world y =  local x
                            [0, -1, 0]])  # world z = -local y

@@ -748,17 +748,32 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     if 'render' in fit:  # make's own run (the quick hair swap has no first-pass render)
         save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
 
+    eye_move = {}   # 'R' / 'L': the eyeball's shift; its eyeOcclusion layer (lying on it) moves the same
+
     def edit(name, fm):
         for m in fm.meshes:
             pts = np.array(fm.positions(m))
-            fm.set_positions(m, [tuple(p) for p in pts + field(pts)])
+            if m['material'].startswith('fox_eyeOcclusion') and eye_move:
+                d = np.where((pts[:, 0] < 0)[:, None], eye_move['R'], eye_move['L'])
+            else:
+                d = field(pts)
+            fm.set_positions(m, [tuple(p) for p in pts + d])
 
-    # game-drawn eyeballs follow the reshaped eyelids
+    # game-drawn eyeballs follow the reshaped eyelids, and sit as high between them as the photo's
     diff = fpk.files((Path(base_dir) / '#Win' / 'face.fpk').read_bytes()).get('face_diff.bin')
     if diff and diff[:4] == b'FACE' and len(diff) == 960:
         d_r, d_l = facediff.eye_deltas(fit['P'], field)
+        import portrait
+        centres = {('R' if e['v'].mean(0)[0] < 0 else 'L'): e['v'].mean(0) for e in portrait.eyeballs(eye_occlusion(b))}
+        try:
+            heights = facediff.iris_heights(fit['lm_photo'], landmarks.irises(rgb))
+        except (ValueError, RuntimeError):
+            heights = [None, None]
+        d_r, d_l = facediff.iris_fix(fit['P'], field, (d_r, d_l), centres, heights)
+        eye_move.update(R=d_r, L=d_l)
         fpk_files['face_diff.bin'] = facediff.move_eyes(diff, d_r, d_l)
-        print('eyeball shift mm  R', (d_r * 1000).round(2), ' L', (d_l * 1000).round(2))
+        print('eyeball shift mm  R', (d_r * 1000).round(2), ' L', (d_l * 1000).round(2),
+              ' iris height in the photo', heights)
     else:
         print('face_diff.bin missing or unknown version: eyeballs left as they are')
 

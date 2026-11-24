@@ -57,6 +57,20 @@ def detect(rgb):
     raise ValueError('no face found')
 
 
+def irises(rgb):
+    """(2, 2) pixel centres of the two irises (MediaPipe's 10 iris landmarks, 468-477), or None (no face found on
+    the whole picture: the windowed search of detect() is not repeated)."""
+    import mediapipe as mp
+    _detect(np.ascontiguousarray(np.asarray(rgb)[:, :, :3], dtype=np.uint8))   # makes the detector
+    res = _detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB,
+                                    data=np.ascontiguousarray(np.asarray(rgb)[:, :, :3], dtype=np.uint8)))
+    if not res.face_landmarks or len(res.face_landmarks[0]) < 478:
+        return None
+    h, w = np.asarray(rgb).shape[:2]
+    p = np.array([(q.x * w, q.y * h) for q in res.face_landmarks[0][468:478]])
+    return np.stack([p[:5].mean(0), p[5:].mean(0)])
+
+
 def draw(rgb, lm):
     im = Image.fromarray(np.asarray(rgb)[:, :, :3]).convert('RGB')
     dr = ImageDraw.Draw(im)

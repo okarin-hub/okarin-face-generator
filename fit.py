@@ -684,7 +684,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
 
 
 def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=None, field=None, fit=None,
-                sliders=None):
+                sliders=None, crown=True):
     """The hair step and the build, from make's saved state st: the donor's hair onto the finished face texture
     and head, the face files written, the hair fitted to the photo. b / field / fit: make's own (else rebuilt from
     st: same field, shape.build_field of the same cache and sliders). sliders: the hair / beard ones now (the face's
@@ -848,6 +848,58 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
              tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
              base_dir=str(base_dir), hair_dir=str(hair_dir or ''), **fit['cache'])
     print('written', out)
+    # the head's height above the brows, hair included, as the photo's: the skull up there is the base's (Nicola's
+    # tall dome came out as base 104265's round, low one). Measured on the build, since the top of a PES head is
+    # often the hair model's head shell. The slider (Tinggi kepala atas) adds to it, as in the GUI's live view
+    # (shape.build_field): this build had the slider's height only, so the photo's crown is that much higher again
+    if crown and hair_dir:
+        Pf = P + field(np.nan_to_num(P))
+        gap = crown_gap(out, rgb, np.linalg.norm(Pf[234, :2] - Pf[454, :2]))
+        lim = shape.limit('head_height') / 1000
+        h = 0.0 if gap is None else float(np.clip(gap + (sliders or {}).get('head_height', 0) / 1000, -lim, lim))
+        if abs(h) >= CROWN_MIN:
+            st['fit']['cache']['head_auto'] = h
+            print(f'head height to the photo: {h * 1000:+.1f} mm, built again')
+            finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders, crown=False)
+
+
+CROWN_MIN = 0.003    # m: a smaller gap is left alone
+CROWN_HAIR = 0.006   # m: the build's hair cards standing higher on the crown than this - not a short cut
+
+
+def crown_ratio(head, lm):
+    """Crown height above the brows over the cheek width (234-454), from a head mask (hair + face skin) and its
+    landmarks; None when the crown is cut off at the top of the image."""
+    mx = int(round(lm[[10, 151, 9, 8], 0].mean()))
+    rows = np.nonzero(head[:, max(mx - 2, 0):mx + 3].any(1))[0]
+    if not len(rows) or rows.min() <= 2:
+        return None
+    brow = lm[[105, 334, 66, 296], 1].mean()
+    return (brow - rows.min()) / np.linalg.norm(lm[234, :2] - lm[454, :2])
+
+
+def crown_gap(out, rgb, cheek_m):
+    """How far (m) the build's crown (hair included) is below the photo's, both read alike (front render through
+    the segmenter, as the hair index); taken 1:1 as Tinggi kepala atas - a little short: the crown rises 0.7-0.9 mm
+    per mm of it (Nicola +10: 7.3, +19: 17; a gain of 1 / 0.73 over shot). None when either crown is not seen, or
+    when the donor's hair stands more than CROWN_HAIR on the head: the crowns then differ by hair volume as much as
+    by skull (Rabiot's slicked-back hair against a fuller donor read -15 mm)."""
+    import hairmatch
+    import portrait
+
+    def ratio(img):
+        try:
+            lm = landmarks.detect(img)
+        except (AssertionError, ValueError, RuntimeError):
+            return None
+        return crown_ratio((hairmatch.segment(img, hairmatch.HAIR_CLASS) + hairmatch.segment(img, 3)) > 0.5, lm)
+    want, got, bald = ratio(rgb), ratio(portrait.as_photo(out)), ratio(portrait.as_photo(out, cards=False))
+    if want is None or got is None or bald is None:
+        return None
+    gap, volume = (want - got) * cheek_m, (got - bald) * cheek_m
+    print(f'crown: photo {want:.3f}, build {got:.3f} of the cheek width ({gap * 1000:+.1f} mm), '
+          f'hair on it {volume * 1000:.1f} mm' + (' - hair volume, not the skull: left' if volume > CROWN_HAIR else ''))
+    return None if volume > CROWN_HAIR else float(gap)
 
 
 STRETCH = 1.25  # longest a hair card edge may get from the automatic hair fit (98th percentile)

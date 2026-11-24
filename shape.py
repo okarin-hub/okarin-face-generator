@@ -411,6 +411,9 @@ def build_field(cache, sliders):
     lm_field = rbf_field(np.vstack([P[ok], pins]), np.vstack([D, np.zeros_like(pins)]))
     dense = dense_field(cache)
     field = lm_field if dense is None else (lambda pts: lm_field(pts) + dense(pts))
+    auto = float(cache.get('head_auto', 0))   # m, fit.crown_gap's correction; the slider adds to it
+    if auto:
+        sliders = {**(sliders or {}), 'head_height': (sliders or {}).get('head_height', 0) + auto * 1000}
     head = head_field(P, float(cache['top_y']), sliders, cache.get('ear_shift'), neck_of(cache))
     if head is None:
         return field, D

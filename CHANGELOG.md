@@ -6,12 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
-### v2: slider Tinggi kepala atas sampai +-20 mm
-- Bentuk tengkorak di atas alis tetap milik base (tidak diambil dari foto): Nicola (kepala lonjong, cepak) di base
-  104265 jadi bulat rendah - ubun-ubun 0,50 x lebar pipi, foto 0,60. Perlu +-14 mm, slider dulu mentok di 10 mm; kini
-  20 (+15 mm: 0,58).
-- Otomatis belum: mesh wajah PES tidak mencakup seluruh tengkorak (atasnya sering head shell di model rambut), jadi
-  tinggi kepala baru bisa diukur setelah rambut terpasang (dua kali bangun), dan hanya andal untuk rambut cepak.
+### v2: tinggi kepala otomatis dari foto (rambut tipis)
+- Bentuk tengkorak di atas alis dulu selalu milik base: Nicola (kepala lonjong, cepak) di base 104265 jadi bulat
+  rendah (ubun-ubun 0,50 x lebar pipi, foto 0,60). Kini setelah face dibangun, render depannya dibaca seperti foto
+  (segmenter rambut + kulit wajah) dan tinggi ubun-ubun di atas alis disamakan dengan foto lewat Tinggi kepala atas
+  (`cache['head_auto']`), lalu dibangun sekali lagi (+-30 detik). Nicola +13,8 mm -> 0,575.
+- Hanya bila rambut donor di ubun-ubun tipis (<= 6 mm: build dengan vs tanpa kartu rambut, `portrait.as_photo(...,
+  cards=False)`): selebihnya beda ubun-ubun = volume rambut, bukan tengkorak (Rabiot terbaca -15,5 mm). 8 foto uji:
+  dipakai Nicola +13,8, 635336 +10,8, Camarda +4,5; dilewati Betinho, Simon, 16497807, Cisse, Rabiot.
+- Slider Tinggi kepala atas kini tambahan di atas nilai otomatis (sama dengan tampilan 3D GUI); rentang +-20 mm.
+- Mesh wajah PES tidak mencakup seluruh tengkorak (atasnya sering head shell di model rambut), jadi diukur pada build.
+- `portrait.as_photo` sempat terdefinisi dua kali (patch indeks rambut tertempel dua kali): dirapikan.
 
 ### v2: telinga tidak lagi gepeng di satu sisi (bentuk wajah FLAME)
 - 635336: telinga kanan tipis / gepeng (kedalaman 32 -> 19 mm), yang kiri utuh. Dua sebab:

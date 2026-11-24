@@ -204,24 +204,14 @@ def to_image(img, out_size):
     return Image.fromarray(np.clip(np.dstack([rgb, a]) * 255, 0, 255).astype(np.uint8), 'RGBA')
 
 
-def as_photo(face_dir, size=512):
+def as_photo(face_dir, size=512, cards=True):
     """The base's front render as a photo of it would look (uint8 RGB, light backdrop), framed wider than a miniface
-    so tall hair is not cut off: for reading donors with the same photo readers as the player's photo."""
+    so tall hair is not cut off: for reading donors with the same photo readers as the player's photo. cards=False:
+    without the hair cards (hair_high's see-through meshes; head shells and scalp paint stay), same framing (it
+    comes from the opaque skin)."""
     parts = load_scene(face_dir)
-    _, ((cx, cy), s) = render(parts, size=64)
-    nose_y = cy - 103 / MINI * 64 / s
-    scale = s * size / 64 * 0.75
-    img, _ = render(parts, size=size * 2, frame=(np.array([cx, nose_y + 0.62 * size / scale]), scale * 2))
-    im = np.asarray(to_image(img, size))
-    rgb = im[..., :3].copy()
-    rgb[im[..., 3] < 128] = 235
-    return rgb
-
-
-def as_photo(face_dir, size=512):
-    """The base's front render as a photo of it would look (uint8 RGB, light backdrop), framed wider than a miniface
-    so tall hair is not cut off: for reading donors with the same photo readers as the player's photo."""
-    parts = load_scene(face_dir)
+    if not cards:
+        parts = [p for p in parts if p.get('fmdl') != 'hair_high.fmdl' or p['opaque']]
     _, ((cx, cy), s) = render(parts, size=64)
     nose_y = cy - 103 / MINI * 64 / s
     scale = s * size / 64 * 0.75

@@ -15,6 +15,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   (Betinho 165035: #7 -> #1). Turun: cisse #12 -> #47, nicola #21 -> #65. Bobot 0,3-0,5 sama #1-nya tapi lebih banyak
   yang turun; render saja (1,0) lebih buruk (#1 2 foto).
 - Menu Library > bangun indeks kini juga menjalankan warna rambut donor, indeks rambut-seperti-foto dan jenggot 3D.
+- Set uji: 3 label rambut tidak cocok dengan fotonya (`images (1).jpg` berlabel afro cepak padahal french crop tebal,
+  `adi.jpg` berlabel panjang diikat padahal pendek disisir ke belakang, `116934015.png` berlabel potongan sedang
+  berponi padahal sebahu bergelombang) - diganti donor yang cocok dari 40 kandidat teratas (bias ke ranking, dicatat
+  di kolom catatan). Setelah itu: tepat #1 6 -> 8 dari 17, MRR 0,40 -> 0,47 (bobot 0 -> 0,2). Masih di luar 300
+  besar: rambut panjang diikat / ke belakang (635336, Rabiot), cepak (Camarda), sedang disisir samping, twist.
 
 ### v2: jenggot 3D dipilih otomatis dari foto
 - Baru `beard3d.py`: indeks sekali jalan (`.venv/Scripts/python.exe beard3d.py index library`, ±10 menit, 2430 dari

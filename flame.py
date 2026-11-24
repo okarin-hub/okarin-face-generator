@@ -97,6 +97,7 @@ def _camera(L, lm, use):
 
 
 AI_W = 1.0   # weight of the depth model's reading (depthface.predict) against a landmark's pixel residual
+DEPTH_EDGE = 0.85   # depth readings only this far out from the midline (share of the half face width)
 SIDE_PT_W = 3.0   # weight of each clicked side-photo point against one front-photo landmark
 SIL_W = 1.0  # weight of a side photo's outline, per image row, against a landmark's pixel residual (0.3 with no
              # base outline pass: better on 2 synthetic pitched pairs, but the real photo's profile 2-5 mm off)
@@ -168,6 +169,13 @@ def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
             rhs.append(w * r)
             if depth is not None and not cams[1:]:   # front photo: its depth axis points at the camera
                 d_use = use & np.isfinite(depth) & _inner()   # the depth map at the face's edge is part background
+                # ... and so is it just inside the outline: cheek / temple points there (34, 137, 227, 139 at 0.9 of
+                # the half width) read 10-19 mm deeper on one side than the other on frontal photos; one cheek was
+                # pushed in and its ear squashed (635336)
+                import texproj
+                mid = lm[[1, 4, 168, 152, 10], 0].mean()
+                half = np.nanmax(np.abs(lm[texproj.FACE_OVAL, 0] - mid))
+                d_use &= np.abs(lm[:, 0] - mid) <= DEPTH_EDGE * half
                 tw = -np.cross(M[0, :3], M[1, :3])
                 tw /= np.linalg.norm(tw)
                 Jz = np.einsum('j,njk->nk', tw, np.concatenate([m['Ls'], m['Le']], 2)[d_use])
@@ -281,6 +289,7 @@ def fit3d(P, ok, verts=None, iterations=6, icp=4):
 
 
 STEP = 0.006     # m, spacing of the dense control points on the base face
+FACE_NEAR = 0.012  # m: FLAME vertices this close to one of its landmarks are its face (ears / scalp: not)
 
 
 def transfer(verts, P, ok, photo, base):
@@ -297,11 +306,17 @@ def transfer(verts, P, ok, photo, base):
     Lp = landmarks(photo['beta'], photo['psi'])
     Fp = _apply(_similarity(Lp[use], Lb[use]), Fp)                   # overall size / pose: the base's
     Fb, Fp = _apply(base['T'], Fb)[:SKIN], _apply(base['T'], Fp)[:SKIN]
+    # FLAME's own face only: its ears and scalp are held by nothing in a front photo, and the base points by the ears
+    # (near landmark 234 / 454) took their displacement from there - 635336: the ear squashed 13 mm across, 18 deep
+    Lb = _apply(base['T'], Lb)[use]
+    face = np.array([np.min(np.linalg.norm(Lb - v, axis=1)) for v in Fb]) < FACE_NEAR
+    Fb, Fp = Fb[face], Fp[face]
     lm = P[ok]
     near = np.array([np.min(np.linalg.norm(lm - v, axis=1)) for v in verts]) < 0.008
     pts = verts[near]
     _, first = np.unique(np.floor(pts / STEP).astype(int), axis=0, return_index=True)
     pts = pts[np.sort(first)]
+    pts = pts[np.array([np.min(((Fb - p) ** 2).sum(-1)) for p in pts]) < FACE_NEAR ** 2]   # with a FLAME face match
     d2 = ((pts[:, None] - Fb[None]) ** 2).sum(-1)
     k = np.argsort(d2, 1)[:, :4]
     w = 1 / np.maximum(np.sqrt(np.take_along_axis(d2, k, 1)), 1e-4)

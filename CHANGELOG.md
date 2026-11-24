@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### v2: telinga tidak lagi gepeng di satu sisi (bentuk wajah FLAME)
+- 635336: telinga kanan tipis / gepeng (kedalaman 32 -> 19 mm), yang kiri utuh. Dua sebab:
+  - transfer bentuk FLAME meminjam gerakan dari bagian FLAME yang tidak dipegang foto (telinga, kulit kepala) untuk
+    titik base di dekat telinga - geser 13-23 mm. Kini hanya dari wajah FLAME (12 mm dari landmark-nya), dan titik
+    base tanpa pasangan di situ tidak ikut;
+  - bacaan kedalaman AI di pipi / pelipis dekat siluet (landmark 34, 137, 227, 139) berbeda 10-19 mm kiri vs kanan
+    pada foto frontal (juga Nicola, Simon, 16497807) dan mendorong satu pipi masuk 8 mm. Kedalaman AI kini hanya
+    dipakai sampai 0,85 lebar setengah wajah dari garis tengah (`flame.DEPTH_EDGE`).
+- Hasil: kedalaman telinga 30,3 mm (base 32,1); benchmark bentuk wajah 10 pasang 1,50 / 1,43 -> 1,49 / 1,42 mm.
+
 ### v2: rambut panjang diikat / ke belakang (pilihan manual)
 - Dari depan, rambut panjang yang diikat / disisir ke belakang tampak pendek, jadi mode otomatis tetap tidak bisa
   tahu. Bila Panjang rambut dipilih "Panjang", rambut donor yang terurai di samping / bawah kini tidak dihitung salah

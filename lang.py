@@ -185,14 +185,41 @@ EN = {
         'A front photo carries no depth: nose projection, forehead and chin from the side follow the base. The AI depth model (Depth Anything V2 Small) reads it from the front photo, calibrated on 300 bases (20-35% smaller profile error); also used when there are ¾ / side photos.', 'Mati (rambut donor)': 'Off (donor hair)', 'Tanam ulang helai (lanjutan, eksperimen)': 'Plant strands again (advanced, experimental)',
     'Cangkang mengikuti foto (cara PK)': 'Shell following the photo (PK way)', 'Arah sisiran': 'Comb direction', 'Otomatis (menjauh dari ubun-ubun)': 'Automatic (away from the crown)',
     'Generate rambut dengan AI (dari foto)': 'Generate hair with AI (from photo)',
-    'Tanam ulang helai (AI dari foto)': 'Regrow strands (AI from photo)',
+    'AI Adaptif (3D Sculpt + Hairline)': 'AI Adaptive (3D Sculpt + Hairline)',
+    'AI Prosedural (Helai Berlapis)': 'AI Procedural (Layered Strands)',
+    'Otomatis (baca dari foto)': 'Automatic (read from photo)',
     'Rambut AI (dari foto)': 'AI Hair (from photo)',
     'Belah tengah': 'Centre parting',
     'Mode': 'Mode',
     'Centang untuk membuat rambut 3D otomatis mengikuti siluet foto (tanpa memilih model donor). Hapus centang untuk memakai model rambut donor dari library.':
         'Check to generate 3D hair automatically following the photo silhouette (without choosing a donor model). Uncheck to use a donor hair model from the library.',
-    'Tanam ulang helai: helai rambut ditanam ulang di kulit kepala mengikuti bentuk & ketebalan rambut di foto. Cangkang: lapisan rambut dibentuk mengikuti kontur foto.':
-        'Regrow strands: hair strands are replanted on the scalp following the photo\'s hair shape & thickness. Shell: a hair shell is shaped to the photo\'s outline.',
+    'AI Adaptif: membentuk ulang seluruh siluet 3D (atas, samping, poni) & garis rambut dahi mengikuti foto dengan kualitas setara donor Konami. AI Prosedural: menanam ulang helai berlapis secara terstruktur mengikuti arah sisiran foto.':
+        'AI Adaptive: reshapes the entire 3D silhouette (crown, sides, fringe) & forehead hairline to match the photo with Konami-donor quality. AI Procedural: plants structured layered strands following the photo\'s flow.',
+    'Arah sisiran rambut AI (otomatis membaca alur helai foto, atau pilih arah manual).':
+        'AI hair comb direction (automatically reads the photo\'s strand flow, or choose manually).',
+    'ALUR KERJA': 'WORKFLOW', 'SISTEM': 'SYSTEM',
+    '01   Foto & Profil': '01   Photo & Profile', '02   Generate': '02   Generate',
+    '03   Bentuk & Tekstur': '03   Shape & Texture', '04   Edit Tekstur': '04   Edit Texture',
+    '05   Preview 3D': '05   3D Preview', '06   Pasang ke Game': '06   Install to Game',
+    '07   Pengaturan': '07   Settings',
+    '01 · Foto & Identitas Pemain': '01 · Photo & Player Identity',
+    '02 · Generate & Pemilihan Model': '02 · Generate & Model Selection',
+    '03 · Bentuk 3D & Tekstur': '03 · 3D Shape & Texture',
+    '04 · Editor Tekstur UV & Tato': '04 · UV Texture & Tattoo Editor',
+    '05 · Preview Akhir & Miniface': '05 · Final Preview & Miniface',
+    '06 · Export & Pasang ke PES 2021': '06 · Export & Install to PES 2021',
+    '07 · Pengaturan & Library': '07 · Settings & Library',
+    'Simpan': 'Save', 'Export Face': 'Export Face',
+    '▲ Tampilkan Log': '▲ Show Log', '▼ Sembunyikan Log': '▼ Hide Log',
+    'Tema warna aksen': 'Accent colour theme', 'Tema Warna': 'Colour Theme',
+    'Tampilkan Panel Log Proses': 'Show Process Log Panel',
+    'Proyek Baru': 'New Project', 'Buka Proyek…': 'Open Project…', 'Simpan Proyek': 'Save Project',
+    'Generate Massal (Excel / CSV)…': 'Batch Generate (Excel / CSV)…',
+    'Export & Pasang ke Game': 'Export & Install to Game', 'Keluar': 'Quit',
+    'Reset Bentuk 3D': 'Reset 3D Shape', 'Reset Tekstur': 'Reset Texture', 'Reset Rambut': 'Reset Hair',
+    'Kelola Sumber Base…': 'Manage Base Sources…', 'Bantuan': 'Help',
+    'Panduan Singkat': 'Quick Guide', 'Tentang Okarin': 'About Okarin',
+    'Belum ada pemain': 'No player yet', '●  Belum ada foto': '●  No photo yet',
     'Disisir ke belakang': 'Combed back', 'Disisir ke depan (poni)': 'Combed forward (fringe)',
     'Belah samping kiri pemain': "Side parting, player's left", 'Belah samping kanan pemain': "Side parting, player's right",
     'Arah helai yang ditanam (bila rambut 3D dari foto dicentang).': 'Direction of the planted strands (when 3D hair from the photo is on).', 'Rambut 3D dari foto (v2, eksperimen)': '3D hair from the photo (v2, experimental)',
@@ -376,9 +403,10 @@ def T(s):
 
 
 def translate(root):
-    """Translate the texts already set on root and all its child widgets."""
-    from PySide6.QtWidgets import (QAbstractButton, QComboBox, QGroupBox, QLabel, QLineEdit, QTabWidget,
-                                   QWidget)
+    """Translate the texts already set on root and all its child widgets (including menu bar & actions)."""
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import (QAbstractButton, QComboBox, QGroupBox, QLabel, QLineEdit, QMenu,
+                                   QTabWidget, QWidget)
     for w in [root] + root.findChildren(QWidget):
         if w.isWindow() and w.windowTitle():
             w.setWindowTitle(T(w.windowTitle()))
@@ -388,6 +416,8 @@ def translate(root):
             w.setText(w.text())  # patched setText translates
         elif isinstance(w, QGroupBox):
             w.setTitle(T(w.title()))
+        elif isinstance(w, QMenu):
+            w.setTitle(T(w.title()))
         elif isinstance(w, QLineEdit) and w.placeholderText():
             w.setPlaceholderText(T(w.placeholderText()))
         elif isinstance(w, QComboBox):
@@ -396,6 +426,9 @@ def translate(root):
         elif isinstance(w, QTabWidget):
             for i in range(w.count()):
                 w.setTabText(i, T(w.tabText(i)))
+    for act in root.findChildren(QAction):
+        if act.text():
+            act.setText(T(act.text()))
 
 
 def install(lang):

@@ -22,10 +22,10 @@ DEFAULTS = {
                         # by default: better on the known-light audit, but on real photos (QC) blotches by the mouth and
                         # a lighter, oranger skin than 0.1.7 (Pablo Oliviera, 116934015) - a slider for one-sided light
     'base_color': 15,   # %, large-scale skin colour & shading from the base (low: preserves authentic photo features & avoids waxy look)
-    'feather': 3,       # seam softness, % of brow-to-chin height
-    'shrink': 5,        # face-oval erosion, % of brow-to-chin height
+    'feather': 5,       # seam softness, % of brow-to-chin height (wide gentle blend at cheeks/temples)
+    'shrink': 6,        # face-oval erosion, % of brow-to-chin height (stays clear of rim shadows & edge stretch)
     'forehead': 40,     # upper limit of the forehead above the brows, % of brow-to-chin height (hair is cut by segmentation)
-    'side_limit': 10,   # photo fades out where the surface turns this far from the camera (cos x100)
+    'side_limit': 18,   # photo fades out where the surface turns this far from the camera (cos x100)
     'seam': 100,        # %, seam blending: boundary color carried inward + multi-band blend (0 = plain feather)
     'photo_beard': 0,   # %, the photo's own moustache / beard / stubble taken off (beard.remove on the result)
     'beard_fill': 100,  # %, a beard / moustache seen in the photo painted on the whole beard zone (beard.paint)
@@ -695,13 +695,13 @@ def seam_correct(photo, base, cover, valid, alpha=None):
     ring = (band.astype(bool) & (cover > 0.08) & valid & plain).astype(np.float32)
     if ring.sum() < 50:
         return photo
-    # local, not global: the offset is the seam's colour difference spread ~2 sigma inward and
-    # fading to 0, so the middle of the face (eyes, brows) keeps the photo's own colour
-    sig = size / 64
+    # local, not global: the offset is the seam's colour difference spread smoothly inward and
+    # fading to 0, so the middle of the face (eyes, brows) keeps the photo's own colour without edge bands
+    sig = size / 32
     den = cv2.GaussianBlur(ring, (0, 0), sig)
     off = cv2.GaussianBlur((base - photo) * ring[..., None], (0, 0), sig) / np.maximum(den, 1e-4)[..., None]
-    off = np.clip(off, -30, 30)  # a seam fix, not a recolour
-    reach = np.clip(den / 0.15, 0, 1) ** 1.5
+    off = np.clip(off, -32, 32)  # a seam fix, not a recolour
+    reach = np.clip(den / 0.12, 0, 1) ** 1.3
     return photo + off * reach[..., None]
 
 
@@ -844,11 +844,11 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
             pm = cv2.erode(pm, np.ones((k, k), np.uint8))
         mask = cv2.remap(pm, mx, my, cv2.INTER_LINEAR, borderValue=0)
         w = np.zeros((size, size), np.float32)
-        w[ys, xs] = smoothstep(lo, lo + 0.3, facing) * seen
+        w[ys, xs] = smoothstep(lo, lo + 0.35, facing) * seen
         fz = ph.get('front_z', ear_z)   # face only, not the ears (side views: their own, front & 3/4: ear_z)
         if fz is not None:
-            w[ys, xs] *= smoothstep(fz - 0.002, fz + 0.006, pos[:, 2])   # a soft 12 mm left the cheek by the ear bare
-        w = cv2.GaussianBlur(w, (0, 0), 1.5) * mask  # soften the occlusion edge
+            w[ys, xs] *= smoothstep(fz - 0.002, fz + 0.016, pos[:, 2])   # wide 18 mm transition in front of ears prevents cheek seam
+        w = cv2.GaussianBlur(w, (0, 0), max(size / 256.0, 3.0)) * mask  # scale-aware softness on occlusion/ear edge
         if not (w > 0.5).any():
             continue
         if lm is not None and o['delight3d'] > 0:   # side views: their skin is half background-lit cheek, left as is
@@ -891,10 +891,20 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
     plain = base * (1 - cover[..., None]) + blended * cover[..., None]
     amt = o['seam'] / 100
     if amt > 0:
+        from texedit import push_pull
         fixed = np.where(valid[..., None], seam_correct(blended, base, cover, valid, base_tex_rgba[:, :, 3]), base)
-        # pyramid mask: a firmer version of the coverage (the pyramid adds the softness per band)
-        mb = multiband(fixed, base, smoothstep(0.15, 0.65, cover).astype(np.float32))
-        mb = np.where(cover[..., None] > 0.01, mb, base)  # outside the photo: base untouched
+        # Extrapolate clean interior photo pixels across the outer rim before Laplacian pyramid blending so
+        # grazing / rim-shadowed edge pixels never bleed into coarse pyramid bands as a dark cheek/temple line.
+        core = (cover > 0.35) & valid
+        if core.sum() > 500:
+            ext = push_pull(fixed.astype(np.float32), core.astype(np.float32))
+            ext_w = smoothstep(0.20, 0.45, cover)[..., None]
+            fixed = fixed * ext_w + ext * (1.0 - ext_w)
+        # 6-level Laplacian pyramid with smooth outer falloff (replaces hard `cover > 0.01` boolean step that cut
+        # low-frequency pyramid transitions sharply along the cheeks & temples).
+        mb = multiband(fixed.astype(np.float32), base, smoothstep(0.10, 0.72, cover).astype(np.float32), levels=6)
+        outer = smoothstep(0.0, 0.25, cv2.GaussianBlur((cover > 0.02).astype(np.float32), (0, 0), max(size / 48.0, 4.0)))
+        mb = base + (mb - base) * outer[..., None]
         plain = plain + (mb - plain) * amt
     out = base_tex_rgba.copy()
     out[:, :, :3] = np.clip(plain, 0, 255).astype(np.uint8)

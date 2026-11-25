@@ -43,10 +43,27 @@ win.run = lambda steps: setattr(win, 'queue', list(steps))   # record the steps 
 
 def tabs():
     t = win.findChild(gui.QTabWidget)
+    assert len(win.nav_btns) == t.count(), (len(win.nav_btns), t.count())
     for i in range(t.count()):
-        t.setCurrentIndex(i)
+        win.nav_btns[i].click()
         app.processEvents()
-check('every tab opens', tabs)
+        assert t.currentIndex() == i and win.nav_btns[i].isChecked()
+check('every tab opens via left sidebar navigation', tabs)
+
+
+def themes_and_log_drawer():
+    assert set(gui.THEMES) == {'cobalt', 'emerald', 'crimson', 'amber', 'slate'}, list(gui.THEMES)
+    old_theme = win.s.get('theme', 'cobalt')
+    for k in gui.THEMES:
+        win._apply_theme(k, save=False)
+        assert win.theme_actions[k].isChecked()
+        assert win.theme_box.currentData() == k
+    win._apply_theme(old_theme, save=False)
+    win._toggle_log(True)
+    assert not win.log.isHidden()
+    win._toggle_log(False)
+    assert win.log.isHidden()
+check('5 colour themes (incl. crimson) and collapsible log drawer', themes_and_log_drawer)
 
 
 def tools():

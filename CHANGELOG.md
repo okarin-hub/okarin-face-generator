@@ -6,6 +6,27 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Redesign UI Studio Modern + 5 Pilihan Tema Warna (`gui.py`, `lang.py`, `dev/smoke_gui.py`)
+- **Tata letak Studio baru yang minimalis & informatif (`gui.py`)**:
+  - **Navigasi pindah ke Sidebar Kiri (`226px`)**: Alur kerja bernomor `01 Foto & Profil` s/d `06 Pasang ke Game`, pemisah `SISTEM` → `07 Pengaturan`, plus kartu ringkas pemain aktif di bagian bawah sidebar.
+  - **Top Menu Bar baru (`QMenuBar`)**: `File` (*Proyek Baru, Buka Proyek, Simpan Proyek, Generate Massal, Export & Pasang, Keluar*), `Edit` (*Reset Bentuk/Tekstur/Rambut*), `Library` (*Bangun Library, Kelola Sumber Base*), `Tampilan` (*Toggle Log Drawer, Tema Warna*), dan `Bantuan`.
+  - **Header Bar ringkas di atas workspace**: Menampilkan judul langkah aktif, pill status pemain aktif, serta tombol cepat **Simpan** dan **Export Face**.
+  - **Collapsible Log Drawer**: Panel log bawah tersembunyi secara default agar area kerja lebih lega, dapat dibuka/tutup lewat status bar (`▲ Tampilkan Log`) atau `Ctrl+``, dan otomatis terbuka bila terjadi error.
+- **5 Pilihan Tema Warna Aksen (`THEMES` + `build_style`)**:
+  - **Cobalt Blue** (bawaan), **Emerald Studio**, **Crimson Red**, **Amber Pro**, dan **Monochrome** — dapat diganti *live* tanpa restart dari menu `Tampilan → Tema Warna` maupun Tab `07 Pengaturan`, dan tersimpan otomatis di `gui_settings.json`.
+- **Terjemahan & Uji**: `lang.py` kini menerjemahkan `QMenu` & `QAction` beserta seluruh label baru; `dev/smoke_gui.py` ditambah uji navigasi sidebar, 5 tema warna, dan log drawer (**19/19 OK**).
+
+### Penyempurnaan Sambungan Tekstur Pipi/Pelipis (`texproj.py`) & Perombakan Total Rambut AI v3 (`hairgen.py`, `fit.py`, `gui.py`, `lang.py`)
+- **Penghapusan garis sambungan (seam) pipi samping & pelipis (`texproj.py`)**:
+  - Menghapus hard boolean cutoff `np.where(cover > 0.01, mb, base)` yang sebelumnya memotong paksa transisi frekuensi rendah piramida Laplacian dan meninggalkan garis lengkung vertikal di pipi samping/pelipis (`Walisson Maia`, `Pablo Oliviera`, `cisse`); diganti dengan `multiband(..., levels=6)` + fade luar halus berbasis Gaussian (`outer`).
+  - Menambahkan ekstrapolasi `push_pull` dari piksel inti bersih (`cover > 0.35`) sebelum `multiband` agar piksel pinggir foto yang miring/berbayangan tidak merembes ke piramida Laplacian sebagai pita gelap.
+  - Melebarkan transisi batas depan telinga (`ear_z`) dari 8 mm menjadi **18 mm**, blur tepi adaptif skala tekstur (`max(size/256, 3.0)`), `seam_correct` 2x lebih lebar (`sig = size / 32`), serta default yang lebih lembut: `feather = 5`, `shrink = 6`, `side_limit = 18`.
+  - Verifikasi visual (`dev/testset/hasil/lembar_verifikasi_seam.jpg`): garis sambungan pada `Walisson Maia` (`skin_dE 6,4 → 5,8`), `Pablo Oliviera` (`10,4 → 8,7`), dan `cisse` (`2,0 → 1,5`) hilang mulus menyatu dengan telinga & leher.
+- **Perombakan Total Rambut AI v3 (`hairgen.py`, `fit.py`, `gui.py`, `lang.py`)**:
+  - **Mode 1 — AI Adaptif (3D Sculpt + Hairline) (`hairgen.adapt_to_photo`)**: Mulai dari topologi rambut Konami yang bersih, membentuk ulang seluruh siluet 3D (mahkota, pelipis, samping, belakang, poni) mengikuti masker foto lewat medan kontur polar & kolom poni yang terregulasi (*root anchoring*, penjaga benturan kulit kepala `>= 1,5 mm`, batas regangan edge `<= 1,28`, serta *comb-flow steering* opsional), dan melukis ulang garis rambut dahi/pelipis pada `face_bsm_alp.ftex` (`_paint_hairline_uv`). Menghasilkan kualitas rambut 3D setara rambut donor Konami yang pas dengan siluet foto.
+  - **Mode 2 — AI Prosedural (Helai Berlapis) (`hairgen.regrow`)**: Menggantikan penanaman acak & cangkang polos v2 dengan pembacaan medan aliran helai 2D foto (*structure tensor*), penutup volume `fox_head_shell` 55% (anti celah botak), dan penanaman kartu terstruktur berbasis cincin konsentris 2 lapisan (*inner volume* + *outer curved Bezier*).
+  - Verifikasi visual pada `Syahrul Trisna`, `Luiz Gustavo`, dan `Walisson Maia` di `dev/testset/hasil/lembar_verifikasi_hairgen_v3.jpg`; `dev/smoke_gui.py` lulus **18/18 OK**.
+
 ### Perbaikan 3 Temuan QC Tambahan (`Luiz Gustavo`, `Pablo Oliviera`, `238282`) (`library.py`, `hairmatch.py`)
 - **Bentuk wajah `Luiz Gustavo` kembali tajam (`1,54 → 0,83`, lebih baik dari rilis `0,89`) (`library.py`)**:
   - Sebelumnya bobot Procrustes `2,5x` pada mata/alis/hidung dan penurunan rahang ke `0,6x` saat mulut tertutup membuat base `42378` (tepi pipi/pelipis meleset hingga 5% — tidak diperbaiki `refine(only=EYE+LIPS)` saat FLAME aktif) mengalahkan `131552` dengan selisih 0,00004.

@@ -723,18 +723,20 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         if rec and not any(texproj.options(tex_opts)[k] for k in texproj.HAIR):  # the photo's hair colour, as the GUI
             tex_opts = {**(tex_opts or {}), **rec}
             print('hair colour to the photo', rec)
-    gen = bool(hair_dir) and texproj.options(tex_opts)['hair_gen'] == 1   # 1 strands planted, 2 shell (no material)
-    if gen:  # hair from the photo: neutral strands as the material, coloured to the photo's hair
+    hg_mode = int(texproj.options(tex_opts)['hair_gen'])
+    # Mode 2 (procedural layered strands from scratch) uses a dense neutral strand pool;
+    # Mode 1 (AI adaptive 3D sculpt + hairline) keeps the best-matching Konami hair topology & accurate recolor!
+    gen_proc = bool(hair_dir) and hg_mode == 2
+    if gen_proc:
         import hairgen
         mat, rec, buzz = hairgen.material(lib, st.get('rgb_raw', rgb), player_id)
         if mat is None:
-            print('hair from photo: no strand material in the library: the donor\'s hair is kept')
-            gen = False
+            print('AI procedural hair: no strand material in the library: keeping donor hair')
+            gen_proc = False
         else:
             if buzz:
-                print('hair from photo: short/buzz/long style detected, growing strands from photo as requested')
-            print('hair from photo: strands from', Path(mat).name)
-            # the colour match (brightness, saturation, hue) was the chosen donor's: the material's own, to the photo's
+                print('AI procedural hair: short/buzz/long style detected, generating layered strands as requested')
+            print('AI procedural hair: strands material from', Path(mat).name)
             tex_opts = {**(tex_opts or {}), **{f'{p}_{k}': 0 for p in ('hair', 'scalp') for k in ('bright', 'sat', 'hue')},
                         **rec}
             hair_dir = mat
@@ -842,7 +844,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     import hairmatch
     photo_hair = hairmatch.segment_hair(rgb)
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
-    if gen or (hair_dir and texproj.options(tex_opts)['hair_gen'] == 2):   # hair from the photo (hairgen.py)
+    if hair_dir and hg_mode in (1, 2):   # AI hair v3 from photo (hairgen.py)
         import hairgen
         files = fpk.files((Path(out) / '#Win' / 'face.fpk').read_bytes())
         hm, fm = Fmdl(files['hair_high.fmdl']), Fmdl(files['face_high.fmdl'])
@@ -857,7 +859,12 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                     k = np.zeros(m['vcount'], bool)
                     k[f_[kind_t > 0].ravel()] = True
                     keep[m['index']] = k
-        done = hairgen.shell(out, photo_hair, fit, P + field(P), keep) if texproj.options(tex_opts)['hair_gen'] == 2 else             hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=int(texproj.options(tex_opts)['hair_gen_dir']))
+        comb_mode = int(texproj.options(tex_opts)['hair_gen_dir'])
+        if hg_mode == 1:
+            fit_hair_shape(out, photo_hair, fit, P)
+            done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
+        else:
+            done = hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=comb_mode, rgb=st.get('rgb_raw', rgb))
         if not done:
             fit_hair_shape(out, photo_hair, fit, P)
     else:

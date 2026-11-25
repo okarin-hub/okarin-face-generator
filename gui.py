@@ -10,8 +10,8 @@ import re
 import sys
 from pathlib import Path
 from PySide6.QtCore import QProcess, Qt, QTimer
-from PySide6.QtGui import QIntValidator, QPixmap
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
+from PySide6.QtGui import QAction, QActionGroup, QIntValidator, QKeySequence, QPixmap
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider,
                                QSplitter, QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
@@ -33,63 +33,116 @@ WORK = APP / 'work'
 PROJECTS = APP / 'proyek'   # saved faces: work files of one ID + its photos + the GUI state (Simpan / Buka proyek)
 PROJECT_FILE = 'proyek.json'
 NOISE = re.compile(r'W0000|I0000|InitGoogle|absl::|inference_feedback|TensorFlow|XNNPACK|^\s*$')
-STYLE = """
-QWidget { background: #17181b; color: #e6e6e6; font-size: 10pt; }
-QMainWindow, QTabWidget::pane { background: #17181b; }
-QTabWidget::pane { border: 1px solid #2c2e34; border-radius: 6px; top: -1px; }
-QPushButton { background: #2a2c31; border: 1px solid #3a3d44; padding: 7px 14px; border-radius: 6px; }
-QPushButton:hover { border-color: #e63c9c; background: #30323a; }
-QPushButton:pressed { background: #24252a; }
-QPushButton:focus { border-color: #e63c9c; }
-QPushButton:disabled { color: #6b6e75; border-color: #2c2e34; }
-QPushButton#primary { background: #e63c9c; color: #17181b; font-weight: bold; border: none; }
-QPushButton#primary:hover { background: #ee5fae; }
-QPushButton#primary:disabled { background: #5c2a46; color: #8f8a8e; }
-QPushButton:checked { background: #e63c9c; color: #17181b; font-weight: bold; border-color: #e63c9c; }
-QToolButton { background: #2a2c31; border: 1px solid #3a3d44; border-radius: 6px; padding: 0px; font-size: 13pt; }
-QToolButton:hover, QToolButton:focus { border-color: #e63c9c; }
-QToolButton:checked { background: #e63c9c; color: #17181b; }
-QLineEdit, QComboBox, QPlainTextEdit, QListWidget, QSpinBox { background: #0f1012; border: 1px solid #3a3d44;
-    padding: 5px; border-radius: 6px; selection-background-color: #e63c9c; selection-color: #17181b; }
-QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QListWidget:focus { border-color: #e63c9c; }
-QComboBox QAbstractItemView { background: #0f1012; border: 1px solid #3a3d44;
-    selection-background-color: #e63c9c; selection-color: #17181b; }
-QListWidget::item { padding: 3px; border-radius: 4px; }
-QListWidget::item:selected { background: #e63c9c; color: #17181b; }
-QListWidget::item:hover:!selected { background: #26282d; }
-QTabBar::tab { background: #1f2024; padding: 8px 18px; color: #9a9da4; border-top-left-radius: 6px;
-    border-top-right-radius: 6px; margin-right: 2px; }
-QTabBar::tab:hover:!selected { color: #e6e6e6; }
-QTabBar::tab:selected { color: #17181b; background: #e63c9c; font-weight: bold; }
-QGroupBox { border: 1px solid #2c2e34; border-radius: 6px; margin-top: 14px; padding: 10px 6px 6px 6px; }
-QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #e63c9c; font-weight: bold; }
-QSlider::groove:horizontal { height: 4px; background: #3a3d44; border-radius: 2px; }
-QSlider::sub-page:horizontal { background: #e63c9c; border-radius: 2px; }
-QSlider::handle:horizontal { background: #e6e6e6; width: 14px; margin: -6px 0; border-radius: 7px; }
-QSlider::handle:horizontal:hover { background: #ffffff; border: 2px solid #e63c9c; }
-QCheckBox::indicator, QRadioButton::indicator { width: 15px; height: 15px; border: 1px solid #5a5d65;
-    background: #0f1012; border-radius: 3px; }
-QRadioButton::indicator { border-radius: 8px; }
-QCheckBox::indicator:checked, QRadioButton::indicator:checked { background: #e63c9c; border-color: #e63c9c; }
-QScrollBar:vertical { background: #17181b; width: 10px; margin: 0; }
-QScrollBar::handle:vertical { background: #3a3d44; border-radius: 5px; min-height: 24px; }
-QScrollBar::handle:vertical:hover { background: #e63c9c; }
-QScrollBar:horizontal { background: #17181b; height: 10px; margin: 0; }
-QScrollBar::handle:horizontal { background: #3a3d44; border-radius: 5px; min-width: 24px; }
-QScrollBar::handle:horizontal:hover { background: #e63c9c; }
-QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
-QScrollArea { border: none; }
-QSplitter::handle { background: #2c2e34; }
-QSplitter::handle:hover { background: #e63c9c; }
-QToolTip { background: #0f1012; color: #e6e6e6; border: 1px solid #e63c9c; padding: 4px; }
-QLabel#drop { border: 2px dashed #3a3d44; border-radius: 8px; color: #9a9da4; }
-QLabel#hint { color: #9a9da4; }
+# 5 selectable accent themes: key -> (display name, accent, hover, on_accent_text, soft_bg, disabled_bg)
+THEMES = {
+    'cobalt':  ('Cobalt Blue',    '#3b82f6', '#2563eb', '#ffffff', 'rgba(59, 130, 246, 0.16)', '#1d365f'),
+    'emerald': ('Emerald Studio', '#10b981', '#059669', '#08130e', 'rgba(16, 185, 129, 0.16)', '#123d30'),
+    'crimson': ('Crimson Red',    '#e11d48', '#be123c', '#ffffff', 'rgba(225, 29, 72, 0.16)',  '#4c1423'),
+    'amber':   ('Amber Pro',      '#f59e0b', '#d97706', '#161106', 'rgba(245, 158, 11, 0.16)', '#4b330c'),
+    'slate':   ('Monochrome',     '#e2e8f0', '#cbd5e1', '#0f1115', 'rgba(226, 232, 240, 0.14)', '#333946'),
+}
+
+
+def build_style(theme_key='cobalt'):
+    """Modern minimalist Studio Dark QSS with configurable accent palette (5 themes)."""
+    _, accent, hover, on_acc, soft, dis_bg = THEMES.get(theme_key, THEMES['cobalt'])
+    return f"""
+QWidget {{ background: #0f1115; color: #edf0f5; font-size: 9.5pt; }}
+QMainWindow {{ background: #0f1115; }}
+QMenuBar {{ background: #161920; color: #b7becd; border-bottom: 1px solid #282d3a; padding: 2px 6px; }}
+QMenuBar::item {{ background: transparent; padding: 5px 10px; border-radius: 5px; }}
+QMenuBar::item:selected {{ background: #232834; color: #edf0f5; }}
+QMenu {{ background: #1a1e27; color: #edf0f5; border: 1px solid #2d3342; border-radius: 8px; padding: 5px; }}
+QMenu::item {{ padding: 6px 24px 6px 12px; border-radius: 5px; }}
+QMenu::item:selected {{ background: {soft}; color: #edf0f5; }}
+QMenu::separator {{ height: 1px; background: #282d3a; margin: 4px 8px; }}
+QStatusBar {{ background: #161920; color: #8b93a6; border-top: 1px solid #282d3a; font-size: 8.5pt; }}
+QStatusBar::item {{ border: none; }}
+QWidget#sidebar {{ background: #161920; border-right: 1px solid #282d3a; }}
+QWidget#sidebar QLabel {{ background: transparent; }}
+QLabel#brandBadge {{ background: {accent}; color: {on_acc}; font-weight: bold; font-size: 10.5pt;
+    border-radius: 6px; }}
+QLabel#brandName {{ font-weight: bold; font-size: 10pt; letter-spacing: 1px; color: #edf0f5; }}
+QLabel#verPill {{ background: #1c2029; color: #8b93a6; border: 1px solid #282d3a; border-radius: 5px;
+    padding: 1px 6px; font-size: 8pt; }}
+QLabel#navSection {{ color: #5e6678; font-size: 8pt; font-weight: bold; letter-spacing: 1px; padding: 6px 8px 2px 8px; }}
+QPushButton#navBtn {{ background: transparent; color: #8b93a6; border: 1px solid transparent; border-radius: 7px;
+    padding: 8px 10px; text-align: left; font-size: 9.5pt; }}
+QPushButton#navBtn:hover {{ background: #1c2029; color: #edf0f5; border-color: transparent; }}
+QPushButton#navBtn:checked {{ background: {soft}; color: #edf0f5; border: 1px solid {accent}; font-weight: 600; }}
+QFrame#playerCard {{ background: #1c2029; border: 1px solid #282d3a; border-radius: 8px; }}
+QFrame#playerCard QLabel {{ background: transparent; }}
+QWidget#headerBar {{ background: #161920; border-bottom: 1px solid #282d3a; }}
+QWidget#headerBar QLabel {{ background: transparent; }}
+QLabel#pageTitle {{ font-size: 11pt; font-weight: 600; color: #edf0f5; }}
+QLabel#playerPill {{ background: #1c2029; color: #cbd2e0; border: 1px solid #282d3a; border-radius: 12px;
+    padding: 3px 10px; font-size: 8.5pt; }}
+QWidget#logBar {{ background: #161920; border-top: 1px solid #282d3a; }}
+QPushButton#logToggle {{ background: transparent; border: none; color: #8b93a6; padding: 2px 8px; font-size: 8.5pt; }}
+QPushButton#logToggle:hover {{ color: #edf0f5; background: #1c2029; border-radius: 4px; }}
+QTabWidget#mainTabs::pane {{ border: none; background: #0f1115; }}
+QTabWidget::pane {{ border: 1px solid #282d3a; border-radius: 8px; background: #161920; top: -1px; }}
+QTabBar::tab {{ background: #161920; padding: 7px 14px; color: #8b93a6; border-bottom: 2px solid transparent;
+    margin-right: 2px; }}
+QTabBar::tab:hover:!selected {{ color: #edf0f5; }}
+QTabBar::tab:selected {{ color: #edf0f5; border-bottom: 2px solid {accent}; font-weight: 600; }}
+QPushButton {{ background: #1c2029; color: #edf0f5; border: 1px solid #2b3140; padding: 7px 14px; border-radius: 7px; }}
+QPushButton:hover {{ border-color: {accent}; background: #232834; }}
+QPushButton:pressed {{ background: #161920; }}
+QPushButton:focus {{ border-color: {accent}; }}
+QPushButton:disabled {{ color: #5b6273; border-color: #232732; background: #14171d; }}
+QPushButton#primary {{ background: {accent}; color: {on_acc}; font-weight: 600; border: none; }}
+QPushButton#primary:hover {{ background: {hover}; }}
+QPushButton#primary:disabled {{ background: {dis_bg}; color: #8b93a6; }}
+QPushButton:checked {{ background: {accent}; color: {on_acc}; font-weight: 600; border-color: {accent}; }}
+QToolButton {{ background: #1c2029; border: 1px solid #2b3140; border-radius: 6px; padding: 0px; font-size: 12pt; }}
+QToolButton:hover, QToolButton:focus {{ border-color: {accent}; }}
+QToolButton:checked {{ background: {accent}; color: {on_acc}; }}
+QLineEdit, QComboBox, QPlainTextEdit, QListWidget, QSpinBox {{ background: #14171e; border: 1px solid #2b3140;
+    padding: 5px 8px; border-radius: 7px; selection-background-color: {accent}; selection-color: {on_acc}; }}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QListWidget:focus {{ border-color: {accent}; }}
+QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox QAbstractItemView {{ background: #1a1e27; border: 1px solid #2d3342; border-radius: 6px;
+    selection-background-color: {soft}; selection-color: #edf0f5; }}
+QListWidget::item {{ padding: 4px; border-radius: 5px; }}
+QListWidget::item:selected {{ background: {soft}; color: #edf0f5; border: 1px solid {accent}; }}
+QListWidget::item:hover:!selected {{ background: #1c2029; }}
+QGroupBox {{ background: #161920; border: 1px solid #282d3a; border-radius: 9px; margin-top: 14px;
+    padding: 12px 10px 8px 10px; }}
+QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; color: {accent}; font-weight: 600;
+    background: #161920; }}
+QGroupBox QLabel, QGroupBox QCheckBox, QGroupBox QRadioButton {{ background: transparent; }}
+QSlider::groove:horizontal {{ height: 4px; background: #2b3140; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {accent}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ background: {accent}; border: 2px solid #0f1115; width: 13px; height: 13px;
+    margin: -6px 0; border-radius: 7px; }}
+QSlider::handle:horizontal:hover {{ background: #ffffff; border: 2px solid {accent}; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 15px; height: 15px; border: 1px solid #485063;
+    background: #14171e; border-radius: 4px; }}
+QRadioButton::indicator {{ border-radius: 8px; }}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ background: {accent}; border-color: {accent}; }}
+QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px 0; }}
+QScrollBar::handle:vertical {{ background: #2d3342; border-radius: 4px; min-height: 24px; }}
+QScrollBar::handle:vertical:hover {{ background: {accent}; }}
+QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 0 2px; }}
+QScrollBar::handle:horizontal {{ background: #2d3342; border-radius: 4px; min-width: 24px; }}
+QScrollBar::handle:horizontal:hover {{ background: {accent}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollArea {{ border: none; background: transparent; }}
+QSplitter::handle {{ background: #282d3a; }}
+QSplitter::handle:hover {{ background: {accent}; }}
+QToolTip {{ background: #1a1e27; color: #edf0f5; border: 1px solid {accent}; border-radius: 5px; padding: 5px 8px; }}
+QLabel#drop {{ border: 2px dashed #32394a; border-radius: 10px; color: #8b93a6; background: #14171e; }}
+QLabel#hint {{ color: #8b93a6; font-size: 8.5pt; }}
 """
+
+
+STYLE = build_style('cobalt')
 
 
 def load_settings():
     s = {'python': sys.executable, 'library': str(APP / 'library'), 'out_root': str(APP / 'HASIL'),
-         'cpk_root': ''}
+         'cpk_root': '', 'theme': 'cobalt'}
     if SETTINGS.exists():
         s.update(json.loads(SETTINGS.read_text(encoding='utf-8')))
     return s
@@ -133,14 +186,15 @@ class HairGenValue(QWidget):
         row.setContentsMargins(20, 0, 0, 0)
         row.setSpacing(6)
         self.mode = QComboBox()
-        for label in ('Tanam ulang helai (AI dari foto)', 'Cangkang mengikuti foto (cara PK)'):
+        for label in ('AI Adaptif (3D Sculpt + Hairline)', 'AI Prosedural (Helai Berlapis)'):
             self.mode.addItem(label)
-        self.mode.setToolTip('Tanam ulang helai: helai rambut ditanam ulang di kulit kepala mengikuti bentuk & ketebalan '
-                             'rambut di foto. Cangkang: lapisan rambut dibentuk mengikuti kontur foto.')
+        self.mode.setToolTip('AI Adaptif: membentuk ulang seluruh siluet 3D (atas, samping, poni) & garis rambut dahi '
+                             'mengikuti foto dengan kualitas setara donor Konami. AI Prosedural: menanam ulang helai '
+                             'berlapis secara terstruktur mengikuti arah sisiran foto.')
         self.dir_box = ComboValue()
         for label in hairgen.DIRS:
             self.dir_box.addItem(label)
-        self.dir_box.setToolTip('Arah helai yang ditanam (bila rambut 3D dari foto dicentang).')
+        self.dir_box.setToolTip('Arah sisiran rambut AI (otomatis membaca alur helai foto, atau pilih arah manual).')
         row.addWidget(QLabel('Mode'))
         row.addWidget(self.mode, 1)
         row.addWidget(QLabel('Arah sisiran'))
@@ -152,7 +206,7 @@ class HairGenValue(QWidget):
 
     def _on_change(self, *_):
         self.opts.setVisible(self.chk.isChecked())
-        self.dir_box.setEnabled(self.chk.isChecked() and self.mode.currentIndex() == 0)
+        self.dir_box.setEnabled(self.chk.isChecked())
         self.changed.emit()
 
     def value(self):
@@ -279,10 +333,20 @@ def write_project_files(pid, name, photos, state):
 
 
 class Main(QMainWindow):
+    NAV_ITEMS = (
+        ('01   Foto & Profil',    '01 · Foto & Identitas Pemain',  'workflow'),
+        ('02   Generate',         '02 · Generate & Pemilihan Model', 'workflow'),
+        ('03   Bentuk & Tekstur', '03 · Bentuk 3D & Tekstur',      'workflow'),
+        ('04   Edit Tekstur',     '04 · Editor Tekstur UV & Tato', 'workflow'),
+        ('05   Preview 3D',       '05 · Preview Akhir & Miniface', 'workflow'),
+        ('06   Pasang ke Game',   '06 · Export & Pasang ke PES 2021', 'workflow'),
+        ('07   Pengaturan',       '07 · Pengaturan & Library',     'system'),
+    )
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f'Okarin Face Generator {VERSION} — foto ke face PES 2021')
-        self.resize(1280, 820)
+        self.resize(1340, 840)
         self.s = load_settings()
         self.photo, self.extra_photos = None, []
         self._main_manual = False  # the user picked the main photo: don't auto-pick the most frontal one
@@ -291,7 +355,9 @@ class Main(QMainWindow):
         self.proc = None
         self.queue = []
 
-        self.tabs = QTabWidget()
+        self.tabs = QTabWidget(objectName='mainTabs')
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().hide()
         self.tabs.addTab(self._tab_photo(), '01  FOTO')
         self.gen_tab = self._tab_generate()
         self.tabs.addTab(self.gen_tab, '02  GENERATE')
@@ -301,16 +367,248 @@ class Main(QMainWindow):
         self.tabs.addTab(self.preview_tab, '05  PREVIEW')
         self.tabs.addTab(self._tab_install(), '06  PASANG KE GAME')
         self.tabs.addTab(self._tab_settings(), '07  PENGATURAN')
+
+        # Left navigation sidebar + top header bar + collapsible bottom log drawer
+        root = QWidget()
+        root_lay = QHBoxLayout(root)
+        root_lay.setContentsMargins(0, 0, 0, 0)
+        root_lay.setSpacing(0)
+        root_lay.addWidget(self._build_sidebar())
+
+        stage = QWidget()
+        stage_lay = QVBoxLayout(stage)
+        stage_lay.setContentsMargins(0, 0, 0, 0)
+        stage_lay.setSpacing(0)
+        stage_lay.addWidget(self._build_header_bar())
+
         self.log = QPlainTextEdit(readOnly=True)
         self.log.setMaximumBlockCount(2000)
-        split = QSplitter(Qt.Vertical)
-        split.addWidget(self.tabs)
-        split.addWidget(self.log)
-        split.setSizes([800, 110])
-        split.setStretchFactor(0, 1)  # extra height goes to the work area, not the log
-        split.setStretchFactor(1, 0)
-        self.setCentralWidget(split)
+        self.log.setMinimumHeight(90)
+        self.log.hide()
+        self._split = QSplitter(Qt.Vertical)
+        self._split.addWidget(self.tabs)
+        self._split.addWidget(self.log)
+        self._split.setStretchFactor(0, 1)
+        self._split.setStretchFactor(1, 0)
+        stage_lay.addWidget(self._split, 1)
+        root_lay.addWidget(stage, 1)
+        self.setCentralWidget(root)
+
+        self._build_menubar()
+        self.log_toggle_btn = QPushButton('▲ Tampilkan Log', objectName='logToggle')
+        self.log_toggle_btn.clicked.connect(lambda: self._toggle_log())
+        self.statusBar().addPermanentWidget(self.log_toggle_btn)
+
+        self.tabs.currentChanged.connect(self._sync_nav)
+        self.name.textChanged.connect(self._sync_player_badge)
+        self.pid.textChanged.connect(self._sync_player_badge)
+        self._sync_nav(0)
+        self._sync_player_badge()
+        self._apply_theme(self.s.get('theme', 'cobalt'), save=False)
         self.statusBar().showMessage('Siap. Tambahkan foto depan untuk memulai.')
+
+    def _build_sidebar(self):
+        from PySide6.QtWidgets import QButtonGroup
+        side = QWidget(objectName='sidebar')
+        side.setFixedWidth(226)
+        lay = QVBoxLayout(side)
+        lay.setContentsMargins(10, 12, 10, 12)
+        lay.setSpacing(4)
+
+        brand = QHBoxLayout()
+        brand.setContentsMargins(4, 0, 4, 8)
+        badge = QLabel('O', objectName='brandBadge')
+        badge.setFixedSize(26, 26)
+        badge.setAlignment(Qt.AlignCenter)
+        title = QLabel('OKARIN', objectName='brandName')
+        ver = QLabel(VERSION, objectName='verPill')
+        brand.addWidget(badge)
+        brand.addWidget(title)
+        brand.addStretch()
+        brand.addWidget(ver)
+        lay.addLayout(brand)
+
+        self.nav_btns = []
+        self._nav_group = QButtonGroup(self)
+        self._nav_group.setExclusive(True)
+        lay.addWidget(QLabel('ALUR KERJA', objectName='navSection'))
+        sys_added = False
+        for i, (label, _title, section) in enumerate(self.NAV_ITEMS):
+            if section == 'system' and not sys_added:
+                sep = QFrame()
+                sep.setFrameShape(QFrame.HLine)
+                sep.setStyleSheet('color: #282d3a; margin: 6px 4px;')
+                lay.addWidget(sep)
+                lay.addWidget(QLabel('SISTEM', objectName='navSection'))
+                sys_added = True
+            b = QPushButton(label.replace('&', '&&'), objectName='navBtn')
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c=False, idx=i: self.tabs.setCurrentIndex(idx))
+            self._nav_group.addButton(b, i)
+            self.nav_btns.append(b)
+            lay.addWidget(b)
+
+        lay.addStretch()
+        card = QFrame(objectName='playerCard')
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(10, 8, 10, 8)
+        cl.setSpacing(3)
+        self.side_player_name = QLabel('Belum ada pemain')
+        self.side_player_name.setStyleSheet('font-weight: 600; font-size: 9pt;')
+        self.side_player_meta = QLabel('ID — · 0 foto')
+        self.side_player_meta.setObjectName('hint')
+        cl.addWidget(self.side_player_name)
+        cl.addWidget(self.side_player_meta)
+        lay.addWidget(card)
+        return side
+
+    def _build_header_bar(self):
+        bar = QWidget(objectName='headerBar')
+        bar.setFixedHeight(48)
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(16, 6, 16, 6)
+        lay.setSpacing(10)
+        self.page_title = QLabel(self.NAV_ITEMS[0][1], objectName='pageTitle')
+        lay.addWidget(self.page_title)
+        lay.addStretch()
+        self.player_pill = QLabel('●  Belum ada foto', objectName='playerPill')
+        lay.addWidget(self.player_pill)
+        btn_save = QPushButton('Simpan')
+        btn_save.setToolTip('Simpan proyek face saat ini (Ctrl+S)')
+        btn_save.clicked.connect(lambda: self.save_project())
+        btn_exp = QPushButton('Export Face', objectName='primary')
+        btn_exp.setToolTip('Buka halaman Export & Pasang ke Game')
+        btn_exp.clicked.connect(lambda: self.tabs.setCurrentIndex(5))
+        lay.addWidget(btn_save)
+        lay.addWidget(btn_exp)
+        return bar
+
+    def _build_menubar(self):
+        mb = self.menuBar()
+
+        m_file = mb.addMenu('File')
+        a_new = QAction('Proyek Baru', self)
+        a_new.setShortcut(QKeySequence('Ctrl+N'))
+        a_new.triggered.connect(self._new_project)
+        a_open = QAction('Buka Proyek…', self)
+        a_open.setShortcut(QKeySequence('Ctrl+O'))
+        a_open.triggered.connect(lambda: self.open_project())
+        a_save = QAction('Simpan Proyek', self)
+        a_save.setShortcut(QKeySequence('Ctrl+S'))
+        a_save.triggered.connect(lambda: self.save_project())
+        a_batch = QAction('Generate Massal (Excel / CSV)…', self)
+        a_batch.setShortcut(QKeySequence('Ctrl+B'))
+        a_batch.triggered.connect(self.open_batch)
+        a_exp = QAction('Export & Pasang ke Game', self)
+        a_exp.setShortcut(QKeySequence('Ctrl+E'))
+        a_exp.triggered.connect(self.export)
+        a_quit = QAction('Keluar', self)
+        a_quit.triggered.connect(self.close)
+        for act in (a_new, a_open, a_save):
+            m_file.addAction(act)
+        m_file.addSeparator()
+        m_file.addAction(a_batch)
+        m_file.addSeparator()
+        m_file.addAction(a_exp)
+        m_file.addAction(a_quit)
+
+        m_edit = mb.addMenu('Edit')
+        a_rshape = QAction('Reset Bentuk 3D', self)
+        a_rshape.triggered.connect(lambda: [s.setValue(0) for s in self.sliders.values()])
+        a_rtex = QAction('Reset Tekstur', self)
+        a_rtex.triggered.connect(lambda: [s.setValue(texproj.DEFAULTS[k]) for k, s in self.tex.items()
+                                          if k not in texproj.HAIR + texproj.HAIR_GEN])
+        a_rhair = QAction('Reset Rambut', self)
+        a_rhair.triggered.connect(lambda: [s.setValue(0) for _k, s in list(self.hair.items()) +
+                                           [(k, self.tex[k]) for k in texproj.HAIR]])
+        for act in (a_rshape, a_rtex, a_rhair):
+            m_edit.addAction(act)
+
+        m_lib = mb.addMenu('Library')
+        a_build = QAction('Bangun / Perbarui Library', self)
+        a_build.triggered.connect(self.build_library)
+        a_src = QAction('Kelola Sumber Base…', self)
+        a_src.triggered.connect(lambda: self.tabs.setCurrentIndex(6))
+        m_lib.addAction(a_build)
+        m_lib.addAction(a_src)
+
+        m_view = mb.addMenu('Tampilan')
+        self.act_log = QAction('Tampilkan Panel Log Proses', self, checkable=True)
+        self.act_log.setShortcut(QKeySequence('Ctrl+`'))
+        self.act_log.triggered.connect(lambda checked: self._toggle_log(checked))
+        m_view.addAction(self.act_log)
+        m_view.addSeparator()
+        m_theme = m_view.addMenu('Tema Warna')
+        self._theme_group = QActionGroup(self)
+        self._theme_group.setExclusive(True)
+        self.theme_actions = {}
+        for key, (label, *_rest) in THEMES.items():
+            act = QAction(label, self, checkable=True)
+            act.triggered.connect(lambda _c=False, k=key: self._apply_theme(k))
+            self._theme_group.addAction(act)
+            m_theme.addAction(act)
+            self.theme_actions[key] = act
+
+        m_help = mb.addMenu('Bantuan')
+        a_guide = QAction('Panduan Singkat', self)
+        a_guide.triggered.connect(lambda: QMessageBox.information(self, 'Panduan Singkat',
+            '1. Foto & Profil: tambahkan foto wajah depan yang terang, isi Nama & Face ID.\n'
+            '2. Generate: klik BUAT FACE OTOMATIS (atau centang Rambut AI dari foto).\n'
+            '3. Bentuk & Tekstur: haluskan bentuk 3D, warna kulit, rambut, atau sculpt.\n'
+            '4. Edit Tekstur: perbaiki detail wajah, tato lengan/paha, atau janggut.\n'
+            '5. Preview & Pasang: cek 3 sudut + lengan/paha, lalu klik EXPORT.'))
+        a_about = QAction('Tentang Okarin', self)
+        a_about.triggered.connect(lambda: QMessageBox.information(self, 'Tentang Okarin',
+            f'Okarin Face Generator {VERSION}\nFoto → Face PES 2021 (offline CPU, FLAME 2023 + Depth Anything V2).'))
+        m_help.addAction(a_guide)
+        m_help.addAction(a_about)
+
+    def _new_project(self):
+        self.photo_list.clear()
+        self.name.clear()
+        self.pid.clear()
+        self._sync_photos()
+        self.tabs.setCurrentIndex(0)
+        self.statusBar().showMessage('Proyek baru siap. Tambahkan foto depan.')
+
+    def _sync_nav(self, idx):
+        if 0 <= idx < len(self.nav_btns):
+            self.nav_btns[idx].setChecked(True)
+            self.page_title.setText(lang.T(self.NAV_ITEMS[idx][1]))
+
+    def _sync_player_badge(self):
+        nm = self.name.text().strip() or 'Belum ada pemain'
+        pid = self.pid.text().strip() or '—'
+        n_ph = self.photo_list.count() if hasattr(self, 'photo_list') else 0
+        self.side_player_name.setText(nm)
+        self.side_player_meta.setText(f'ID {pid} · {n_ph} foto')
+        self.player_pill.setText(f'●  {nm}  ·  ID {pid}' if self.photo else '●  Belum ada foto')
+
+    def _toggle_log(self, show=None):
+        vis = (not self.log.isVisible()) if show is None else bool(show)
+        self.log.setVisible(vis)
+        if vis:
+            self._split.setSizes([660, 140])
+        if hasattr(self, 'act_log'):
+            self.act_log.setChecked(vis)
+        if hasattr(self, 'log_toggle_btn'):
+            self.log_toggle_btn.setText(lang.T('▼ Sembunyikan Log' if vis else '▲ Tampilkan Log'))
+
+    def _apply_theme(self, key, save=True):
+        if key not in THEMES:
+            key = 'cobalt'
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(build_style(key))
+        if hasattr(self, 'theme_actions') and key in self.theme_actions:
+            self.theme_actions[key].setChecked(True)
+        if hasattr(self, 'theme_box'):
+            self.theme_box.blockSignals(True)
+            self.theme_box.setCurrentIndex(max(0, self.theme_box.findData(key)))
+            self.theme_box.blockSignals(False)
+        if save:
+            self._save('theme', key)
+            self.statusBar().showMessage(f"Tema warna: {THEMES[key][0]}")
 
     # ---- tabs -------------------------------------------------------------------------
     def _tab_photo(self):
@@ -458,7 +756,7 @@ class Main(QMainWindow):
             cap.setAlignment(Qt.AlignCenter)
             img = FitLabel('—')
             img.setMinimumSize(200, 200)
-            img.setStyleSheet('background: #46484f; border-radius: 6px;')
+            img.setStyleSheet('background: #1c2029; border: 1px solid #282d3a; border-radius: 8px;')
             col.addWidget(cap)
             col.addWidget(img, 1)
             prev.addLayout(col, 1)
@@ -1909,6 +2207,13 @@ class Main(QMainWindow):
                          'karena itu yang digambar game; hanya bila tidak ada, dari CPK di folder Data.')
         fetch.clicked.connect(self._fetch_body_models)
         cl.addWidget(fetch)
+        cl.addWidget(QLabel('Tema warna aksen'))
+        self.theme_box = QComboBox()
+        for code, (tname, *_rest) in THEMES.items():
+            self.theme_box.addItem(tname, code)
+        self.theme_box.setCurrentIndex(max(0, self.theme_box.findData(self.s.get('theme', 'cobalt'))))
+        self.theme_box.currentIndexChanged.connect(lambda _i: self._apply_theme(self.theme_box.currentData()))
+        cl.addWidget(self.theme_box)
         cl.addWidget(QLabel('Bahasa / Language'))
         self.lang_box = QComboBox()
         for code, name in lang.NAMES.items():
@@ -2236,6 +2541,8 @@ class Main(QMainWindow):
         self.statusBar().showMessage((f'{len(paths)} foto · utama: {Path(self.photo).name}' +
                                       (' · ⚠ ' + ', '.join(lang.T(self.WARN_TEXT[w]) for w in warn) if warn else ''))
                                      if paths else 'Belum ada foto.')
+        if hasattr(self, 'side_player_name'):
+            self._sync_player_badge()
 
     def _ready(self):
         if not self.photo:
@@ -2281,6 +2588,7 @@ class Main(QMainWindow):
         if code != 0:
             self.queue = []
             self._busy(False)
+            self._toggle_log(True)
             self.statusBar().showMessage(f'{label} gagal (lihat log).')
             if any('no face found' in line for line in self.out):  # the commonest one: say what to do
                 QMessageBox.critical(self, 'Gagal', lang.T(
@@ -2689,8 +2997,9 @@ def install_error_report(win=None):
 def main():
     WORK.mkdir(exist_ok=True)
     app = QApplication(sys.argv)
-    app.setStyleSheet(STYLE)
-    lang.install(load_settings().get('lang', 'id'))
+    s = load_settings()
+    app.setStyleSheet(build_style(s.get('theme', 'cobalt')))
+    lang.install(s.get('lang', 'id'))
     install_error_report()           # errors while the window is being built: at least logged
     win = Main()
     install_error_report(win)

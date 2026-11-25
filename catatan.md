@@ -105,6 +105,10 @@ Waktu: ±40–70 detik per face (CPU).
   - **Luiz Gustavo (`library.py`)**: Bobot landmark diseimbangkan (`1,5x` mata/alis/hidung; kontur rahang tetap `1,0x` saat mulut tertutup; `0,12 * rat_errs`) agar kontur pipi/pelipis/rahang yang tidak disentuh `refine` FLAME tetap akurat sejak pemilihan base — `Luiz Gustavo` kembali memilih `131552` dengan **`shape = 0,83`** (sebelumnya `1,54` di `42378`).
   - **Pablo Oliviera (`hairmatch.py`)**: `curly_from_coh` kini mensyaratkan `pc >= 0.48` (tidak lagi menghukum afro mekar saat DINOv2 menolak gimbal) — `Pablo Oliviera` kembali ke afro **`34102`** (`siluet 0,942`), sementara `cisse` tetap keriting pendek `101191` dan `Walisson Maia` mendapat `106513`.
   - **238282 (`hairmatch.py`)**: `recolor_to` kini mengangkat kecerahan donor *vantablack* (`donor_L < 14`) ke hitam alami PES (`L ≈ 21–22`), menurunkan `hair_dE` `238282` (`133440`) dari `7,9 → 6,4` sekaligus `shape` membaik `3,90 → 3,38`. (Lembar verifikasi: `dev/testset/hasil/lembar_verifikasi_claude3.jpg`.)
+- **Penyempurnaan Seam Tekstur Pipi/Pelipis & Overhaul Rambut AI v3 (2026-11-25):**
+  - **Seam tekstur mulus (`texproj.py`)**: Hapus hard cutoff `cover > 0.01`, tambah ekstrapolasi `push_pull` sebelum `multiband` 6-level + fade luar halus, perlebar transisi `ear_z` (8→18 mm), `seam_correct` `sig = size/32`, default `feather=5, shrink=6, side_limit=18`. Menghilangkan garis sambungan di pipi samping/pelipis (`Walisson Maia`, `Pablo Oliviera`, `cisse` — lembar `dev/testset/hasil/lembar_verifikasi_seam.jpg`).
+  - **Rambut AI v3 (`hairgen.py`, `fit.py`, `gui.py`)**: Rombak total menjadi 2 mode berkualitas tinggi — Mode 1 **AI Adaptif (3D Sculpt + Hairline)** yang membentuk ulang siluet 3D + poni + hairline UV setara kualitas donor Konami, dan Mode 2 **AI Prosedural (Helai Berlapis)** dengan medan orientasi helai foto + cincin konsentris 2 lapis + base volume cap anti-celah (lembar `dev/testset/hasil/lembar_verifikasi_hairgen_v3.jpg`).
+  - **Redesign UI Studio + 5 Tema Warna (`gui.py`, `lang.py`)**: Navigasi pindah ke sidebar kiri (`226px`), tambah Top Menu Bar (`File`, `Edit`, `Library`, `Tampilan`, `Bantuan`) & Header Bar cepat, panel log bawah *collapsible*, serta 5 tema warna aksen ganti *live* (**Cobalt Blue**, **Emerald Studio**, **Crimson Red**, **Amber Pro**, **Monochrome**) tersimpan di `gui_settings.json`. `dev/smoke_gui.py` lulus **19/19 OK**.
 
 ## 5. Cara mengukur
 
@@ -118,7 +122,7 @@ Waktu: ±40–70 detik per face (CPU).
   - hasil di `work/dense_bench*.log`.
 - `dev/delight_audit.py`: base dirender dengan cahaya diketahui, ukur sisa cahaya di tekstur.
 - `dev/hair_manual_eval.py`: ranking rambut dengan pilihan manual Lurus/Panjang.
-- `dev/smoke_gui.py`: 18 pemeriksaan GUI tanpa layar.
+- `dev/smoke_gui.py`: 19 pemeriksaan GUI tanpa layar.
 
 **Angka terakhir** (QC ke-5 setelah overhaul tekstur, 2026-11-25; lembar kontak baru di `dev/testset/hasil/lembar_20261124_235854.jpg` dan json `benchmark_20261124_235854.json` dibanding QC-4 `benchmark_20261124_220052.json`):
 - **Warna Kulit (`skin_dE`):**

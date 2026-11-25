@@ -140,6 +140,10 @@ Waktu: ±40–70 detik per face (CPU).
 - **Peringatan Tekstur:** 0 warning / 0 traceback pada seluruh 16 foto uji.
 - **Rambut:** donor benar di #1 pada 6 dari 16 foto (MRR 0,39, stabil).
 - **Jenggot:** bacaan jenggot cocok dengan label kecuali stubble tipis (terbaca klimis) dan kumis + dagu tipis (terbaca kambing).
+- **AI Hair v4.2 & Audit Warna Putaran 2** (2026-11-26; lembar `dev/testset/hasil/lembar_hairgen_v42_11kategori.jpg` & `lembar_hairgen_v42_extra.jpg`, 11 foto 5 kategori + 3 ekstra):
+  - **11 Foto 5 Kategori**: Rata-rata **Donor `SegIoU 0,440` (`dE 5,8`, `35,2s`) → AI v4.2 `SegIoU 0,550` (`+0,110`, `dE 5,0`, `54,2s` CPU)**, FMDL 100% valid, `dev/smoke_gui.py` lulus **19/19 OK**.
+  - **Perbaikan Warna (`hairmatch.py`, `fit.py`, `gui.py`)**: Pewarnaan `hair_dye` / `scalp_dye` otomatis untuk target berwarna hangat dari donor gelap/kehijauan + pewarnaan ulang base sendiri pada base non-template (`p270039`: cokelat hangat `Lab [53,132,129]`, `dE 3,1`, `C=4,1` di Donor & AI); sampling persentil tergelap untuk rambut cepak (`Nicola`: cepak gelap alami, `Donor IoU 0,677`, `AI IoU 0,637`).
+  - **Penjaga `SegIoU` non-template & GUI (`fit.py`)**: Aktif pada GUI Tab 02 & base non-template (`Syahrul` otomatis fallback ke base sendiri `IoU 0,486`), `16497807` lurus berponi (`0,738`, 4 kolom lurus murni `231`), `238282` bersih tanpa tepi pelipis abu-abu (`0,656`, `dE 1,1`, `49s`), waktu rata-rata AI turun dari `84–125s` menjadi `54,2s` CPU.
 
 ## 6. Masalah yang masih terbuka
 

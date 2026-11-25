@@ -211,6 +211,8 @@ def analyze_atlas(rgba):
         sub = patch[y0:y1]
         dens = float(sub.mean())
         grad = float(np.abs(np.diff(sub, axis=1)).mean())
+        gy_c = float(np.abs(np.diff(sub, axis=0)).mean())
+        col_sr = grad / (gy_c + 1e-6)
         if not (0.20 <= dens <= 0.88) or grad < 0.022:
             continue
         # Root end = denser alpha in top 30% vs bottom 30%
@@ -237,7 +239,7 @@ def analyze_atlas(rgba):
             'v_root': float(v_root), 'v_tip': float(v_tip),
             'v_core0': float(vc0), 'v_core1': float(vc1),
             'density': dens, 'core_density': float(w_avg[best_r]) if len(w_avg) else dens,
-            'grad': grad,
+            'grad': grad, 'sr': float(col_sr),
         })
     cols.sort(key=lambda c: c['density'], reverse=True)
     return cols
@@ -338,22 +340,17 @@ def material(lib, rgb, player_id):
     curly = (hairmatch.HAIR_TYPE == 'curly' if hairmatch.HAIR_TYPE
              else voted or (pc is not None and pc > 0.56) or (ps is not None and ps < 0.48))
 
-    # Measure top-1 Konami donor canonical SegIoU (from pre-indexed donor_look) for anti-regression guard
+    # Measure top-1 Konami donor canonical SegIoU (from cached hair_look.jsonl) for anti-regression guard
     donor_seg_iou = 0.0
     if rows:
         try:
-            look_f = Path(lib) / hairmatch.LOOK_FILE
-            if look_f.exists():
+            look_map = _get_look_map(lib)
+            b64 = look_map.get(library.norm(rows[0]['path']))
+            if b64:
                 import base64
-                want_k = library.norm(rows[0]['path'])
-                for line in look_f.read_text(encoding='utf-8').splitlines():
-                    r = json.loads(line)
-                    b64 = r.get('look') or r.get('mask')
-                    if library.norm(r['path']) == want_k and b64:
-                        dm = np.unpackbits(np.frombuffer(base64.b64decode(b64), np.uint8))[:photo_canon.size].reshape(photo_canon.shape) > 0
-                        pm = hairmatch.photo_rule(photo_canon)
-                        donor_seg_iou = float((dm & pm).sum() / max((dm | pm).sum(), 1))
-                        break
+                dm = np.unpackbits(np.frombuffer(base64.b64decode(b64), np.uint8))[:photo_canon.size].reshape(photo_canon.shape) > 0
+                pm = hairmatch.photo_rule(photo_canon)
+                donor_seg_iou = float((dm & pm).sum() / max((dm | pm).sum(), 1))
         except (OSError, ValueError, KeyError):
             donor_seg_iou = 0.0
 
@@ -428,20 +425,60 @@ def material(lib, rgb, player_id):
     return m['path'], rec, flags
 
 
-def rendered_seg_iou(face_dir, rgb):
-    """Fast canonical SegIoU of a built face's front render vs the photo (~1.1 s on CPU)."""
+_LOOK_CACHE = {}
+
+
+def _get_look_map(lib):
+    """Cached {normalized_path: look_b64} from hair_look.jsonl (avoids re-reading 9300 lines per build)."""
+    import json
+    import hairmatch
+    import library
+    key = str(Path(lib).resolve())
+    if key not in _LOOK_CACHE:
+        m = {}
+        look_f = Path(lib) / hairmatch.LOOK_FILE
+        if look_f.exists():
+            for line in look_f.read_text(encoding='utf-8').splitlines():
+                r = json.loads(line)
+                b64 = r.get('look') or r.get('mask')
+                if b64:
+                    m[library.norm(r['path'])] = b64
+        _LOOK_CACHE[key] = m
+    return _LOOK_CACHE[key]
+
+
+def _render_fast_photo(face_dir, size=192):
+    """Fast 1x front render (uint8 RGB on light backdrop, ~5x faster than portrait.as_photo 2x512)."""
+    import portrait
+    parts = portrait.load_scene(face_dir)
+    _, ((cx, cy), s) = portrait.render(parts, size=64)
+    nose_y = cy - 103 / portrait.MINI * 64 / s
+    scale = s * size / 64 * 0.75
+    img, _ = portrait.render(parts, size=size, frame=(np.array([cx, nose_y + 0.62 * size / scale]), scale))
+    a = img[:, :, 3:]
+    rgb = np.where(a > 1e-4, img[:, :, :3] / np.maximum(a, 1e-4), 0.0)
+    out = np.clip(rgb * 255.0, 0, 255).astype(np.uint8)
+    out[a[:, :, 0] < 0.5] = 235
+    return out
+
+
+def rendered_seg_iou(face_dir, rgb, return_lab=False):
+    """Fast canonical SegIoU of a built face's front render vs the photo (~0.8-1.5 s on CPU).
+    When return_lab=True, returns (seg_iou, render_hair_lab, photo_hair_lab)."""
     import hairmatch
     import landmarks
-    import portrait
     try:
         ph_lm = landmarks.detect(rgb)
-        ph_m = hairmatch.photo_rule(hairmatch.photo_features(rgb, ph_lm)[0])
-        ren = portrait.as_photo(face_dir, size=256)
+        ph_m_f, _, ph_lab = hairmatch.photo_features(rgb, ph_lm)
+        ph_m = hairmatch.photo_rule(ph_m_f)
+        ren = _render_fast_photo(face_dir, size=192)
         rlm = landmarks.detect(ren)
-        rm = hairmatch.photo_rule(hairmatch.photo_features(ren, rlm)[0])
-        return float((rm & ph_m).sum() / max((rm | ph_m).sum(), 1))
+        rm_f, _, r_lab = hairmatch.photo_features(ren, rlm)
+        rm = hairmatch.photo_rule(rm_f)
+        iou = float((rm & ph_m).sum() / max((rm | ph_m).sum(), 1))
+        return (iou, r_lab, ph_lab) if return_lab else iou
     except Exception:  # noqa: BLE001
-        return 0.0
+        return (0.0, None, None) if return_lab else 0.0
 
 
 def _photo_flow_2d(rgb, photo_hair):
@@ -910,7 +947,7 @@ def _estimate_scalp_field(sv, st, sn, sc, P, lm, M, toward, photo_hair, rgb, sty
         long_drop_m = 0.14   # swept-back long hair (e.g. 635336) reaches shoulder behind neck
     L_long = float(np.clip(long_drop_m + 0.09, 0.16, 0.28)) if has_long_sides else 0.0
 
-    # True bangs / fringe & curtain-bangs / parting detection using 75th percentile (catches split curtain bangs like 16497807!)
+    # True bangs / fringe & curtain-bangs / parting detection using 85th percentile (catches split curtain bangs like 16497807!)
     has_fringe = False
     is_curtain = False
     part_x_3d = head_cx
@@ -918,21 +955,19 @@ def _estimate_scalp_field(sv, st, sn, sc, P, lm, M, toward, photo_hair, rgb, sty
     eye_brow_px = max(float(cy - brow_px), 10.0)
     if fr_photo is not None and len(fr_photo) >= 8:
         fr_med = float(np.median(fr_photo))
-        fr_q75 = float(np.percentile(fr_photo, 78))
-        fore_gap_q75 = float(brow_px - fr_q75)
+        fr_q85 = float(np.percentile(fr_photo, 85))
+        fore_gap_q85 = float(brow_px - fr_q85)
         fore_gap_med = float(brow_px - fr_med)
-        has_fringe = (fore_gap_q75 < 1.55 * eye_brow_px) or (fore_gap_med < 1.40 * eye_brow_px)
+        has_fringe = (fore_gap_q85 < 1.85 * eye_brow_px) or (fore_gap_med < 1.50 * eye_brow_px) or (t_top >= 0.022 and t_hi_side >= 0.018 and not has_long_sides)
         # Find highest point of forehead hairline = natural parting position
         part_j = int(np.argmin(fr_photo))
-        part_frac = part_j / max(float(len(fr_photo) - 1), 1.0)
         part_px = xl + part_j
         part_x_3d = head_cx + (part_px - cx) / max(s_px, 1e-6)
-        # Curtain bangs: parted near center (25..75%) with hair draping clearly lower on BOTH sides!
+        # Curtain bangs: parted near center with hair draping clearly lower on sides (e.g. 16497807)!
         mid_hi = float(np.min(fr_photo[len(fr_photo) // 4: 3 * len(fr_photo) // 4]))
-        l_lo = float(np.percentile(fr_photo[:max(2, len(fr_photo) // 3)], 80))
-        r_lo = float(np.percentile(fr_photo[min(len(fr_photo) - 2, 2 * len(fr_photo) // 3):], 80))
-        is_curtain = has_fringe and (min(l_lo, r_lo) - mid_hi > 0.28 * eye_brow_px)
-        # Dominant side-sweep direction for straight non-curtain hair (e.g. Syahrul Trisna)
+        l_lo = float(np.percentile(fr_photo[:max(2, len(fr_photo) // 3)], 85))
+        r_lo = float(np.percentile(fr_photo[min(len(fr_photo) - 2, 2 * len(fr_photo) // 3):], 85))
+        is_curtain = has_fringe and ((min(l_lo, r_lo) - mid_hi > 0.22 * eye_brow_px) or (t_top >= 0.024 and t_hi_side >= 0.020))
         sweep_sign = 1.0 if r_lo > l_lo else -1.0
 
     import hairmatch
@@ -1487,7 +1522,8 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     uvs = np.array(face_fm.uvs(skin_m))
     tris = np.array(face_fm.faces(skin_m))
     size = rgba.shape[0]
-    tri_id, bary = raster.uv_bake(uvs, tris, size)
+    uv_sz = min(size, 512)
+    tri_id, bary = raster.uv_bake(uvs, tris, uv_sz)
     ys, xs = np.nonzero(tri_id >= 0)
     t = tri_id[ys, xs]
     W = bary[ys, xs][:, :, None]
@@ -1503,19 +1539,15 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     eye_y = float(np.nanmean(P[[33, 263], 1]))
     eye_half = float(np.max(np.abs(P[[33, 263], 0] - meta['head_cx'])))
 
-    # Build strict 3D anatomical scalp mask directly on BOTH face_high AND hair_high skin UVs:
-    # - Forehead: strictly above brow_y + 0.012
-    # - Temples: beside/outside eyes above eye_y + 0.004
-    # - Back of head: behind ear_z - 0.016 down to nape_erase_y (completely clears old donor nape paint!)
-    # - Off-face hair_high scalp cap: down to nape_erase_y
-    on_face = np.zeros((size, size), bool)
+    # Build strict 3D anatomical scalp mask at uv_sz (<=512 px, ~16x faster than 2048 px)
+    on_face = np.zeros((uv_sz, uv_sz), bool)
     on_face[ys, xs] = True
-    mapped = np.zeros((size, size), bool)
+    mapped = np.zeros((uv_sz, uv_sz), bool)
     mapped[ys, xs] = True
 
-    paint_zone = np.zeros((size, size), np.float32)
-    hw_uv = np.zeros((size, size), np.float32)
-    T_uv = np.zeros((size, size), np.float32)
+    paint_zone = np.zeros((uv_sz, uv_sz), np.float32)
+    hw_uv = np.zeros((uv_sz, uv_sz), np.float32)
+    T_uv = np.zeros((uv_sz, uv_sz), np.float32)
 
     fore_w = _smoothstep(brow_y + 0.012, brow_y + 0.025, pos[:, 1])
     temple_w = (_smoothstep(eye_y + 0.012, eye_y + 0.024, pos[:, 1])
@@ -1534,8 +1566,8 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
 
     # Crisp photo_hair on front-facing forehead & temples
     pix = np.hstack([pos, np.ones((len(pos), 1))]) @ M.T
-    mx = np.full((size, size), -1.0, np.float32)
-    my = np.full((size, size), -1.0, np.float32)
+    mx = np.full((uv_sz, uv_sz), -1.0, np.float32)
+    my = np.full((uv_sz, uv_sz), -1.0, np.float32)
     mx[ys, xs], my[ys, xs] = pix[:, 0], pix[:, 1]
     ph_uv = cv2.remap(photo_hair.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
     front_f = (_smoothstep(0.15, 0.38, nrm @ toward)
@@ -1551,7 +1583,7 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
             hv = np.array(hm.positions(m))
             huv = np.array(hm.uvs(m))
             ht = np.array(hm.faces(m))
-            hti, hba = raster.uv_bake(huv, ht, size)
+            hti, hba = raster.uv_bake(huv, ht, uv_sz)
             hys, hxs = np.nonzero(hti >= 0)
             if len(hys):
                 hpos = (hba[hys, hxs][:, :, None] * hv[ht[hti[hys, hxs]]]).sum(1)
@@ -1563,7 +1595,7 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
                 hw_uv[hys, hxs] = (hair_w[hq] * h_nape).astype(np.float32)
                 T_uv[hys, hxs] = (T[hq] * h_nape).astype(np.float32)
 
-    # Dilate mapped scalp values by 4 px across UV island borders (prevents seam mipmap bleeding)
+    # Dilate mapped scalp values across UV island borders (prevents seam mipmap bleeding)
     k_dil = np.ones((5, 5), np.uint8)
     for _ in range(2):
         unm = ~mapped
@@ -1579,36 +1611,44 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
         T_uv[ring] = T_d[ring]
         mapped[ring] = True
 
-    paint_zone = cv2.GaussianBlur(paint_zone, (0, 0), max(size / 256.0, 2.0))
+    paint_zone = cv2.GaussianBlur(paint_zone, (0, 0), max(uv_sz / 256.0, 1.5))
     # Hard-zero paint_zone on bare lower face, eyes, nose, cheeks, and front neck
-    safe_face = np.ones((size, size), np.float32)
+    safe_face = np.ones((uv_sz, uv_sz), np.float32)
     safe_v = ((pos[:, 1] > brow_y + 0.008) | ((pos[:, 2] < ear_z - 0.010) & (pos[:, 1] > nape_erase_y - 0.008)) |
               ((pos[:, 1] > eye_y) & (np.abs(pos[:, 0] - meta['head_cx']) > eye_half + 0.006)))
     safe_face[ys, xs] = safe_v.astype(np.float32)
     paint_zone *= safe_face
 
-    cur_hair = texproj.hair_mask(rgba)
+    rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA) if uv_sz != size else rgba
+    cur_hair = texproj.hair_mask(rgba_sm)
     out_rgba = rgba.astype(np.float32)
 
     clean_skin = on_face & (cur_hair < 0.15) & (hw_uv < 0.15)
-    if clean_skin.sum() < 200:
-        clean_skin = on_face & (cur_hair < 0.15)
     if clean_skin.sum() < 100:
+        clean_skin = on_face & (cur_hair < 0.15)
+    if clean_skin.sum() < 50:
         return
-    skin_fill = push_pull(out_rgba[..., :3], clean_skin.astype(np.float32))
+    skin_fill_sm = push_pull(rgba_sm[..., :3].astype(np.float32), clean_skin.astype(np.float32))
+    skin_fill = (cv2.resize(skin_fill_sm, (size, size), interpolation=cv2.INTER_LINEAR)
+                 if uv_sz != size else skin_fill_sm)
     sig_hp = max(size / 128.0, 3.0)
     hi_skin = np.clip(out_rgba[..., :3] - cv2.GaussianBlur(out_rgba[..., :3], (0, 0), sig_hp), -8.0, 8.0) * 0.40
 
-    # Sample hair colour from photo_hair: for buzz/short cuts where scalp skin shines through stubble
-    # (e.g. nicola), sample the 25th percentile (dark follicles, NOT median skin+hair mix) so dark
-    # hair stays genuinely dark and never washes out into pale brownish-grey!
+    # Sample hair colour from photo_hair: for buzz/short cuts where pale scalp skin shines through stubble
+    # (e.g. nicola), sample the darkest 10% follicles (NOT skin+stubble median) so dark buzz cuts stay
+    # genuinely dark charcoal-black instead of washing out into light brown/tan!
     ph_px = photo_hair > 0.65
     if rgb is not None and ph_px.sum() >= 150:
-        q_pct = 22 if meta['is_buzz'] else 40
+        q_pct = 10 if meta['is_buzz'] else 40
         h_med = np.percentile(rgb[ph_px], q_pct, axis=0).astype(np.float32)
     else:
         h_med = np.array([34.0, 30.0, 27.0], np.float32)
     h_lab = cv2.cvtColor(h_med[None, None].astype(np.uint8), cv2.COLOR_RGB2LAB)[0, 0].astype(np.float32)
+    if meta['is_buzz'] and float(np.hypot(h_lab[1] - 128.0, h_lab[2] - 128.0)) < 10.0 and h_lab[0] < 95.0:
+        # Compensate for scalp skin shine-through on dark/charcoal buzz cuts
+        h_lab[0] = min(h_lab[0] * 0.62, 46.0)
+        h_lab[1] = 128.0 + (h_lab[1] - 128.0) * 0.4
+        h_lab[2] = 128.0 + (h_lab[2] - 128.0) * 0.4
     h_lab[0] = float(np.clip(h_lab[0], 18.0, 170.0))
     h_col = cv2.cvtColor(h_lab[None, None].astype(np.uint8), cv2.COLOR_LAB2RGB)[0, 0].astype(np.float32)
 
@@ -1618,18 +1658,20 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     hair_tex = np.clip(h_col[None, None] + (fine_g + med_g)[..., None], 0, 255)
 
     # Silky barber skin-fade gradient:
-    # - Full hair (T >= 11 mm): 0.88 rich scalp undercoat
-    # - Mid fade (2..11 mm): smooth stippled barber buzz fading seamlessly into skin!
-    # - Lower skin fade (< 2 mm): soft skin stubble tapering cleanly to 0 near ears/nape!
     fade_ramp = np.clip((T_uv - 0.0005) / 0.011, 0.0, 1.0) ** 0.90
     if meta['is_buzz']:
         fade_ramp = np.maximum(fade_ramp, 0.65 * np.clip(hw_uv, 0.0, 1.0))
-    cov = np.clip(hw_uv, 0.0, 1.0) * (0.04 + 0.96 * fade_ramp)
+    cov_sm = np.clip(hw_uv, 0.0, 1.0) * (0.04 + 0.96 * fade_ramp)
     if meta['has_fringe']:
-        fr_clear = np.zeros((size, size), np.float32)
+        fr_clear = np.zeros((uv_sz, uv_sz), np.float32)
         fr_clear[ys, xs] = (front_f * _smoothstep(brow_y + 0.055, brow_y + 0.020, pos[:, 1])).astype(np.float32)
-        cov *= (1.0 - fr_clear)
-    cov = cv2.GaussianBlur(cov, (0, 0), max(size / 180.0, 2.5))
+        cov_sm *= (1.0 - fr_clear)
+    cov_sm = cv2.GaussianBlur(cov_sm, (0, 0), max(uv_sz / 180.0, 1.8))
+    if uv_sz != size:
+        cov = cv2.resize(cov_sm, (size, size), interpolation=cv2.INTER_LINEAR)
+        paint_zone = cv2.resize(paint_zone, (size, size), interpolation=cv2.INTER_LINEAR)
+    else:
+        cov = cov_sm
     fade_band = (cov > 0.05) & (cov < 0.78)
     stipple = np.clip(1.0 + rng.normal(0, 0.16, (size, size)).astype(np.float32), 0.60, 1.40)
     cov = np.where(fade_band, np.clip(cov * stipple, 0.0, 1.0), cov)
@@ -1677,10 +1719,16 @@ def _prepare_strand_atlas(out, tex_stem, mat_dir, curly):
                     dst_s.write_bytes(src_s.read_bytes())
 
     cols = analyze_atlas(rgba)
+    if not curly and len(cols) >= 5:
+        # Filter out choppy/cross-hatched side columns (e.g. 231 cols 0-2 & sparse 7) and keep only sleek
+        # continuous straight strand columns (231 cols 3-6, sr >= 7.0) so straight hair never looks frizzy!
+        sleek = [c for c in cols if c.get('sr', 5.0) >= 7.0 and c['density'] >= 0.35]
+        if len(sleek) >= 3:
+            cols = sleek
     if not cols:
         cols = [{'u0': 0.125 * k + 0.01, 'u1': 0.125 * (k + 1) - 0.01,
                  'v_root': 0.03, 'v_tip': 0.95, 'v_core0': 0.15, 'v_core1': 0.50,
-                 'density': 0.5, 'core_density': 0.6, 'grad': 0.05} for k in range(1, 5)]
+                 'density': 0.5, 'core_density': 0.6, 'grad': 0.05, 'sr': 6.0} for k in range(1, 5)]
 
     # Apply subtle Konami per-column brightness variation + mid-shaft sheen so layered locks separate visibly
     h, w = rgba.shape[:2]
@@ -1811,16 +1859,15 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir
     if meta['is_buzz']:
         n_l1, n_l2, n_hl = 0, 0, 0
     elif meta['curly']:
-        n_l1, n_l2, n_hl = 280, 190, 40
+        n_l1, n_l2, n_hl = 200, 130, 32
     elif meta['has_long_sides']:
-        # Long flowing hair uses 10-segment ribbons -> ~380 rich long locks (~11.4k verts, ultra smooth!)
-        n_l1, n_l2, n_hl = 210, 145, 36
+        # Long flowing hair uses 8-segment ribbons (~260 rich wide long locks -> ~6.5k tris, 2.5x faster!)
+        n_l1, n_l2, n_hl = 150, 100, 28
     elif meta['has_fringe']:
-        # Sleek medium/bangs hair: cohesive layered locks with extra forehead fringe coverage
-        n_l1, n_l2, n_hl = 260, 175, 56
+        # Sleek straight bangs / curtain hair: clean wide silky locks with generous forehead curtain coverage
+        n_l1, n_l2, n_hl = 190, 120, 44
     else:
-        # Sleek straight short/medium/fade: cohesive directional locks (less chaotic clutter than 574!)
-        n_l1, n_l2, n_hl = 265, 175, 42
+        n_l1, n_l2, n_hl = 195, 120, 34
 
     min_T_card = 0.0018 if meta['is_buzz'] else (0.0040 if meta['is_fade'] else 0.0050)
     r1_p, r1_n, r1_T, _ = (_sample_scalp_roots(sv, st, sn, hair_w, T, n_l1, rng, min_T=min_T_card, min_hw=0.42)
@@ -1830,7 +1877,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir
     rh_p, rh_n, rh_T = (_sample_hairline_roots(sv, sn, hair_w, T, meta, n_hl, rng)
                         if n_hl > 0 else (np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0)))
 
-    n_len = 10 if meta['has_long_sides'] else 6
+    n_len = 8 if meta['has_long_sides'] else 5
     s_per_v = np.repeat(np.linspace(0.0, 1.0, n_len), 3)
 
     def plant_set(roots_p, roots_n, roots_T, layer, col_pool, is_hl=False):
@@ -1925,6 +1972,8 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir
                 L *= 0.65
                 W0 *= 0.72
                 use_pool = outer_cols
+            elif not meta['is_buzz'] and not in_fade_band:
+                W0 *= 1.12
 
             col_spec = use_pool[int(rng.integers(len(use_pool)))]
             vv, nn, tt, uuv, ff, cc = _make_ribbon(

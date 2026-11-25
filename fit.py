@@ -724,7 +724,12 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         st['best_hair_rec'] = dict(rec or {})
         if rec and not any(texproj.options(tex_opts)[k] for k in texproj.HAIR):  # the photo's hair colour, as the GUI
             tex_opts = {**(tex_opts or {}), **rec}
+            st['_auto_hair_color'] = True
             print('hair colour to the photo', rec)
+    elif hair_dir:
+        # When called from GUI Tab 02 with an explicit donor path, preserve it for the SegIoU fallback guard
+        st.setdefault('best_hair_dir', hair_dir)
+        st.setdefault('best_hair_rec', {k: tex_opts[k] for k in texproj.HAIR if k in (tex_opts or {})})
     hg_mode = int(texproj.options(tex_opts)['hair_gen'])
     # Mode 2 (AI Generative 3D): synthesizes a full multi-layer 3D hair mesh from a verified sleek-straight
     # or curly Konami strand atlas. For dreadlocks/braids (where handcrafted Konami donors are superior) or
@@ -733,7 +738,9 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     ai_mat_dir, ai_flags = None, {}
     if gen_proc:
         import hairgen
-        mat, rec, ai_flags = hairgen.material(lib, st.get('rgb_raw', rgb), player_id)
+        if 'ai_material' not in st:
+            st['ai_material'] = hairgen.material(lib, st.get('rgb_raw', rgb), player_id)
+        mat, rec, ai_flags = st['ai_material']
         if not isinstance(ai_flags, dict):
             ai_flags = {'buzz': bool(ai_flags)}
         if ai_flags.get('dreads'):
@@ -745,7 +752,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             gen_proc = False
         else:
             print('AI generative hair: strands material from', Path(mat).name)
-            tex_opts = {**(tex_opts or {}), **{f'{p}_{k}': 0 for p in ('hair', 'scalp') for k in ('bright', 'sat', 'hue')},
+            tex_opts = {**(tex_opts or {}),
+                        **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))},
                         **rec}
             ai_mat_dir = mat
             hair_dir = mat
@@ -754,11 +762,35 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         try:
             hair_bytes, extra_tex, moved, nrm_h = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex,
                                                                   nrm, cover=weight, bearded=bearded)
-            if texture_ok('hair transplant', tex, moved, 0.75):  # the whole scalp changes, the face must not
+            if not gen_proc and texture_ok('hair transplant', tex, moved, 0.75):  # AI Mode 2 paints its own scalp undercoat!
                 tex, nrm = moved, nrm_h
             fpk_files['hair_high.fmdl'] = hair_bytes
         except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
             print(f'hair transplant skipped ({e}); keeping the base hair')
+            # Never apply a skipped donor's hair color sliders to the base's own completely different hair!
+            if not gen_proc:
+                import hairmatch
+                import library
+                ph_col = hairmatch.photo_features(rgb, st['fit']['lm_photo'])[2]
+                replace_own = bool(st.get('_auto_hair_color'))
+                if not replace_own and lib and ph_col is not None:
+                    d_col = hairmatch._visible_colors(lib).get(library.norm(hair_dir))
+                    d_rec = hairmatch.recolor_to(d_col, ph_col) if d_col is not None else {}
+                    cur_h = {k: (tex_opts or {}).get(k, texproj.DEFAULTS[k]) for k in d_rec}
+                    if d_rec and cur_h == d_rec:
+                        replace_own = True
+                if replace_own:
+                    tex_opts = {**(tex_opts or {}),
+                                **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
+                    if 'own_hair_rec' not in st:
+                        own_col = hairmatch.visible_color(base_dir, size=192)
+                        if own_col is None:
+                            own_hm = Fmdl(fpk.files((Path(base_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+                            own_col = hairmatch.hair_color(base_dir, own_hm, b['tex'])
+                        st['own_hair_rec'] = hairmatch.recolor_to(own_col, ph_col) if (own_col is not None and ph_col is not None) else {}
+                    if st['own_hair_rec']:
+                        tex_opts = {**tex_opts, **st['own_hair_rec']}
+                        print('base hair colour to the photo', st['own_hair_rec'])
     if beard_dir:  # a beard base: its 3D moustache / beard instead of the hair base's
         try:
             src = fpk_files.get('hair_high.fmdl')
@@ -853,6 +885,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     import hairmatch
     photo_hair = hairmatch.segment_hair(rgb)
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
+    own_iou = 0.0
     if hair_dir and hg_mode in (1, 2):   # AI hair v3 from photo (hairgen.py)
         import hairgen
         files = fpk.files((Path(out) / '#Win' / 'face.fpk').read_bytes())
@@ -873,6 +906,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             fit_hair_shape(out, photo_hair, fit, P)
             done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
         else:
+            if ('hair_high.fmdl' not in fpk_files) and not st.get('_ai_fallback'):
+                own_iou = hairgen.rendered_seg_iou(out, st.get('rgb_raw', rgb))
             done = hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=comb_mode,
                                   rgb=st.get('rgb_raw', rgb), mat_dir=ai_mat_dir, style_flags=ai_flags)
         if not done:
@@ -880,24 +915,35 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     else:
         fit_hair_shape(out, photo_hair, fit, P)
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
-    # Quality anti-regression guard (runs AFTER post_hair so the strand texture has its final photo hair colour!):
-    # if the base supports Konami donor transplant and synthesized AI SegIoU falls clearly below the matched donor,
-    # automatically fall back to AI Adaptive on the matched donor so AI mode is NEVER worse than donor!
+    # Quality anti-regression guard (active in BOTH GUI & CLI, for BOTH template AND non-template bases!):
+    # runs AFTER post_hair so strand textures have their final photo hair colour. If synthesized AI SegIoU
+    # falls clearly below the matched donor (or the non-template base's own hair), automatically fall back!
     if hair_dir and hg_mode == 2 and not st.get('_ai_fallback'):
-        donor_iou = float(ai_flags.get('donor_seg_iou', 0.0))
+        import hairgen
+        is_tpl = 'hair_high.fmdl' in fpk_files
         best_hd = st.get('best_hair_dir')
-        if best_hd and ('hair_high.fmdl' in fpk_files) and donor_iou > 0.35:
-            import hairgen
+        ref_iou = float(ai_flags.get('donor_seg_iou', 0.0)) if is_tpl else own_iou
+        min_ref = 0.30 if is_tpl else 0.25
+        if ref_iou > min_ref and (best_hd or not is_tpl):
             ai_iou = hairgen.rendered_seg_iou(out, st.get('rgb_raw', rgb))
-            print(f'AI generative hair SegIoU check: AI={ai_iou:.3f} vs donor={donor_iou:.3f}')
-            if ai_iou < donor_iou - 0.03:
-                print(f'AI generative hair: below donor quality ({ai_iou:.3f} < {donor_iou:.3f}) -> falling back to AI Adaptive on {Path(best_hd).name}')
+            label = 'donor' if is_tpl else 'base-own'
+            print(f'AI generative hair SegIoU check: AI={ai_iou:.3f} vs {label}={ref_iou:.3f}')
+            if ai_iou < ref_iou - 0.03:
                 st['_ai_fallback'] = True
-                fb_opts = {**(tex_opts or {}),
-                           **{f'{p}_{k}': 0 for p in ('hair', 'scalp') for k in ('bright', 'sat', 'hue', 'contrast', 'dye', 'dye_amount')},
-                           **st.get('best_hair_rec', {}), 'hair_gen': 1}
-                return finish_hair(st, best_hd, lib, fb_opts, tex_edit, out_root, player_id, b=b,
-                                   sliders=sliders, crown=False)
+                if is_tpl:
+                    print(f'AI generative hair: below donor quality ({ai_iou:.3f} < {ref_iou:.3f}) -> falling back to AI Adaptive on {Path(best_hd).name}')
+                    fb_opts = {**(tex_opts or {}),
+                               **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))},
+                               **st.get('best_hair_rec', {}), 'hair_gen': 1}
+                    return finish_hair(st, best_hd, lib, fb_opts, tex_edit, out_root, player_id, b=b,
+                                       sliders=sliders, crown=False)
+                else:
+                    print(f'AI generative hair: below base-own quality ({ai_iou:.3f} < {ref_iou:.3f}) -> keeping base hair')
+                    fb_opts = {**(tex_opts or {}),
+                               **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))},
+                               'hair_gen': 0}
+                    return finish_hair(st, best_hd or hair_dir, lib, fb_opts, tex_edit, out_root, player_id, b=b,
+                                       sliders=sliders, crown=False)
     eye_color(out, tex_opts, out_root, player_id, lib)
     o = texproj.options(tex_opts)
     if o['own_eyes']:  # eyeballs of its own, iris in the chosen colour (owneye.py)

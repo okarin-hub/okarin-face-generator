@@ -186,7 +186,7 @@ class HairGenValue(QWidget):
         row.setContentsMargins(20, 0, 0, 0)
         row.setSpacing(6)
         self.mode = QComboBox()
-        for label in ('AI Adaptif (3D Sculpt + Hairline)', 'AI Prosedural (Helai Berlapis)'):
+        for label in ('AI Adaptif (3D Sculpt + Hairline)', 'AI Prosedural — Helai Berlapis (eksperimen)'):
             self.mode.addItem(label)
         self.mode.setToolTip('AI Adaptif: membentuk ulang seluruh siluet 3D (atas, samping, poni) & garis rambut dahi '
                              'mengikuti foto dengan kualitas setara donor Konami. AI Prosedural: menanam ulang helai '

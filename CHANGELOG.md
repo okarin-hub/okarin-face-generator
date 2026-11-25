@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Evaluasi 11 Kategori & Penyempurnaan AI Hair v3.1 (`hairgen.py`, `gui.py`, `lang.py`)
+- **Mode 1 — AI Adaptif (`hairgen.adapt_to_photo`) berbasis render alpha-tested & penjaga anti-regresi**:
+  - Mengukur siluet rambut terlihat langsung dari `hairfit.coverage` (di 384px, ~15x lebih cepat pada foto HD/4x) sehingga mampu menangkap asimetri kiri/kanan, poni melengkung, dan sisi rambut panjang yang tidak terjangkau 4 slider simetris `fit_hair_shape`.
+  - Dilengkapi penjaga IoU otomatis (mempertahankan geometri `fit_hair_shape` bila tidak ada peningkatan IoU) dan `_paint_hairline_uv` yang menyuplik warna cat kulit kepala milik donor sendiri (`push_pull`) serta melewati pengecatan tambahan di bawah poni menggantung 3D (`has_hanging_fringe`, memperbaiki bayangan gelap di dahi `16497807`).
+- **Mode 2 — AI Prosedural (`hairgen.regrow`) ditingkatkan & ditandai jujur `(eksperimen)`**:
+  - Pemilihan material kini menggabungkan `photo_straightness` (`ps < 0.50`) sehingga foto keriting/ikal (`Walisson`, `Pablo`, `cisse`, `p270039`, `701961`) otomatis memakai material keriting (`44943`), bukan lurus (`156823`).
+  - Penanaman helai memakai *clumping* 2–3 kartu per jangkar, lapisan dalam padat (55%), baris pengunci hairline dahi, dan kliping ketat ujung kartu terhadap siluet 2D `photo_hair`.
+  - Ditandai secara eksplisit di UI Tab 02 sebagai **`AI Prosedural — Helai Berlapis (eksperimen)`** (bawaan tetap Donor Normal / Mode 1 Adaptif).
+- **Benchmark kuantitatif & visual 11 foto di 5 kategori rambut** (`dev/testset/hasil/lembar_hairgen_11kategori.jpg` & `lembar_hairline_closeup.jpg`):
+  - **Rata-rata 11 foto (*Panjang, Keriting/Afro, Gimbal, Cepak/Botak, Poni*)**:
+    - `SegIoU` (render segmenter vs foto): Donor `0,588` → **Mode 1 `0,610` (`+0,022`)** | Mode 2 `0,502`.
+    - `CamIoU` (coverage kamera foto vs foto): Donor `0,398` → **Mode 1 `0,424` (`+0,025`)** | Mode 2 `0,402`.
+  - Lompatan terbesar Mode 1: `238282` (`SegIoU +0,169`), `16497807` (`+0,081`), `p270039` (`+0,034`), `701961` (`CamIoU +0,128`), `cisse` (`CamIoU +0,018`).
+
 ### Redesign UI Studio Modern + 5 Pilihan Tema Warna (`gui.py`, `lang.py`, `dev/smoke_gui.py`)
 - **Tata letak Studio baru yang minimalis & informatif (`gui.py`)**:
   - **Navigasi pindah ke Sidebar Kiri (`226px`)**: Alur kerja bernomor `01 Foto & Profil` s/d `06 Pasang ke Game`, pemisah `SISTEM` → `07 Pengaturan`, plus kartu ringkas pemain aktif di bagian bawah sidebar.

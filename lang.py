@@ -186,7 +186,7 @@ EN = {
     'Cangkang mengikuti foto (cara PK)': 'Shell following the photo (PK way)', 'Arah sisiran': 'Comb direction', 'Otomatis (menjauh dari ubun-ubun)': 'Automatic (away from the crown)',
     'Generate rambut dengan AI (dari foto)': 'Generate hair with AI (from photo)',
     'AI Adaptif (3D Sculpt + Hairline)': 'AI Adaptive (3D Sculpt + Hairline)',
-    'AI Prosedural (Helai Berlapis)': 'AI Procedural (Layered Strands)',
+    'AI Prosedural — Helai Berlapis (eksperimen)': 'AI Procedural — Layered Strands (experimental)',
     'Otomatis (baca dari foto)': 'Automatic (read from photo)',
     'Rambut AI (dari foto)': 'AI Hair (from photo)',
     'Belah tengah': 'Centre parting',

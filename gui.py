@@ -940,10 +940,18 @@ class Main(QMainWindow):
         (hairmatch.recolor_to, from the ranking or, for a manual pick, pick_manual); the base's own hair: its own."""
         rec = self.hair_box.currentData(RECOLOR_ROLE) or {}
         for part in ('hair', 'scalp'):
-            for k in ('bright', 'sat', 'hue'):  # the dye a user chose stays
+            for k in ('bright', 'sat', 'hue'):
                 key = f'{part}_{k}'
                 if key in self.tex:
                     self.tex[key].setValue(int(rec.get(key, 0)))
+            dk, ak = f'{part}_dye', f'{part}_dye_amount'
+            if dk in self.tex and ak in self.tex:
+                if dk in rec and rec.get(ak, 0):
+                    self.tex[dk].setValue(int(rec[dk]))
+                    self.tex[ak].setValue(int(rec[ak]))
+                else:
+                    self.tex[dk].setValue(int(texproj.DEFAULTS[dk]))
+                    self.tex[ak].setValue(0)
 
     def _visible_hair_colors(self):
         """hairmatch.visible_color of every donor (library/hair_color.jsonl), read once per library."""

@@ -88,7 +88,21 @@ def photo_features(rgb, lm):
     mask = cv2.warpAffine(hair, A, (W, H), flags=cv2.INTER_LINEAR)
     valid = cv2.warpAffine(np.ones(hair.shape, np.float32), A, (W, H), flags=cv2.INTER_NEAREST)
     sel = hair > 0.7
-    color = lab_median(rgb[sel]) if sel.sum() > 200 else None
+    color = None
+    if sel.sum() > 200:
+        lab = cv2.cvtColor(np.asarray(rgb[sel], np.uint8)[None], cv2.COLOR_RGB2LAB)[0].astype(float)
+        # On thin/buzz cuts (e.g. nicola), pale scalp skin shines through short dark stubble, pulling
+        # the overall median up to L~90 (light brown/blonde). Detect thin hair OR skin+stubble bimodal
+        # luminance spread and sample the darkest 30% of pixels (actual hair follicles, like beard3d.recolor).
+        top_area = int((mask[:BROW_Y] > 0.5).sum())
+        p25, p75 = float(np.percentile(lab[:, 0], 25)), float(np.percentile(lab[:, 0], 75))
+        if top_area < 1050 or (p75 - p25 > 28.0 and p25 < 72.0 and p75 > 92.0):
+            pct = 22 if top_area < 1050 else 30
+            cut = float(np.percentile(lab[:, 0], pct))
+            dark = lab[lab[:, 0] <= cut]
+            color = np.median(dark, axis=0) if len(dark) >= 30 else np.median(lab, axis=0)
+        else:
+            color = np.median(lab, axis=0)
     return mask, valid, color
 
 
@@ -611,17 +625,42 @@ def _lab_to_rgb(lab):
 SCALP_MAX = 30   # most brightness / saturation put on the painted scalp hair (recolor_to)
 
 
+def _dye_opts(donor_lab, want_lab):
+    """Direct hair_dye + scalp_dye recolouring when multiplicative bright+sat cannot reach a coloured
+    target from a near-black/neutral/off-hue donor (e.g. greenish base 179216 or black donor 172306 ->
+    warm brown p270039). Uses true RGB luminance matching texproj.hair_color, and keeps scalp_dye unboosted
+    so painted scalp/buzz cuts (higher texel luma than 3D strands) never blow out into silver-white."""
+    src_rgb = _lab_to_rgb(np.clip(donor_lab, 0, 255))
+    want_rgb = _lab_to_rgb(np.clip(want_lab, 0, 255))
+    src_luma = float(src_rgb @ np.array([0.299, 0.587, 0.114], np.float32))
+    k = min(max(src_luma / 0.25, 0.22), 1.6) ** 0.8
+    dye = want_rgb / k
+    over = float(dye.max())
+    dye = np.clip(dye / max(over, 1.0), 0.0, 1.0)
+    to_hex = lambda c: (int(round(c[0] * 255)) << 16) | (int(round(c[1] * 255)) << 8) | int(round(c[2] * 255))
+    hair_hex = to_hex(dye)
+    scalp_hex = to_hex(np.clip(want_rgb, 0.0, 1.0))
+    bright = int(min(60, round((over - 1.0) * 100))) if over > 1.0 else 0
+    rec = {'hair_dye': hair_hex, 'hair_dye_amount': 92, 'scalp_dye': scalp_hex, 'scalp_dye_amount': 55}
+    if bright:
+        rec['hair_bright'] = bright
+        rec['scalp_bright'] = min(bright, SCALP_MAX)
+    return rec
+
+
 def recolor_to(donor_lab, photo_lab):
-    """Hair colour slider values (texproj hair_* and scalp_*: bright, sat, hue) that bring the donor's strand colour
-    to the photo's hair colour, through texproj.hair_color itself; {} when unknown or both near-black. Colour weighs
-    less in the ranking (0.3) because of this: the shape is the donor's, the colour the photo's."""
+    """Hair colour slider values (texproj hair_* and scalp_*: bright, sat, hue, or dye when a near-black/
+    neutral donor must move to a coloured/warmer target) that bring the donor's strand colour to the photo's
+    hair colour, through texproj.hair_color itself; {} when unknown or both near-black."""
     import texproj
     if donor_lab is None or photo_lab is None:
         return {}
     want = np.array(photo_lab, float) - [PHOTO_HAIR_L_BIAS, 0, 0]
+    donor_chroma = float(np.hypot(donor_lab[1] - 128.0, donor_lab[2] - 128.0))
+    want_chroma = float(np.hypot(want[1] - 128.0, want[2] - 128.0))
     # both near-black: nothing to do - unless the donor is dark but coloured (auburn 181563: L 41 at chroma 14 stayed
     # brown on black-haired Arema; black hair is grey-ish, chroma < 8). Never lift dark-to-dark into grey!
-    if donor_lab[0] <= DARK_L and want[0] <= DARK_L and np.hypot(donor_lab[1] - 128, donor_lab[2] - 128) < 8:
+    if donor_lab[0] <= DARK_L and want[0] <= DARK_L and donor_chroma < 8.0:
         return {}
     src, dst = _lab_to_rgb(donor_lab), _lab_to_rgb(np.clip(want, 0, 255))
     e1, e2 = np.array([1, -1, 0]) / np.sqrt(2), np.array([1, 1, -2]) / np.sqrt(6)
@@ -642,14 +681,32 @@ def recolor_to(donor_lab, photo_lab):
     is_silver = (photo_lab[0] > 125.0) and (photo_chroma < 8.0)
     min_sat = -90 if is_silver else -35
     max_b = 45 if want[0] <= 55.0 else 100
-    best = (np.inf, 0, 0)
+    best = (np.inf, 0, 0, None)
     for b in range(-60, max_b + 1, 4):
         for sat in range(min_sat, 81, 10):
             got = texproj.hair_color(src, {'hair_bright': b, 'hair_sat': sat, 'hair_hue': h})
-            d = np.linalg.norm(cv2.cvtColor(got[None, None].astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0] - target)
+            got_lab = cv2.cvtColor(got[None, None].astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0]
+            d = float(np.linalg.norm(got_lab - target))
             if d < best[0]:
-                best = (d, b, sat)
-    _, b, sat = best
+                best = (d, b, sat, got_lab)
+    best_d, b, sat, got_lab = best
+    # When multiplicative bright+sat cannot reach a coloured/warm target from a neutral, very-dark, or
+    # off-hue donor (e.g. neutral black donor 172306 or greenish base 179216 -> warm brown p270039),
+    # use direct hair_dye instead! Never dye neutral dark/charcoal buzz cuts (want_chroma < 4.0) into grey!
+    got_chroma = float(np.hypot(got_lab[1] - 128.0, got_lab[2] - 128.0)) if got_lab is not None else 0.0
+    ab_err = float(np.hypot(got_lab[1] - target[1], got_lab[2] - target[2])) if got_lab is not None else 0.0
+    need_dye = (not is_silver) and (want_chroma >= 4.0) and (
+        (donor_lab[0] < 24.0 and want[0] > DARK_L) or
+        (ab_err > 3.0) or
+        (best_d > 7.5) or
+        (got_chroma < 0.60 * want_chroma)
+    )
+    if need_dye:
+        dye_rec = _dye_opts(donor_lab, want)
+        got_d = texproj.hair_color(src, texproj.part_opts(texproj.options(dye_rec), 'hair'))
+        d_dye = float(np.linalg.norm(cv2.cvtColor(got_d[None, None].astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0] - target))
+        if d_dye < best_d:
+            return dye_rec
     out = {'bright': b, 'sat': sat, 'hue': int(round(h))}
     rec = {f'{part}_{k}': v for part in ('hair', 'scalp') for k, v in out.items() if v}
     for k in ('scalp_bright', 'scalp_sat'):   # painted scalp hair is strands over skin: keep both positive AND negative

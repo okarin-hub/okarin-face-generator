@@ -297,26 +297,41 @@ def _atlas_score(face_dir, want_curly=False):
 
 
 def dye_to(material_lab, photo_lab):
-    """Hair colour settings bringing a neutral material to the photo's hair colour while keeping
-    dark hair genuinely dark (never grey/washed out) and preserving strand contrast."""
+    """Hair colour settings bringing a neutral material to the photo's hair colour while preserving
+    warm dark-brown hue/chroma (e.g. Pablo afro L=21, C=6 — never crushing to L=3 jet-black!) and
+    compensating for 3D diffuse shading so rendered strand L/chroma match the photo."""
     import hairmatch
-    lab = np.array(photo_lab, float)
-    # Keep dark hair rich dark (L >= 20, never lifted to grey!) and preserve subtle warm/natural chroma
-    lab[0] = max(lab[0], 22.0)
-    lab[1:] = 128 + (lab[1:] - 128) * np.clip((lab[0] - 18) / 38, 0.25, 1.0)
-    t = hairmatch._lab_to_rgb(lab)
-    luma = float(material_lab[0]) / 255
-    k = min(max(luma / 0.25, 0.05), 1.6) ** 0.8
+    p = np.array(photo_lab, float)
+    p_chroma = float(np.hypot(p[1] - 128.0, p[2] - 128.0))
+    lab = p.copy()
+    if p[0] >= 14.0:
+        # Compensate ~0.72x 3D diffuse shading so dark brown (L=21) renders near L=21 instead of L=3 pitch-black
+        lab[0] = float(np.clip(p[0] * 1.38 + 10.0, 24.0, 210.0))
+    else:
+        lab[0] = max(p[0], 18.0)
+    # Preserve & gently reinforce real hair chroma (never crush brown C=6 down by 75%!)
+    c_gain = 1.30 if p_chroma >= 3.0 else 0.70
+    lab[1] = float(np.clip(128.0 + (p[1] - 128.0) * c_gain, 90.0, 175.0))
+    lab[2] = float(np.clip(128.0 + (p[2] - 128.0) * c_gain, 90.0, 175.0))
+    t = hairmatch._lab_to_rgb(np.clip(lab, 0, 255))
+    src_rgb = hairmatch._lab_to_rgb(np.clip(material_lab, 0, 255))
+    src_luma = float(src_rgb @ np.array([0.299, 0.587, 0.114], np.float32))
+    k = min(max(src_luma / 0.25, 0.22), 1.6) ** 0.8
     dye = t / k
     over = float(dye.max())
     dye = np.clip(dye / max(over, 1.0), 0, 1)
-    rgb = int(round(dye[0] * 255)) << 16 | int(round(dye[1] * 255)) << 8 | int(round(dye[2] * 255))
-    out = {}
-    for p in ('hair', 'scalp'):
-        out.update({f'{p}_dye': rgb, f'{p}_dye_amount': 88,
-                    f'{p}_bright': int(min(100, (over - 1) * 100)) if over > 1 else 0,
-                    f'{p}_sat': 0, f'{p}_hue': 0, f'{p}_contrast': 12 if p == 'hair' else 0})
-    return out
+    to_hex = lambda c: (int(round(c[0] * 255)) << 16) | (int(round(c[1] * 255)) << 8) | int(round(c[2] * 255))
+    hair_hex = to_hex(dye)
+    scalp_hex = to_hex(np.clip(t, 0, 1))
+    bright = int(min(60, round((over - 1) * 100))) if over > 1 else 0
+    # Avoid positive contrast on dark hair (L < 45): (a - 0.3)*(1+c) + 0.3 crushes dark brown strands to L=3!
+    contrast = 0 if p[0] < 45.0 else 10
+    return {
+        'hair_dye': hair_hex, 'hair_dye_amount': 94, 'hair_bright': bright,
+        'hair_sat': 0, 'hair_hue': 0, 'hair_contrast': contrast,
+        'scalp_dye': scalp_hex, 'scalp_dye_amount': 55, 'scalp_bright': min(bright, 30),
+        'scalp_sat': 0, 'scalp_hue': 0, 'scalp_contrast': 0,
+    }
 
 
 def material(lib, rgb, player_id):
@@ -419,7 +434,8 @@ def material(lib, rgb, player_id):
             rec = hairmatch.recolor_to(m['color_lab'], pcol)
             if not rec and abs(m['color_lab'][0] - pcol[0]) > 25:
                 rec = dye_to(m['color_lab'], pcol)
-        rec.setdefault('hair_contrast', 10)
+        if pcol[0] >= 45:
+            rec.setdefault('hair_contrast', 10)
     else:
         rec = {}
     return m['path'], rec, flags
@@ -1680,6 +1696,11 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     cov = np.where(fade_band, np.clip(cov * stipple, 0.0, 1.0), cov)
 
     target_rgb = np.clip(skin_fill + hi_skin, 0, 255) * (1.0 - cov[..., None] * 0.86) + hair_tex * (cov[..., None] * 0.86)
+    if meta['is_buzz'] and float(np.hypot(h_lab[1] - 128.0, h_lab[2] - 128.0)) < 10.0:
+        # Neutralise warm peach skin bleed inside dark charcoal buzz cuts (e.g. Nicola)
+        luma_t = target_rgb @ np.array([0.299, 0.587, 0.114], np.float32)
+        desat_w = np.clip((cov - 0.18) / 0.55, 0.0, 0.65)[..., None]
+        target_rgb = target_rgb * (1.0 - desat_w) + luma_t[..., None] * desat_w
     target_alp = np.clip(cov * 235.0, 0.0, 240.0)
     pz = paint_zone[..., None]
     out_rgba[..., :3] = out_rgba[..., :3] * (1.0 - pz) + target_rgb * pz

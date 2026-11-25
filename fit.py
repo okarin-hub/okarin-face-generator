@@ -952,9 +952,21 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             label = 'donor' if is_tpl else 'base-own'
             print(f'AI generative hair check: AI IoU={ai_iou:.3f} (dE={ai_de or 0:.1f}) vs {label} IoU={ref_iou:.3f} '
                   f'(dE={ref_de or 0:.1f}, bar={iou_bar:.3f})')
+            guard_info = {
+                'final': 'AI',
+                'ai_iou': round(float(ai_iou), 3),
+                'ref_iou': round(float(ref_iou), 3),
+                'bar': round(float(iou_bar), 3),
+                'ai_de': None if ai_de is None else round(float(ai_de), 1),
+                'ref_de': None if ref_de is None else round(float(ref_de), 1),
+                'donor_bad_color': bool(donor_bad_color),
+                'ai_bad_color': bool(ai_bad_color),
+            }
             if (ai_iou < iou_bar or ai_bad_color) and not donor_bad_color:
                 st['_ai_fallback'] = True
                 if is_tpl:
+                    guard_info['final'] = f'Donor({Path(best_hd).name})'
+                    st['_hair_guard'] = guard_info
                     print(f'AI generative hair: selecting AI Adaptive on {Path(best_hd).name}')
                     fb_opts = {**(tex_opts or {}),
                                **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))},
@@ -962,12 +974,22 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                     return finish_hair(st, best_hd, lib, fb_opts, tex_edit, out_root, player_id, b=b,
                                        sliders=sliders, crown=False)
                 else:
+                    guard_info['final'] = f'Base({Path(base_dir).name})'
+                    st['_hair_guard'] = guard_info
                     print(f'AI generative hair: keeping base hair')
                     fb_opts = {**(tex_opts or {}),
                                **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))},
                                'hair_gen': 0}
                     return finish_hair(st, best_hd or hair_dir, lib, fb_opts, tex_edit, out_root, player_id, b=b,
                                        sliders=sliders, crown=False)
+            st['_hair_guard'] = guard_info
+        else:
+            st.setdefault('_hair_guard', {'final': 'AI', 'ref_iou': round(float(ref_iou), 3), 'bar': None})
+    elif hair_dir and hg_mode == 1 and '_hair_guard' not in st:
+        st['_hair_guard'] = {'final': f'Donor({Path(hair_dir).name})' if ('hair_high.fmdl' in fpk_files) else f'Base({Path(base_dir).name})',
+                             'reason': 'dreads/adaptive'}
+    if '_hair_guard' in st:
+        fit['cache']['hair_guard'] = json.dumps(st['_hair_guard'])
     eye_color(out, tex_opts, out_root, player_id, lib)
     o = texproj.options(tex_opts)
     if o['own_eyes']:  # eyeballs of its own, iris in the chosen colour (owneye.py)

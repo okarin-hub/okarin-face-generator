@@ -786,8 +786,9 @@ def adapt_to_photo(out, photo_hair, rgb, fit, P, keep=None, mode=0):
                 in_fr = ((pts[:, 2] > head_c[2] + 0.025) & (pts[:, 1] > brow_3d - 0.006) &
                          (pix[:, 0] >= xl) & (pix[:, 0] < xr))
                 if in_fr.any():
-                    jj = np.clip(np.round(pix[in_fr, 0]).astype(int) - xl, 0, len(fr_photo) - 1)
-                    df_m = np.clip((fr_photo[jj] - fr_mesh[jj]) / s_px * 0.65, -0.014, 0.016)
+                    fr_diff = cv2.GaussianBlur((fr_photo - fr_mesh).astype(np.float32)[None], (0, 0), 4.0)[0]
+                    jj = np.clip(np.round(pix[in_fr, 0]).astype(int) - xl, 0, len(fr_diff) - 1)
+                    df_m = np.clip(fr_diff[jj] / s_px * 0.50, -0.010, 0.012)
                     max_dn = np.maximum(pts[in_fr, 1] - (brow_3d + 0.003), 0.0)
                     df_m = np.minimum(df_m, max_dn)
                     w_f = _smoothstep(0.001, 0.008, d_scalp[in_fr])
@@ -825,7 +826,9 @@ def adapt_to_photo(out, photo_hair, rgb, fit, P, keep=None, mode=0):
 
     iou_after = _mask_iou(cov_cur, ph_bool)
     moved_v = 0
-    if iou_after >= iou_before - 0.005 or mode != 0:
+    # Only overwrite fit_hair_shape's clean donor mesh when adaptive sculpt genuinely improves silhouette IoU
+    # (>= +0.015, or explicit manual comb mode != 0) — prevents tearing bangs on well-fitted donors like 16497807!
+    if (iou_after > iou_before + 0.015) or (mode != 0 and iou_after >= iou_before - 0.005):
         for m, pts, fixed, _sh in targets:
             hair_m.set_positions(m, [tuple(p) for p in pts])
             moved_v += int((~fixed).sum())
@@ -1645,10 +1648,10 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
         h_med = np.array([34.0, 30.0, 27.0], np.float32)
     h_lab = cv2.cvtColor(h_med[None, None].astype(np.uint8), cv2.COLOR_RGB2LAB)[0, 0].astype(np.float32)
     if meta['is_buzz'] and float(np.hypot(h_lab[1] - 128.0, h_lab[2] - 128.0)) < 10.0 and h_lab[0] < 95.0:
-        # Compensate for scalp skin shine-through on dark/charcoal buzz cuts
-        h_lab[0] = min(h_lab[0] * 0.62, 46.0)
-        h_lab[1] = 128.0 + (h_lab[1] - 128.0) * 0.4
-        h_lab[2] = 128.0 + (h_lab[2] - 128.0) * 0.4
+        # Compensate for pale scalp skin shine-through on dark/charcoal buzz cuts
+        h_lab[0] = min(h_lab[0] * 0.48, 34.0)
+        h_lab[1] = 128.0 + (h_lab[1] - 128.0) * 0.25
+        h_lab[2] = 128.0 + (h_lab[2] - 128.0) * 0.25
     h_lab[0] = float(np.clip(h_lab[0], 18.0, 170.0))
     h_col = cv2.cvtColor(h_lab[None, None].astype(np.uint8), cv2.COLOR_LAB2RGB)[0, 0].astype(np.float32)
 
@@ -1660,7 +1663,7 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     # Silky barber skin-fade gradient:
     fade_ramp = np.clip((T_uv - 0.0005) / 0.011, 0.0, 1.0) ** 0.90
     if meta['is_buzz']:
-        fade_ramp = np.maximum(fade_ramp, 0.65 * np.clip(hw_uv, 0.0, 1.0))
+        fade_ramp = np.maximum(fade_ramp, 0.72 * np.clip(hw_uv, 0.0, 1.0))
     cov_sm = np.clip(hw_uv, 0.0, 1.0) * (0.04 + 0.96 * fade_ramp)
     if meta['has_fringe']:
         fr_clear = np.zeros((uv_sz, uv_sz), np.float32)

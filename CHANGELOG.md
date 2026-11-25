@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Audit Putaran 3 — Penyempurnaan Warna Cepak/Cokelat (`hairmatch.py`) & Perbaikan Celah Poni Adaptif (`hairgen.py`)
+- **Kompensasi kulit kepala tembus pada rambut cepak hitam (`hairmatch.photo_features`, `hairgen._paint_scalp_undercoat`)**:
+  - Pada potongan cepak sangat pendek di atas kulit kepala pucat (`Nicola`), kulit kepala yang tembus sebelumnya membuat persentil gelap tetap terbaca `L=63, b=125` sehingga memicu `hair_bright +100` / `hair_sat +65` (muncul kilau keperakan/ungu di kolom Donor). Kompensasi luminansi & penetralan rona cepak kini membaca `Nicola` sebagai `[32.5, 128.5, 127.2]` → `recolor = {}` (**Donor hitam bersih `IoU 0.683`, tanpa perak/ungu**), dan undercoat AI cepak digelapkan mendekati arang foto (**`AI Lab [33, 132, 132]`, `dE 5.9`, `IoU 0.650`**).
+- **Kejelasan warna cokelat hangat pada `hair_dye` (`hairmatch._dye_opts`)**:
+  - Menaikkan `hair_dye_amount` ke `98%` (menghapus sisa rona hijau tekstur donor/base sepenuhnya) dengan kompensasi chroma `1.35x` terhadap desaturasi shading 3D (`p270039`: cokelat hangat bersih di Donor & AI, `Lab [53, 132, 129]`, `dE 3.1`, `C=4.1`).
+- **Perbaikan celah segitiga pada poni 3/4 `16497807` (`hairgen.adapt_to_photo`)**:
+  - `adapt_to_photo` kini memperhalus gradien poni (`GaussianBlur`) dan hanya menimpa geometri `fit_hair_shape` ketika siluet IoU benar-benar meningkat (`> +0.015` atau arah sisir manual `mode != 0`), menghilangkan robekan/bercak kulit oranye pada poni tampak 3/4 `16497807`.
+- **Verifikasi ulang 14 foto (`dev/testset/hasil/lembar_hairgen_v42_11kategori.jpg` & `lembar_hairgen_v42_extra.jpg`)**:
+  - Rata-rata 11 foto: Donor `IoU 0.440` (`dE 4.8`, `35.2s`) → AI `IoU 0.498` (`+0.057`, `dE 4.7`, `54.2s` CPU); 3 ekstra: Donor `0.584` (`dE 6.2`) → AI `0.584` (`dE 3.5`). Seluruh 14 FMDL valid & `dev/smoke_gui.py` lulus **19/19 OK**.
+
 ### Audit Putaran 2 — Perbaikan Warna Rambut Cokelat/Cepak (`hairmatch.py`, `gui.py`) & AI Hair v4.2 + Optimasi Kecepatan (`hairgen.py`, `fit.py`)
 - **Perbaikan regresi warna rambut cokelat kehijauan (`p270039`) & cepak pucat (`Nicola`) (`hairmatch.py`, `gui.py`)**:
   - **Pewarnaan berbasis `hair_dye` / `scalp_dye` otomatis (`hairmatch._dye_opts`, `recolor_to`)**: Ketika donor netral sangat gelap (`L < 24`) atau berona keliru (mis. base `179216` kehijauan `a=127`) menuju target berwarna hangat (`want_chroma >= 4.0`, mis. cokelat `p270039` `a=133, b=130`) dengan galat vektor kromatik `ab_err > 3.0`, sistem otomatis memakai `hair_dye` berbasis luminansi RGB aktual (bukan pencerahan multiplikatif + desaturasi yang membuat warna abu-abu kehijauan). `scalp_dye` tidak dinaikkan oleh faktor gelap helai agar kulit kepala cepak tidak pernah memutih menjadi perak.

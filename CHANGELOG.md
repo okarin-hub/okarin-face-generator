@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### AI Full Hair Synthesis v5 — 100% Sintesis Rambut 3D dari Nol Tanpa Fallback Donor (`hairgen.py`, `fit.py`)
+- **Mode 2 (*AI Full Hair Synthesis*) kini 100% murni membangun rambut 3D dari awal tanpa pernah diganti balik oleh donor Konami (`fit.py`)**:
+  - Menghapus fallback otomatis ke donor/base Konami dan bypass gimbal pada `hg_mode == 2` sehingga setiap kategori (lurus, poni/curtain, fade/spiky, keriting/afro, panjang 15–28 cm, kepang/gimbal, cepak) selalu disintesis langsung dari foto. (Mode 1 *AI Adaptif* tetap tersedia terpisah bagi pengguna yang menginginkan donor Konami + pahat 3D.)
+- **Peningkatan Arsitektur Sintesis 3D v5 (`hairgen.py`)**:
+  - **Generator Kepang & Gimbal 3D Tubular Volumetrik (`_make_dread_lock`) + Ombre 2-Warna Otomatis**: Membangun 96–118 untaian 3D berbentuk tabung silang (*crossed-star tube*) 9-segmen yang solid dari 360°, mendukung kepang panjang sebahu terbelah (`p270039`: `IoU 0.455 → 0.517 (+0.062)`, `48s`) maupun gimbal mahkota bergradasi akar hitam ke ujung kuning-oranye (`701961`: `IoU 0.044 → 0.358 (+0.314)`, `dE=3.2`, `two_tone=True`, `51s`).
+  - **Arsitektur 4-Lapis Rambut Lurus Anti-Helm**: *Base cap* ditarik lebih dalam (`0.18*T`), kontras & kilau tengah helai antar-kolom diperkuat (`_prepare_strand_atlas` selalu memakai atlas `mat_dir` agar pewarnaan non-template tidak tergelapkan ganda), **Tier-3 poni/curtain berakar 2–5 cm di belakang garis dahi** (`_sample_fringe_crown_roots`), dan **Tier-4 helai *wisp* tipis** di tepi siluet luar.
+  - **Penyesuaian Siluet 2D-ke-3D Dua Arah (`_soft_silhouette_fit`)**: Mengembangkan helai yang kurang tinggi/lebar ke luar sekaligus menarik bagian berlebih ke dalam mengikuti `r_photo` pada 180 sudut polar, plus pemangkasan sisi bawah telinga pada rambut lurus pendek (`Syahrul`) dan pelipis fade keriting (`Cisse`).
+- **Hasil Benchmark 100% Pure AI v5 (Tanpa Fallback Donor, `dev/testset/hasil/lembar_hairgen_v5_pure_11kategori.jpg` & `lembar_hairgen_v5_pure_extra.jpg`)**:
+  - **Rata-rata 10 Foto 5 Kategori**: Donor Konami `IoU 0.417` (`dE 4.2`) → **PURE AI v5 `IoU 0.575 (+0.158)` (`dE 4.3`, rata-rata `55.2s` CPU)**, 100% FMDL valid.
+  - Sorotan per foto: `16497807` `0.134 → 0.770 (+0.636)`, `Pablo` `0.229 → 0.625 (+0.396)`, `701961` `0.044 → 0.358 (+0.314, dE 3.2)`, `238282` `0.451 → 0.671 (+0.220, dE 1.1)`, `p270039` `0.455 → 0.517 (+0.062)`, `Camarda` `0.482 → 0.516 (+0.033, dE 1.0)`, `Cisse` `0.669 → 0.681 (+0.012, dE 2.8)`, `Nicola` `0.653 (dE 3.9)`, `4cb434e7` `0.507 (dE 2.3)`, `635336` `0.458`, `Julian` `0.637 (dE 4.2)`, `Syahrul` `0.479`. `dev/smoke_gui.py` lulus **19/19 OK**.
+
 ### Audit Putaran 4 — Warna Cokelat Afro AI (`Pablo`), Desaturasi Donor (`78a0aab0`), Cepak Arang (`Nicola`) & Transparansi Penjaga (`hairmatch.py`, `hairgen.py`, `fit.py`)
 - **Desaturasi donor gelap berona oranye/hangat berlebih (`hairmatch.recolor_to`)**:
   - Untuk donor gelap yang lebih jenuh dari foto (`5 <= donor_chroma < 8` dan `donor_chroma > want_chroma + 2.0`, mis. `159621` `C=6.3` pada `78a0aab0` `C=3.0`), kini menurunkan saturasi (`hair_sat: -53`, `scalp_sat: -30`) tanpa mengangkat terang ke abu-abu dan tanpa mengubah bentuk. Chroma render `78a0aab0` turun dari `7.8–8.2` ke **`4.0`** (`Lab [12, 128, 132]`, cokelat gelap netral).

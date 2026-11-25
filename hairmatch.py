@@ -97,10 +97,20 @@ def photo_features(rgb, lm):
         top_area = int((mask[:BROW_Y] > 0.5).sum())
         p25, p75 = float(np.percentile(lab[:, 0], 25)), float(np.percentile(lab[:, 0], 75))
         if top_area < 1050 or (p75 - p25 > 28.0 and p25 < 72.0 and p75 > 92.0):
-            pct = 22 if top_area < 1050 else 30
+            pct = 15 if top_area < 1050 else 30
             cut = float(np.percentile(lab[:, 0], pct))
             dark = lab[lab[:, 0] <= cut]
             color = np.median(dark, axis=0) if len(dark) >= 30 else np.median(lab, axis=0)
+            # Ultra-short dark buzz cuts over pale scalp skin (e.g. nicola): even the darkest 15% pixels
+            # are a ~50/50 blend of skin + black stubble (L~60, cool bluish bokeh cast), which previously
+            # triggered bright +100 / purple or silver-white recoloring on dark buzz donors. Compensate
+            # luminance & neutralise cool cast so dark buzz reads cleanly as dark charcoal/black.
+            if top_area < 1050 and (p75 - p25 > 25.0) and color[0] < 95.0 and np.hypot(color[1] - 128.0, color[2] - 128.0) < 8.0:
+                color = np.array([
+                    min(color[0] * 0.56, 38.0),
+                    128.0 + (color[1] - 128.0) * 0.25,
+                    128.0 + (color[2] - 128.0) * 0.25,
+                ], dtype=float)
         else:
             color = np.median(lab, axis=0)
     return mask, valid, color
@@ -628,10 +638,15 @@ SCALP_MAX = 30   # most brightness / saturation put on the painted scalp hair (r
 def _dye_opts(donor_lab, want_lab):
     """Direct hair_dye + scalp_dye recolouring when multiplicative bright+sat cannot reach a coloured
     target from a near-black/neutral/off-hue donor (e.g. greenish base 179216 or black donor 172306 ->
-    warm brown p270039). Uses true RGB luminance matching texproj.hair_color, and keeps scalp_dye unboosted
+    warm brown p270039). Uses true RGB luminance matching texproj.hair_color, preserves/boosts target
+    chroma so warm brown never collapses to muted grey under 3D shading, and keeps scalp_dye unboosted
     so painted scalp/buzz cuts (higher texel luma than 3D strands) never blow out into silver-white."""
     src_rgb = _lab_to_rgb(np.clip(donor_lab, 0, 255))
-    want_rgb = _lab_to_rgb(np.clip(want_lab, 0, 255))
+    # Preserve full hue & chroma warmth against 3D rendering/specular desaturation (1.35x ab boost)
+    w_boost = np.array(want_lab, float)
+    w_boost[1] = np.clip(128.0 + (w_boost[1] - 128.0) * 1.35, 90.0, 175.0)
+    w_boost[2] = np.clip(128.0 + (w_boost[2] - 128.0) * 1.35, 90.0, 175.0)
+    want_rgb = _lab_to_rgb(np.clip(w_boost, 0, 255))
     src_luma = float(src_rgb @ np.array([0.299, 0.587, 0.114], np.float32))
     k = min(max(src_luma / 0.25, 0.22), 1.6) ** 0.8
     dye = want_rgb / k
@@ -641,7 +656,8 @@ def _dye_opts(donor_lab, want_lab):
     hair_hex = to_hex(dye)
     scalp_hex = to_hex(np.clip(want_rgb, 0.0, 1.0))
     bright = int(min(60, round((over - 1.0) * 100))) if over > 1.0 else 0
-    rec = {'hair_dye': hair_hex, 'hair_dye_amount': 92, 'scalp_dye': scalp_hex, 'scalp_dye_amount': 55}
+    # 98% dye eliminates any residual greenish tint from donor/base texture (e.g. 179216 / 172306)
+    rec = {'hair_dye': hair_hex, 'hair_dye_amount': 98, 'scalp_dye': scalp_hex, 'scalp_dye_amount': 55}
     if bright:
         rec['hair_bright'] = bright
         rec['scalp_bright'] = min(bright, SCALP_MAX)

@@ -885,7 +885,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     import hairmatch
     photo_hair = hairmatch.segment_hair(rgb)
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
-    own_iou = 0.0
+    own_iou, own_lab = 0.0, None
     if hair_dir and hg_mode in (1, 2):   # AI hair v3 from photo (hairgen.py)
         import hairgen
         files = fpk.files((Path(out) / '#Win' / 'face.fpk').read_bytes())
@@ -907,7 +907,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
         else:
             if ('hair_high.fmdl' not in fpk_files) and not st.get('_ai_fallback'):
-                own_iou = hairgen.rendered_seg_iou(out, st.get('rgb_raw', rgb))
+                own_iou, own_lab, _ = hairgen.rendered_seg_iou(out, st.get('rgb_raw', rgb), return_lab=True)
             done = hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=comb_mode,
                                   rgb=st.get('rgb_raw', rgb), mat_dir=ai_mat_dir, style_flags=ai_flags)
         if not done:
@@ -916,29 +916,53 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         fit_hair_shape(out, photo_hair, fit, P)
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
     # Quality anti-regression guard (active in BOTH GUI & CLI, for BOTH template AND non-template bases!):
-    # runs AFTER post_hair so strand textures have their final photo hair colour. If synthesized AI SegIoU
-    # falls clearly below the matched donor (or the non-template base's own hair), automatically fall back!
+    # evaluates BOTH silhouette SegIoU AND hair colour dE to the photo so we never pick a visually worse
+    # procedural helmet (e.g. 78a0aab0 vs silky Konami donor 159621) OR fall back to an off-colour donor.
     if hair_dir and hg_mode == 2 and not st.get('_ai_fallback'):
         import hairgen
+        import hairmatch
+        import library
         is_tpl = 'hair_high.fmdl' in fpk_files
         best_hd = st.get('best_hair_dir')
         ref_iou = float(ai_flags.get('donor_seg_iou', 0.0)) if is_tpl else own_iou
         min_ref = 0.30 if is_tpl else 0.25
         if ref_iou > min_ref and (best_hd or not is_tpl):
-            ai_iou = hairgen.rendered_seg_iou(out, st.get('rgb_raw', rgb))
+            ai_iou, ai_lab, ph_lab = hairgen.rendered_seg_iou(out, st.get('rgb_raw', rgb), return_lab=True)
+            def _lab_de(a, b):
+                if a is None or b is None:
+                    return None
+                a, b = np.asarray(a, float), np.asarray(b, float)
+                return float(np.sqrt(((a[0] - b[0]) * (100.0 / 255.0)) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2))
+            ai_de = _lab_de(ai_lab, ph_lab)
+            ref_lab = own_lab
+            if is_tpl and best_hd and lib:
+                d_raw = hairmatch._visible_colors(lib).get(library.norm(best_hd))
+                if d_raw is not None:
+                    d_rgb = hairmatch._lab_to_rgb(np.clip(d_raw, 0, 255))
+                    d_rec = texproj.hair_color(d_rgb, texproj.part_opts(texproj.options(st.get('best_hair_rec')), 'hair'))
+                    ref_lab = cv2.cvtColor(np.clip(d_rec * 255, 0, 255).astype(np.uint8)[None, None], cv2.COLOR_RGB2LAB)[0, 0]
+            ref_de = _lab_de(ref_lab, ph_lab)
+            # When a handcrafted Konami straight donor already fits well (ref_iou >= 0.58), procedural straight
+            # cards must clearly beat it (+0.05 IoU) to replace genuine Konami sculpted hair (fixes 78a0aab0 helmet).
+            strong_straight_donor = (is_tpl and ref_iou >= 0.58 and not ai_flags.get('curly')
+                                     and not ai_flags.get('long') and not ai_flags.get('buzz'))
+            iou_bar = ref_iou + 0.05 if strong_straight_donor else ref_iou - 0.03
+            donor_bad_color = (ref_de is not None and ai_de is not None and ref_de > ai_de + 6.0 and ref_de > 12.0)
+            ai_bad_color = (ai_de is not None and ref_de is not None and ai_de > ref_de + 6.0 and ai_de > 10.0)
             label = 'donor' if is_tpl else 'base-own'
-            print(f'AI generative hair SegIoU check: AI={ai_iou:.3f} vs {label}={ref_iou:.3f}')
-            if ai_iou < ref_iou - 0.03:
+            print(f'AI generative hair check: AI IoU={ai_iou:.3f} (dE={ai_de or 0:.1f}) vs {label} IoU={ref_iou:.3f} '
+                  f'(dE={ref_de or 0:.1f}, bar={iou_bar:.3f})')
+            if (ai_iou < iou_bar or ai_bad_color) and not donor_bad_color:
                 st['_ai_fallback'] = True
                 if is_tpl:
-                    print(f'AI generative hair: below donor quality ({ai_iou:.3f} < {ref_iou:.3f}) -> falling back to AI Adaptive on {Path(best_hd).name}')
+                    print(f'AI generative hair: selecting AI Adaptive on {Path(best_hd).name}')
                     fb_opts = {**(tex_opts or {}),
                                **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))},
                                **st.get('best_hair_rec', {}), 'hair_gen': 1}
                     return finish_hair(st, best_hd, lib, fb_opts, tex_edit, out_root, player_id, b=b,
                                        sliders=sliders, crown=False)
                 else:
-                    print(f'AI generative hair: below base-own quality ({ai_iou:.3f} < {ref_iou:.3f}) -> keeping base hair')
+                    print(f'AI generative hair: keeping base hair')
                     fb_opts = {**(tex_opts or {}),
                                **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))},
                                'hair_gen': 0}

@@ -13,8 +13,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   - Menaikkan `hair_dye_amount` ke `98%` (menghapus sisa rona hijau tekstur donor/base sepenuhnya) dengan kompensasi chroma `1.35x` terhadap desaturasi shading 3D (`p270039`: cokelat hangat bersih di Donor & AI, `Lab [53, 132, 129]`, `dE 3.1`, `C=4.1`).
 - **Perbaikan celah segitiga pada poni 3/4 `16497807` (`hairgen.adapt_to_photo`)**:
   - `adapt_to_photo` kini memperhalus gradien poni (`GaussianBlur`) dan hanya menimpa geometri `fit_hair_shape` ketika siluet IoU benar-benar meningkat (`> +0.015` atau arah sisir manual `mode != 0`), menghilangkan robekan/bercak kulit oranye pada poni tampak 3/4 `16497807`.
+- **Penjaga AI-vs-donor berbasis SegIoU + warna rambut (`dE`) & ambang donor lurus Konami (`fit.py`)**:
+  - Penjaga kualitas kini memeriksa **SegIoU sekaligus galat warna rambut (`dE` ke foto)** untuk kedua sisi: menolak fallback ke donor bila warna donor jauh lebih buruk (`dE > ai_dE + 6.0` & `> 12.0`), memicu fallback bila warna AI menyimpang, serta mensyaratkan keunggulan `+0.05 IoU` untuk menggantikan donor lurus Konami yang sudah sangat cocok (`ref_iou >= 0.58`). Hasilnya `78a0aab0` otomatis memilih donor berponi `159621` (`53.6s`) alih-alih helm prosedural, sementara `Nicola` tetap di cepak AI (`IoU 0.650`, `dE 5.9`, `52.8s`).
 - **Verifikasi ulang 14 foto (`dev/testset/hasil/lembar_hairgen_v42_11kategori.jpg` & `lembar_hairgen_v42_extra.jpg`)**:
-  - Rata-rata 11 foto: Donor `IoU 0.440` (`dE 4.8`, `35.2s`) → AI `IoU 0.498` (`+0.057`, `dE 4.7`, `54.2s` CPU); 3 ekstra: Donor `0.584` (`dE 6.2`) → AI `0.584` (`dE 3.5`). Seluruh 14 FMDL valid & `dev/smoke_gui.py` lulus **19/19 OK**.
+  - Rata-rata 11 foto: Donor `IoU 0.440` (`dE 4.8`, `35.2s`) → AI `IoU 0.498` (`+0.057`, `dE 4.7`, `54.1s` CPU); 3 ekstra: Donor `0.584` (`dE 6.2`) → AI `0.571` (`dE 6.3`, `78a0aab0` kini rambut donor cokelat berponi mulus `54s`). Seluruh 14 FMDL valid & `dev/smoke_gui.py` lulus **19/19 OK**.
 
 ### Audit Putaran 2 — Perbaikan Warna Rambut Cokelat/Cepak (`hairmatch.py`, `gui.py`) & AI Hair v4.2 + Optimasi Kecepatan (`hairgen.py`, `fit.py`)
 - **Perbaikan regresi warna rambut cokelat kehijauan (`p270039`) & cepak pucat (`Nicola`) (`hairmatch.py`, `gui.py`)**:

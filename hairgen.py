@@ -297,20 +297,25 @@ def _atlas_score(face_dir, want_curly=False):
 
 
 def dye_to(material_lab, photo_lab):
-    """Hair colour settings bringing a neutral material to the photo's hair colour while preserving
-    warm dark-brown hue/chroma (e.g. Pablo afro L=21, C=6 — never crushing to L=3 jet-black!) and
-    compensating for 3D diffuse shading so rendered strand L/chroma match the photo."""
+    """Hair colour settings bringing a neutral material to the photo's hair colour:
+    - Colored hair (chroma >= 3.0, e.g. Pablo dark brown L=21, C=6): compensates 3D diffuse/curly
+      shading so rendered hair hits authentic dark brown (L~20-28, rich brown chroma) instead of black.
+    - Neutral dark/black hair (chroma < 3.0, L <= 45 — e.g. 4cb434e7, Nicola, Syahrul, Julian, 16497807):
+      NEVER lifts L into grey (clamped L <= 26) and NEVER strips natural chroma toward dead ash-grey."""
     import hairmatch
     p = np.array(photo_lab, float)
     p_chroma = float(np.hypot(p[1] - 128.0, p[2] - 128.0))
     lab = p.copy()
-    if p[0] >= 14.0:
-        # Compensate ~0.72x 3D diffuse shading so dark brown (L=21) renders near L=21 instead of L=3 pitch-black
-        lab[0] = float(np.clip(p[0] * 1.38 + 10.0, 24.0, 210.0))
+    if p_chroma >= 3.0 and p[0] >= 14.0:
+        # Colored dark/medium hair: compensate 3D diffuse shading so Pablo dark brown renders at L~20-26
+        lab[0] = float(np.clip(p[0] * 1.65 + 18.0, 28.0, 210.0))
+        c_gain = 1.45
+    elif p[0] <= 45.0:
+        # Neutral dark/black hair: keep rich dark (L <= 26), never lift to grey or strip chroma
+        lab[0] = float(np.clip(p[0], 18.0, 26.0))
+        c_gain = 1.0
     else:
-        lab[0] = max(p[0], 18.0)
-    # Preserve & gently reinforce real hair chroma (never crush brown C=6 down by 75%!)
-    c_gain = 1.30 if p_chroma >= 3.0 else 0.70
+        c_gain = 1.0
     lab[1] = float(np.clip(128.0 + (p[1] - 128.0) * c_gain, 90.0, 175.0))
     lab[2] = float(np.clip(128.0 + (p[2] - 128.0) * c_gain, 90.0, 175.0))
     t = hairmatch._lab_to_rgb(np.clip(lab, 0, 255))
@@ -324,7 +329,6 @@ def dye_to(material_lab, photo_lab):
     hair_hex = to_hex(dye)
     scalp_hex = to_hex(np.clip(t, 0, 1))
     bright = int(min(60, round((over - 1) * 100))) if over > 1 else 0
-    # Avoid positive contrast on dark hair (L < 45): (a - 0.3)*(1+c) + 0.3 crushes dark brown strands to L=3!
     contrast = 0 if p[0] < 45.0 else 10
     return {
         'hair_dye': hair_hex, 'hair_dye_amount': 94, 'hair_bright': bright,
@@ -1664,11 +1668,11 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
         h_med = np.array([34.0, 30.0, 27.0], np.float32)
     h_lab = cv2.cvtColor(h_med[None, None].astype(np.uint8), cv2.COLOR_RGB2LAB)[0, 0].astype(np.float32)
     if meta['is_buzz'] and float(np.hypot(h_lab[1] - 128.0, h_lab[2] - 128.0)) < 10.0 and h_lab[0] < 95.0:
-        # Compensate for pale scalp skin shine-through on dark/charcoal buzz cuts
-        h_lab[0] = min(h_lab[0] * 0.48, 34.0)
-        h_lab[1] = 128.0 + (h_lab[1] - 128.0) * 0.25
-        h_lab[2] = 128.0 + (h_lab[2] - 128.0) * 0.25
-    h_lab[0] = float(np.clip(h_lab[0], 18.0, 170.0))
+        # Compensate for pale scalp skin shine-through on dark/charcoal buzz cuts (keeps rendered L <= 28)
+        h_lab[0] = min(h_lab[0] * 0.35, 20.0)
+        h_lab[1] = 128.0 + (h_lab[1] - 128.0) * 0.20
+        h_lab[2] = 128.0 + (h_lab[2] - 128.0) * 0.20
+    h_lab[0] = float(np.clip(h_lab[0], 16.0, 170.0))
     h_col = cv2.cvtColor(h_lab[None, None].astype(np.uint8), cv2.COLOR_LAB2RGB)[0, 0].astype(np.float32)
 
     rng = np.random.default_rng(77)
@@ -1679,7 +1683,7 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     # Silky barber skin-fade gradient:
     fade_ramp = np.clip((T_uv - 0.0005) / 0.011, 0.0, 1.0) ** 0.90
     if meta['is_buzz']:
-        fade_ramp = np.maximum(fade_ramp, 0.72 * np.clip(hw_uv, 0.0, 1.0))
+        fade_ramp = np.maximum(fade_ramp, 0.80 * np.clip(hw_uv, 0.0, 1.0))
     cov_sm = np.clip(hw_uv, 0.0, 1.0) * (0.04 + 0.96 * fade_ramp)
     if meta['has_fringe']:
         fr_clear = np.zeros((uv_sz, uv_sz), np.float32)

@@ -9,13 +9,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 ### Audit Putaran 4 — Warna Cokelat Afro AI (`Pablo`), Desaturasi Donor (`78a0aab0`), Cepak Arang (`Nicola`) & Transparansi Penjaga (`hairmatch.py`, `hairgen.py`, `fit.py`)
 - **Desaturasi donor gelap berona oranye/hangat berlebih (`hairmatch.recolor_to`)**:
   - Untuk donor gelap yang lebih jenuh dari foto (`5 <= donor_chroma < 8` dan `donor_chroma > want_chroma + 2.0`, mis. `159621` `C=6.3` pada `78a0aab0` `C=3.0`), kini menurunkan saturasi (`hair_sat: -53`, `scalp_sat: -30`) tanpa mengangkat terang ke abu-abu dan tanpa mengubah bentuk. Chroma render `78a0aab0` turun dari `7.8–8.2` ke **`4.0`** (`Lab [12, 128, 132]`, cokelat gelap netral).
-- **Warna cokelat tua alami pada helai AI & cepak arang netral (`hairgen.dye_to`, `_paint_scalp_undercoat`)**:
-  - `dye_to()` kini menjaga & memperkuat chroma warna rambut gelap (`c_gain=1.30`, bukan dipangkas `0.25x`), mengompensasi shading difus 3D (`L * 1.38 + 10`), dan tidak lagi memakai `hair_contrast=12` pada rambut gelap (`L < 45`) yang sebelumnya menekan cokelat tua `Pablo` ke hitam pekat (`L=3`). Hasil `Pablo` AI afro: **`dE 8.9 → 5.0`, `Lab [11, 130, 130]`, `C=2.8`**, bentuk tetap `IoU 0.539 (+0.310)`.
-  - `_paint_scalp_undercoat()` menetralkan rembesan warna kulit hangat di area cepak gelap (`Nicola`), menghasilkan cepak arang netral **`Lab [33, 129, 130]`, `dE 2.8`, `C=2.2`** (`IoU 0.647`).
-- **Transparansi keputusan penjaga di `fitcache` & lembar v4.3 (`fit.py`)**:
+- **Warna cokelat tua alami pada helai AI & proteksi rambut hitam netral (`hairgen.dye_to`, `_paint_scalp_undercoat`)**:
+  - `dye_to()` kini memisahkan rambut berwarna (`chroma >= 3.0`: kompensasi shading 3D `L * 1.65 + 18`, `c_gain=1.45` tanpa `hair_contrast` gelap → `Pablo` afro cokelat tua **`Lab [15, 130, 130]`, `dE 8.9 → 3.9`, `C=2.8`**, `IoU 0.542`) dari rambut gelap/hitam netral (`chroma < 3.0`, `L <= 45`: dikunci `L <= 26`, `c_gain=1.0`, tidak pernah terangkat ke abu-abu → `4cb434e7` turun dari `L=33` abu ke **`L=18`, `dE 2.0`**).
+  - `_paint_scalp_undercoat()` menurunkan target cepak gelap (`h_lab[0] <= 20`, `fade_ramp >= 0.80`) & menetralkan rembesan kulit hangat → `Nicola` cepak arang gelap **`Lab [26, 128, 130]`, `dE 3.9`, `C=2.0`, `IoU 0.653`**.
+- **Transparansi keputusan penjaga di `fitcache` & lembar v4.3 + zoom 256 px (`fit.py`)**:
   - `fit.finish_hair` kini menyimpan `hair_guard` (`final`, `ai_iou`, `ref_iou`, `bar`, `ai_de`, `ref_de`) ke `fitcache_{pid}.npz`.
-  - **Hasil Benchmark v4.3 (14 Foto, `dev/testset/hasil/lembar_hairgen_v43_11kategori.jpg` & `lembar_hairgen_v43_extra.jpg`)**:
-    - 11 Foto 5 Kategori: Rata-rata **Donor `IoU 0.440` (`dE 4.8`, `35.2s`) → AI v4.3 `IoU 0.501` (`+0.061`, `dE 4.5`, `54.5s` CPU)**.
+  - **Hasil Benchmark v4.3 (14 Foto + Zoom 256 px, `dev/testset/hasil/lembar_hairgen_v43_11kategori.jpg`, `lembar_hairgen_v43_extra.jpg`, `zoom_audit_hitam_pablo.jpg`)**:
+    - Verifikasi rambut hitam netral (zoom 256 px): `Nicola` `L=26`, `Syahrul` `L=14`, `Julian` `L=6`, `16497807` `L=7`, `4cb434e7` `L=18`, `images (1)` `Donor(60139)` cokelat gelap `L=31` (nol abu-abu); `Pablo` cokelat tua `L=15, dE=3.9`.
     - Verifikasi keputusan penjaga (nol regresi): `Pablo`, `238282`, `4cb434e7`, `Nicola` tetap **`Final: AI`**; `Cisse` (`0.813`), `images (1)` (`0.708`), `Camarda` (`0.524`), `635336`, `16497807`, `Julian`, `78a0aab0` memilih **`Final: Donor`**; `p270039`, `701961`, `Syahrul` memilih **`Final: Base`**. Seluruh 14 FMDL valid & `dev/smoke_gui.py` lulus **19/19 OK**.
 
 ### Audit Putaran 3 — Penyempurnaan Warna Cepak/Cokelat (`hairmatch.py`) & Perbaikan Celah Poni Adaptif (`hairgen.py`)

@@ -543,10 +543,11 @@ def rank(lib, rgb, lm, top=10, color_weight=0.28, exclude=()):  # colour: the ha
         ps = photo_straightness(rgb, lm)
         if pc is not None:
             curly_from_ai = float(np.clip((pc - 0.56) / 0.10, 0.0, 1.0))
-            # Combine strand coherence too: very curly hair (ps < 0.45, e.g. Walisson Maia on busy backdrop)
-            # or borderline AI + low coherence (cisse: pc=0.56-0.60, ps=0.51) must still be recognized as curly.
+            # Combine strand coherence only when DINOv2 does not rule out curly/braids (pc >= 0.48):
+            # keeps borderline short-curly photos (cisse: pc=0.60, ps=0.51) curly without penalising
+            # volumetric afro donors (Pablo Oliviera: pc=0.36, ps=0.37 -> afro 34102, not dreads 138649).
             curly_from_coh = float(np.clip((0.55 - ps) / 0.10, 0.0, 1.0)) if (
-                ps is not None and (pc >= 0.48 or ps < 0.45)
+                ps is not None and pc >= 0.48
             ) else 0.0
             curly_conf = max(curly_from_ai, curly_from_coh)
             # Only declare straight if strand coherence does not strongly say curly (ps >= 0.52)
@@ -618,9 +619,15 @@ def recolor_to(donor_lab, photo_lab):
     if donor_lab is None or photo_lab is None:
         return {}
     want = np.array(photo_lab, float) - [PHOTO_HAIR_L_BIAS, 0, 0]
+    # Keep a floor for very dark ("vantablack", L < 14) donors against dark-lit photos (e.g. 238282 on 133440:
+    # donor L=9 vs photo L=27 -> hair_dE 7.9) so they lift gently to natural PES black instead of staying pitch black.
+    if donor_lab[0] < 14 and photo_lab[0] >= 22:
+        want[0] = max(want[0], min(photo_lab[0] - 6.0, 22.0))
     # both near-black: nothing to do - unless the donor is dark but coloured (auburn 181563: L 41 at chroma 14 stayed
-    # brown on black-haired Arema); black hair is grey-ish, chroma < 8
-    if donor_lab[0] <= DARK_L and want[0] <= DARK_L and np.hypot(donor_lab[1] - 128, donor_lab[2] - 128) < 8:
+    # brown on black-haired Arema; black hair is grey-ish, chroma < 8) or pitch black (L < 14) vs much lighter target
+    if (donor_lab[0] <= DARK_L and want[0] <= DARK_L
+            and np.hypot(donor_lab[1] - 128, donor_lab[2] - 128) < 8
+            and (donor_lab[0] >= 14 or want[0] - donor_lab[0] < 8)):
         return {}
     src, dst = _lab_to_rgb(donor_lab), _lab_to_rgb(np.clip(want, 0, 255))
     e1, e2 = np.array([1, -1, 0]) / np.sqrt(2), np.array([1, 1, -2]) / np.sqrt(6)

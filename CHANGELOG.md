@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Perbaikan 3 Temuan QC Tambahan (`Luiz Gustavo`, `Pablo Oliviera`, `238282`) (`library.py`, `hairmatch.py`)
+- **Bentuk wajah `Luiz Gustavo` kembali tajam (`1,54 → 0,83`, lebih baik dari rilis `0,89`) (`library.py`)**:
+  - Sebelumnya bobot Procrustes `2,5x` pada mata/alis/hidung dan penurunan rahang ke `0,6x` saat mulut tertutup membuat base `42378` (tepi pipi/pelipis meleset hingga 5% — tidak diperbaiki `refine(only=EYE+LIPS)` saat FLAME aktif) mengalahkan `131552` dengan selisih 0,00004.
+  - Bobot tulang inti diseimbangkan ke **`1,5x`**, kontur rahang tetap **`1,0x`** saat mulut tertutup (`0,7x` bibir; turun ke `0,25x` hanya saat mulut terbuka/senyum lebar), dan bobot rasio proporsi wajah `face_ratios` dinaikkan dari `0,08` → **`0,12`**.
+  - Hasil: `Luiz Gustavo` kembali memilih base **`131552`** (`shape = 0,83`, `precision pass = 0,39 mm`) sementara `nicola` (`130060`), `Syahrul Trisna` (`141308`), `Walisson Maia` (`129508`), `adi` (`151931`), `635336` (`156853`), dan `cisse` (`153575`) tidak mengalami regresi.
+- **`Pablo Oliviera` kembali memilih rambut afro (`34102`, `siluet 0,942`) bukan gimbal (`138649`) (`hairmatch.py`)**:
+  - Sebelumnya syarat `or ps < 0.45` pada `curly_from_coh` tetap menjatuhkan penalti penuh `-0,16` pada donor afro mekar (`34102`, `curly=False`, `strand_straight=0,968`) meski DINOv2 sudah tegas membaca foto bukan gimbal (`pc = 0,358`).
+  - Kini `curly_from_coh` menghormati pembacaan DINOv2 (`pc >= 0.48`): `Pablo Oliviera` langsung kembali ke afro **`34102`** (`siluet 0,942`), `cisse` (`pc = 0,602, ps = 0,507`) tetap keriting pendek **`101191`**, dan `Walisson Maia` mendapat **`106513`** (`siluet 0,802`, `hair_dE = 4,8`).
+- **Pewarnaan donor rambut hitam pekat (*vantablack*) seperti `133440` pada `238282` (`hairmatch.py`)**:
+  - Donor `133440` memiliki albedo rambut sangat gelap (`L = 9`, nyaris `RGB(8,7,7)`) sehingga sebelumnya dilewati oleh `recolor_to` (`L <= DARK_L`) melawan foto `238282` (`L = 27`) dan memberi `hair_dE = 7,9`.
+  - `recolor_to` kini menjaga lantai kecerahan alami (`L >= min(photo_L - 6, 22)`) khusus untuk donor *vantablack* (`donor_L < 14`, `photo_L >= 22`) tanpa memengaruhi donor hitam normal (`L = 17..28`). Pada `238282`: `hair_dE` turun `7,9 → 6,4`, `shape` membaik `3,90 → 3,38`, `crown = 0,008`. (Lembar verifikasi: `dev/testset/hasil/lembar_verifikasi_claude3.jpg`.)
+
 ### Perbaikan Dagu/Jenggot (`nicola`), Kepala/Dahi Lonjong (`Syahrul Trisna`, `Walisson Maia`), & Pindah Rambut AI ke Tab 02 (`library.py`, `fit.py`, `gui.py`, `lang.py`)
 - **Penalti base berjenggot panjang (`library.py`)**:
   - Base Konami dengan kategori `beard == 'long'` (`donor_style.json`, ±7% library) kerap memiliki mesh dagu/rahang bawah yang dibesarkan/melorot untuk menyangga jenggot 3D panjangnya, sehingga membuat dagu dan jenggot tampak aneh/membengkak bahkan pada pemain berjenggot biasa (seperti `nicola` pada base `173699`) maupun pemain bersih (`Walisson Maia` pada base `116150`, yang juga berdahi raksasa `0,506`).

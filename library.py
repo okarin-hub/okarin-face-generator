@@ -185,16 +185,20 @@ _LOWER_LM = (152, 148, 176, 149, 150, 136, 172, 377, 400, 378, 379, 365, 397, 17
 
 
 def _landmark_weights(lm):
-    """(468,) float weights prioritizing bony facial identity (eyes, brows, nose) and down-weighting
-    mouth/lower jaw, especially when the photo shows an open mouth / wide smile."""
+    """(468,) float weights prioritizing bony facial identity (eyes, brows, nose) while keeping
+    cheek/jaw contour weights intact when the mouth is closed (since FLAME's refine pass only adjusts
+    eyes/lips, outer cheek/jaw proportion must come from the base); down-weights lips/jaw on smiles."""
     import shape
     eye_d = float(np.linalg.norm(lm[33, :2] - lm[263, :2])) + 1e-6
     lip_gap = float(np.linalg.norm(lm[13, :2] - lm[14, :2])) / eye_d
     smiling = lip_gap > 0.06
     w = np.ones(468, np.float64)
-    w[list(set(list(shape.EYE_R) + list(shape.EYE_L) + list(shape.BROWS)))] = 2.5
-    w[list(_NOSE_LM)] = 2.5
-    w[list(set(list(shape.LIPS) + list(_LOWER_LM)))] = 0.2 if smiling else 0.6
+    w[list(set(list(shape.EYE_R) + list(shape.EYE_L) + list(shape.BROWS)))] = 1.5
+    w[list(_NOSE_LM)] = 1.5
+    if smiling:
+        w[list(set(list(shape.LIPS) + list(_LOWER_LM)))] = 0.25
+    else:
+        w[list(shape.LIPS)] = 0.7
     return w, smiling
 
 
@@ -354,7 +358,7 @@ def rank(lib, photo_rgb, top=10, skin_weight=0.25, exclude=(), template_only=Fal
     except Exception:  # noqa: BLE001 (optional refinement)
         pass
 
-    totals = shapes + 0.08 * rat_errs + skin_pen + beard_pen
+    totals = shapes + 0.12 * rat_errs + skin_pen + beard_pen
     order = np.argsort(totals)
     worst = float(np.median(shapes)) if len(shapes) else 1.0  # median shape error -> score 50
     # forehead horns, measured for the front runners only (cached): a flagged base drops back a little

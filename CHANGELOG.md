@@ -6,6 +6,24 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Perombakan Total AI Hair v4 — Sintesis Mesh 3D Multi-Lapis Native FMDL (`fmdl.py`, `hairgen.py`, `gui.py`, `lang.py`)
+- **Akar masalah AI Prosedural v3.1 pada `Julian Guevara` ditemukan & dibongkar tuntas**:
+  - Donor material lama (`156823`) ternyata memiliki 360 *placeholder quad* berukuran 0,5–0,8 mm yang disembunyikan Konami `-68 mm` di dalam tengkorak (`fox_hair_transfer_mat`) serta `fox_head_shell` yang masuk `-37 mm` di dalam kepala, sehingga `regrow()` lama hanya menghasilkan segelintir bercak hitam melayang di atas kulit kepala.
+- **Sintesis Geometri Mesh FMDL Native (`fmdl.replace_mesh_geometry`)**:
+  - Menulis langsung buffer posisi (`float32`), normal luar (`half4`), tangen arah helai untuk specular anisotropik Fox Engine (`half4`), vertex color AO akar-ke-ujung, bobot rig `sk_head` penuh (`bw=255`), UV0 (`half2`), indeks segitiga ber-*winding* searah jarum jam FMDL (`uint16`), seluruh entri LOD, dan kotak pembatas (*bounding box*) ke dalam `hair_high.fmdl`.
+- **Arsitektur AI Generatif 3D v4 (`hairgen.py`) — Penutupan Kulit Kepala 100% Tanpa Celah**:
+  - **Analis Atlas Helai Otomatis (`analyze_atlas`)**: Memindai kanal alpha & gradien helai horizontal `hair_parts_bsm_alp.ftex` untuk menemukan kolom helai lurus/keriting Konami yang sahih sekaligus menolak blok ikat kepala/jenggot, serta memberi skor kontras helai internal (`p90-p10`) agar helai tampak tajam & tidak rata hitam pekat (`RGB 16`).
+  - **Subdivisi Kulit Kepala & Medan Ketebalan 360° per Zona (`_subdivide_scalp`, `_estimate_scalp_field`)**: Mengukur ketebalan radial foto terhadap tengkorak di seluruh sudut polar (`top`, `hi_side`, `lo_side`), memisahkan jenggot tebal dari rambut panjang (di luar lebar rahang/telinga), dan mendeteksi otomatis *fade*, *spiky*, *curly/afro*, *poni*, *panjang*, serta *cepak/buzz*.
+  - **3 Lapisan Terintegrasi ala Konami (~10.000–12.000 vertex, ~550–580 kartu pita 3D melengkung)**:
+    - *Layer 0 (Base Cap)*: Tutup dasar searah alur helai bebas sambungan UV (*periodic azimuth*) tepat di atas kulit kepala — mustahil ada bercak botak di ubun-ubun, pelipis, maupun belakang kepala.
+    - *Layer 1 (~300–330 kartu dalam)*: Kartu pita 3D berlengkung penampang (*cambered*), lebar 26–48 mm, disebar merata (*farthest-point*) dengan tumpang tindih 2,5x–3,5x.
+    - *Layer 2 (~200–244 kartu luar & garis rambut dahi)*: Membentuk siluet luar, tekstur *spiky* / *helical curl* afro / rambut panjang jatuh mengikuti gravitasi, baris kunci garis rambut dahi, dan penyesuaian siluet 2D lunak tanpa membuang/mengempiskan satu pun kartu.
+    - Untuk potongan cepak sangat pendek (*buzz cut* seperti `nicola`), sistem melukis kulit kepala cepak berbintik halus tanpa menaruh kartu melayang.
+  - **Cat Undercoat & Barber Skin Fade (`_paint_scalp_undercoat`)**: Melukis dasar kulit kepala + gradasi *skin fade* yang halus dan khusus dibatasi pada UV kulit kepala/dahi/tengkuk (`nape_erase_y` membersihkan sisa garis tengkuk donor, nol rembesan ke leher/mata/pipi).
+- **UI & Verifikasi 7 Kategori (`dev/testset/hasil/lembar_hairgen_v4_7kategori.jpg`)**:
+  - Label Mode 2 di Tab 02 (`gui.py`, `lang.py`) diperbarui menjadi **`AI Generatif 3D (Sintesis Rambut Penuh)`**.
+  - Diverifikasi visual (Depan, 3/4, Samping) + validitas *winding* FMDL & OpenGL pada 7 kategori: `Julian Guevara` (`11.468 v`, `93,8%` CW keluar), `Syahrul Trisna` (`11.782 v`, `94,8%`), `Walisson Maia` (`9.900 v`, `88,1%`), `Pablo Oliviera` afro penuh (`11.642 v`, `96,3%`), `16497807` poni berlapis (`11.560 v`, `93,2%`), `635336` rambut panjang (`10.789 v`, `96,1%`), dan `nicola` cepak bersih (`100%`). `dev/smoke_gui.py` lulus **19/19 OK**.
+
 ### Evaluasi 11 Kategori & Penyempurnaan AI Hair v3.1 (`hairgen.py`, `gui.py`, `lang.py`)
 - **Mode 1 — AI Adaptif (`hairgen.adapt_to_photo`) berbasis render alpha-tested & penjaga anti-regresi**:
   - Mengukur siluet rambut terlihat langsung dari `hairfit.coverage` (di 384px, ~15x lebih cepat pada foto HD/4x) sehingga mampu menangkap asimetri kiri/kanan, poni melengkung, dan sisi rambut panjang yang tidak terjangkau 4 slider simetris `fit_hair_shape`.

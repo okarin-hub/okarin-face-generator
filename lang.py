@@ -186,15 +186,15 @@ EN = {
     'Cangkang mengikuti foto (cara PK)': 'Shell following the photo (PK way)', 'Arah sisiran': 'Comb direction', 'Otomatis (menjauh dari ubun-ubun)': 'Automatic (away from the crown)',
     'Generate rambut dengan AI (dari foto)': 'Generate hair with AI (from photo)',
     'AI Adaptif (3D Sculpt + Hairline)': 'AI Adaptive (3D Sculpt + Hairline)',
-    'AI Prosedural — Helai Berlapis (eksperimen)': 'AI Procedural — Layered Strands (experimental)',
+    'AI Generatif 3D (Sintesis Rambut Penuh)': 'AI Generative 3D (Full Hair Synthesis)',
     'Otomatis (baca dari foto)': 'Automatic (read from photo)',
     'Rambut AI (dari foto)': 'AI Hair (from photo)',
     'Belah tengah': 'Centre parting',
     'Mode': 'Mode',
     'Centang untuk membuat rambut 3D otomatis mengikuti siluet foto (tanpa memilih model donor). Hapus centang untuk memakai model rambut donor dari library.':
         'Check to generate 3D hair automatically following the photo silhouette (without choosing a donor model). Uncheck to use a donor hair model from the library.',
-    'AI Adaptif: membentuk ulang seluruh siluet 3D (atas, samping, poni) & garis rambut dahi mengikuti foto dengan kualitas setara donor Konami. AI Prosedural: menanam ulang helai berlapis secara terstruktur mengikuti arah sisiran foto.':
-        'AI Adaptive: reshapes the entire 3D silhouette (crown, sides, fringe) & forehead hairline to match the photo with Konami-donor quality. AI Procedural: plants structured layered strands following the photo\'s flow.',
+    'AI Adaptif: membentuk ulang siluet 3D donor (atas, samping, poni) & garis rambut dahi mengikuti foto. AI Generatif 3D: membangun mesh rambut 3D multi-lapis penuh (cap + helai dalam + helai luar) langsung mengikuti bentuk, tekstur, dan fade foto.':
+        'AI Adaptive: reshapes the donor 3D silhouette (crown, sides, fringe) & forehead hairline to match the photo. AI Generative 3D: synthesizes a full multi-layer 3D hair mesh (base cap + inner shingles + outer silhouette) directly from the photo\'s shape, texture, and fade.',
     'Arah sisiran rambut AI (otomatis membaca alur helai foto, atau pilih arah manual).':
         'AI hair comb direction (automatically reads the photo\'s strand flow, or choose manually).',
     'ALUR KERJA': 'WORKFLOW', 'SISTEM': 'SYSTEM',

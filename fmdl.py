@@ -393,6 +393,152 @@ def plain_hair_material(data, mesh_ids):
     return _write(ver, A, {k: bytes(v) for k, v in A1.items()})
 
 
+def replace_mesh_geometry(data, mesh_idx, positions, normals, tangents, uvs, faces, colors=None):
+    """Replace mesh `mesh_idx`'s vertex & index buffers with newly synthesized geometry while preserving its
+    material, textures, shader, bone group (`sk_head` skinning), and mesh group. Allocates a dedicated vertex
+    format record so no sibling mesh is affected, updates all LOD entries, and expands the group bounding box.
+    positions/normals/tangents: (N, 3) float32; uvs: (N, 2) float32; faces: (M, 3) uint16 (FMDL CW winding);
+    colors: optional (N, 4) uint8. -> FMDL bytes."""
+    pos = np.ascontiguousarray(positions, np.float32)
+    nrm = np.ascontiguousarray(normals, np.float32)
+    tan = np.ascontiguousarray(tangents, np.float32)
+    uv = np.ascontiguousarray(uvs, np.float32)
+    tri = np.ascontiguousarray(faces, np.uint16).reshape(-1, 3)
+    vcount = len(pos)
+    if vcount == 0 or len(tri) == 0:
+        raise ValueError('empty geometry')
+    if vcount > 65535:
+        raise ValueError(f'vcount {vcount} exceeds FMDL uint16 index limit (65535)')
+    if int(tri.max()) >= vcount:
+        raise ValueError('face index out of range')
+    if colors is None:
+        col = np.broadcast_to(np.array([28, 0, 96, 255], np.uint8), (vcount, 4)).copy()
+    else:
+        col = np.ascontiguousarray(colors, np.uint8)
+
+    ver, A, A1 = _container(data)
+    A = {k: list(v) for k, v in A.items()}
+    A1 = {k: bytearray(v) for k, v in A1.items()}
+
+    names = []
+    for r in A.get(12, []):
+        _, ln, off = struct.unpack('<HHI', r)
+        names.append(A1[3][off:off + ln].decode('utf-8', 'replace'))
+
+    a_buf = [bytearray(A1[2][off:off + ln]) for _, ln, off, _ in (struct.unpack('<IIII', r) for r in A[14])]
+    alpha, shadow, mat, bgrp, fmt, _old_vc, _old_fv, _old_fvc, first_lod = \
+        struct.unpack('<BB2xHHHH4xIIQ16x', A[3][mesh_idx])
+
+    # Find local index of sk_head inside this mesh's bone group (fallback 0)
+    sk_head_local = 0
+    if bgrp < len(A.get(5, [])):
+        g = A[5][bgrp]
+        _, cnt = struct.unpack_from('<HH', g)
+        for k in range(min(cnt, 32)):
+            bi = struct.unpack_from('<H', g, 4 + 2 * k)[0]
+            if bi < len(A.get(0, [])):
+                bname = names[struct.unpack_from('<H', A[0][bi])[0]]
+                if bname == 'sk_head':
+                    sk_head_local = k
+                    break
+
+    # Decode this mesh's vertex format elements and build fresh buf 0 / buf 1 chunks
+    n_mf, n_vf, uv0_f, uvn_f, first_mf, first_vf = struct.unpack('<BBBBHH', A[9][fmt])
+    mfs = [struct.unpack('<BBBBI', A[10][first_mf + k]) for k in range(n_mf)]
+    vfs = [struct.unpack('<BBH', A[11][first_vf + k]) for k in range(n_vf)]
+
+    # Determine per-buffer stride and pack each buffer used by this mesh
+    buf_strides = {}
+    for buf_id, _nel, stride, _typ, _off in mfs:
+        buf_strides[buf_id] = stride
+    buf_data = {bid: bytearray(vcount * st) for bid, st in buf_strides.items()}
+
+    nrm4 = np.hstack([nrm, np.ones((vcount, 1), np.float32)])
+    tan4 = np.hstack([tan, np.ones((vcount, 1), np.float32)])
+    bw = np.zeros((vcount, 4), np.uint8)
+    bw[:, 0] = 255
+    bi_arr = np.zeros((vcount, 4), np.uint8)
+    bi_arr[:, 0] = sk_head_local
+    uv1_default = np.full((vcount, 2), 0.5, np.float32)
+
+    vf_i = 0
+    for buf_id, n_el, stride, _typ, _off in mfs:
+        view = np.frombuffer(buf_data[buf_id], dtype=np.uint8).reshape(vcount, stride)
+        for dtype, dfmt, el_off in vfs[vf_i:vf_i + n_el]:
+            if dtype == 0 and dfmt == 1:          # position float3
+                view[:, el_off:el_off + 12] = pos.view(np.uint8).reshape(vcount, 12)
+            elif dtype == 2 and dfmt == 6:        # normal half4
+                view[:, el_off:el_off + 8] = nrm4.astype('<f2').view(np.uint8).reshape(vcount, 8)
+            elif dtype == 14 and dfmt == 6:       # tangent half4
+                view[:, el_off:el_off + 8] = tan4.astype('<f2').view(np.uint8).reshape(vcount, 8)
+            elif dtype == 3 and dfmt == 8:        # vertex color ubyte4
+                view[:, el_off:el_off + 4] = col
+            elif dtype == 1 and dfmt == 8:        # bone weights ubyte4
+                view[:, el_off:el_off + 4] = bw
+            elif dtype == 7 and dfmt == 9:        # bone indices ubyte4
+                view[:, el_off:el_off + 4] = bi_arr
+            elif dtype == 8:                      # uv0 half2 (7) or float2 (2)
+                if dfmt == 7:
+                    view[:, el_off:el_off + 4] = uv.astype('<f2').view(np.uint8).reshape(vcount, 4)
+                elif dfmt == 2:
+                    view[:, el_off:el_off + 8] = uv.view(np.uint8).reshape(vcount, 8)
+            elif dtype == 9:                      # uv1 half2 (7) or float2 (2)
+                if dfmt == 7:
+                    view[:, el_off:el_off + 4] = uv1_default.astype('<f2').view(np.uint8).reshape(vcount, 4)
+                elif dfmt == 2:
+                    view[:, el_off:el_off + 8] = uv1_default.view(np.uint8).reshape(vcount, 8)
+        vf_i += n_el
+
+    # Append new vertex chunks (16-byte aligned) and allocate a dedicated format entry
+    new_buf_offs = {}
+    for bid, chunk in buf_data.items():
+        a_buf[bid] += bytes(-len(a_buf[bid]) % 16)
+        new_buf_offs[bid] = len(a_buf[bid])
+        a_buf[bid] += chunk
+
+    mf_start = len(A[10])
+    vf_start = len(A[11])
+    for buf_id, n_el, stride, typ, _old_off in mfs:
+        A[10].append(struct.pack('<BBBBI', buf_id, n_el, stride, typ, new_buf_offs[buf_id]))
+    A[11].extend(A[11][first_vf:first_vf + n_vf])
+    new_fmt = len(A[9])
+    A[9].append(struct.pack('<BBBBHH', n_mf, n_vf, uv0_f, uvn_f, mf_start, vf_start))
+
+    # Append face indices (uint16) and update all LOD entries for this mesh
+    a_buf[2] += bytes(-len(a_buf[2]) % 2)
+    new_first_fv = len(a_buf[2]) // 2
+    fv_count = int(tri.size)
+    a_buf[2] += tri.astype('<u2').tobytes()
+
+    n_lod = struct.unpack_from('<I', A[16][0])[0] if A.get(16) else 1
+    if A.get(17) and first_lod < len(A[17]):
+        for k in range(min(n_lod, len(A[17]) - first_lod)):
+            A[17][first_lod + k] = struct.pack('<II', 0, fv_count)
+
+    A[3][mesh_idx] = struct.pack('<BB2xHHHH4xIIQ16x', alpha, shadow, mat, bgrp, new_fmt,
+                                 vcount, new_first_fv, fv_count, first_lod)
+
+    # Expand containing mesh group's bounding box so frustum culling never clips the new hair
+    lo, hi = pos.min(0).astype(np.float64), pos.max(0).astype(np.float64)
+    for r in A.get(2, []):
+        _gid, count, first, bbox = struct.unpack_from('<HHHH', r, 4)
+        if first <= mesh_idx < first + count and bbox < len(A.get(13, [])):
+            mx = np.array(struct.unpack_from('<4f', A[13][bbox]), np.float64)
+            mn = np.array(struct.unpack_from('<4f', A[13][bbox], 16), np.float64)
+            mx[:3], mn[:3] = np.maximum(mx[:3], hi), np.minimum(mn[:3], lo)
+            A[13][bbox] = struct.pack('<8f', *mx, *mn)
+            break
+
+    blob, recs = bytearray(), []
+    for i, b in enumerate(a_buf):
+        b = b + bytes(-len(b) % 16)
+        recs.append(struct.pack('<IIII', 1 if i == len(a_buf) - 1 else 0, len(b), len(blob), 0))
+        blob += b
+    A[14] = recs
+    A1[2] = blob
+    return _write(ver, A, {k: bytes(v) for k, v in A1.items()})
+
+
 if __name__ == '__main__':
     src = sys.argv[1]
     raw = open(src, 'rb').read()

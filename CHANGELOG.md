@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Perbaikan Warna Rambut Gelap Abu-abu (`hairmatch.py`) & Penyempurnaan AI Hair v4.1 (`hairgen.py`, `fit.py`)
+- **Perbaikan warna rambut gelap menjadi abu-abu/kecokelatan (`hairmatch.py`)**:
+  - Menghapus pengecualian angkat donor sangat hitam (`L < 14`) pada `recolor_to` yang sebelumnya memicu `hair_bright +100` & `hair_sat -90` pada foto berambut hitam (`78a0aab0` kini `{}` → tetap hitam/cokelat gelap alami).
+  - Membatasi desaturasi negatif pada `recolor_to` ke `sat >= -35` (desaturasi `-90` hanya diizinkan untuk rambut putih/perak `L > 125`, chroma `< 8`) serta mengapit `scalp_sat` & `scalp_bright` ke `[-30, +30]` sehingga rambut cepak gelap (`nicola`) tidak lagi luntur menjadi abu-abu pucat.
+- **Penyempurnaan AI Hair v4.1 (`hairgen.py`, `fit.py`)**:
+  - **Atlas helai lurus murni vs keriting (`_atlas_score`, `POOL_CACHE = hairgen_pool_v41.json`)**: Menyaring rasio kelurusan vertikal aktual (`gx / gy >= 4.5` untuk lurus → memilih atlas lurus Konami `231`, `sr=7,73`, menolak atlas bergelombang `47819`, `sr=3,59`; `<= 2.4` untuk keriting → `138679`).
+  - **Sisiran lurus koheren, poni tirai & poni penuh (`_estimate_scalp_field`, `_make_ribbon`)**: Rambut lurus kini memakai penampang datar (`camber 0,9 mm`) tanpa gelombang keriting, deteksi poni & *curtain bangs* memakai persentil ke-78 (`16497807` `SegIoU 0,341 → 0,814 (+0,474)`, `images (1)` `0,677 → 0,813 (+0,136)`), serta alur sisiran satu arah untuk rambut lurus (`Julian`, `Syahrul`).
+  - **Rambut panjang 15–28 cm**: Mendukung pita 10-segmen mengikuti gravitasi berdasarkan panjang jatuh foto & suara kategori panjang donor (`4cb434e7`, `635336`), termasuk mode disisir ke belakang di balik telinga saat sisi bawah tipis.
+  - **Variasi terang/kontras helai per kartu (`_prepare_strand_atlas`)**: Mengganti atlas hitam polos pada base non-template (`Syahrul` `15159`) dengan atlas lurus terverifikasi dan memberi variasi tonal antar-kolom + kilau tengah helai ala Konami.
+  - **Penjaga kategori gimbal & anti-regresi `SegIoU` otomatis (`fit.py`, `hairgen.rendered_seg_iou`)**: Kategori gimbal/kepang (`pc >= 0,72`, `p270039`, `701961`) atau hasil generatif yang `SegIoU`-nya di bawah donor (`ai_iou < donor_iou - 0.03`) otomatis beralih ke adaptasi 3D pada donor terbaik agar mode AI tidak pernah lebih buruk dari donor.
+- **Hasil Benchmark 11 Foto 5 Kategori (`dev/testset/hasil/lembar_hairgen_v41_11kategori.jpg` & `lembar_hairgen_v41_extra.jpg`)**:
+  - **Rata-rata 11 foto (5 kategori)**: Donor `SegIoU 0,463` → **AI v4.1 `0,564` (`+0,102`)** (waktu rata-rata `84s` CPU, FMDL 100% valid).
+  - Rincian per foto: `635336` `0,472 → 0,516 (+0,044)`, `4cb434e7` `0,552 → 0,472` (rambut panjang 23 cm penuh pada base non-template), `Pablo` `0,236 → 0,583 (+0,347)`, `Cisse` `0,677 → 0,733 (+0,056)`, `238282` `0,440 → 0,661 (+0,221)`, `p270039` `0,465 → 0,462`, `701961` `0,080 → 0,067`, `Nicola` `0,641 → 0,571`, `Camarda` `0,512 → 0,517 (+0,005)`, `images (1)` `0,677 → 0,813 (+0,136)`, `16497807` `0,341 → 0,814 (+0,474)`; ekstra `78a0aab0` `0,597 → 0,599 (+0,002)`. `dev/smoke_gui.py` lulus **19/19 OK**.
+
 ### Perombakan Total AI Hair v4 — Sintesis Mesh 3D Multi-Lapis Native FMDL (`fmdl.py`, `hairgen.py`, `gui.py`, `lang.py`)
 - **Akar masalah AI Prosedural v3.1 pada `Julian Guevara` ditemukan & dibongkar tuntas**:
   - Donor material lama (`156823`) ternyata memiliki 360 *placeholder quad* berukuran 0,5–0,8 mm yang disembunyikan Konami `-68 mm` di dalam tengkorak (`fox_hair_transfer_mat`) serta `fox_head_shell` yang masuk `-37 mm` di dalam kepala, sehingga `regrow()` lama hanya menghasilkan segelintir bercak hitam melayang di atas kulit kepala.

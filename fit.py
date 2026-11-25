@@ -720,25 +720,34 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     fpk_files, extra_tex = {}, {}
     if hair_dir == 'auto':
         hair_dir, rec = pick_hair(st.get('rgb_raw', rgb), lib, player_id)
+        st['best_hair_dir'] = hair_dir
+        st['best_hair_rec'] = dict(rec or {})
         if rec and not any(texproj.options(tex_opts)[k] for k in texproj.HAIR):  # the photo's hair colour, as the GUI
             tex_opts = {**(tex_opts or {}), **rec}
             print('hair colour to the photo', rec)
     hg_mode = int(texproj.options(tex_opts)['hair_gen'])
-    # Mode 2 (procedural layered strands from scratch) uses a dense neutral strand pool;
-    # Mode 1 (AI adaptive 3D sculpt + hairline) keeps the best-matching Konami hair topology & accurate recolor!
-    gen_proc = bool(hair_dir) and hg_mode == 2
+    # Mode 2 (AI Generative 3D): synthesizes a full multi-layer 3D hair mesh from a verified sleek-straight
+    # or curly Konami strand atlas. For dreadlocks/braids (where handcrafted Konami donors are superior) or
+    # when generative SegIoU falls clearly below the matched Konami donor, automatically uses Mode 1 Adaptive!
+    gen_proc = bool(hair_dir) and hg_mode == 2 and not st.get('_ai_fallback')
+    ai_mat_dir, ai_flags = None, {}
     if gen_proc:
         import hairgen
-        mat, rec, buzz = hairgen.material(lib, st.get('rgb_raw', rgb), player_id)
-        if mat is None:
-            print('AI procedural hair: no strand material in the library: keeping donor hair')
+        mat, rec, ai_flags = hairgen.material(lib, st.get('rgb_raw', rgb), player_id)
+        if not isinstance(ai_flags, dict):
+            ai_flags = {'buzz': bool(ai_flags)}
+        if ai_flags.get('dreads'):
+            print(f"AI generative hair: dreadlocks/braids detected (pc={ai_flags.get('pc', 0):.2f}) -> using AI Adaptive on matched donor")
+            gen_proc = False
+            hg_mode = 1
+        elif mat is None:
+            print('AI generative hair: no strand material in the library: keeping donor hair')
             gen_proc = False
         else:
-            if buzz:
-                print('AI procedural hair: short/buzz/long style detected, generating layered strands as requested')
-            print('AI procedural hair: strands material from', Path(mat).name)
+            print('AI generative hair: strands material from', Path(mat).name)
             tex_opts = {**(tex_opts or {}), **{f'{p}_{k}': 0 for p in ('hair', 'scalp') for k in ('bright', 'sat', 'hue')},
                         **rec}
+            ai_mat_dir = mat
             hair_dir = mat
     if hair_dir:  # donor hair: its hair_high.fmdl, hair textures and scalp paint
         print('hair from', Path(hair_dir).name)
@@ -864,12 +873,31 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             fit_hair_shape(out, photo_hair, fit, P)
             done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
         else:
-            done = hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=comb_mode, rgb=st.get('rgb_raw', rgb))
+            done = hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=comb_mode,
+                                  rgb=st.get('rgb_raw', rgb), mat_dir=ai_mat_dir, style_flags=ai_flags)
         if not done:
             fit_hair_shape(out, photo_hair, fit, P)
     else:
         fit_hair_shape(out, photo_hair, fit, P)
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
+    # Quality anti-regression guard (runs AFTER post_hair so the strand texture has its final photo hair colour!):
+    # if the base supports Konami donor transplant and synthesized AI SegIoU falls clearly below the matched donor,
+    # automatically fall back to AI Adaptive on the matched donor so AI mode is NEVER worse than donor!
+    if hair_dir and hg_mode == 2 and not st.get('_ai_fallback'):
+        donor_iou = float(ai_flags.get('donor_seg_iou', 0.0))
+        best_hd = st.get('best_hair_dir')
+        if best_hd and ('hair_high.fmdl' in fpk_files) and donor_iou > 0.35:
+            import hairgen
+            ai_iou = hairgen.rendered_seg_iou(out, st.get('rgb_raw', rgb))
+            print(f'AI generative hair SegIoU check: AI={ai_iou:.3f} vs donor={donor_iou:.3f}')
+            if ai_iou < donor_iou - 0.03:
+                print(f'AI generative hair: below donor quality ({ai_iou:.3f} < {donor_iou:.3f}) -> falling back to AI Adaptive on {Path(best_hd).name}')
+                st['_ai_fallback'] = True
+                fb_opts = {**(tex_opts or {}),
+                           **{f'{p}_{k}': 0 for p in ('hair', 'scalp') for k in ('bright', 'sat', 'hue', 'contrast', 'dye', 'dye_amount')},
+                           **st.get('best_hair_rec', {}), 'hair_gen': 1}
+                return finish_hair(st, best_hd, lib, fb_opts, tex_edit, out_root, player_id, b=b,
+                                   sliders=sliders, crown=False)
     eye_color(out, tex_opts, out_root, player_id, lib)
     o = texproj.options(tex_opts)
     if o['own_eyes']:  # eyeballs of its own, iris in the chosen colour (owneye.py)

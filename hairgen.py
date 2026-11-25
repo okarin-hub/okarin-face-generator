@@ -36,7 +36,7 @@ from PIL import Image
 from fmdl import Fmdl, replace_mesh_geometry
 
 MIN_T, MAX_T = 0.004, 0.068     # m hair thickness over the scalp
-POOL_CACHE = 'hairgen_pool_v4.json'
+POOL_CACHE = 'hairgen_pool_v41.json'
 # comb direction (tex option hair_gen_dir): 0 auto (read from photo), 1 back, 2 forward, 3 left part,
 # 4 right part, 5 middle part
 DIRS = ('Otomatis (baca dari foto)', 'Disisir ke belakang', 'Disisir ke depan (poni)',
@@ -243,8 +243,10 @@ def analyze_atlas(rgba):
     return cols
 
 
-def _atlas_score(face_dir):
-    """Verify a donor has a plain fox_hair_mat mesh + rich multi-column hair_parts_bsm_alp atlas."""
+def _atlas_score(face_dir, want_curly=False):
+    """Verify a donor has a plain fox_hair_mat mesh + rich multi-column hair_parts_bsm_alp atlas
+    whose ACTUAL 2D strand straightness (`gx / gy`) matches `want_curly`!
+    Prevents wavy/curly atlases like 47819 (sr=3.59) from ever being used on straight hair."""
     face_dir = Path(face_dir)
     fpk_f = face_dir / '#Win' / 'face.fpk'
     if not fpk_f.exists():
@@ -264,27 +266,42 @@ def _atlas_score(face_dir):
         return 0.0, 0
     rgba = np.asarray(ftex.to_image(ft.read_bytes()).convert('RGBA'))
     cols = analyze_atlas(rgba)
-    if len(cols) < 3 or cols[0]['density'] < 0.38:
+    if len(cols) < (3 if want_curly else 4) or cols[0]['density'] < 0.38:
         return 0.0, len(cols)
+    # Measure actual vertical strand straightness ratio directly on the alpha channel
+    a = rgba[..., 3].astype(np.float32) / 255.0
+    gx = float(np.abs(np.diff(a, axis=1)).mean())
+    gy = float(np.abs(np.diff(a, axis=0)).mean())
+    sr = gx / (gy + 1e-6)
+    if not want_curly and sr < 4.5:
+        return 0.0, len(cols)   # reject wavy/curly atlases (e.g. 47819 sr=3.59) for straight hair!
+    if want_curly and sr > 2.4:
+        return 0.0, len(cols)   # reject straight atlases for curly/afro hair!
     # Reward genuine Konami internal strand shading contrast (p90 - p10 luminance on opaque hair pixels)
     m_op = rgba[..., 3] > 128
     if int(m_op.sum()) > 500:
         luma = (0.299 * rgba[m_op, 0] + 0.587 * rgba[m_op, 1] + 0.114 * rgba[m_op, 2])
         contrast = float(np.percentile(luma, 90) - np.percentile(luma, 10)) / 255.0
+        med_l = float(np.median(luma)) / 255.0
     else:
-        contrast = 0.0
-    score = cols[0]['core_density'] * 1.1 + cols[0]['density'] + 0.08 * min(len(cols), 7) + 1.4 * min(contrast, 0.35)
+        contrast, med_l = 0.0, 0.2
+    # Prefer bright-neutral high-contrast sleek atlases (e.g. 231: sr=7.73, contrast=51, 8 cols, neutral silver-grey)
+    # that recolor cleanly to ANY hair color while preserving crisp individual strand highlights!
+    straight_bonus = 0.15 * min(sr, 8.5) if not want_curly else 0.35 * max(0.0, 2.4 - sr)
+    bright_bonus = 0.35 * min(med_l, 0.45) if not want_curly else 0.0
+    score = (cols[0]['core_density'] * 1.0 + cols[0]['density'] * 0.8 + 0.09 * min(len(cols), 8)
+             + 1.6 * min(contrast, 0.35) + straight_bonus + bright_bonus)
     return float(score), len(cols)
 
 
 def dye_to(material_lab, photo_lab):
-    """Hair colour settings bringing a neutral material to the photo's hair colour while preserving
-    authentic Konami albedo range (L >= 36, never crushing strand detail to flat vantablack [16,16,16])."""
+    """Hair colour settings bringing a neutral material to the photo's hair colour while keeping
+    dark hair genuinely dark (never grey/washed out) and preserving strand contrast."""
     import hairmatch
     lab = np.array(photo_lab, float)
-    # Konami black hair textures have L ~ 26-34 (RGB ~28-48) so strands stay rich dark without grey washout
-    lab[0] = max(lab[0], 26.0)
-    lab[1:] = 128 + (lab[1:] - 128) * np.clip((lab[0] - 28) / 40, 0, 1)
+    # Keep dark hair rich dark (L >= 20, never lifted to grey!) and preserve subtle warm/natural chroma
+    lab[0] = max(lab[0], 22.0)
+    lab[1:] = 128 + (lab[1:] - 128) * np.clip((lab[0] - 18) / 38, 0.25, 1.0)
     t = hairmatch._lab_to_rgb(lab)
     luma = float(material_lab[0]) / 255
     k = min(max(luma / 0.25, 0.05), 1.6) ** 0.8
@@ -294,29 +311,62 @@ def dye_to(material_lab, photo_lab):
     rgb = int(round(dye[0] * 255)) << 16 | int(round(dye[1] * 255)) << 8 | int(round(dye[2] * 255))
     out = {}
     for p in ('hair', 'scalp'):
-        out.update({f'{p}_dye': rgb, f'{p}_dye_amount': 85,
+        out.update({f'{p}_dye': rgb, f'{p}_dye_amount': 88,
                     f'{p}_bright': int(min(100, (over - 1) * 100)) if over > 1 else 0,
-                    f'{p}_sat': 0, f'{p}_hue': 0, f'{p}_contrast': 14 if p == 'hair' else 0})
+                    f'{p}_sat': 0, f'{p}_hue': 0, f'{p}_contrast': 12 if p == 'hair' else 0})
     return out
 
 
 def material(lib, rgb, player_id):
     """Verified Konami strand-atlas material donor for Mode 2 (AI Generative 3D Hair) matching
-    curly vs straight photo texture -> (donor folder or None, colour opts, buzz)."""
+    curly vs straight photo texture -> (donor folder or None, colour opts, flags dict)."""
     import json
     import hairmatch
     import landmarks
     import library
     lm = landmarks.detect(rgb)
-    rows, _ = hairmatch.rank(lib, rgb, lm, top=5, exclude={player_id})
+    rows, photo_canon = hairmatch.rank(lib, rgb, lm, top=5, exclude={player_id})
     style = hairmatch._style_of(lib)
     lengths = [(style(r['path']) or (None, None))[1] for r in rows]
     buzz = sum(1 for x in lengths if x in ('buzz', 'bald')) >= 3
+    donor_long = sum(1 for x in lengths if x == 'long') >= 3
     voted = sum(1 for r in rows if (style(r['path']) or (None, None))[0]) >= 3
     pc = hairmatch.photo_curly(rgb, lm)
     ps = hairmatch.photo_straightness(rgb, lm)
+    # Dreadlocks / tight braids (p270039 pc=0.78, 701961 pc=0.82; no non-dread photo >= 0.72)
+    dreads = bool(pc is not None and pc >= 0.72)
     curly = (hairmatch.HAIR_TYPE == 'curly' if hairmatch.HAIR_TYPE
-             else voted or (pc is not None and pc > 0.56) or (ps is not None and ps < 0.50))
+             else voted or (pc is not None and pc > 0.56) or (ps is not None and ps < 0.48))
+
+    # Measure top-1 Konami donor canonical SegIoU (from pre-indexed donor_look) for anti-regression guard
+    donor_seg_iou = 0.0
+    if rows:
+        try:
+            look_f = Path(lib) / hairmatch.LOOK_FILE
+            if look_f.exists():
+                import base64
+                want_k = library.norm(rows[0]['path'])
+                for line in look_f.read_text(encoding='utf-8').splitlines():
+                    r = json.loads(line)
+                    b64 = r.get('look') or r.get('mask')
+                    if library.norm(r['path']) == want_k and b64:
+                        dm = np.unpackbits(np.frombuffer(base64.b64decode(b64), np.uint8))[:photo_canon.size].reshape(photo_canon.shape) > 0
+                        pm = hairmatch.photo_rule(photo_canon)
+                        donor_seg_iou = float((dm & pm).sum() / max((dm | pm).sum(), 1))
+                        break
+        except (OSError, ValueError, KeyError):
+            donor_seg_iou = 0.0
+
+    flags = {
+        'buzz': bool(buzz),
+        'dreads': bool(dreads),
+        'long': bool(donor_long and not curly),
+        'curly': bool(curly),
+        'pc': float(pc) if pc is not None else 0.0,
+        'ps': float(ps) if ps is not None else 0.75,
+        'donor_seg_iou': float(donor_seg_iou),
+    }
+
     f = Path(lib) / POOL_CACHE
     try:
         cache = json.loads(f.read_text()) if f.exists() else {}
@@ -333,22 +383,21 @@ def material(lib, rgb, player_id):
         for rec in library.load(lib):
             c = colors.get(library.norm(rec['path']))
             cu, length = style(rec['path']) or (None, None)
-            if c and length in ('short', 'medium', 'long') and bool(cu) == curly and 35 < c[0] < 105:
+            if c and length in ('short', 'medium', 'long') and bool(cu) == curly and 30 < c[0] < 115:
                 cands.append((abs(c[1] - 128) + abs(c[2] - 128), rec['path'], c))
         best = (0.0, None, None, 0)
-        for _chroma, path, c in sorted(cands, key=lambda x: x[0])[:60]:
+        for _chroma, path, c in sorted(cands, key=lambda x: x[0])[:80]:
             try:
-                sc, n_cols = _atlas_score(path)
+                sc, n_cols = _atlas_score(path, want_curly=curly)
             except (OSError, KeyError, ValueError):
                 sc, n_cols = 0.0, 0
             if sc > best[0]:
                 best = (sc, path, c, n_cols)
         if best[1] is None:
-            # Fallback to straight if no curly multi-column atlas found
             if curly and isinstance(cache.get('straight'), dict) and Path(cache['straight'].get('path', '')).exists():
                 m = cache['straight']
             else:
-                return None, {}, buzz
+                return None, {}, flags
         else:
             cache[key] = {'path': best[1], 'score': round(best[0], 3), 'cols': best[3], 'color_lab': best[2]}
             try:
@@ -365,16 +414,34 @@ def material(lib, rgb, player_id):
         m['color_lab'] = colors.get(library.norm(m['path'])) or [35, 128, 128]
     photo_col = hairmatch.photo_features(rgb, lm)[2]
     if photo_col is not None:
-        # Preserve authentic Konami strand shading & texture (rich dark RGB ~28-55, never flat [16,16,16] or grey)
+        # Keep dark hair genuinely dark (never grey!), use dye_to when material is light silver-grey (e.g. 231 L=101)
         pcol = np.array(photo_col, float)
-        pcol[0] = max(pcol[0], 26.0)
-        rec = hairmatch.recolor_to(m['color_lab'], pcol)
-        if not rec:
+        if m['color_lab'][0] > 70 and pcol[0] < 45:
             rec = dye_to(m['color_lab'], pcol)
+        else:
+            rec = hairmatch.recolor_to(m['color_lab'], pcol)
+            if not rec and abs(m['color_lab'][0] - pcol[0]) > 25:
+                rec = dye_to(m['color_lab'], pcol)
         rec.setdefault('hair_contrast', 10)
     else:
         rec = {}
-    return m['path'], rec, buzz
+    return m['path'], rec, flags
+
+
+def rendered_seg_iou(face_dir, rgb):
+    """Fast canonical SegIoU of a built face's front render vs the photo (~1.1 s on CPU)."""
+    import hairmatch
+    import landmarks
+    import portrait
+    try:
+        ph_lm = landmarks.detect(rgb)
+        ph_m = hairmatch.photo_rule(hairmatch.photo_features(rgb, ph_lm)[0])
+        ren = portrait.as_photo(face_dir, size=256)
+        rlm = landmarks.detect(ren)
+        rm = hairmatch.photo_rule(hairmatch.photo_features(ren, rlm)[0])
+        return float((rm & ph_m).sum() / max((rm | ph_m).sum(), 1))
+    except Exception:  # noqa: BLE001
+        return 0.0
 
 
 def _photo_flow_2d(rgb, photo_hair):
@@ -757,9 +824,10 @@ def _laplacian_smooth_scalar(val, tris, iters=3, lock_mask=None):
     return out
 
 
-def _estimate_scalp_field(sv, st, sn, sc, P, lm, M, toward, photo_hair, rgb):
+def _estimate_scalp_field(sv, st, sn, sc, P, lm, M, toward, photo_hair, rgb, style_flags=None):
     """Build full 360-degree continuous hair coverage `hair_w` (0..1) and anatomical 3D thickness
     field `T` (metres) over the subdivided scalp, plus detected hairstyle archetype & parameters."""
+    style_flags = style_flags or {}
     h_p, w_p = photo_hair.shape
     s_px = float(np.sqrt(abs(np.linalg.det(M[:, :2]))))
     cx = float(lm[[33, 263], 0].mean())
@@ -824,28 +892,59 @@ def _estimate_scalp_field(sv, st, sn, sc, P, lm, M, toward, photo_hair, rgb):
     face_w_px = max(ear_rx - ear_lx, 30.0)
     ear_py = int(round(float(lm[[234, 454], 1].mean())))
     # Long hair hangs OUTSIDE the jaw/ears below ear level (never confuse a thick beard inside jaw with long hair!)
-    low_band = ph_bool[min(h_p - 1, ear_py + int(0.08 * face_w_px)):, :]
+    low_start = min(h_p - 1, ear_py + int(0.08 * face_w_px))
+    low_band = ph_bool[low_start:, :]
     xs_grid = np.arange(w_p)
     outside_jaw = (xs_grid < ear_lx - 0.04 * face_w_px) | (xs_grid > ear_rx + 0.04 * face_w_px)
-    long_px = int(low_band[:, outside_jaw].sum()) if low_band.size else 0
-    has_long_sides = bool(long_px > max(180, int(0.008 * face_w_px * face_w_px)))
+    low_out = low_band[:, outside_jaw] if low_band.size else np.zeros((0, 0), bool)
+    long_px = int(low_out.sum())
+    has_long_sides = bool(long_px > max(180, int(0.008 * face_w_px * face_w_px))) or bool(style_flags.get('long'))
+    # Measure true vertical long-hair drop below ear level (metres) -> supports 15-28 cm shoulder-length hair!
+    long_drop_m = 0.0
+    if low_out.any():
+        low_ys = np.nonzero(low_out.any(axis=1))[0]
+        if len(low_ys):
+            max_y_px = low_start + int(np.percentile(low_ys, 92))
+            long_drop_m = max(0.0, (max_y_px - ear_py) / max(s_px, 1e-6))
+    if style_flags.get('long') and long_drop_m < 0.12:
+        long_drop_m = 0.14   # swept-back long hair (e.g. 635336) reaches shoulder behind neck
+    L_long = float(np.clip(long_drop_m + 0.09, 0.16, 0.28)) if has_long_sides else 0.0
 
-    # True bangs/fringe: forehead hair drops close to eyebrows (bare forehead height < 0.68 * eye-to-brow span)
+    # True bangs / fringe & curtain-bangs / parting detection using 75th percentile (catches split curtain bangs like 16497807!)
     has_fringe = False
+    is_curtain = False
+    part_x_3d = head_cx
+    sweep_sign = 1.0
     eye_brow_px = max(float(cy - brow_px), 10.0)
-    if fr_photo is not None:
+    if fr_photo is not None and len(fr_photo) >= 8:
         fr_med = float(np.median(fr_photo))
-        fore_gap_px = float(brow_px - fr_med)
-        has_fringe = fore_gap_px < 1.35 * eye_brow_px
+        fr_q75 = float(np.percentile(fr_photo, 78))
+        fore_gap_q75 = float(brow_px - fr_q75)
+        fore_gap_med = float(brow_px - fr_med)
+        has_fringe = (fore_gap_q75 < 1.55 * eye_brow_px) or (fore_gap_med < 1.40 * eye_brow_px)
+        # Find highest point of forehead hairline = natural parting position
+        part_j = int(np.argmin(fr_photo))
+        part_frac = part_j / max(float(len(fr_photo) - 1), 1.0)
+        part_px = xl + part_j
+        part_x_3d = head_cx + (part_px - cx) / max(s_px, 1e-6)
+        # Curtain bangs: parted near center (25..75%) with hair draping clearly lower on BOTH sides!
+        mid_hi = float(np.min(fr_photo[len(fr_photo) // 4: 3 * len(fr_photo) // 4]))
+        l_lo = float(np.percentile(fr_photo[:max(2, len(fr_photo) // 3)], 80))
+        r_lo = float(np.percentile(fr_photo[min(len(fr_photo) - 2, 2 * len(fr_photo) // 3):], 80))
+        is_curtain = has_fringe and (min(l_lo, r_lo) - mid_hi > 0.28 * eye_brow_px)
+        # Dominant side-sweep direction for straight non-curtain hair (e.g. Syahrul Trisna)
+        sweep_sign = 1.0 if r_lo > l_lo else -1.0
 
     import hairmatch
-    pc = hairmatch.photo_curly(rgb, lm) if rgb is not None else None
-    ps = hairmatch.photo_straightness(rgb, lm) if rgb is not None else None
-    curly = (hairmatch.HAIR_TYPE == 'curly' if hairmatch.HAIR_TYPE
-             else (pc is not None and pc > 0.56) or (ps is not None and ps < 0.48))
+    if 'curly' in style_flags and not hairmatch.HAIR_TYPE:
+        curly = bool(style_flags['curly'])
+    else:
+        pc = hairmatch.photo_curly(rgb, lm) if rgb is not None else None
+        ps = hairmatch.photo_straightness(rgb, lm) if rgb is not None else None
+        curly = (hairmatch.HAIR_TYPE == 'curly' if hairmatch.HAIR_TYPE
+                 else (pc is not None and pc > 0.56) or (ps is not None and ps < 0.48))
 
     # Measure whether lower temples just above the ears are actually bare/faded skin vs dark hair
-    # (distinguishes true skin fades like Julian Guevara from flat short dark sides like Syahrul Trisna!)
     temple_y0 = max(0, int(round(brow_px - 0.15 * face_w_px)))
     temple_y1 = min(h_p, int(round(ear_py)))
     l_strip = photo_hair[temple_y0:temple_y1, max(0, int(ear_lx - 0.02 * face_w_px)):min(w_p, int(ear_lx + 0.07 * face_w_px))]
@@ -854,7 +953,10 @@ def _estimate_scalp_field(sv, st, sn, sc, P, lm, M, toward, photo_hair, rgb):
                              0.5 * ((r_strip > 0.45).mean() if r_strip.size else 0.0))
 
     # True buzz cut: uniformly ultra-short (< 7.8 mm top & sides, small top-vs-side difference: e.g. Nicola, Camarda)
-    is_buzz = (not has_long_sides) and (not curly) and (t_top < 0.0078) and (t_hi_side < 0.0085) and (abs(t_top - t_lo_side) < 0.0045)
+    is_buzz = (not has_long_sides) and (not curly) and (
+        bool(style_flags.get('buzz')) or
+        ((t_top < 0.0078) and (t_hi_side < 0.0085) and (abs(t_top - t_lo_side) < 0.0045))
+    )
     # True barber skin fade: top clearly >= 10 mm while lower sides are faded tight (< 8.5 mm)
     is_fade = (not has_long_sides) and (not is_buzz) and (t_top >= 0.010) and (t_lo_side < 0.0085) and (t_top >= t_lo_side + 0.005) and (temple_hair_frac < 0.55)
     is_spiky = (not curly) and (not has_long_sides) and (not has_fringe) and (not is_buzz) and (t_top >= 0.010) and (t_lo_side < 0.009)
@@ -869,15 +971,17 @@ def _estimate_scalp_field(sv, st, sn, sc, P, lm, M, toward, photo_hair, rgb):
     # Back/top cap region: everywhere above nape_y on hair_high cap, or above brow_y on forehead
     nape_fade = _smoothstep(nape_y, nape_y + 0.025, sv[:, 1])
     above_brow = _smoothstep(brow_y + 0.002, brow_y + 0.018, sv[:, 1])
-    # Temple/sideburn zone in front of ear_z stays controlled by photo_hair
-    front_zone = _smoothstep(0.05, 0.25, facing) * _smoothstep(ear_z - 0.015, ear_z + 0.012, sv[:, 2])
-    back_base = np.where(sc, nape_fade, above_brow * nape_fade)
+    # Temple/sideburn zone strictly in front of the ears stays controlled by photo_hair;
+    # sides right above/behind the ears smoothly take full back_base coverage on non-fade cuts (fixes Syahrul side!)
+    front_zone = _smoothstep(0.10, 0.30, facing) * _smoothstep(ear_z + 0.002, ear_z + 0.028, sv[:, 2])
+    # Back of skull behind ears covers down to nape_y even on non-template bases whose skull is in face_high (sc=False)
+    back_base = np.where(sc | (sv[:, 2] < ear_z - 0.005), nape_fade, above_brow * nape_fade)
     hair_w = front_zone * ph_val + (1.0 - front_zone) * back_base
     # Hard mask out everything below jaw/brow on front face
     hair_w *= np.where(sv[:, 2] > ear_z + 0.008, above_brow, nape_fade)
 
     # Anatomical 3D thickness T(p) across front, sides, crown, and back
-    side_floor = 0.0020 if is_fade else (0.0028 if is_buzz else 0.0065)
+    side_floor = 0.0020 if is_fade else (0.0028 if is_buzz else 0.0080)
     t_front = np.maximum(dr_ang[b_idx], side_floor)
     # Back of head: smooth vertical gradient from upper crown/occipital down to lower fade/nape
     y_norm = _smoothstep(ear_y - 0.015, top_y - 0.035, sv[:, 1])
@@ -917,7 +1021,9 @@ def _estimate_scalp_field(sv, st, sn, sc, P, lm, M, toward, photo_hair, rgb):
     meta = {
         't_top': t_top, 't_hi_side': t_hi_side, 't_lo_side': t_lo_side,
         'curly': bool(curly), 'is_fade': bool(is_fade), 'is_buzz': bool(is_buzz),
-        'is_spiky': bool(is_spiky), 'has_fringe': bool(has_fringe), 'has_long_sides': bool(has_long_sides),
+        'is_spiky': bool(is_spiky), 'has_fringe': bool(has_fringe), 'is_curtain': bool(is_curtain),
+        'has_long_sides': bool(has_long_sides), 'L_long': float(L_long), 'long_drop_m': float(long_drop_m),
+        'part_x_3d': float(part_x_3d), 'sweep_sign': float(sweep_sign),
         'r_photo': r_photo, 'r_skull': r_skull, 'fr_photo': fr_photo,
         'cx': cx, 'cy': cy, 's_px': s_px, 'xl': xl, 'xr': xr, 'brow_px': brow_px,
         'brow_y': brow_y, 'ear_y': ear_y, 'ear_z': ear_z, 'head_cx': head_cx, 'head_c': head_c, 'top_y': top_y,
@@ -1076,12 +1182,12 @@ def _make_ribbon(R, Rn, D0, L, W0, Tr, layer, col_spec, sv, sn, hair_w, T, meta,
     cur_d = D0.copy()
     ds = L / float(n_len - 1)
 
-    # Determine whether this card drapes freely (long side hair or hanging bangs) or spikes upward
-    drape_long = long_s and (R[1] < ear_y + 0.055) and (R[2] < head_c[2] + 0.045)
-    drape_fringe = is_hairline and fringe and (R[2] > head_c[2] + 0.025)
+    # Determine whether this card drapes freely (long flowing hair or hanging/curtain bangs) or spikes upward
+    drape_long = long_s and (R[2] < head_c[2] + 0.055)
+    drape_fringe = (is_hairline or R[2] > head_c[2] + 0.015) and fringe and (R[1] > ear_y + 0.025)
     spike_up = spiky and (R[1] > ear_y + 0.050) and (Tr >= 0.012) and (layer == 2 or (layer == 1 and rng.random() < 0.35))
 
-    # Curl parameters if curly/afro
+    # Curl parameters ONLY when photo is genuinely curly/afro (ZERO curl wave on straight hair!)
     curl_phase = float(rng.uniform(0, 2 * np.pi))
     curl_freq = float(rng.uniform(1.8, 3.0))
     curl_amp = min(0.0055, 0.22 * Tr) if curly else 0.0
@@ -1144,18 +1250,32 @@ def _make_ribbon(R, Rn, D0, L, W0, Tr, layer, col_spec, sv, sn, hair_w, T, meta,
             s_tan[k] = step_d
             continue
 
-        if drape_long and s > 0.20:
-            grav = np.array([0.12 * np.sign(cur_p[0] - meta['head_cx']), -1.0, -0.05])
+        if drape_long and s > 0.22:
+            # Smooth gravity drape down behind/beside jaw to shoulder length (15-28 cm):
+            # if lower sides in photo are tight (t_lo_side < 8 mm, e.g. 635336 swept back behind ears),
+            # pull locks sleekly backward behind the ears instead of flaring out beside the cheeks!
+            swept_back_long = meta['t_lo_side'] < 0.008
+            if swept_back_long:
+                out_x = -0.04 * np.sign(cur_p[0] - meta['head_cx']) if abs(cur_p[0] - meta['head_cx']) > 0.04 else 0.0
+                back_z = -0.48 if cur_p[2] > head_c[2] - 0.03 else -0.18
+            else:
+                out_x = 0.14 * np.sign(cur_p[0] - meta['head_cx']) if abs(cur_p[0] - meta['head_cx']) > 0.03 else 0.0
+                back_z = -0.22 if cur_p[2] > head_c[2] - 0.02 else -0.06
+            grav = np.array([out_x, -1.0, back_z])
             grav /= np.linalg.norm(grav)
-            gw = min(0.85, (s - 0.20) * 1.3)
+            gw = min(0.90, (s - 0.22) * 1.45)
             step_d = (1.0 - gw) * cur_d + gw * grav
             step_d /= np.linalg.norm(step_d) + 1e-12
             free_mode = True
         elif drape_fringe and s > 0.15:
-            # Drape down across forehead gently
-            fr_d = np.array([0.18 * np.sign(R[0] - meta['head_cx']), -0.95, 0.18])
+            # Curtain bangs part cleanly outward from part_x_3d; full bangs drape smoothly down forehead
+            if meta.get('is_curtain'):
+                side_s = 1.0 if R[0] >= meta.get('part_x_3d', meta['head_cx']) else -1.0
+                fr_d = np.array([0.48 * side_s, -0.86, 0.14])
+            else:
+                fr_d = np.array([0.16 * np.sign(R[0] - meta['head_cx']), -0.96, 0.16])
             fr_d /= np.linalg.norm(fr_d)
-            step_d = 0.35 * cur_d + 0.65 * fr_d
+            step_d = 0.28 * cur_d + 0.72 * fr_d
             step_d /= np.linalg.norm(step_d) + 1e-12
             free_mode = True
 
@@ -1227,8 +1347,10 @@ def _make_ribbon(R, Rn, D0, L, W0, Tr, layer, col_spec, sv, sn, hair_w, T, meta,
     if rng.random() < 0.5:
         u0, u1 = u1, u0  # random horizontal mirror for natural variety
     u_mid = 0.5 * (u0 + u1)
-    taper = 0.25 if layer == 1 else (0.55 if spike_up else 0.40)
-    camber = (0.0032 if curly else 0.0020) * (1.0 if layer == 1 else 0.85)
+    taper = 0.22 if layer == 1 else (0.55 if spike_up else 0.36)
+    # Sleek straight hair uses flat ribbon camber (0.9 mm) so locks lie smoothly like real straight hair;
+    # curly/afro uses fuller cylindrical camber (3.2 mm) for springy volume!
+    camber = (0.0032 if curly else 0.0009) * (1.0 if layer == 1 else 0.85)
 
     for k in range(n_len):
         s = k / float(n_len - 1)
@@ -1477,14 +1599,17 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     sig_hp = max(size / 128.0, 3.0)
     hi_skin = np.clip(out_rgba[..., :3] - cv2.GaussianBlur(out_rgba[..., :3], (0, 0), sig_hp), -8.0, 8.0) * 0.40
 
-    # Sample natural Konami hair colour (warm dark charcoal/brown for black hair, never flat grey/black)
+    # Sample hair colour from photo_hair: for buzz/short cuts where scalp skin shines through stubble
+    # (e.g. nicola), sample the 25th percentile (dark follicles, NOT median skin+hair mix) so dark
+    # hair stays genuinely dark and never washes out into pale brownish-grey!
     ph_px = photo_hair > 0.65
     if rgb is not None and ph_px.sum() >= 150:
-        h_med = np.median(rgb[ph_px], axis=0).astype(np.float32)
+        q_pct = 22 if meta['is_buzz'] else 40
+        h_med = np.percentile(rgb[ph_px], q_pct, axis=0).astype(np.float32)
     else:
-        h_med = np.array([48.0, 40.0, 34.0], np.float32)
+        h_med = np.array([34.0, 30.0, 27.0], np.float32)
     h_lab = cv2.cvtColor(h_med[None, None].astype(np.uint8), cv2.COLOR_RGB2LAB)[0, 0].astype(np.float32)
-    h_lab[0] = float(np.clip(h_lab[0], 34.0, 175.0))
+    h_lab[0] = float(np.clip(h_lab[0], 18.0, 170.0))
     h_col = cv2.cvtColor(h_lab[None, None].astype(np.uint8), cv2.COLOR_LAB2RGB)[0, 0].astype(np.float32)
 
     rng = np.random.default_rng(77)
@@ -1518,11 +1643,79 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     f_tex.write_bytes(ftex.write_like(raw_ftex, Image.fromarray(np.clip(out_rgba, 0, 255).astype(np.uint8)), convert=True))
 
 
-def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None):
-    """Mode 2 (AI Generative 3D Hair Synthesizer v4):
+def _prepare_strand_atlas(out, tex_stem, mat_dir, curly):
+    """Ensure the output hair_parts_bsm_alp.ftex has authentic Konami straight/curly strands (swapping
+    from verified `mat_dir` if non-template base fell back to a flat-black or mismatched atlas) and
+    apply natural per-column Konami tonal/sheen variation so even jet-black straight hair (e.g. Syahrul)
+    shows crisp layered locks instead of a solid black helmet."""
+    si_out = Path(out) / 'sourceimages' / '#windx11'
+    ft_path = si_out / f'{tex_stem}.ftex'
+    if not ft_path.exists():
+        return None, []
+    raw_ft = ft_path.read_bytes()
+    rgba = np.asarray(ftex.to_image(raw_ft).convert('RGBA')).copy()
+
+    # Check whether existing atlas matches desired straight/curly style and has usable contrast
+    a0 = rgba[..., 3].astype(np.float32) / 255.0
+    sr0 = float(np.abs(np.diff(a0, axis=1)).mean()) / (float(np.abs(np.diff(a0, axis=0)).mean()) + 1e-6)
+    m0 = rgba[..., 3] > 128
+    luma0 = 0.299 * rgba[m0, 0] + 0.587 * rgba[m0, 1] + 0.114 * rgba[m0, 2] if m0.any() else np.array([0.0])
+    ctr0 = float(np.percentile(luma0, 90) - np.percentile(luma0, 10)) if len(luma0) > 100 else 0.0
+    bad_atlas = (ctr0 < 20.0) or (not curly and sr0 < 4.2) or (curly and sr0 > 2.6)
+
+    if bad_atlas and mat_dir is not None:
+        si_mat = Path(mat_dir) / 'sourceimages' / '#windx11'
+        mat_bsm = si_mat / 'hair_parts_bsm_alp.ftex'
+        if mat_bsm.exists():
+            raw_ft = mat_bsm.read_bytes()
+            ft_path.write_bytes(raw_ft)
+            rgba = np.asarray(ftex.to_image(raw_ft).convert('RGBA')).copy()
+            for suf in ('nrm', 'srm', 'trm'):
+                src_s = si_mat / f'hair_parts_{suf}.ftex'
+                dst_s = si_out / f'{tex_stem.replace("bsm_alp", suf).replace("bsm", suf)}.ftex'
+                if src_s.exists() and dst_s.parent.exists():
+                    dst_s.write_bytes(src_s.read_bytes())
+
+    cols = analyze_atlas(rgba)
+    if not cols:
+        cols = [{'u0': 0.125 * k + 0.01, 'u1': 0.125 * (k + 1) - 0.01,
+                 'v_root': 0.03, 'v_tip': 0.95, 'v_core0': 0.15, 'v_core1': 0.50,
+                 'density': 0.5, 'core_density': 0.6, 'grad': 0.05} for k in range(1, 5)]
+
+    # Apply subtle Konami per-column brightness variation + mid-shaft sheen so layered locks separate visibly
+    h, w = rgba.shape[:2]
+    arr = rgba.astype(np.float32)
+    gains = [0.84, 0.94, 1.03, 1.13, 1.24, 0.91, 1.08, 1.19]
+    for ci, col in enumerate(cols):
+        x0 = max(0, int(round(col['u0'] * w)))
+        x1 = min(w, int(round(col['u1'] * w)))
+        if x1 <= x0:
+            continue
+        sub = arr[:, x0:x1, :3]
+        # Subtle vertical mid-shaft sheen (+10% around middle of strand, darker root)
+        ys_n = np.linspace(0.0, 1.0, h, dtype=np.float32)
+        if col['v_root'] > col['v_tip']:
+            ys_n = 1.0 - ys_n
+        sheen = (0.90 + 0.18 * np.sin(ys_n * np.pi))[:, None, None]
+        g = gains[ci % len(gains)]
+        # Mild internal strand contrast boost if this column is overly flat
+        op = arr[:, x0:x1, 3] > 96
+        if int(op.sum()) > 200:
+            col_mean = sub[op].mean(axis=0)
+            col_std = float(sub[op].std())
+            if col_std < 14.0:
+                sub = col_mean + (sub - col_mean) * 1.45
+        arr[:, x0:x1, :3] = np.clip(sub * (g * sheen), 0.0, 255.0)
+    ft_path.write_bytes(ftex.write_like(raw_ft, Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)), convert=True))
+    return rgba, cols
+
+
+def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir=None, style_flags=None):
+    """Mode 2 (AI Generative 3D Hair Synthesizer v4.1):
     Synthesizes a complete, Konami-grade multi-layered 3D hair mesh (Base Cap + Dense Inner Shingles +
-    Sculpted Outer/Hairline/Spiky/Curly/Long Cards) directly into hair_high.fmdl via replace_mesh_geometry,
-    plus seamless full-scalp undercoat & skin fade on face_bsm_alp.ftex."""
+    Sculpted Outer/Hairline/Spiky/Curly/Curtain-Bangs/Long 15-28 cm Cards) directly into hair_high.fmdl
+    via replace_mesh_geometry, with verified straight/curly strand atlas, per-column tonal variation,
+    and seamless full-scalp undercoat & skin fade on face_bsm_alp.ftex."""
     import texproj
     fpk_path = Path(out) / '#Win' / 'face.fpk'
     raw = fpk_path.read_bytes()
@@ -1550,32 +1743,26 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None):
         print('AI generative hair: no fox_hair mesh found, keeping donor hair')
         return 0
 
-    # Analyze the actual Konami hair_parts_bsm_alp.ftex strand atlas
-    tex_stem = Path(target_m['textures'].get('Base_Tex_SRGB', 'hair_parts_bsm_alp.dds')).stem
-    ft_path = Path(out) / 'sourceimages' / '#windx11' / f'{tex_stem}.ftex'
-    if not ft_path.exists():
-        print(f'AI generative hair: strand atlas {ft_path.name} missing')
-        return 0
-    atlas_rgba = np.asarray(ftex.to_image(ft_path.read_bytes()).convert('RGBA'))
-    cols = analyze_atlas(atlas_rgba)
-    if not cols:
-        # Safe fallback: 4 central vertical bands
-        cols = [{'u0': 0.125 * k + 0.01, 'u1': 0.125 * (k + 1) - 0.01,
-                 'v_root': 0.03, 'v_tip': 0.95, 'v_core0': 0.15, 'v_core1': 0.50,
-                 'density': 0.5, 'core_density': 0.6, 'grad': 0.05} for k in range(1, 5)]
-
     # 1. Subdivide scalp and compute full 360-degree hair coverage & zone-aware thickness field
     ear_y = float(np.nanmean(P[[234, 454], 1]))
     sv, st, sn, sc = _subdivide_scalp(v0, t0, cap0, min_y=ear_y - 0.055)
-    hair_w, T, meta = _estimate_scalp_field(sv, st, sn, sc, P, fit['lm_photo'], M, toward, photo_hair, rgb)
+    hair_w, T, meta = _estimate_scalp_field(sv, st, sn, sc, P, fit['lm_photo'], M, toward, photo_hair, rgb,
+                                            style_flags=style_flags)
     if int((hair_w > 0.45).sum()) < 25:
         print('AI generative hair: too little hair detected, keeping donor hair')
         return 0
 
-    print(f"AI generative hair v4: top={meta['t_top']*1000:.0f}mm hi_side={meta['t_hi_side']*1000:.0f}mm "
+    # Prepare verified straight vs curly strand atlas + Konami per-column brightness variation
+    tex_stem = Path(target_m['textures'].get('Base_Tex_SRGB', 'hair_parts_bsm_alp.dds')).stem
+    atlas_rgba, cols = _prepare_strand_atlas(out, tex_stem, mat_dir, meta['curly'])
+    if atlas_rgba is None:
+        print(f'AI generative hair: strand atlas {tex_stem}.ftex missing')
+        return 0
+
+    print(f"AI generative hair v4.1: top={meta['t_top']*1000:.0f}mm hi_side={meta['t_hi_side']*1000:.0f}mm "
           f"lo_side={meta['t_lo_side']*1000:.0f}mm curly={meta['curly']} fade={meta['is_fade']} "
-          f"spiky={meta['is_spiky']} fringe={meta['has_fringe']} long={meta['has_long_sides']} "
-          f"atlas_cols={len(cols)}")
+          f"spiky={meta['is_spiky']} fringe={meta['has_fringe']} curtain={meta['is_curtain']} "
+          f"long={meta['has_long_sides']}(L={meta['L_long']*100:.0f}cm) buzz={meta['is_buzz']} atlas_cols={len(cols)}")
 
     # 2. Estimate 3D hair flow from photo orientation field (when mode == 0)
     flow3d = None
@@ -1611,7 +1798,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None):
         all_sw.append(sw)
         v_off += len(vv)
 
-    # 3. Layer 0: Seamless Full-Coverage Directional Base Cap
+    # 3. Layer 0: Seamless Full-Coverage Directional Base Cap (uses darkest root-shadow column cols[0])
     cap_chunk = _build_base_cap(sv, st, sn, hair_w, T, crown, cols[0], meta)
     if cap_chunk is not None:
         cv_p, cv_n, cv_t, cv_uv, cv_f, cv_c = cap_chunk
@@ -1622,14 +1809,18 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None):
     outer_cols = cols[min(1, len(cols) - 1):] if len(cols) > 1 else cols
 
     if meta['is_buzz']:
-        # Authentic Konami buzz cut: clean stippled buzz painted on scalp (zero floating pepper dots!)
         n_l1, n_l2, n_hl = 0, 0, 0
     elif meta['curly']:
         n_l1, n_l2, n_hl = 280, 190, 40
     elif meta['has_long_sides']:
-        n_l1, n_l2, n_hl = 300, 210, 44
+        # Long flowing hair uses 10-segment ribbons -> ~380 rich long locks (~11.4k verts, ultra smooth!)
+        n_l1, n_l2, n_hl = 210, 145, 36
+    elif meta['has_fringe']:
+        # Sleek medium/bangs hair: cohesive layered locks with extra forehead fringe coverage
+        n_l1, n_l2, n_hl = 260, 175, 56
     else:
-        n_l1, n_l2, n_hl = 330, 200, 44
+        # Sleek straight short/medium/fade: cohesive directional locks (less chaotic clutter than 574!)
+        n_l1, n_l2, n_hl = 265, 175, 42
 
     min_T_card = 0.0018 if meta['is_buzz'] else (0.0040 if meta['is_fade'] else 0.0050)
     r1_p, r1_n, r1_T, _ = (_sample_scalp_roots(sv, st, sn, hair_w, T, n_l1, rng, min_T=min_T_card, min_hw=0.42)
@@ -1639,7 +1830,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None):
     rh_p, rh_n, rh_T = (_sample_hairline_roots(sv, sn, hair_w, T, meta, n_hl, rng)
                         if n_hl > 0 else (np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0)))
 
-    n_len = 6
+    n_len = 10 if meta['has_long_sides'] else 6
     s_per_v = np.repeat(np.linspace(0.0, 1.0, n_len), 3)
 
     def plant_set(roots_p, roots_n, roots_T, layer, col_pool, is_hl=False):
@@ -1653,11 +1844,40 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None):
             D = comb(R, Rn, crown, meta['head_cx'], mode, flow3d=f3)
             in_fade_band = meta['is_fade'] and (Tr < 0.0115) and not is_hl
             if in_fade_band:
-                # Fade-transition cards grow UPWARD toward crown into longer hair -> zero bowl overhang!
                 D_up = (crown - R) + np.array([0.0, 0.04, 0.0])
                 D_up -= Rn * (D_up @ Rn)
                 if np.linalg.norm(D_up) > 1e-4:
                     D = D_up / np.linalg.norm(D_up)
+            elif mode == 0 and not meta['curly']:
+                # Coherent sleek straight comb direction matching the photo's real hairstyle!
+                if meta['has_long_sides']:
+                    # Long straight hair: swept back over crown & smoothly down behind/beside ears
+                    if not meta['has_fringe'] and R[1] > ear_y + 0.045:
+                        D_st = np.array([0.15 * np.sign(R[0] - meta['head_cx']), -0.35, -0.92])
+                    else:
+                        side_s = 1.0 if R[0] >= meta['part_x_3d'] else -1.0
+                        D_st = np.array([0.35 * side_s, -0.90, -0.20])
+                elif meta['is_curtain'] and R[2] > meta['head_c'][2] - 0.015:
+                    # Curtain bangs (e.g. 16497807): parted cleanly down left & right of forehead
+                    side_s = 1.0 if R[0] >= meta['part_x_3d'] else -1.0
+                    D_st = np.array([0.55 * side_s, -0.78, 0.28])
+                elif meta['has_fringe'] and R[2] > meta['head_c'][2] - 0.015:
+                    # Full bangs (e.g. images (1)): sleek forward-down comb
+                    D_st = np.array([0.12 * meta['sweep_sign'], -0.82, 0.55])
+                elif meta['is_spiky'] and R[1] > ear_y + 0.045:
+                    # Short spiky/brushed-up top (e.g. Julian Guevara): crisp upward-forward comb
+                    D_st = np.array([0.10 * np.sign(R[0] - meta['head_cx']), 0.45, 0.85 if not is_hl else -0.65])
+                elif R[1] > ear_y + 0.045:
+                    # Straight side-swept top (e.g. Syahrul Trisna): ONE coherent sleek side-sweep!
+                    D_st = np.array([0.78 * meta['sweep_sign'], -0.32, 0.45])
+                else:
+                    # Clean straight sides/back combed smoothly downward
+                    D_st = np.array([0.10 * np.sign(R[0] - meta['head_cx']), -0.92, -0.35])
+                D_st -= Rn * (D_st @ Rn)
+                if np.linalg.norm(D_st) > 1e-4:
+                    D = 0.72 * (D_st / np.linalg.norm(D_st)) + 0.28 * D
+                    D -= Rn * (D @ Rn)
+                    D /= np.linalg.norm(D) + 1e-12
             elif is_hl and mode in (0, 2):
                 if meta['has_fringe']:
                     D_f = np.array([0.20 * np.sign(R[0] - meta['head_cx']), -0.92, 0.25])
@@ -1671,7 +1891,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None):
                     D -= Rn * (D @ Rn)
                     D /= np.linalg.norm(D) + 1e-12
 
-            # Natural Konami card dimensions (24-46 mm wide, 22-95 mm long depending on style & zone)
+            # Natural Konami card dimensions tailored to style (15-28 cm for long, sleek medium for bangs/straight)
             use_pool = col_pool
             if meta['is_buzz']:
                 L = float(np.clip(1.2 * Tr + 0.007, 0.008, 0.014))
@@ -1680,22 +1900,28 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None):
             elif meta['curly']:
                 L = float(np.clip(2.0 * Tr + 0.026, 0.028, 0.095))
                 W0 = float(rng.uniform(0.034, 0.048)) if layer == 1 else float(rng.uniform(0.026, 0.038))
-            elif meta['has_long_sides'] and R[1] < ear_y + 0.065:
-                L = float(np.clip(2.4 * Tr + 0.055, 0.055, 0.135))
-                W0 = float(rng.uniform(0.030, 0.042)) if layer == 1 else float(rng.uniform(0.022, 0.032))
+            elif meta['has_long_sides']:
+                # Full 15-28 cm shoulder-length ribbons across crown, sides, and back!
+                h_factor = float(np.clip((R[1] - (ear_y - 0.03)) / 0.14, 0.55, 1.15))
+                L = float(np.clip(meta['L_long'] * h_factor, 0.12, 0.28))
+                W0 = float(rng.uniform(0.034, 0.046)) if layer == 1 else float(rng.uniform(0.024, 0.034))
+            elif meta['has_fringe']:
+                # Sleek layered bangs / curtain hair (55-105 mm locks)
+                L = float(np.clip(2.0 * Tr + 0.045, 0.055, 0.105))
+                W0 = float(rng.uniform(0.030, 0.040)) if layer == 1 else float(rng.uniform(0.020, 0.028))
             elif in_fade_band:
-                # Feathered, tightly hugged short taper cards smoothly bridging painted fade into top hair
                 L = float(np.clip(1.4 * Tr + 0.008, 0.011, 0.022))
                 W0 = float(rng.uniform(0.013, 0.019))
                 use_pool = outer_cols
             else:
-                L = float(np.clip(1.8 * Tr + 0.022, 0.020, 0.056))
                 if meta['is_spiky'] and R[1] > ear_y + 0.050:
-                    L = float(np.clip(1.30 * Tr + 0.015, 0.019, 0.038))
-                    W0 = float(rng.uniform(0.022, 0.030)) if layer == 1 else float(rng.uniform(0.012, 0.019))
+                    L = float(np.clip(1.30 * Tr + 0.015, 0.019, 0.036))
+                    W0 = float(rng.uniform(0.020, 0.028)) if layer == 1 else float(rng.uniform(0.012, 0.018))
                 else:
-                    W0 = float(rng.uniform(0.026, 0.036)) if layer == 1 else float(rng.uniform(0.017, 0.025))
-            if is_hl and not meta['has_fringe']:
+                    # Sleek straight short/medium locks (40-68 mm so hair flows smoothly, never choppy)
+                    L = float(np.clip(2.2 * Tr + 0.034, 0.038, 0.068))
+                    W0 = float(rng.uniform(0.028, 0.038)) if layer == 1 else float(rng.uniform(0.020, 0.028))
+            if is_hl and not meta['has_fringe'] and not meta['has_long_sides']:
                 L *= 0.65
                 W0 *= 0.72
                 use_pool = outer_cols

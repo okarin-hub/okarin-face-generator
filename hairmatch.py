@@ -619,15 +619,9 @@ def recolor_to(donor_lab, photo_lab):
     if donor_lab is None or photo_lab is None:
         return {}
     want = np.array(photo_lab, float) - [PHOTO_HAIR_L_BIAS, 0, 0]
-    # Keep a floor for very dark ("vantablack", L < 14) donors against dark-lit photos (e.g. 238282 on 133440:
-    # donor L=9 vs photo L=27 -> hair_dE 7.9) so they lift gently to natural PES black instead of staying pitch black.
-    if donor_lab[0] < 14 and photo_lab[0] >= 22:
-        want[0] = max(want[0], min(photo_lab[0] - 6.0, 22.0))
     # both near-black: nothing to do - unless the donor is dark but coloured (auburn 181563: L 41 at chroma 14 stayed
-    # brown on black-haired Arema; black hair is grey-ish, chroma < 8) or pitch black (L < 14) vs much lighter target
-    if (donor_lab[0] <= DARK_L and want[0] <= DARK_L
-            and np.hypot(donor_lab[1] - 128, donor_lab[2] - 128) < 8
-            and (donor_lab[0] >= 14 or want[0] - donor_lab[0] < 8)):
+    # brown on black-haired Arema; black hair is grey-ish, chroma < 8). Never lift dark-to-dark into grey!
+    if donor_lab[0] <= DARK_L and want[0] <= DARK_L and np.hypot(donor_lab[1] - 128, donor_lab[2] - 128) < 8:
         return {}
     src, dst = _lab_to_rgb(donor_lab), _lab_to_rgb(np.clip(want, 0, 255))
     e1, e2 = np.array([1, -1, 0]) / np.sqrt(2), np.array([1, 1, -2]) / np.sqrt(6)
@@ -642,9 +636,15 @@ def recolor_to(donor_lab, photo_lab):
         if hue(texproj.hair_color(src, {'hair_bright': 0, 'hair_sat': 0, 'hair_hue': h}))[0] - hb >                 hue(texproj.hair_color(src, {'hair_bright': 0, 'hair_sat': 0, 'hair_hue': -h}))[0] - hb:
             h = -h                                   # the rotation runs the other way round
     target = cv2.cvtColor(dst[None, None].astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0]
+    # Only allow heavy desaturation (down to -90) for genuinely silver/white hair (photo L > 125, low chroma);
+    # for dark / brown / black hair, keep sat >= -35 so dark hair never washes out into dead ash-grey (nicola, 78a0aab0).
+    photo_chroma = float(np.hypot(photo_lab[1] - 128.0, photo_lab[2] - 128.0))
+    is_silver = (photo_lab[0] > 125.0) and (photo_chroma < 8.0)
+    min_sat = -90 if is_silver else -35
+    max_b = 45 if want[0] <= 55.0 else 100
     best = (np.inf, 0, 0)
-    for b in range(-60, 101, 4):
-        for sat in range(-90, 81, 10):
+    for b in range(-60, max_b + 1, 4):
+        for sat in range(min_sat, 81, 10):
             got = texproj.hair_color(src, {'hair_bright': b, 'hair_sat': sat, 'hair_hue': h})
             d = np.linalg.norm(cv2.cvtColor(got[None, None].astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0] - target)
             if d < best[0]:
@@ -652,9 +652,9 @@ def recolor_to(donor_lab, photo_lab):
     _, b, sat = best
     out = {'bright': b, 'sat': sat, 'hue': int(round(h))}
     rec = {f'{part}_{k}': v for part in ('hair', 'scalp') for k, v in out.items() if v}
-    for k in ('scalp_bright', 'scalp_sat'):   # painted scalp hair is strands over skin: lifted twice as light, the
-        if k in rec:                          # skin in its soft edge came out a pale / orange line round the
-            rec[k] = min(rec[k], SCALP_MAX)   # hairline (QC, Camarda: +100 / +70); the cards take the full change
+    for k in ('scalp_bright', 'scalp_sat'):   # painted scalp hair is strands over skin: keep both positive AND negative
+        if k in rec:                          # shifts bounded to [-SCALP_MAX, +SCALP_MAX] so buzz/hairline never turns grey
+            rec[k] = int(np.clip(rec[k], -SCALP_MAX, SCALP_MAX))
     return rec
 
 

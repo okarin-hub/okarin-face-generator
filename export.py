@@ -40,6 +40,11 @@ def export(face_dir, name, player_id, out_root='HASIL', mini=None):
     if dest.exists():
         rmtree(dest)
     copytree(face_dir, dest / FACE_REL / player_id)
+    # Verify arm_bsm.ftex and thigh_bsm.ftex (matched to the face's skin tone) are bundled in the export
+    texdir = dest / FACE_REL / player_id / 'sourceimages' / '#windx11'
+    bundled = [t for t in ('arm_bsm.ftex', 'thigh_bsm.ftex') if (texdir / t).exists()]
+    if bundled:
+        print('body skin textures bundled in face export:', ', '.join(bundled))
     (dest / MINI_REL).mkdir(parents=True)
     im = portrait.miniface(face_dir) if mini is None else Image.open(mini).convert('RGBA').resize((portrait.MINI, portrait.MINI))
     (dest / MINI_REL / f'{player_id}.dds').write_bytes(portrait.miniface_dds(im))

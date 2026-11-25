@@ -133,10 +133,34 @@ def layout(lib, part, rgb):
 
 
 def face_skin(tex_rgba):
+    """Clean skin tone (OpenCV Lab 0..255) of face_bsm_alp for matching arm_bsm / thigh_bsm.
+    Samples bare mid-cheeks above the upper lip (v 0.38..0.55, u 0.28..0.72) excluding painted hair/brows/beard
+    (old SKIN_BOX v 0.45..0.70 included moustaches & beards, making Nicola's arms/legs 24-26 Lab L darker!),
+    blended 70/30 with clean lower-neck skin so head, neck, arms and legs match seamlessly in game."""
     import texproj
     h, w = tex_rgba.shape[:2]
-    u0, u1, v0, v1 = texproj.SKIN_BOX
-    return np.median(_lab(tex_rgba[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)]).reshape(-1, 3), axis=0)
+    hw = texproj.hair_weight(tex_rgba)
+    lab = _lab(tex_rgba)
+    # Clean mid-cheek skin (above moustache/lips, below eyes/brows)
+    ch_lab = lab[int(0.38 * h):int(0.55 * h), int(0.28 * w):int(0.72 * w)]
+    ch_hw = hw[int(0.38 * h):int(0.55 * h), int(0.28 * w):int(0.72 * w)]
+    clean_ch = ch_hw < 0.12
+    if clean_ch.sum() > 200:
+        px = ch_lab[clean_ch]
+        # Exclude dark nostril/crease outliers (bottom 20% L)
+        keep = px[:, 0] >= np.percentile(px[:, 0], 20)
+        cheek_tone = np.median(px[keep], axis=0)
+    else:
+        u0, u1, v0, v1 = texproj.SKIN_BOX
+        cheek_tone = np.median(lab[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)].reshape(-1, 3), axis=0)
+    # Clean lower-neck skin (seamless head-to-body collar match)
+    nk_lab = lab[int(0.80 * h):int(0.94 * h), int(0.25 * w):int(0.75 * w)]
+    nk_hw = hw[int(0.80 * h):int(0.94 * h), int(0.25 * w):int(0.75 * w)]
+    clean_nk = (nk_hw < 0.12) & (nk_lab[:, :, 0] > cheek_tone[0] - 25)
+    if clean_nk.sum() > 200:
+        neck_tone = np.median(nk_lab[clean_nk], axis=0)
+        return (0.70 * cheek_tone + 0.30 * neck_tone).astype(np.float32)
+    return cheek_tone.astype(np.float32)
 
 
 def ink(rgb, mask):

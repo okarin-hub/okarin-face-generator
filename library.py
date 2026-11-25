@@ -85,8 +85,8 @@ def norm(path):
 
 
 def default_workers():
-    # measured on 6 cores / 12 threads: 4 -> 8 processes is 1.3x faster, more than 8 adds nothing
-    return max(1, min(8, (os.cpu_count() or 2) - 1))
+    # cap at 12 workers for modern multi-core CPUs while keeping memory overhead bounded
+    return max(1, min(12, (os.cpu_count() or 2) - 1))
 
 
 def index(root, lib, workers=None, limit=None):
@@ -170,15 +170,57 @@ def load(lib, everything=False):
     return [r for _, r in best.values()]
 
 
-# lightness counts fully: the skin's colour and shading now come from the base (texproj base_color / match_tone to
-# the base), so a darker base gave a pale photo a tan face (camarda). 16 test photos: |dL| base-photo 11.2 -> 3.4,
-# shape score 72.4 -> 69.2 (was 0.3, from when the photo's own brightness was kept)
-L_WEIGHT = 1.0
+# lightness weight: moderated to 0.75 now that texproj.harmonize_base adapts the base's bare skin
+# (ears, neck, temples) to the photo's genuine Lab tone, letting base selection prioritize bony facial
+# similarity while still keeping bases within the same broad skin-tone family.
+L_WEIGHT = 0.75
 # photo skin L (photo_skin_lab, median of the bare skin) -> the base render's skin L (OpenCV Lab, 0-255). A fixed
 # offset of 65 (two stock photos) fitted bright photos only. Linear through the ends of 16 test photos vs the
 # library: darkest skin 62 (238282, 701961) -> base 70 (library 5th pct), palest 198 (116934015) -> 141 (95th).
 # shortcut: photo exposure still shifts it (+-15); normalise by the photo's own white (sclera) if picks drift.
 PHOTO_L_SLOPE, PHOTO_L_AT0 = 0.522, 37.6
+# Landmark subsets for bony-structure weighted Procrustes (robust to smiles/open mouths and thick beards)
+_NOSE_LM = (1, 2, 4, 5, 6, 19, 45, 48, 49, 64, 94, 98, 115, 131, 168, 195, 197, 220, 275, 278, 279, 294, 327, 344, 360, 440)
+_LOWER_LM = (152, 148, 176, 149, 150, 136, 172, 377, 400, 378, 379, 365, 397, 17, 18, 200, 199, 175)
+
+
+def _landmark_weights(lm):
+    """(468,) float weights prioritizing bony facial identity (eyes, brows, nose) and down-weighting
+    mouth/lower jaw, especially when the photo shows an open mouth / wide smile."""
+    import shape
+    eye_d = float(np.linalg.norm(lm[33, :2] - lm[263, :2])) + 1e-6
+    lip_gap = float(np.linalg.norm(lm[13, :2] - lm[14, :2])) / eye_d
+    smiling = lip_gap > 0.06
+    w = np.ones(468, np.float64)
+    w[list(set(list(shape.EYE_R) + list(shape.EYE_L) + list(shape.BROWS)))] = 2.5
+    w[list(_NOSE_LM)] = 2.5
+    w[list(set(list(shape.LIPS) + list(_LOWER_LM)))] = 0.2 if smiling else 0.6
+    return w, smiling
+
+
+def face_ratios(lm):
+    """8 pose-tolerant structural facial proportions (eye spacing, midface/lowerface length, jaw taper,
+    nose width/bridge, eye aspect, brow height) for overall head-proportion matching."""
+    eye_d = np.linalg.norm(lm[33, :2] - lm[263, :2]) + 1e-6
+    face_w = np.linalg.norm(lm[234, :2] - lm[454, :2]) + 1e-6
+    eye_mid = (lm[33, :2] + lm[263, :2]) / 2
+    brow_mid = (lm[105, :2] + lm[334, :2]) / 2
+    nose_tip, nose_bot, chin = lm[1, :2], lm[2, :2], lm[152, :2]
+    jaw_w = np.linalg.norm(lm[172, :2] - lm[397, :2])
+    nose_w = np.linalg.norm(lm[64, :2] - lm[294, :2])
+    eye_h = np.linalg.norm(lm[159, :2] - lm[145, :2]) + np.linalg.norm(lm[386, :2] - lm[374, :2])
+    eye_w = np.linalg.norm(lm[33, :2] - lm[133, :2]) + np.linalg.norm(lm[263, :2] - lm[362, :2]) + 1e-6
+    ipd = np.linalg.norm(lm[[33, 133], :2].mean(0) - lm[[263, 362], :2].mean(0))
+    return np.array([
+        ipd / face_w,
+        np.linalg.norm(nose_bot - eye_mid) / face_w,
+        np.linalg.norm(chin - eye_mid) / face_w,
+        jaw_w / face_w,
+        nose_w / eye_d,
+        eye_h / eye_w,
+        np.linalg.norm(eye_mid - brow_mid) / eye_d,
+        np.linalg.norm(nose_tip - eye_mid) / eye_d,
+    ], dtype=np.float64)
 
 
 def photo_skin_lab(rgb, lm):
@@ -201,9 +243,8 @@ def skin_distance(base_lab, photo_lab):
 
 # a base whose face mesh juts out at the top corner of the forehead (made to hold a tall quiff of its own): under a
 # flatter donor's hair that point shows as a "horn". Measured as the furthest a vertex 4.5 cm or more above the eyes
-# sticks out of its mesh neighbours (head-centred radius). Library sample of 600: median 3.5 mm, 95th pct 6.3 mm;
-# 161913 (camarda's horn) 7.0 mm at exactly that spot.
-HORN_MM = 6.3
+# sticks out of its mesh neighbours (head-centred radius). Lowered to 5.5 mm to also avoid 136765 (6.09 mm horn).
+HORN_MM = 5.5
 HORN_FILE = 'forehead_horn.json'
 HORN_PENALTY = 0.15  # x the median shape error: a flagged base drops behind near-equal ones, a far better one stays
 
@@ -249,30 +290,83 @@ def _horns(lib, paths):
 def rank(lib, photo_rgb, top=10, skin_weight=0.25, exclude=(), template_only=False):
     """template_only: only bases with Konami's UV layout, the ones a hair donor can be moved onto
     (custom-mesh bases, many BC7 patch faces among them, keep their own hair)."""
+    import beard
+    import donorstyle
     import landmarks
     lm = landmarks.detect(photo_rgb)
-    key = shape_key(lm)
     lab = photo_skin_lab(photo_rgb, lm)
-    rows = []
     ok = None
     if template_only:
         import hairmatch
         ok = hairmatch.template_paths(lib)
-    for r in load(lib):
-        if r['id'] in exclude or (ok is not None and norm(r['path']) not in ok):
-            continue
-        lm_b =np.frombuffer(base64.b64decode(r['lm']), np.float16).reshape(468, 3).astype(float)
-        shape = align_rms(shape_key(lm_b), key)
-        skin = skin_distance(r['skin_lab'], lab)
-        rows.append((shape + skin_weight * skin, shape, skin, r))
-    rows.sort(key=lambda t: t[0])
-    worst = rows[len(rows) // 2][1] if rows else 1  # median shape error -> score 50
+    recs = [r for r in load(lib) if r['id'] not in exclude and (ok is None or norm(r['path']) in ok)]
+    if not recs:
+        return []
+    # Vectorized bony-structure weighted Procrustes (robust to open mouths / smiles)
+    w, smiling = _landmark_weights(lm)
+    wn = w / w.sum()
+    pb = lm * np.array([1.0, -1.0, -0.5])
+    pb = pb - (pb * wn[:, None]).sum(0)
+    pb /= np.sqrt(((pb ** 2).sum(1) * wn).sum()) + 1e-12
+
+    base_lms = np.stack([np.frombuffer(base64.b64decode(r['lm']), np.float16).reshape(468, 3).astype(np.float64)
+                         for r in recs])
+    pa = base_lms * np.array([1.0, -1.0, -0.5])
+    pa = pa - (pa * wn[None, :, None]).sum(1, keepdims=True)
+    pa /= np.sqrt(((pa ** 2).sum(2) * wn[None, :]).sum(1))[:, None, None] + 1e-12
+
+    H = np.einsum('ki,nkj->nij', pb * wn[:, None], pa)
+    u, _, vt = np.linalg.svd(H)
+    S = np.ones((len(recs), 3), np.float64)
+    S[:, 2] = np.sign(np.linalg.det(u @ vt))
+    R = np.einsum('nij,nj,njk->nik', u, S, vt)
+    pa_rot = np.einsum('nki,nji->nkj', pa, R)
+    shapes = np.sqrt((((pa_rot - pb[None]) ** 2).sum(2) * wn[None, :]).sum(1))
+
+    # Structural facial ratios (down-weight chin length when smiling)
+    p_rat = face_ratios(lm)
+    r_w = np.array([1.0, 1.0, 0.25 if smiling else 1.0, 0.8, 1.0, 0.8, 0.8, 1.0])
+    base_rats = np.stack([face_ratios(b_lm) for b_lm in base_lms])
+    rat_errs = np.sqrt((((base_rats - p_rat) ** 2) * r_w).sum(1) / r_w.sum())
+
+    # Non-linear skin distance: gentle inside harmonize_base's comfort zone (<=10 dE), firmer outside
+    want_lab = np.array(lab, np.float64)
+    want_lab[0] = PHOTO_L_SLOPE * want_lab[0] + PHOTO_L_AT0
+    base_skins = np.array([r['skin_lab'] for r in recs], np.float64)
+    d_lab = base_skins - want_lab
+    skins = np.sqrt((L_WEIGHT * d_lab[:, 0]) ** 2 + d_lab[:, 1] ** 2 + d_lab[:, 2] ** 2) / 100.0
+    sw_scale = skin_weight / 0.25 if skin_weight > 0 else 0.0
+    skin_pen = sw_scale * (0.12 * skins + 0.15 * np.maximum(0.0, skins - 0.10))
+
+    # Penalise long-bearded Konami base meshes for all photos (their chin/jaw geometry is sculpted bulky underneath
+    # the long 3D beard and distorts the chin even on bearded targets, while 3D beards are grafted separately via
+    # beard3d). Also prefer clean-shaven bases over 'full' bearded bases when the photo itself is clean-shaven.
+    beard_pen = np.zeros(len(recs), np.float64)
+    try:
+        styles = donorstyle.load(lib)
+        bcats = [styles.get(norm(r['path']), {}).get('beard', 'none') for r in recs]
+        is_long = np.array([c == 'long' for c in bcats])
+        beard_pen += 0.005 * is_long
+        _, st, *_ = beard.photo_beard(photo_rgb, lm)
+        if st['chin'] < 0.22 and st['jaw'] < 0.22:
+            is_full = np.array([c == 'full' for c in bcats])
+            beard_pen += 0.004 * is_full
+    except Exception:  # noqa: BLE001 (optional refinement)
+        pass
+
+    totals = shapes + 0.08 * rat_errs + skin_pen + beard_pen
+    order = np.argsort(totals)
+    worst = float(np.median(shapes)) if len(shapes) else 1.0  # median shape error -> score 50
     # forehead horns, measured for the front runners only (cached): a flagged base drops back a little
-    head = rows[:max(3 * top, 30)]
-    horns = _horns(lib, [r['path'] for _, _, _, r in head])
-    head = sorted(((t + HORN_PENALTY * worst * (horns[norm(r['path'])] > HORN_MM), s, k, r) for t, s, k, r in head),
-                  key=lambda t: t[0])
-    rows = head + rows[len(head):]
+    head_idx = order[:max(3 * top, 30)]
+    horns = _horns(lib, [recs[i]['path'] for i in head_idx])
+    head = sorted(
+        ((float(totals[i]) + HORN_PENALTY * worst * (horns[norm(recs[i]['path'])] > HORN_MM),
+          float(shapes[i]), float(skins[i]), recs[i]) for i in head_idx),
+        key=lambda t: t[0],
+    )
+    tail = [(float(totals[i]), float(shapes[i]), float(skins[i]), recs[i]) for i in order[len(head_idx):top]]
+    rows = head + tail
     return [{'id': r['id'], 'path': r['path'],
              'shape_score': round(float(100 * np.exp(-0.69 * shape / worst)), 1),
              'skin_dist': round(float(skin * 100), 1), 'total': round(float(total), 4),

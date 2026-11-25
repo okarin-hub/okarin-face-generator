@@ -13,7 +13,13 @@ import texproj
 BROWS = (105, 334)             # mid-brow landmarks (left / right)
 EYES = (33, 263)               # outer eye corners
 # slider: (measure it answers, sign, how far that edge moves per mm of slider, limits mm)
-SLIDERS = {'hair_top': ('top', -1, 0.9, (-6, 10)), 'hair_volume': ('half', 1, 0.8, (-5, 10))}  # small: lifted far, strands show the scalp
+# Matches 4 hair dimensions to the photo automatically: crown top, temple volume, side width, and forehead fringe!
+SLIDERS = {
+    'hair_top': ('top', -1, 0.9, (-6, 10)),
+    'hair_volume': ('half', 1, 0.8, (-5, 10)),
+    'hair_sides': ('side_half', 1, 0.7, (-6, 10)),
+    'hair_fringe': ('fringe', 1, 0.7, (-10, 12)),
+}
 
 
 def coverage(parts, moved, M, toward, shape):
@@ -77,6 +83,12 @@ def measure(mask, lm):
         xs = np.nonzero(rows.any(axis=0))[0]
         if len(xs):
             out['half'] = float((xs.max() - xs.min()) / 2)
+        # lower side width near eye/ear level (only when hair actually hangs there)
+        eye_y = int(lm[list(EYES), 1].mean())
+        s_rows = mask[max(eye_y - 3, 0):eye_y + 4]
+        s_xs = np.nonzero(s_rows.any(axis=0))[0]
+        if len(s_xs) and (s_xs.max() - s_xs.min()) > (ex[1] - ex[0]) * 1.35:
+            out['side_half'] = float((s_xs.max() - s_xs.min()) / 2)
     return out, cx
 
 
@@ -101,7 +113,8 @@ def fit(parts, cards, head, lm, M, toward, photo_hair, beard_keep, rounds=3):
                 v = v + d
             moved.append(v)
         got, _ = measure(coverage(parts, moved, M, toward, photo_hair.shape), lm)
-        gap = {k: (want[k] - got[k]) / s_px * 1000 for k in ('top', 'half') if k in got}
+        keys = [k for k in ('top', 'half', 'side_half', 'fringe') if k in want and k in got]
+        gap = {k: (want[k] - got[k]) / s_px * 1000 for k in keys}
         log.append(f'hair fit {it}: ' + ', '.join(f'{k} {v:+.1f} mm' for k, v in gap.items()) +
                    f'  sliders {", ".join(f"{k} {v:.1f}" for k, v in sl.items() if v)}')
         if last is not None:  # a slider whose edge didn't follow (painted hair there, not cards): back to 0

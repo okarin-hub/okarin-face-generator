@@ -113,6 +113,63 @@ class ComboValue(QComboBox):
         self.setCurrentIndex(int(v))
 
 
+class HairGenValue(QWidget):
+    """AI hair-from-photo toggle (checkbox + mode & comb direction) with the option dict value/setValue (0-2) interface."""
+    from PySide6.QtCore import Signal
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        import hairgen
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.chk = QCheckBox('Generate rambut dengan AI (dari foto)')
+        self.chk.setToolTip('Centang untuk membuat rambut 3D otomatis mengikuti siluet foto (tanpa memilih model donor). '
+                            'Hapus centang untuk memakai model rambut donor dari library.')
+        lay.addWidget(self.chk)
+        self.opts = QWidget()
+        row = QHBoxLayout(self.opts)
+        row.setContentsMargins(20, 0, 0, 0)
+        row.setSpacing(6)
+        self.mode = QComboBox()
+        for label in ('Tanam ulang helai (AI dari foto)', 'Cangkang mengikuti foto (cara PK)'):
+            self.mode.addItem(label)
+        self.mode.setToolTip('Tanam ulang helai: helai rambut ditanam ulang di kulit kepala mengikuti bentuk & ketebalan '
+                             'rambut di foto. Cangkang: lapisan rambut dibentuk mengikuti kontur foto.')
+        self.dir_box = ComboValue()
+        for label in hairgen.DIRS:
+            self.dir_box.addItem(label)
+        self.dir_box.setToolTip('Arah helai yang ditanam (bila rambut 3D dari foto dicentang).')
+        row.addWidget(QLabel('Mode'))
+        row.addWidget(self.mode, 1)
+        row.addWidget(QLabel('Arah sisiran'))
+        row.addWidget(self.dir_box, 1)
+        lay.addWidget(self.opts)
+        self.opts.setVisible(False)
+        self.chk.toggled.connect(self._on_change)
+        self.mode.currentIndexChanged.connect(self._on_change)
+
+    def _on_change(self, *_):
+        self.opts.setVisible(self.chk.isChecked())
+        self.dir_box.setEnabled(self.chk.isChecked() and self.mode.currentIndex() == 0)
+        self.changed.emit()
+
+    def value(self):
+        return (self.mode.currentIndex() + 1) if self.chk.isChecked() else 0
+
+    def setValue(self, v):
+        v = int(v)
+        self.chk.blockSignals(True)
+        self.mode.blockSignals(True)
+        self.chk.setChecked(v > 0)
+        if v in (1, 2):
+            self.mode.setCurrentIndex(v - 1)
+        self.chk.blockSignals(False)
+        self.mode.blockSignals(False)
+        self._on_change()
+
+
 class ColorValue(QPushButton):
     """Color button with the slider interface (value / setValue 0xRRGGBB) the option dicts use."""
     from PySide6.QtCore import Signal
@@ -230,6 +287,7 @@ class Main(QMainWindow):
         self.photo, self.extra_photos = None, []
         self._main_manual = False  # the user picked the main photo: don't auto-pick the most frontal one
         self.ranks = {'bases': [], 'hairs': []}
+        self.tex = {}
         self.proc = None
         self.queue = []
 
@@ -351,6 +409,14 @@ class Main(QMainWindow):
             r.addWidget(box, 1)
             r.addWidget(pick)
             form.addRow(label, r)
+            if kind == 'hair':
+                self.hair_ai = HairGenValue()
+                self.hair_ai.setValue(texproj.DEFAULTS['hair_gen'])
+                self.hair_ai.dir_box.setValue(texproj.DEFAULTS['hair_gen_dir'])
+                self.tex['hair_gen'] = self.hair_ai
+                self.tex['hair_gen_dir'] = self.hair_ai.dir_box
+                self.hair_ai.changed.connect(self._sync_hair_mode)
+                form.addRow('', self.hair_ai)
         # the photo's hair type read wrong (curls in a small photo, slicked-back hair): say it, and the ranking
         # keeps donors of that kind first (hairmatch.rank hair_type)
         self.hair_type = QComboBox()
@@ -460,26 +526,42 @@ class Main(QMainWindow):
         except Exception:
             return None
 
+    def _sync_hair_mode(self):
+        """Toggle donor hair picker vs AI hair-from-photo in Tab 02 (locked altogether on non-template bases)."""
+        fixed = self._is_template(self.base_box.currentData()) is False
+        ai = bool(self.hair_ai.value())
+        self.hair_ai.setEnabled(not fixed)
+        self.hair_box.setEnabled(not fixed and not ai)
+        self.pick_btns['hair'].setEnabled(not fixed and not ai)
+        if hasattr(self, 'hair_strip'):
+            self.hair_strip.setEnabled(not fixed and not ai)
+        self._pick_preview('hair')
+
     def _base_changed(self):
         """A base with its own head mesh cannot take a donor's hair: say so, and lock the hair choice."""
         ok = self._is_template(self.base_box.currentData())
         fixed = ok is False
         self.base_note.setVisible(fixed)
-        for kind, box in (('hair', self.hair_box), ('beard', self.beard_box)):
-            box.setEnabled(not fixed)
-            self.pick_btns[kind].setEnabled(not fixed)
-            self._pick_preview(kind)
+        self._sync_hair_mode()
+        self.beard_box.setEnabled(not fixed)
+        self.pick_btns['beard'].setEnabled(not fixed)
+        self._pick_preview('beard')
 
     def _pick_preview(self, kind):
         """Front render of the chosen base / hair donor (the picker's cached thumbnail; made in the
         background the first time). Hair "bawaan base" shows the base's own."""
         box = {'base': self.base_box, 'hair': self.hair_box, 'beard': self.beard_box}[kind]
+        view = self.pick_views[kind]
+        if kind == 'hair' and hasattr(self, 'hair_ai') and self.hair_ai.isEnabled() and self.hair_ai.value():
+            view.src = None
+            view.setPixmap(QPixmap())
+            view.setText(lang.T('Rambut AI (dari foto)'))
+            return
         path = box.currentData() or ''
         if kind in ('hair', 'beard') and not path:  # from the hair base / the base itself
             path = (self.hair_box.currentData() if kind == 'beard' else '') or self.base_box.currentData() or ''
         if kind in ('hair', 'beard') and not box.isEnabled():  # own head mesh: the base's own is used
             path = self.base_box.currentData() or ''
-        view = self.pick_views[kind]
         if not path:
             view.src = None
             view.setText('—')
@@ -657,7 +739,7 @@ class Main(QMainWindow):
         reset.clicked.connect(lambda: [s.setValue(0) for s in self.sliders.values()])
         reset_tex = QPushButton('Reset tekstur')
         reset_tex.clicked.connect(lambda: [s.setValue(texproj.DEFAULTS[k]) for k, s in self.tex.items()
-                                           if k not in texproj.HAIR])
+                                           if k not in texproj.HAIR + texproj.HAIR_GEN])
         row.addWidget(self.btn_apply, 2)
         row.addWidget(reset, 1)
         row.addWidget(reset_tex, 1)
@@ -1388,7 +1470,7 @@ class Main(QMainWindow):
         area = QScrollArea(widgetResizable=True)
         inner = QWidget()
         col = QVBoxLayout(inner)
-        self.tex, groups = {}, {}
+        groups = {}
         for key, (group, label, lo, hi) in self.TEX_CONTROLS.items():
             if group not in groups:
                 box = QGroupBox(group.replace('&', '&&'))  # a lone & is a Qt mnemonic marker
@@ -1552,30 +1634,6 @@ class Main(QMainWindow):
             col.addWidget(box)
         beard = QGroupBox('Kumis && jenggot 3D (diterapkan saat TERAPKAN)')
         bl = QVBoxLayout(beard)
-        gen = QGroupBox('Rambut 3D dari foto (v2, eksperimen)')
-        gl = QVBoxLayout(gen)
-        cb = ComboValue()
-        for label in ('Mati (rambut donor)', 'Tanam ulang helai (lanjutan, eksperimen)',
-                      'Cangkang mengikuti foto (cara PK)'):
-            cb.addItem(label)
-        cb.setValue(texproj.DEFAULTS['hair_gen'])
-        cb.setToolTip('Helai donor dipakai sebagai bahan saja: semuanya ditanam ulang di kulit kepala, di bagian yang '
-                      'berambut di foto, setebal siluet rambut di foto, mengarah menjauh dari ubun-ubun. Cocok untuk '
-                      'rambut pendek - sedang; donor dengan banyak helai memberi rambut yang lebih padat. TERAPKAN '
-                      'untuk melihatnya.')
-        gl.addWidget(cb)
-        self.tex['hair_gen'] = cb
-        import hairgen
-        d = ComboValue()
-        for label in hairgen.DIRS:
-            d.addItem(label)
-        d.setToolTip('Arah helai yang ditanam (bila rambut 3D dari foto dicentang).')
-        row = QHBoxLayout()
-        row.addWidget(QLabel('Arah sisiran'))
-        row.addWidget(d, 1)
-        gl.addLayout(row)
-        self.tex['hair_gen_dir'] = d
-        col.addWidget(gen)
         for key, label in (('donor_moustache', 'Pakai kumis 3D dari donor rambut / base'),
                            ('donor_beard', 'Pakai jenggot 3D dari donor rambut / base')):
             cb = CheckValue(label)
@@ -1999,9 +2057,8 @@ class Main(QMainWindow):
                    lambda _o: self._load_sources()),
                   # after the flags: categories are made for template-UV donors only
                   ('Mengelompokkan donor rambut & jenggot', ['donorstyle.py', 'build', lib], None),
-                  # donors read from their renders, as a photo is: visible hair colour, hair, 3D beard
-                  ('Membaca warna rambut donor', ['hairmatch.py', 'colors', lib], None),
-                  ('Membaca rambut donor seperti foto', ['hairmatch.py', 'looks', lib], None),
+                  # combined single-pass visual reader (visible hair colour + look mask, ~5x faster than 2 passes)
+                  ('Membaca warna & tampilan rambut donor', ['hairmatch.py', 'visual', lib], None),
                   ('Mengindeks jenggot 3D', ['beard3d.py', 'index', lib], None),
                   ('Membuat preset jenggot', ['beard.py', 'presets', lib], None)]
         self.run(steps)
@@ -2302,6 +2359,14 @@ class Main(QMainWindow):
             self.beard_box.setCurrentIndex(1)
         self.queue[:0] = self._generate_steps()
 
+    def _selected_hair(self):
+        """Hair donor path for fit.py: when AI hair-from-photo is checked and 'bawaan base' is selected,
+        supply a template donor / 'auto' so hairgen can run."""
+        h = self.hair_box.currentData() or ''
+        if not h and hasattr(self, 'hair_ai') and self.hair_ai.isEnabled() and self.hair_ai.value():
+            h = (self.hair_box.itemData(1) if self.hair_box.count() > 1 else '') or 'auto'
+        return h
+
     def _generate_steps(self):
         pid = self.pid.text()
         key = self._face_key()
@@ -2310,8 +2375,9 @@ class Main(QMainWindow):
         self._pending_built = key
         args = ['fit.py', self.base_box.currentData(), self.photo, WORK, pid, self.lib.text()]
         hint = ['--hairtype', self.hair_type.currentData()] if self.hair_type.currentData() else []
-        if self.hair_box.currentData():
-            args.append(self.hair_box.currentData())
+        h = self._selected_hair()
+        if h:
+            args.append(h)
         if self.beard_box.currentData() and self.beard_box.isEnabled():
             auto = 'auto:' if self.beard_box.currentData(BEARD_AUTO_ROLE) else ''
             args += ['--beard', auto + self.beard_box.currentData()]
@@ -2342,7 +2408,7 @@ class Main(QMainWindow):
     def _hair_steps(self, pid):
         """Only the hair step, on the face of the last full generate (same base, photo, shape and texture
         settings): another donor and its colour, the hair sliders, then the preview."""
-        args = ['fit.py', 'hair', WORK, pid, self.hair_box.currentData() or '', self.lib.text()]
+        args = ['fit.py', 'hair', WORK, pid, self._selected_hair(), self.lib.text()]
         if self.hair_type.currentData():   # also the strands of the hair grown from the photo (hairgen.material)
             args += ['--hairtype', self.hair_type.currentData()]
         if self.slider_values():

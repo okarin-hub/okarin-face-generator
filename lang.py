@@ -184,6 +184,15 @@ EN = {
     'Foto depan tidak membawa kedalaman: mancung hidung, dahi dan dagu dari samping ikut base. Model AI kedalaman (Depth Anything V2 Small) membacanya dari foto depan, dikalibrasi pada 300 base (galat profil 20-35% lebih kecil); dipakai juga bila ada foto ¾ / samping.':
         'A front photo carries no depth: nose projection, forehead and chin from the side follow the base. The AI depth model (Depth Anything V2 Small) reads it from the front photo, calibrated on 300 bases (20-35% smaller profile error); also used when there are ¾ / side photos.', 'Mati (rambut donor)': 'Off (donor hair)', 'Tanam ulang helai (lanjutan, eksperimen)': 'Plant strands again (advanced, experimental)',
     'Cangkang mengikuti foto (cara PK)': 'Shell following the photo (PK way)', 'Arah sisiran': 'Comb direction', 'Otomatis (menjauh dari ubun-ubun)': 'Automatic (away from the crown)',
+    'Generate rambut dengan AI (dari foto)': 'Generate hair with AI (from photo)',
+    'Tanam ulang helai (AI dari foto)': 'Regrow strands (AI from photo)',
+    'Rambut AI (dari foto)': 'AI Hair (from photo)',
+    'Belah tengah': 'Centre parting',
+    'Mode': 'Mode',
+    'Centang untuk membuat rambut 3D otomatis mengikuti siluet foto (tanpa memilih model donor). Hapus centang untuk memakai model rambut donor dari library.':
+        'Check to generate 3D hair automatically following the photo silhouette (without choosing a donor model). Uncheck to use a donor hair model from the library.',
+    'Tanam ulang helai: helai rambut ditanam ulang di kulit kepala mengikuti bentuk & ketebalan rambut di foto. Cangkang: lapisan rambut dibentuk mengikuti kontur foto.':
+        'Regrow strands: hair strands are replanted on the scalp following the photo\'s hair shape & thickness. Shell: a hair shell is shaped to the photo\'s outline.',
     'Disisir ke belakang': 'Combed back', 'Disisir ke depan (poni)': 'Combed forward (fringe)',
     'Belah samping kiri pemain': "Side parting, player's left", 'Belah samping kanan pemain': "Side parting, player's right",
     'Arah helai yang ditanam (bila rambut 3D dari foto dicentang).': 'Direction of the planted strands (when 3D hair from the photo is on).', 'Rambut 3D dari foto (v2, eksperimen)': '3D hair from the photo (v2, experimental)',

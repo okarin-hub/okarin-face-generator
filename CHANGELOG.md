@@ -6,6 +6,84 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Perbaikan Dagu/Jenggot (`nicola`), Kepala/Dahi Lonjong (`Syahrul Trisna`, `Walisson Maia`), & Pindah Rambut AI ke Tab 02 (`library.py`, `fit.py`, `gui.py`, `lang.py`)
+- **Penalti base berjenggot panjang (`library.py`)**:
+  - Base Konami dengan kategori `beard == 'long'` (`donor_style.json`, ±7% library) kerap memiliki mesh dagu/rahang bawah yang dibesarkan/melorot untuk menyangga jenggot 3D panjangnya, sehingga membuat dagu dan jenggot tampak aneh/membengkak bahkan pada pemain berjenggot biasa (seperti `nicola` pada base `173699`) maupun pemain bersih (`Walisson Maia` pada base `116150`, yang juga berdahi raksasa `0,506`).
+  - Kini `library.rank` memberi penalti `0,005` pada base `beard == 'long'` untuk semua foto (karena jenggot 3D dicangkok terpisah via `beard3d`), serta memperluas preferensi base bersih terhadap `beard == 'full'` (+`0,004`) saat `chin < 0.22` dan `jaw < 0.22`.
+  - Hasil: `nicola` berganti ke base **`130060`** (`shape 74,4`, dagu & jenggot kembali tegas/natural, `crown +0,2 mm`); `Walisson Maia` berganti ke base **`129508`** (`shape 72,9`, `beard none`, proporsi dahi mendekati foto).
+- **Kompresi otomatis tengkorak & dahi yang terlalu tinggi/lonjong (`fit.py`)**:
+  - Sebelumnya `fit.crown_gap` melewatkan penyesuaian tinggi kepala kapan pun donor berambut `volume > 6 mm` atau foto berambut puncak tebal (`want - want_skin > 0.30`), sehingga tengkorak/dahi yang terlalu tinggi ke atas tetap dibiarkan lonjong (mis. `Syahrul Trisna` pada base `141308`: `build 0,820` vs `photo 0,656` = `-21,6 mm`, dan dahi telanjang `Walisson Maia`: `build 0,414` vs `photo 0,364`).
+  - Kini aturan larangan tetap berlaku untuk **menarik ke atas** (`gap > 0`, batas `+8 mm`), tetapi **kompresi ke bawah** (batas `HEAD_AUTO_DOWN = 12 mm`) tetap berjalan bila: (1) dahi kulit telanjang build lebih tinggi dari foto (`skin_gap < -5 mm`), atau (2) tinggi kepala+rambut build serta tengkorak dasarnya jauh melampaui foto (`gap < -8 mm` dan `bald > want - 0.10`).
+  - Verifikasi visual (`dev/testset/hasil/lembar_verifikasi_final.jpg`): `Syahrul Trisna` otomatis dikompresi `-12,0 mm` menjadi bulat proporsional seperti foto; `Walisson Maia` dikompresi `-5,5 mm` + `hair_fringe +12 mm` sehingga dahi & kepalanya kembali proporsional; `nicola`, `Luiz Gustavo`, dan `adi` tetap tajam tanpa regresi.
+- **Opsi checkbox Rambut AI dipindah ke Tab 02 (`gui.py`, `lang.py`, `dev/smoke_gui.py`)**:
+  - Kontrol **Rambut 3D dari foto (AI)** dipindahkan dari Tab 03 (`Bentuk & Tekstur → Rambut`) ke **Tab 02 (`02 GENERATE`)** tepat di bawah pemilih model donor rambut (`HairGenValue`), berupa **checkbox** `Generate rambut dengan AI (dari foto)`.
+  - Bila dicentang, dropdown model donor rambut & strip kandidat otomatis non-aktif, pratinjau menampilkan `Rambut AI (dari foto)`, dan pilihan **Mode** (*Tanam ulang helai (AI dari foto)* / *Cangkang mengikuti foto*) serta **Arah sisiran** (termasuk *Belah tengah*) muncul di bawahnya. Bila tidak dicentang, pemilihan model donor berjalan seperti biasa.
+  - Terjemahan Inggris diperbarui di `lang.py` dan diuji lewat uji baru di `dev/smoke_gui.py` (**18/18 OK**).
+
+### Perbaikan Kepala Ketarik/Panjang, Rambut Keriting, Warna Lengan/Paha Sepaket Export, HairFit 4-Arah, & Percepatan Build Library
+- **Bug rambut keriting dapat rambut lurus (`fit.py`, `hairmatch.py`)**:
+  - `fit.py` kini menyimpan foto asli (`rgb_raw`) sebelum `closed_mouth` untuk `pick_hair` dan `hairgen`: sebelumnya `closed_mouth` menggeser bacaan `photo_curly` `cisse` (`0,602 → 0,561`) sehingga jatuh di bawah ambang dan memilih rambut lurus `60262`, serta menggeser `227081` (`0,548 → 0,618`).
+  - Di `hairmatch.py`, `curly_conf` kini menggabungkan AI `photo_curly` DAN `photo_straightness` (`ps < 0.55`), bukan `elif`: memperbaiki `cisse` (`60262` lurus → **`101191` keriting pendek**) dan `Walisson Maia` (`ps = 0,41`).
+- **Bug kepala ketarik tajam (`nicola`), kepala/dahi terlalu panjang (`Walisson Maia`, `227081`)**:
+  - `library.HORN_MM` diturunkan dari `6,3` ke **`5,5 mm`** sehingga base bertanduk dahi tajam seperti `136765` (`6,09 mm`, penyebab sudut tajam di dahi kanan atas Nicola) otomatis dihindari.
+  - `fit.crown_gap` kini memeriksa ketebalan rambut puncak foto (`want - want_skin > 0.30`): bila foto punya rambut tebal di atas kepala (`Walisson Maia = 0,401`, `cisse = 0,407`), tinggi rambut tidak lagi disalahartikan sebagai tengkorak.
+  - Koreksi tinggi kepala otomatis dibatasi `HEAD_AUTO_MAX = 0.008` (**±8 mm**; slider manual GUI tetap ±20 mm) agar tidak pernah menarik dahi/kepala menjadi lonjong ekstrem atau melipat `head_shell`.
+- **Warna kulit lengan & paha sama persis dengan wajah/leher + sepaket export (`body.py`, `export.py`)**:
+  - Bug di `body.face_skin`: sebelumnya memakai `texproj.SKIN_BOX` (`v = 0.45..0.70`) yang ikut mencuplik kumis, bibir, dan jenggot hitam, menjatuhkan kecerahan lengan & paha pemain berjenggot hingga **-26 poin Lab** (cokelat gelap di Nicola).
+  - Kini `body.face_skin` mengambil pipi bersih di atas kumis (`v = 0.38..0.55`, bebas rambut/jenggot/bayangan hidung) dipadukan 70/30 dengan kulit leher bawah (`v = 0.80..0.94`). Hasil uji pada 4 pemain (`nicola`, `227081`, `cisse`, `Walisson`): selisih warna wajah vs lengan/paha turun menjadi **`dE = 0,2–1,3`** (nyaris identik 100%).
+  - `export.py` memverifikasi & melaporkan kelengkapan `arm_bsm.ftex` dan `thigh_bsm.ftex` di setiap paket export (folder, `.zip`, dan Sider) agar wajah selalu sepaket dengan kulit tangan & kaki tanpa perlu ubah skin tone di game.
+- **Penyesuaian bentuk rambut donor 4-dimensi (`hairfit.py`) & opsi rambut dari foto (`hairgen.py`, `fit.py`)**:
+  - `hairfit.py` kini otomatis menyesuaikan **4 dimensi** rambut donor terhadap foto: tinggi atas (`hair_top`), volume pelipis (`hair_volume`), lebar samping (`hair_sides`), dan panjang garis poni (`hair_fringe`), tetap dilindungi batas regangan `_stretch <= 1.25`.
+  - `hairgen.py` menambah arah sisiran **Belah tengah** (`DIRS` indeks 5), dan `fit.py` menghormati pilihan manual mode *Rambut 3D dari foto* (`hair_gen = 1`) tanpa membatalkannya secara diam-diam oleh flag `buzz`.
+- **Percepatan Build Library (`hairmatch.py`, `beard3d.py`, `library.py`, `gui.py`)**:
+  - Langkah `hairmatch.py colors` + `hairmatch.py looks` digabung menjadi satu pass cepat **`hairmatch.py visual`** (`index_visual`): sekali `load_scene`, render native `256px` (internal 512px, bukan 1024px) yang langsung dipakai ulang untuk warna & masker look.
+  - `beard3d.py index` melewati ~74% face klimis (`beard == 'none'` di `donor_style.json`) dan merender di `512→256px` (bukan `1024px`).
+  - `library.default_workers()` dinaikkan batasnya dari 8 ke **12 worker**.
+
+### Kalibrasi Albedo Kulit In-Game PES (`texproj.pes_skin_target`) & Penyempurnaan Lanjutan Rambut (`hairmatch.py`)
+- **Kalibrasi Albedo Kulit In-Game PES (`texproj.pes_skin_target`, `texproj.harmonize_base`)**:
+  - Masalah sebelumnya (hasil QC dengan Claude): menyelaraskan base langsung ke warna kulit foto mentah membuat foto studio yang *overexposed* / pucat (`L* = 72–80`, misal `116934015`, `78a0aab0`, `16497807`) atau lampu neon dingin (`227081`, `C* = 12,7`) ikut diterjemahkan mentah-mentah ke `face_bsm_alp.ftex`, berisiko terlihat terlalu terang / *glowing* / pucat di bawah pencahayaan Fox Engine in-game PES.
+  - Pengukuran gamut 400 tekstur `face_bsm_alp.ftex` asli Konami di `library/` menunjukkan albedo in-game PES selalu berada di rentang **`L* = 24,5–59,3`** (median `47,8`), `a* = 7,9–18,7`, `b* = 8,5–21,2`, `C* = 11,6–27,5`.
+  - Solusi (`texproj.pes_skin_target`): memetakan median kulit bersih foto ke target albedo in-game PES (`L_pes = clip(0.575 * Lp + 11.0, 23.5, 58.0)`), serta memadukan 55% rona asli pemain + 45% pusat alami Konami sesuai tingkat kecerahan dengan *soft clamp* gamut sehat (mengobati foto pucat/neon dingin sekaligus meredam kamera *over-saturated*, sambil mempertahankan kulit gelap secara utuh).
+  - `harmonize_base` kini menyelaraskan telinga/leher/pelipis base ke target albedo PES tersebut, dan nilai bawaan disempurnakan menjadi **`skin_match = 75%`**, **`base_color = 15%`**, **`delight = 25%`**, **`shrink = 5%`**: warna kulit foto ikut ditarik 75% ke target albedo PES yang seragam dengan leher/telinga/lengan, sementara fitur mikro wajah tetap 85% asli foto (bebas *waxy* dan bebas bercak).
+  - Verifikasi render 6 kasus ekstrem (`dev/testset/hasil/lembar_pes_albedo_test.jpg`): `116934015` (studio pucat `L*=79,6` → `L*=61,9, C*=23,2`), `227081` (neon dingin `C*=12,7` → `L*=51,7, C*=17,9`), `78a0aab0` (`L*=77,8, a*=5,7` → `L*=58,9, a*=13,0`), `adi` (`L*=48,0, C*=24,3`), `cisse` (`L*=33,7`), `Pablo Oliviera` (`L*=46,2`).
+- **Penyempurnaan Lanjutan Pemilihan Rambut (`hairmatch.py`)**:
+  - Menambahkan kemiripan profil proyeksi baris/kolom (`PROFILE_W = 0.08`) untuk menangkap keseimbangan tinggi/lebar siluet rambut secara global.
+  - Menambahkan penalti kepala tipis/hampir botak (`THIN_TOP_AREA = 750`, `THIN_TOP_PENALTY = 0.10`) terhadap donor `medium`, memperbaiki `nicola.jpg` agar tidak lagi memilih rambut `medium` tebal (`137100` → `100948` pendek tipis) dan menaikkan `238282` ke rank 9.
+- **Uji regresi**: `dev/smoke_gui.py` diperbarui sesuai default baru (`base_color=15, delight=25`) dan lulus **17/17 OK**.
+
+### Peningkatan algoritma pemilihan Base Face, Rambut, dan Jenggot (`library.py`, `hairmatch.py`, `beard.py`, `beard3d.py`)
+- **Pemilihan Base Face lebih presisi secara struktur tulang & kebal ekspresi (`library.py`)**:
+  - **Weighted Procrustes ter-vektorisasi (`_landmark_weights`)**: Mengganti RMS 468 titik sama rata (yang sebelumnya terganggu oleh senyum lebar/mulut terbuka dan jenggot lebat) dengan Procrustes berbobot fitur tulang inti: mata, alis, dan hidung diberi bobot **2,5x**, sedangkan bibir & rahang bawah diturunkan ke **0,6x** (dan otomatis **0,2x** saat mulut terbuka / tersenyum lebar seperti `635336` dan `238282`). Sekaligus mempercepat komputasi ranking 9.336 base menggunakan SVD batch NumPy.
+  - **Rasio proporsi struktural wajah (`face_ratios`)**: Menambahkan 8 rasio proporsi wajah tahan-pose (jarak mata/lebar wajah, panjang midface, rasio rahang, proporsi hidung & mata, tinggi alis) agar bentuk kepala keseluruhan (misal lonjong vs bulat pada `nicola.jpg`, `adrien-rabiot-beard`, `Syahrul Trisna`) lebih dekat sejak pemilihan base.
+  - **Penalti warna kulit non-linear pasca `harmonize_base`**: `L_WEIGHT` diturunkan dari 1,0 ke 0,75 dengan penalti hinge lembut (`0.12*d + 0.15*max(0, d-0.10)`), memberi ruang lebih besar untuk memilih bentuk tulang wajah terbaik sambil tetap menjaga kelas warna kulit agar tidak lintas ras ekstrem.
+  - **Preferensi base bersih untuk foto klimis**: Penalti ringan (+0,004) bagi base berjenggot penuh/panjang (`donor_style.json`) saat foto tidak berjenggot.
+- **Pemilihan Donor Rambut lebih akurat secara global & bebas cliff (`hairmatch.py`)**:
+  - **Penghapusan cliff discontinuity pada zona kosong (`EMPTY_TAU = 50.0`)**: Sebelumnya, pada dahi terbuka atau sisi kosong, donor dengan 19 px rambut mendapat IoU `1,0` sementara 21 px langsung jatuh ke `0,0` (-0,33 skor total). Kini meluruh mulus secara eksponensial di atas 20 px.
+  - **Bobot `look` adaptif (`LOOK_W = 0.30`)**: Bobot masker render-segmenter (`hair_look.jsonl`) dinaikkan dari 0,20 ke 0,30 dengan skala kepercayaan adaptif `min(look_area / max(mesh_area*0.4, 250), 1.0)` agar donor berambut biasa mendapat manfaat penuh kesamaan domain segmenter tanpa menghukum donor botak/cepak tipis (`nicola`).
+  - **Konsistensi tipe & panjang rambut di SELURUH 9.336 donor (bukan hanya Top 40)**: Memanfaatkan `donor_style.json` dan `hair_type.json` secara global dengan probabilitas kontinu dari DINOv2 `photo_curly` dan `photo_straightness`, plus penalti 2 arah (foto rambut panjang terurai menghukum donor `bald`/`buzz`/`short` sebesar `LONG_LOOSE_PENALTY = 0.12`).
+  - **Hasil uji**: Pada 16 foto uji, `hit@10` naik **7 → 8**, `MRR` naik **0,390 → 0,394–0,400** (`238282` melompat dari rank 30/465 → **6–10**, median rank turun drastis dari 77 → ~20); pada 8 foto Arema memperbaiki secara visual pilihan rambut `Julian Guevara` (keriting → lurus fade), `Luiz Gustavo` (keriting → lurus fade), `Pablo Oliviera` (gimbal → afro mekar `34102`), dan `4cb434e7` (bando pirang → panjang hitam tanpa bando `134859`). Mode manual (`dev/hair_manual_eval.py`): `hit@1 6/11`, `MRR 0,548`, **0 donor keriting di top 8**.
+- **Deteksi Jenggot & Pemilihan Jenggot 3D sesuai kategori (`beard.py`, `beard3d.py`)**:
+  - **Batas atas bonus grain (`beard.photo_beard`)**: Kontribusi grain dibatasi maksimal `+0,16` (`min(max(g-2, 0), 2.0)`) agar foto HD berpipi sangat halus (`16497807`) tidak menggelembungkan stubble tipis menjadi jenggot lebat.
+  - **Perbaikan klasifikasi `is_goatee`**: Rahang yang lebih halus daripada pipi (`0 < jaw_grain < 1.0`) dengan kegelapan di bawah `0,85 * chin` kini dikenali sebagai bayangan rahang (goatee/kambing), bukan jenggot penuh — memperbaiki `238282.png` (`Kambing + kumis`) yang sebelumnya terbaca `jenggot`.
+  - **Zona terpisah + konsistensi kategori 3D (`beard3d.rank`)**: Menggabungkan IoU global dengan IoU per zona (kumis, dagu, rahang) dan konsistensi kategori `donor_style.json`: goatee menghukum donor `full`/`long`, jenggot penuh menghukum `goatee`/`moustache`, dan jenggot non-lebat menghukum `long`. Memperbaiki `adrien-rabiot-beard` (`goatee 15814` → `full 118531`), `238282` (`full 106752` → `goatee 118304`), `16497807` (`full 108673` → `short 58955`), `simon graves` (`full 117366` → `NONE`), dan `Matheus Blade` (`short 179375` → `goatee 104940`).
+
+### Perbaikan pembacaan dan penerapan tekstur (tekstur wajah lebih hidup & natural)
+- **Harmonisasi warna kulit donor base ke foto (`texproj.harmonize_base`)**:
+  - Paradigma sebelumnya: warna kulit foto dipaksa mengikuti donor base (`skin_match=100`, `base_color=70`) agar sambungan leher tidak bergaris, yang mengakibatkan warna asli foto hilang dan wajah tampak kusam, gelap, dan waxy (lilin).
+  - Paradigma baru: tekstur donor base (leher, telinga, pelipis, kulit kepala) diselaraskan di ruang warna Lab mengikuti rona kulit asli foto (`texproj.harmonize_base`) sebelum proyeksi dilakukan, menjaga pori dan detail donor sambil menghilangkan garis batas sambungan kulit leher/telinga. Wajah kini mempertahankan 85–90% warna aslinya.
+- **Nilai bawaan tekstur disempurnakan**:
+  - `skin_match`: 15% (sebelumnya 100%) — warna kulit foto dipertahankan keasliannya tanpa tertelan warna donor base.
+  - `base_color`: 10% (sebelumnya 70%) — mencegah donor base menimpa rona asli wajah dan pencahayaan foto.
+  - `delight`: 20% (sebelumnya 51%) — mengurangi penghapusan cahaya berlebih yang sebelumnya menyebabkan bercak gelap (blotches) di sekitar lekukan wajah, mulut, dan mata.
+  - `shrink`: 5% (sebelumnya 6%) — proyeksi foto mencakup oval wajah dengan lebih presisi.
+- **Relight bayangan bebas distorsi warna (`texproj.relight`)**:
+  - Perbaikan pada perataan bayangan: koreksi pencahayaan kini hanya menaikkan lightness `L` tanpa menukar kanal kroma `a*` dan `b*` secara horizontal (`u=0.5`), menghilangkan bercak asimetris oranye/cokelat di pipi dan samping hidung.
+- **Penyelarasan kamera berbobot fitur wajah (`texproj.fit_camera`)**:
+  - Landmark mata, hidung, dan mulut diberi bobot prioritas (3x) dalam fitting kamera afin, sehingga proyeksi tekstur pada fitur wajah utama pas hingga tingkat sub-milimeter.
+- **Keamanan tipe data citra (`texproj.base_lowfreq`)**:
+  - Konversi eksplisit `.astype(np.float32)` sebelum konversi ruang warna OpenCV untuk mencegah kesalahan `depth is 6 (CV_64F)`.
+
 ## 0.2.0-beta — 2026-11-24
 
 Versi "v2 AI": bentuk wajah dari model kepala 3D (FLAME) dan kedalaman AI, rambut dan jenggot 3D dipilih dari foto

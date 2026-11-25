@@ -23,9 +23,9 @@ MIN_T, MAX_T = 0.005, 0.06      # m hair thickness over the scalp: where the bas
 POOL_CARDS = 150                # strip cards the material needs
 POOL_CACHE = 'hairgen_pool.json'
 # comb direction (tex option hair_gen_dir): 0 away from the crown, 1 back, 2 forward, 3 parted on the player's left,
-# 4 parted on the player's right
+# 4 parted on the player's right, 5 middle part
 DIRS = ('Otomatis (menjauh dari ubun-ubun)', 'Disisir ke belakang', 'Disisir ke depan (poni)',
-        'Belah samping kiri pemain', 'Belah samping kanan pemain')
+        'Belah samping kiri pemain', 'Belah samping kanan pemain', 'Belah tengah')
 SIGMA = 0.03                    # m spread of the outline's thickness samples over the scalp
 
 
@@ -232,6 +232,8 @@ def comb(R, Rn, crown, cx, mode):
     elif mode in (3, 4):
         part = cx + (0.03 if mode == 3 else -0.03)      # the player's left is +x in the model
         D = np.array([np.sign(R[0] - part), -0.4, 0.0])
+    elif mode == 5:                                     # middle part: flows outward & slightly down from midline
+        D = np.array([np.sign(R[0] - cx) if abs(R[0] - cx) > 0.004 else 1.0, -0.45, 0.15])
     else:
         D = R - crown
     D = D - Rn * (D @ Rn)

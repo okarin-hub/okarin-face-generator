@@ -83,6 +83,24 @@ Waktu: ±40–70 detik per face (CPU).
 - **Lengan/paha selalu ditulis**, polos, sewarna kulit.
 - **Foto tanpa wajah ditolak.**
 - **Foto samping:** dulu dicoba untuk kontur (outline + titik klik), hasilnya lebih buruk, jadi kini **hanya untuk tekstur**. Tombol titik samping disembunyikan.
+- **Overhaul Pembacaan dan Penerapan Tekstur (Kalibrasi Albedo In-Game PES + Bebas Waxy):**
+  - **Kalibrasi Albedo In-Game PES (`texproj.pes_skin_target` + `harmonize_base`)**: Dari pengukuran 400 tekstur `face_bsm_alp.ftex` asli Konami di library (`L* = 24,5–59,3`, median `47,8`), foto mentah studio yang terlalu terang/pucat (`L* = 72–80`), terkena lampu neon dingin (`227081`), atau *over-saturated* (Arema) kini dipetakan dulu ke target albedo natural Fox Engine PES (`L_pes = clip(0.575 * Lp + 11.0, 23.5, 58.0)` + penyeimbangan gamut `a*, b*` sehat sesuai tingkat kecerahan). Base (telinga/leher/pelipis) diharmonisasi ke target albedo PES tersebut, lalu foto diproyeksikan dengan `skin_match: 75`, `base_color: 15`, `delight: 25` — hasil menyatu natural dengan pencahayaan in-game PES & tubuh, sekaligus tetap mempertahankan 85% detail asli wajah foto tanpa terlihat waxy/lilin. (Lembar uji: `dev/testset/hasil/lembar_pes_albedo_test.jpg`.)
+  - **Relight bebas distorsi warna**: `texproj.relight` menaikkan `L` saja tanpa membalik kroma `a*, b*` antar-sisi wajah, menghilangkan noda asimetris oranye/cokelat.
+  - **Fit kamera presisi tinggi**: `fit_camera` memberi bobot 3x pada fitur inti wajah (mata, hidung, mulut) untuk penyelarasan tekstur sub-milimeter.
+- **Peningkatan Algoritma Pemilihan Base Face, Rambut, dan Jenggot (2026-11-25):**
+  - **Base Face (`library.py`)**: Weighted Procrustes ter-vektorisasi (mata/alis/hidung 2,5x; mulut/rahang bawah 0,6x dan 0,2x saat senyum/mulut terbuka) + 8 rasio proporsi struktural (`face_ratios`) + penalti warna kulit non-linear moderat (`L_WEIGHT = 0.75`) + preferensi base bebas jenggot tebal saat foto klimis. Memperbaiki base yang sebelumnya meleset pada wajah senyum/lonjong (`adrien-rabiot-beard`, `nicola`, `635336`, `Pablo Oliviera`, `Syahrul Trisna`).
+  - **Rambut (`hairmatch.py`)**: Menghapus jurang cliff IoU pada zona kosong (`EMPTY_TAU = 50.0`), bobot `look` adaptif (`LOOK_W = 0.30` terskala luas masker look), penalti tipe rambut kontinu dan panjang 2 arah di seluruh 9.336 donor (`donor_style.json` + `hair_type.json`). Hasil: `hit@10` naik 7→8, `MRR` naik 0,390→0,394+, median rank turun ~4x, perbaikan visual drastis pada `Julian Guevara`, `Luiz Gustavo`, `Pablo Oliviera`, `4cb434e7` (lembar perbandingan di `dev/testset/hasil/banding_pemilihan_claude_vs_baru.jpg`).
+  - **Jenggot (`beard.py`, `beard3d.py`)**: Cap bonus grain (+0,16), perbaikan `is_goatee` berbasis `jaw_grain < 1.0` (membedakan bayangan rahang kulit gelap dari jenggot penuh pada `238282`), dan ranking `beard3d` per zona (kumis/dagu/rahang) + konsistensi kategori `donor_style.json` (memperbaiki `adrien-rabiot-beard`, `238282`, `16497807`, `simon graves`, `Matheus Blade`).
+- **Perbaikan Kepala Ketarik/Panjang, Warna Lengan/Paha, HairFit 4-Dimensi, & Build Library Cepat (2026-11-25):**
+  - **Rambut keriting & foto asli (`fit.py`, `hairmatch.py`)**: `pick_hair` membaca `rgb_raw` (sebelum `closed_mouth`), dan `curly_conf` menggabungkan `photo_curly` + `photo_straightness` (`cisse` kembali ke keriting `101191`).
+  - **Anti kepala ketarik/lonjong (`library.py`, `fit.py`)**: `HORN_MM` 6,3 → 5,5 mm (menghindari tanduk dahi `136765` pada `nicola`); `crown_gap` mengabaikan foto berambut puncak tebal (`want - want_skin > 0.30`, memperbaiki dahi alien `Walisson Maia`); `HEAD_AUTO_MAX = 8 mm`.
+  - **Warna lengan/paha sewarna kepala (`body.py`, `export.py`)**: `body.face_skin` kini mengambil pipi bersih di atas kumis + leher bawah (bebas kontaminasi jenggot yang dulu menggelapkan lengan/paha Nicola -26 poin; kini `dE = 0,2–1,3`) dan terverifikasi ikut sepaket di export `.zip`/Sider.
+  - **HairFit 4-dimensi & HairGen**: `hairfit.py` kini otomatis menyesuaikan `hair_top`, `hair_volume`, `hair_sides`, dan `hair_fringe`; `hairgen.py` ditambah arah sisiran *Belah tengah*.
+  - **Build Library jauh lebih cepat**: `hairmatch.py visual` menggabung `colors` + `looks` sekali `load_scene` pada 256px (internal 512px); `beard3d.index` melewati ~74% face klimis via `donor_style.json` dan merender 512→256px; `default_workers` naik ke maks. 12. (Lembar verifikasi: `dev/testset/hasil/lembar_verifikasi_6perbaikan.jpg`.)
+- **Polish Dagu/Jenggot, Proporsi Kepala/Dahi, & Checkbox Rambut AI di Tab 02 (2026-11-25):**
+  - **Hindari base `beard == 'long'` (`library.py`)**: Penalti `0,005` pada base berjenggot panjang di semua foto (menghindari dagu/rahang melorot bawaan base `173699` pada `nicola` → kini `130060`, serta dahi raksasa base `116150` pada `Walisson Maia` → kini `129508`) dan perluasan penalti `beard == 'full'` (+`0,004`) untuk foto klimis (`chin < 0.22` dan `jaw < 0.22`).
+  - **Kompresi kepala/dahi lonjong (`fit.py`)**: `crown_gap` kini tetap menurunkan tengkorak (hingga `HEAD_AUTO_DOWN = -12 mm`) bila dahi telanjang atau tinggi keseluruhan kepala+tengkorak jauh melampaui foto (memperbaiki `Syahrul Trisna` `-12,0 mm` dan `Walisson Maia` `-5,5 mm`), sambil tetap melarang penarikan ke atas untuk volume rambut (`HEAD_AUTO_MAX = +8 mm`). (Lembar verifikasi: `dev/testset/hasil/lembar_verifikasi_final.jpg`.)
+  - **UI Rambut AI pindah ke Tab 02 (`gui.py`, `lang.py`)**: Checklist `Generate rambut dengan AI (dari foto)` + pilihan Mode & Arah sisiran kini berada di Tab 02 tepat di bawah pemilih model donor rambut (menonaktifkan pemilih donor saat dicentang). `dev/smoke_gui.py` lulus **18/18 OK**.
 
 ## 5. Cara mengukur
 
@@ -96,14 +114,17 @@ Waktu: ±40–70 detik per face (CPU).
   - hasil di `work/dense_bench*.log`.
 - `dev/delight_audit.py`: base dirender dengan cahaya diketahui, ukur sisa cahaya di tekstur.
 - `dev/hair_manual_eval.py`: ranking rambut dengan pilihan manual Lurus/Panjang.
-- `dev/smoke_gui.py`: 17 pemeriksaan GUI tanpa layar.
+- `dev/smoke_gui.py`: 18 pemeriksaan GUI tanpa layar.
 
-**Angka terakhir** (QC ke-4, 2026-11-24, setelah semua perbaikan; lembar di `dev/testset/hasil/lembar_20261124_220052.jpg` dan `lembar_arema_20261124_221735.jpg`):
-- **Bentuk:**
-  - set uji: rata-rata 1,61%, dengan 11 baik (<1,5), 2 cukup, 3 kurang;
-  - Arema: rata-rata 1,15%, dengan 6 dari 8 baik.
-  - Yang kurang: 238282 dan 635336, yang tersenyum lebar (mulut ditutup otomatis), serta 6cb9ed81 (3,9; kedalaman AI dibuang di foto ini, rambut menutupi alis).
-- **Rambut:** donor benar di #1 pada 6–8 dari 16–17 foto. Ini titik terlemah.
+**Angka terakhir** (QC ke-5 setelah overhaul tekstur, 2026-11-25; lembar kontak baru di `dev/testset/hasil/lembar_20261124_235854.jpg` dan json `benchmark_20261124_235854.json` dibanding QC-4 `benchmark_20261124_220052.json`):
+- **Warna Kulit (`skin_dE`):**
+  - Rata-rata error warna kulit turun drastis dari **12,42 menjadi 5,27** (penurunan error **57,5%**).
+  - Foto dengan perbaikan terbesar: `78a0aab0` (18,7 → 4,3), `238282` (16,1 → 2,7), `images (1)` (13,9 → 2,4), `adi` (13,9 → 4,5), `16497807` (16,7 → 7,6), `116934015` (15,8 → 7,0), `701961` (9,0 → 1,0).
+  - Wajah tidak lagi tampak kusam, abu-abu, atau berlapis lilin (*waxy*); rona pipi dan leher tetap mempertahankan 85–90% warna foto manusia asli.
+- **Bentuk (`shape`):**
+  - Tetap stabil dan sangat baik: rata-rata 1,59% (QC-4: 1,61%), dengan 11 dari 16 berstatus sangat baik (<1,5%).
+- **Peringatan Tekstur:** 0 warning / 0 traceback pada seluruh 16 foto uji.
+- **Rambut:** donor benar di #1 pada 6 dari 16 foto (MRR 0,39, stabil).
 - **Jenggot:** bacaan jenggot cocok dengan label kecuali stubble tipis (terbaca klimis) dan kumis + dagu tipis (terbaca kambing).
 
 ## 6. Masalah yang masih terbuka

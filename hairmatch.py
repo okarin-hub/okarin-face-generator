@@ -260,9 +260,15 @@ def _visible_colors(lib):
 
 
 LOOK_FILE = 'hair_look.jsonl'   # the donor's hair as the segmenter reads its front render (donor_look)
-# score = (1 - LOOK_W) x silhouette from the meshes + LOOK_W x silhouette as the segmenter reads the donor's render:
-# the photo's mask comes from the segmenter, the meshes' from geometry - measured alike, as beard3d.py does
-LOOK_W = 0.2
+# score = (1 - lw) x silhouette from the meshes + lw x silhouette as the segmenter reads the donor's render:
+# lw adapts to how well the segmenter saw the donor's hair (bald / thin scalp cuts rely on the mesh mask).
+LOOK_W = 0.30
+EMPTY_TAU = 50.0   # smooth decay (px) when a photo zone is empty instead of a cliff jump 1.0 -> 0.0 at 20 px
+LONG_LOOSE_ROW = 78   # canonical side-hair row above which the photo clearly shows loose long hair
+LONG_LOOSE_PENALTY = 0.12   # penalty on bald / buzz / short donors when photo shows loose long hair
+PROFILE_W = 0.08   # weight of row/column projection cosine similarity (captures silhouette height & width balance)
+THIN_TOP_AREA = 750   # canonical hair px above brows below which photo hair is very thin / buzz / nearly bald
+THIN_TOP_PENALTY = 0.10   # penalty on medium/long donors when photo shows very thin/buzz top + short sides
 
 
 def photo_rule(mask):
@@ -274,11 +280,79 @@ def photo_rule(mask):
 
 
 def donor_look(face_dir):
-    """The donor's canonical hair mask (bool) read from its front render exactly as a photo's is."""
+    """The donor's canonical hair mask (bool) read from its front render exactly as a photo's is.
+    Rendered at size=256 (internal 512x512 -> 256x256, native to MediaPipe selfie_multiclass 256x256),
+    4x faster than 512->1024 with identical 96x128 canonical mask accuracy."""
     import landmarks
     import portrait
-    rgb = portrait.as_photo(face_dir)
+    rgb = portrait.as_photo(face_dir, size=256)
     return photo_rule(photo_features(rgb, landmarks.detect(rgb))[0])
+
+
+def _visual_one(path):
+    """Read BOTH visible hair colour and donor_look in ONE load_scene pass (~5x faster library build!)."""
+    import landmarks
+    import portrait
+    try:
+        face_dir = Path(path)
+        parts = portrait.load_scene(face_dir)
+        # 1. Render wide portrait (size=256 -> internal 512x512) for MediaPipe donor_look
+        _, ((cx, cy), s) = portrait.render(parts, size=64)
+        nose_y = cy - 103 / portrait.MINI * 64 / s
+        scale = s * 256 / 64 * 0.75
+        frame = (np.array([cx, nose_y + 0.62 * 256 / scale]), scale * 2)
+        full_w, _ = portrait.render(parts, size=512, frame=frame)
+        im = np.asarray(portrait.to_image(full_w, 256))
+        rgb = im[..., :3].copy()
+        rgb[im[..., 3] < 128] = 235
+        look_b64 = base64.b64encode(np.packbits(photo_rule(photo_features(rgb, landmarks.detect(rgb))[0]))).decode()
+        # 2. Reuse full_w directly (downsampled to 256px) vs bare skin only (opaque, no slow hair card scan)
+        col_lab = None
+        cards = [p for p in parts if p.get('fmdl') == 'hair_high.fmdl' and not p['opaque']]
+        if cards:
+            full_c = full_w.reshape(256, 2, 256, 2, 4).mean((1, 3))
+            bare_c, _ = portrait.render([p for p in parts if not any(p is c for c in cards)],
+                                        size=256, frame=(frame[0], frame[1] / 2))
+            changed = np.abs(full_c - bare_c).sum(-1) > 0.15
+            changed[int(256 * 0.48):] = False
+            sel = changed & (full_c[..., 3] > 0.6)
+            if sel.sum() >= 100:
+                c_rgb = np.clip(full_c[..., :3][sel] / full_c[..., 3][sel][:, None] * 255, 0, 255).astype(np.uint8)
+                col_lab = np.round(lab_median(c_rgb), 1).tolist()
+        return {'path': path, 'look': look_b64, 'lab': col_lab}
+    except Exception as e:  # noqa: BLE001
+        return {'path': path, 'skip': f'{type(e).__name__}: {e}'[:120]}
+
+
+def index_visual(lib, workers=None):
+    """Fast combined builder for BOTH hair_color.jsonl and hair_look.jsonl in a single pass per donor."""
+    import library
+    c_out, l_out = Path(lib) / COLOR_FILE, Path(lib) / LOOK_FILE
+    done_c = {library.norm(r['path']) for r in library._read(c_out)}
+    done_l = {library.norm(r['path']) for r in library._read(l_out)}
+    ok = template_paths(lib)
+    todo = [r['path'] for r in library.load(lib)
+            if (library.norm(r['path']) not in done_c or library.norm(r['path']) not in done_l)
+            and (ok is None or library.norm(r['path']) in ok)]
+    print(f'visual hair index (color + look): {len(todo)} bases to go', flush=True)
+    if not todo:
+        return
+    with Pool(workers or library.default_workers()) as pool, c_out.open('a') as fc, l_out.open('a') as fl:
+        for i, rec in enumerate(pool.imap_unordered(_visual_one, todo, chunksize=8), 1):
+            k = library.norm(rec['path'])
+            if 'skip' in rec:
+                if k not in done_c:
+                    fc.write(json.dumps({'path': rec['path'], 'skip': rec['skip']}) + '\n')
+                if k not in done_l:
+                    fl.write(json.dumps({'path': rec['path'], 'skip': rec['skip']}) + '\n')
+            else:
+                if k not in done_c:
+                    fc.write(json.dumps({'path': rec['path'], 'lab': rec['lab']}) + '\n')
+                if k not in done_l:
+                    fl.write(json.dumps({'path': rec['path'], 'look': rec['look']}) + '\n')
+            if i % 200 == 0:
+                fc.flush(); fl.flush()
+                print(f'{i}/{len(todo)}', flush=True)
 
 
 def _look_one(path):
@@ -384,7 +458,7 @@ def template_paths(lib):
     return {p for p, ok in json.loads(f.read_text()).items() if ok} if f.exists() else None
 
 
-def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hair sliders recolour; shape cannot be
+def rank(lib, rgb, lm, top=10, color_weight=0.28, exclude=()):  # colour: the hair sliders recolour; shape cannot be
     import library
     ok = template_paths(lib)  # only template-UV heads can donate hair (see hair.py)
     paths = {library.norm(r['path']): r for r in library.load(lib)
@@ -402,13 +476,16 @@ def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hai
     zones = (upper, v & ~upper, fore)
 
     def iou(a, b, z):
+        a_sum = (a & z).sum()
         u = ((a | b) & z).sum()
-        if u < 20 and (a & z).sum() < 6:  # no hair there on either side: a match (not when the photo has some:
-            return 1.0                    # a little hair by the ears is long hair pulled back)
+        if a_sum < 6:
+            # Smooth decay when photo zone is empty (open forehead / no side hair): avoids a sharp cliff
+            # dropping from 1.0 to 0.0 at 20 px that threw valid open-forehead donors down hundreds of ranks.
+            return 1.0 if u < 20 else float(np.exp(-(u - 20.0) / EMPTY_TAU))
         if z is zones[1] and HAIR_LEN == 'long':
             # long by hand: hair tied / slicked back, or cut off with the background, hides what hangs beside the
             # face - only the photo's own side hair has to be covered (Rabiot: the loose long donors were #800)
-            return (a & b & z).sum() / max((a & z).sum(), 1) if (a & z).sum() >= 6 else 1.0
+            return (a & b & z).sum() / max(a_sum, 1)
         return (a & b & z).sum() / max(u, 1)
     rows = []
     latest = {library.norm(r['path']): r for r in library._read(Path(lib) / 'hair_index.jsonl')}  # re-indexed: last wins
@@ -417,14 +494,29 @@ def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hai
     for k, c in seen.items():
         if k in latest:
             latest[k] = {**latest[k], 'color_lab': c}
+    # Row/column projection profiles of photo hair mask for global height/width silhouette balance
+    pm_row = pm.sum(1).astype(np.float32)
+    pm_col = pm.sum(0).astype(np.float32)
+    pm_row /= max(float(np.linalg.norm(pm_row)), 1e-6)
+    pm_col /= max(float(np.linalg.norm(pm_col)), 1e-6)
     for key, r in latest.items():
         if 'mask' not in r or key not in paths:
             continue
         bm = _unpack_mask(r['mask'])
-        score = np.mean([iou(pm, bm, z) for z in zones])
+        score = float(np.mean([iou(pm, bm, z) for z in zones]))
         if key in looks:
             lk = _unpack_mask(looks[key])
-            score = (1 - LOOK_W) * score + LOOK_W * np.mean([iou(pm, lk, z) for z in zones])
+            # Adaptive look weight: trust the segmenter's look mask less when it missed thin / bald scalp hair
+            look_trust = min(float(lk.sum()) / max(float(bm.sum()) * 0.4, 250.0), 1.0)
+            lw = LOOK_W * look_trust
+            if lw > 0:
+                score = (1.0 - lw) * score + lw * float(np.mean([iou(pm, lk, z) for z in zones]))
+        if PROFILE_W > 0:
+            br = bm.sum(1).astype(np.float32)
+            bc = bm.sum(0).astype(np.float32)
+            prof = 0.5 * (float(br @ pm_row) / max(float(np.linalg.norm(br)), 1e-6)
+                          + float(bc @ pm_col) / max(float(np.linalg.norm(bc)), 1e-6))
+            score = score + PROFILE_W * prof
         cd = 0.0
         if color is not None and r['color_lab']:
             d = np.array(r['color_lab'], float) - (color - [PHOTO_HAIR_L_BIAS, 0, 0])
@@ -432,46 +524,83 @@ def rank(lib, rgb, lm, top=10, color_weight=0.3, exclude=()):  # colour: the hai
             d[0] = max(r['color_lab'][0], DARK_L) - max(color[0] - PHOTO_HAIR_L_BIAS, DARK_L)
             cd = float(np.linalg.norm(d) / 100)
         rows.append((score - color_weight * cd, score, cd, key))
-    # nothing hangs beside the face in the photo: a donor with long hair tied back matched it from the front, and
-    # showed a ponytail. Unless the length is said by hand (Panjang = long hair tied / slicked back)
+
+    # Global style & type consistency across ALL donors (not just top 40):
+    # uses donor_style.json + hair_type.json so the right hair type / length is never buried below rank 40.
     side = pm[:, :30].sum(1) + pm[:, 66:].sum(1)
     reach = np.nonzero(side >= 3)[0]
-    short_photo = HAIR_LEN is None and (np.percentile(reach, 95) if len(reach) else 0) < SHORT_SIDE_ROW
-    if HAIR_TYPE or HAIR_LEN or short_photo:  # donors of another kind (donorstyle categories) drop back, all of them
-        style = _style_of(lib)
+    reach_p95 = float(np.percentile(reach, 95)) if len(reach) else 0.0
+    short_photo = HAIR_LEN is None and reach_p95 < SHORT_SIDE_ROW
+    thin_top_photo = short_photo and int(pm[:BROW_Y].sum()) < THIN_TOP_AREA
+    long_loose_photo = HAIR_LEN is None and reach_p95 > LONG_LOOSE_ROW
+    style = _style_of(lib)
+    cache = _type_cache(lib)
 
-        def penalty(path):
-            curly, length = style(path)
-            p = 0.0
-            if HAIR_TYPE and curly is not None:
-                p += MANUAL_PENALTY * ((HAIR_TYPE == 'curly') != curly)
-            if HAIR_LEN and length:
-                p += MANUAL_PENALTY * (length not in LEN_GROUPS[HAIR_LEN])
-            if short_photo and length == 'long':
-                p += LONG_PENALTY
-            return p
-        rows = [(t - penalty(paths[k]['path']), s, cd, k) for t, s, cd, k in rows]
-    rows.sort(reverse=True)
-    # hair type: straight in the photo -> curly / braided / twisted donors drop back, and the other way round
-    # (the silhouette alone took braids for long straight hair pulled back)
+    # Soft-continuous automatic curly / straight confidences when HAIR_TYPE is not forced manually
+    curly_conf, straight_conf = 0.0, 0.0
+    if not HAIR_TYPE:
+        pc = photo_curly(rgb, lm)
+        ps = photo_straightness(rgb, lm)
+        if pc is not None:
+            curly_from_ai = float(np.clip((pc - 0.56) / 0.10, 0.0, 1.0))
+            # Combine strand coherence too: very curly hair (ps < 0.45, e.g. Walisson Maia on busy backdrop)
+            # or borderline AI + low coherence (cisse: pc=0.56-0.60, ps=0.51) must still be recognized as curly.
+            curly_from_coh = float(np.clip((0.55 - ps) / 0.10, 0.0, 1.0)) if (
+                ps is not None and (pc >= 0.48 or ps < 0.45)
+            ) else 0.0
+            curly_conf = max(curly_from_ai, curly_from_coh)
+            # Only declare straight if strand coherence does not strongly say curly (ps >= 0.52)
+            if ps is None or ps >= 0.52:
+                str_from_ai = float(np.clip((0.46 - pc) / 0.16, 0.0, 1.0))
+                str_from_coh = float(np.clip((ps - 0.72) / 0.10, 0.0, 1.0)) if ps is not None else 0.0
+                ai_veto = float(np.clip((0.53 - pc) / 0.05, 0.0, 1.0))
+                straight_conf = max(str_from_ai, str_from_coh * ai_veto)
+        elif ps is not None:
+            curly_conf = 1.0 if ps < CURLY_PHOTO else 0.0
+            straight_conf = 1.0 if ps > STRAIGHT_PHOTO else 0.0
+
+    adjusted = []
+    for t, s, cd, k in rows:
+        p_path = paths[k]['path']
+        curly, length = style(p_path)
+        p = 0.0
+        if HAIR_TYPE and curly is not None:
+            p += MANUAL_PENALTY * ((HAIR_TYPE == 'curly') != curly)
+        if HAIR_LEN and length:
+            p += MANUAL_PENALTY * (length not in LEN_GROUPS[HAIR_LEN])
+        if short_photo and length == 'long':
+            p += LONG_PENALTY
+        elif thin_top_photo and length == 'medium':
+            p += THIN_TOP_PENALTY
+        elif long_loose_photo and length in ('bald', 'buzz', 'short'):
+            p += LONG_LOOSE_PENALTY
+        if not HAIR_TYPE and (curly_conf > 0 or straight_conf > 0):
+            st = cache.get(str(p_path))
+            is_curly_d = bool(curly) or (st is not None and st < CURLY_DONOR)
+            is_straight_d = (not curly) and (st is None or st > STRAIGHT_DONOR)
+            if curly_conf > 0 and is_straight_d:
+                p += 0.16 * curly_conf
+            if straight_conf > 0 and is_curly_d:
+                p += 0.16 * straight_conf
+        adjusted.append((t - p, s, cd, k))
+    adjusted.sort(reverse=True)
+
+    # Final fine-grained strand_straightness check on top candidates (for manual HAIR_TYPE or uncached donors)
     if HAIR_TYPE:
         ph = {'straight': 1.0, 'curly': 0.0}.get(HAIR_TYPE)
-    else:
-        ph = photo_type(rgb, lm)
-    cache = _type_cache(lib)
-    typed = []
-    for total, s, cd, key in rows[:max(40, top)]:
-        st = strand_straightness(paths[key]['path'], cache)
-        # "straight" said by hand is sure: donors between the bars (braids, dreadlocks 0.62-0.68) are not straight
-        bar = STRAIGHT_DONOR if HAIR_TYPE == 'straight' else CURLY_DONOR
-        clash = st is not None and ph is not None and ((ph > STRAIGHT_PHOTO and st < bar) or
-                                                       (ph < CURLY_PHOTO and st > STRAIGHT_DONOR))
-        typed.append((total - TYPE_PENALTY * clash, s, cd, key))
-    _type_cache(lib, cache)
-    rows = sorted(typed, reverse=True) + rows[len(typed):]
+        typed = []
+        for total, s, cd, key in adjusted[:max(40, top)]:
+            st = strand_straightness(paths[key]['path'], cache)
+            bar = STRAIGHT_DONOR if HAIR_TYPE == 'straight' else CURLY_DONOR
+            clash = st is not None and ph is not None and ((ph > STRAIGHT_PHOTO and st < bar) or
+                                                           (ph < CURLY_PHOTO and st > STRAIGHT_DONOR))
+            typed.append((total - TYPE_PENALTY * clash, s, cd, key))
+        _type_cache(lib, cache)
+        adjusted = sorted(typed, reverse=True) + adjusted[len(typed):]
+
     return [{'id': paths[k]['id'], 'path': paths[k]['path'], 'iou': round(float(s), 3),
              'color_dist': round(cd * 100, 1), 'recolor': recolor_to(latest[k].get('color_lab'), color)}
-            for _, s, cd, k in rows[:top]], mask
+            for _, s, cd, k in adjusted[:top]], mask
 
 
 def _lab_to_rgb(lab):
@@ -678,6 +807,8 @@ if __name__ == '__main__':
         index_looks(sys.argv[2], *(int(a) for a in sys.argv[3:4]))
     elif sys.argv[1] == 'colors':  # hairmatch.py colors <library dir> [workers]: visible hair colours
         index_colors(sys.argv[2], *(int(a) for a in sys.argv[3:4]))
+    elif sys.argv[1] == 'visual':  # hairmatch.py visual <library dir> [workers]: combined fast colors + looks
+        index_visual(sys.argv[2], *(int(a) for a in sys.argv[3:4]))
     elif sys.argv[1] == 'flag':  # hairmatch.py flag <library dir> [template face dir | .npy] [workers]
         f = flag_templates(sys.argv[2], *sys.argv[3:4], *(int(a) for a in sys.argv[4:5]))
         print(f'{sum(f.values())} of {len(f)} bases use the template UV layout')

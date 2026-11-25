@@ -16,14 +16,14 @@ FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365
              377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 BROWS, CHIN = (105, 334), 152
 DEFAULTS = {
-    'skin_match': 100,  # %, photo skin tone pulled to the base ("warna kulit ikut base")
-    'delight': 51,      # %, flatten the photo's low-frequency lighting (studio shading)
+    'skin_match': 75,   # %, pull projected photo skin tone to the PES-calibrated base (neutralizes studio glare / pale flash)
+    'delight': 25,      # %, flatten the photo's low-frequency lighting (gentle: keeps natural 3D depth without blotches)
     'delight3d': 0,     # %, take out the shading the face's own 3D shape casts in the photo's light (delight_sh); off
                         # by default: better on the known-light audit, but on real photos (QC) blotches by the mouth and
                         # a lighter, oranger skin than 0.1.7 (Pablo Oliviera, 116934015) - a slider for one-sided light
-    'base_color': 70,   # %, large-scale skin colour & shading from the base, the photo's detail on top
+    'base_color': 15,   # %, large-scale skin colour & shading from the base (low: preserves authentic photo features & avoids waxy look)
     'feather': 3,       # seam softness, % of brow-to-chin height
-    'shrink': 6,        # face-oval erosion, % of brow-to-chin height
+    'shrink': 5,        # face-oval erosion, % of brow-to-chin height
     'forehead': 40,     # upper limit of the forehead above the brows, % of brow-to-chin height (hair is cut by segmentation)
     'side_limit': 10,   # photo fades out where the surface turns this far from the camera (cos x100)
     'seam': 100,        # %, seam blending: boundary color carried inward + multi-band blend (0 = plain feather)
@@ -159,10 +159,15 @@ def options(opts):
     return {**DEFAULTS, **(opts or {})}
 
 
-def fit_camera(points3d, pixels):
-    """Affine camera: pixel = M @ [X, Y, Z, 1]. Returns M (2x4) and the toward-camera direction."""
+def fit_camera(points3d, pixels, weights=None):
+    """Affine camera: pixel = M @ [X, Y, Z, 1]. Returns M (2x4) and the toward-camera direction.
+    weights: optional (N,) landmark weights to prioritize inner facial features (eyes, nose, mouth)."""
     X = np.hstack([points3d, np.ones((len(points3d), 1))])
-    M = np.linalg.lstsq(X, pixels[:, :2], rcond=None)[0].T
+    if weights is not None and len(weights) == len(points3d):
+        W = np.sqrt(np.asarray(weights, np.float32))[:, None]
+        M = np.linalg.lstsq(X * W, pixels[:, :2] * W, rcond=None)[0].T
+    else:
+        M = np.linalg.lstsq(X, pixels[:, :2], rcond=None)[0].T
     c = np.cross(M[0, :3], M[1, :3])
     c /= np.linalg.norm(c)
     return M, (c if c[2] > 0 else -c)
@@ -309,18 +314,13 @@ def base_nostrils(tex, base_rgba, zone):
 
 
 def relight(tex, gain):
-    """tex (H, W, 3+ uint8, template layout) with its Lab L multiplied by gain (H, W); where lifted, its colour
-    (a, b) taken from the mirrored lit side: a shadow in a photo is redder than the lit skin, lifted with its own
-    colour it showed as orange-brown patches beside the nose (Arema). Other channels kept."""
+    """tex (H, W, 3+ uint8) with its Lab L multiplied by gain (H, W).
+    Lifts shadowed regions smoothly in lightness without cross-face color swapping,
+    preventing orange/brown asymmetrical blotches beside the nose and mouth."""
     lab = cv2.cvtColor(tex[..., :3].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     lab[..., 0] = np.clip(lab[..., 0] * gain, 0, 100)
-    # the colour from the mirrored (lit) side, smoothed (the template layout is mirrored about u = 0.5, as for
-    # mirror_gain): where lifted by 30 % or more, all of it
-    lit = cv2.GaussianBlur(lab[:, ::-1, 1:], (0, 0), max(tex.shape[0] / 200, 1))
-    w = np.clip((gain - 1) / 0.3, 0, 1)[..., None]
-    lab[..., 1:] = lab[..., 1:] * (1 - w) + lit * w
     out = tex.copy()
-    out[..., :3] = np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB) * 255 + 0.5, 0, 255).astype(np.uint8)
+    out[..., :3] = np.clip(cv2.cvtColor(lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255 + 0.5, 0, 255).astype(np.uint8)
     return out
 
 
@@ -396,7 +396,66 @@ def base_lowfreq(photo, base, cover, amount):
     low_p = cv2.GaussianBlur(p * w[..., None], (0, 0), sig) / den[..., None]
     low_b = cv2.GaussianBlur(b * w[..., None], (0, 0), sig) / den[..., None]
     out = p + amount * (low_b - low_p) * np.clip(den / 0.3, 0, 1)[..., None]
-    return np.clip(cv2.cvtColor(out, cv2.COLOR_LAB2RGB) * 255, 0, 255)
+    return np.clip(cv2.cvtColor(out.astype(np.float32), cv2.COLOR_LAB2RGB) * 255, 0, 255)
+
+
+def pes_skin_target(photo_lab):
+    """Map raw photo bare-skin median CIE Lab (L* 0..100, a*, b* -128..127) to a natural PES 2021
+    Fox Engine in-game albedo target (calibrated from 400 Konami face_bsm_alp.ftex library textures:
+    p1 L*=24.5, p50 L*=47.8, p99 L*=59.3).
+    - Compresses studio overexposure / bright flash (L* 70..82) into Konami's real albedo range (L* 23.5..58.0)
+      so faces never glow or look washed-out pale under in-game stadium lighting.
+    - Gently pulls pale/cold neon casts (low chroma) and over-saturated camera casts back into healthy
+      PES skin gamut while retaining each player's individual skin tone and undertone."""
+    Lp, ap, bp = float(photo_lab[0]), float(photo_lab[1]), float(photo_lab[2])
+    L_pes = float(np.clip(0.575 * Lp + 11.0, 23.5, 58.0))
+    # Natural Konami chroma center by lightness: dark skin (L*=28) -> (9.5, 10.7), medium/light (L*>=46) -> (15.6, 17.8)
+    t = float(np.clip((L_pes - 28.0) / 18.0, 0.0, 1.0))
+    a_nat = 9.5 + (15.6 - 9.5) * t
+    b_nat = 10.7 + (17.8 - 10.7) * t
+    # Keep 55% of the photo's own undertone + 45% natural PES center, then clamp within healthy PES gamut
+    a_pes = 0.55 * ap + 0.45 * a_nat
+    b_pes = 0.55 * bp + 0.45 * b_nat
+    a_spread = 3.2 + 1.3 * t
+    b_spread_lo = 3.2 + 1.3 * t
+    b_spread_hi = 3.8 + 1.4 * t
+    a_pes = float(np.clip(a_pes, a_nat - a_spread, a_nat + a_spread))
+    b_pes = float(np.clip(b_pes, b_nat - b_spread_lo, b_nat + b_spread_hi))
+    return np.array([L_pes, a_pes, b_pes], dtype=np.float32)
+
+
+def harmonize_base(base_rgba, photo, photo_lm, amount=1.0, pes_albedo=True):
+    """Harmonize the base texture's bare skin (ears, neck, temples, scalp) to the photo's skin tone
+    calibrated into PES 2021's in-game albedo gamut (pes_skin_target), preserving the base's high-frequency
+    pores, shading and depth. When the photo is then projected and tone-matched (skin_match=75, base_color=15),
+    both the face and surrounding ears/neck/arms land cleanly in natural in-game PES skin colors without
+    studio overexposure, cold pale casts, or waxy donor color override."""
+    if amount <= 0:
+        return base_rgba
+    hw = hair_weight(base_rgba)
+    b_skin = hw < 0.2
+    if b_skin.sum() < 500:
+        return base_rgba
+    sm = skin_mask(photo, photo_lm) > 0.5
+    if sm.sum() < 500:
+        return base_rgba
+    p_lab = cv2.cvtColor(photo.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)[sm]
+    raw_lab = np.median(p_lab, axis=0)
+    target_lab = pes_skin_target(raw_lab) if pes_albedo else raw_lab
+    b_lab = cv2.cvtColor(base_rgba[:, :, :3].astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+    base_skin_lab = np.median(b_lab[b_skin], axis=0)
+
+    d_lab = (target_lab - base_skin_lab) * np.clip(amount, 0, 1)
+    skin_w = np.clip(1.0 - hw * 2.0, 0, 1)
+    skin_w = cv2.GaussianBlur(skin_w, (0, 0), max(base_rgba.shape[0] / 256, 3))
+
+    harm_lab = b_lab.copy()
+    harm_lab[..., 0] = np.clip(harm_lab[..., 0] + d_lab[0] * skin_w, 0, 100)
+    harm_lab[..., 1] = np.clip(harm_lab[..., 1] + d_lab[1] * skin_w, -127, 127)
+    harm_lab[..., 2] = np.clip(harm_lab[..., 2] + d_lab[2] * skin_w, -127, 127)
+    out = base_rgba.copy()
+    out[:, :, :3] = np.clip(cv2.cvtColor(harm_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    return out
 
 
 def match_tone(src, ref, w, amount):
@@ -765,7 +824,13 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
         if 'M' in ph:
             M, toward = ph['M'], np.asarray(ph['toward'], float)
         else:
-            M, toward = fit_camera(ph['points'], lm[ph['vis']])
+            w_cam = None
+            if 'vis' in ph and ph['vis'] is not None and lm is not None:
+                vis_idx = np.nonzero(ph['vis'])[0]
+                import mouth, shape
+                core = set(list(shape.EYE_R) + list(shape.EYE_L) + list(shape.NOSE_WINGS) + [1, 2, 4, 5, 6, 19, 94] + mouth.LIPS)
+                w_cam = np.where(np.isin(vis_idx, list(core)), 3.0, 1.0)
+            M, toward = fit_camera(ph['points'], lm[ph['vis']], weights=w_cam)
         facing = nrm @ toward
         pix = np.hstack([pos, np.ones((len(pos), 1))]) @ M.T
         seen = visible(verts, tris, M, toward, pix, pos @ toward, rgb.shape[:2])

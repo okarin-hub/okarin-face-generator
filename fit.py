@@ -548,6 +548,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     """extra: the extra photos' files, in extra_rgbs' order (the GUI's side-photo comparison). side_points: {photo
     file: 3 clicked [x, y]} for side photos (silhouette.SIDE_POINTS)."""
     print('base', Path(base_dir).name)
+    rgb_raw = rgb  # keep original photo before closed_mouth so hair ranking / curly AI sees unaltered face & hair
     if texproj.options(tex_opts)['close_mouth']:  # a face in game stands with its mouth shut
         rgb = closed_mouth(rgb, 1)
         extra_rgbs = [closed_mouth(r, i) for i, r in enumerate(extra_rgbs, 2)]
@@ -596,6 +597,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     base_tex, n_ink = beard.neck_ink(b['verts'], b['uvs'], b['tris'], P, base_tex)   # the base's neck tattoos
     if n_ink:
         print(f'base neck ink painted over ({n_ink} texels)')
+    base_tex = texproj.harmonize_base(base_tex, rgb, fit['lm_photo'])
 
     feats = [i for i in texproj.FEATURES if fit['ok'][i]]
     ears = fit['P'][[EAR_L, EAR_R]] + field(fit['P'][[EAR_L, EAR_R]])   # fill_missing: both are there
@@ -683,7 +685,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
             print('beard base texture skipped: base or beard base is not a template-UV face')
 
     # everything the hair step needs, so another hair donor can be tried without redoing the face (fit.py hair)
-    state = {'rgb': rgb, 'photo': str(photo or ''), 'base_dir': str(base_dir), 'beard_dir': beard_dir,
+    state = {'rgb': rgb, 'rgb_raw': rgb_raw, 'photo': str(photo or ''), 'base_dir': str(base_dir), 'beard_dir': beard_dir,
              'beard_auto': beard_auto, 'tex': tex,
              'nrm': nrm, 'weight': weight, 'bearded': bearded, 'shadow': shadow, 'base_tex': base_tex, 'P': P,
              'fit': {k: fit[k] for k in ('cache', 'points', 'lm_photo', 'ok', 'P')}, 'sliders': sliders,
@@ -717,19 +719,20 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     nrm_raw = (Path(base_dir) / 'sourceimages' / '#windx11' / 'face_nrm.ftex').read_bytes()
     fpk_files, extra_tex = {}, {}
     if hair_dir == 'auto':
-        hair_dir, rec = pick_hair(rgb, lib, player_id)
+        hair_dir, rec = pick_hair(st.get('rgb_raw', rgb), lib, player_id)
         if rec and not any(texproj.options(tex_opts)[k] for k in texproj.HAIR):  # the photo's hair colour, as the GUI
             tex_opts = {**(tex_opts or {}), **rec}
             print('hair colour to the photo', rec)
     gen = bool(hair_dir) and texproj.options(tex_opts)['hair_gen'] == 1   # 1 strands planted, 2 shell (no material)
     if gen:  # hair from the photo: neutral strands as the material, coloured to the photo's hair
         import hairgen
-        mat, rec, buzz = hairgen.material(lib, rgb, player_id)
-        if buzz or mat is None:
-            print('hair from photo: ' + ('a buzz cut, bald or long hair by the photo\'s best candidates: the donor\'s hair is kept'
-                                         if buzz else 'no strand material in the library: the donor\'s hair is kept'))
+        mat, rec, buzz = hairgen.material(lib, st.get('rgb_raw', rgb), player_id)
+        if mat is None:
+            print('hair from photo: no strand material in the library: the donor\'s hair is kept')
             gen = False
         else:
+            if buzz:
+                print('hair from photo: short/buzz/long style detected, growing strands from photo as requested')
             print('hair from photo: strands from', Path(mat).name)
             # the colour match (brightness, saturation, hue) was the chosen donor's: the material's own, to the photo's
             tex_opts = {**(tex_opts or {}), **{f'{p}_{k}': 0 for p in ('hair', 'scalp') for k in ('bright', 'sat', 'hue')},
@@ -825,9 +828,12 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     # height only, so the photo's crown is that much higher again
     if crown and hair_dir and hair_dir != 'auto':
         Pf = P + field(np.nan_to_num(P))
-        gap = crown_gap(out, rgb, np.linalg.norm(Pf[234, :2] - Pf[454, :2]))
-        lim = shape.limit('head_height') / 1000
-        h = 0.0 if gap is None else float(np.clip(gap + (sliders or {}).get('head_height', 0) / 1000, -lim, lim))
+        gap = crown_gap(out, st.get('rgb_raw', rgb), np.linalg.norm(Pf[234, :2] - Pf[454, :2]))
+        # Automatic head_height capped: +8 mm upward (prevents stretched alien foreheads / shell creases) and
+        # -12 mm downward (compresses overly tall/elongated skulls cleanly); manual GUI slider keeps full +-20 mm.
+        lim_up = min(shape.limit('head_height') / 1000, HEAD_AUTO_MAX)
+        lim_dn = min(shape.limit('head_height') / 1000, HEAD_AUTO_DOWN)
+        h = 0.0 if gap is None else float(np.clip(gap, -lim_dn, lim_up))
         if abs(h) >= CROWN_MIN:
             st['fit']['cache']['head_auto'] = h
             print(f'head height to the photo: {h * 1000:+.1f} mm, built again')
@@ -898,6 +904,9 @@ def eye_push(dense, P):
 
 CROWN_MIN = 0.003    # m: a smaller gap is left alone
 CROWN_HAIR = 0.006   # m: the build's hair cards standing higher on the crown than this - not a short cut
+HEAD_AUTO_MAX = 0.008   # m: automatic upward head_height cap (+8 mm) to prevent stretched alien foreheads / shell creases
+HEAD_AUTO_DOWN = 0.012  # m: automatic downward head_height cap (-12 mm) to compress overly tall / elongated skulls
+PHOTO_HAIR_CAP = 0.30   # crown_all - crown_skin ratio above which the photo's own top hair is thick (e.g. Walisson 0.40)
 
 
 def crown_ratio(head, lm):
@@ -913,26 +922,54 @@ def crown_ratio(head, lm):
 
 def crown_gap(out, rgb, cheek_m):
     """How far (m) the build's crown (hair included) is below the photo's, both read alike (front render through
-    the segmenter, as the hair index); taken 1:1 as Tinggi kepala atas - a little short: the crown rises 0.7-0.9 mm
-    per mm of it (Nicola +10: 7.3, +19: 17; a gain of 1 / 0.73 over shot). None when either crown is not seen, or
-    when the donor's hair stands more than CROWN_HAIR on the head: the crowns then differ by hair volume as much as
-    by skull (Rabiot's slicked-back hair against a fuller donor read -15 mm)."""
+    the segmenter, as the hair index). Upward stretches are skipped when either the donor's hair OR the photo's own
+    top hair is thick (prevents pulling the skull up for hair volume). Downward compression IS still applied when the
+    build's bare forehead or overall head silhouette sits noticeably taller than the photo (fixes elongated skulls
+    like Syahrul Trisna / Walisson Maia)."""
     import hairmatch
     import portrait
 
-    def ratio(img):
+    def ratio(img, skin_only=False):
         try:
             lm = landmarks.detect(img)
         except (AssertionError, ValueError, RuntimeError):
             return None
-        return crown_ratio((hairmatch.segment(img, hairmatch.HAIR_CLASS) + hairmatch.segment(img, 3)) > 0.5, lm)
-    want, got, bald = ratio(rgb), ratio(portrait.as_photo(out)), ratio(portrait.as_photo(out, cards=False))
+        m = (hairmatch.segment(img, 3) > 0.5) if skin_only else (
+            (hairmatch.segment(img, hairmatch.HAIR_CLASS) + hairmatch.segment(img, 3)) > 0.5)
+        return crown_ratio(m, lm)
+    want, want_skin = ratio(rgb), ratio(rgb, skin_only=True)
+    as_ph = portrait.as_photo(out)
+    got, got_skin = ratio(as_ph), ratio(as_ph, skin_only=True)
+    bald = ratio(portrait.as_photo(out, cards=False))
     if want is None or got is None or bald is None:
         return None
     gap, volume = (want - got) * cheek_m, (got - bald) * cheek_m
+    thick_photo = want_skin is not None and (want - want_skin) > PHOTO_HAIR_CAP
+    # Bare forehead excess: even when the photo has tall curly hair on top, if the build's bare skin forehead is
+    # much taller than the photo's (e.g. receding/tall skull), lower the skull so the forehead looks proportional.
+    skin_gap = (want_skin - got_skin) * cheek_m if (want_skin is not None and got_skin is not None) else None
+    if thick_photo:
+        if skin_gap is not None and skin_gap < -0.005:
+            adj = float(skin_gap + 0.002)
+            print(f'crown: photo top hair thick ({want - want_skin:.3f}), but bare forehead taller than photo '
+                  f'(photo {want_skin:.3f} vs build {got_skin:.3f}, {skin_gap * 1000:+.1f} mm) -> {adj * 1000:+.1f} mm')
+            return adj
+        print(f'crown: photo top hair thick ({want - want_skin:.3f} > {PHOTO_HAIR_CAP}), skull height left as base')
+        return None
+    if volume > CROWN_HAIR:
+        # Never raise the skull for hair volume (gap > 0), but if the build's head + hair AND underlying skull still
+        # tower over the photo (e.g. Syahrul 141308: photo 0.656 vs build 0.820, bald 0.680), compress downward.
+        if gap < -0.008 and (bald > want - 0.10 or (skin_gap is not None and skin_gap < -0.005)):
+            adj = float(min(gap + CROWN_HAIR, 0.0))
+            print(f'crown: photo {want:.3f}, build {got:.3f} (bald {bald:.3f}, {gap * 1000:+.1f} mm), '
+                  f'hair {volume * 1000:.1f} mm - tall skull compressed by {adj * 1000:+.1f} mm')
+            return adj
+        print(f'crown: photo {want:.3f}, build {got:.3f} of the cheek width ({gap * 1000:+.1f} mm), '
+              f'hair on it {volume * 1000:.1f} mm - hair volume, not the skull: left')
+        return None
     print(f'crown: photo {want:.3f}, build {got:.3f} of the cheek width ({gap * 1000:+.1f} mm), '
-          f'hair on it {volume * 1000:.1f} mm' + (' - hair volume, not the skull: left' if volume > CROWN_HAIR else ''))
-    return None if volume > CROWN_HAIR else float(gap)
+          f'hair on it {volume * 1000:.1f} mm')
+    return float(gap)
 
 
 STRETCH = 1.25  # longest a hair card edge may get from the automatic hair fit (98th percentile)

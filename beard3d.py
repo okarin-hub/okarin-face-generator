@@ -80,14 +80,16 @@ def _unpack(s):
 
 def donor_look(face_dir):
     """(hair map in the canonical frame (bool), beard stats) of a donor as a photo of it would read: its front
-    render (cards and painted beard) through beard.photo_beard - the photo and the donors measured alike."""
+    render (cards and painted beard) through beard.photo_beard - the photo and the donors measured alike.
+    Rendered at 512px -> 256px (~4x faster than 1024px, well above the 192x256 canonical beard frame)."""
     import beard
     import hairmatch
     import landmarks
     import portrait
-    img, _ = portrait.render(portrait.load_scene(face_dir), size=1024)
-    rgb = np.array(portrait.to_image(img, 512).convert('RGB'))
-    rgb[(np.asarray(portrait.to_image(img, 512))[..., 3] < 128)] = 235          # light backdrop, as a photo
+    img, _ = portrait.render(portrait.load_scene(face_dir), size=512)
+    im = portrait.to_image(img, 256)
+    rgb = np.array(im.convert('RGB'))
+    rgb[(np.asarray(im)[..., 3] < 128)] = 235          # light backdrop, as a photo
     lm = landmarks.detect(rgb)
     hair_map, stats, *_ = beard.photo_beard(rgb, lm)
     A = hairmatch.to_canonical(lm) * K
@@ -108,14 +110,31 @@ def _index_one(rec):
 
 
 def index(lib, workers=None):
-    """donor_masks of every template base not indexed yet -> <lib>/beard3d_index.jsonl."""
+    """donor_masks of every template base not indexed yet -> <lib>/beard3d_index.jsonl.
+    Skips bases already classified as beard=='none' in donor_style.json (~74% of the library, 4x faster!)."""
+    import donorstyle
     import hairmatch
     import library
     out = Path(lib) / INDEX
     done = {library.norm(r['path']) for r in library._read(out)}
     ok = hairmatch.template_paths(lib)
-    todo = [r for r in library.load(lib) if library.norm(r['path']) not in done and (ok is None or library.norm(r['path']) in ok)]
+    styles = donorstyle.load(lib)
+    all_todo = [r for r in library.load(lib) if library.norm(r['path']) not in done and (ok is None or library.norm(r['path']) in ok)]
+    todo, skipped_none = [], []
+    for r in all_todo:
+        st = styles.get(library.norm(r['path']))
+        if st and st.get('beard') == 'none' and not st.get('error'):
+            skipped_none.append(r)
+        else:
+            todo.append(r)
+    if skipped_none:
+        with out.open('a') as f:
+            for r in skipped_none:
+                f.write(json.dumps({'id': r['id'], 'path': r['path'], 'none': True}) + '\n')
+        print(f'beard3d: {len(skipped_none)} clean-shaven bases skipped via donor_style.json', flush=True)
     print(f'{len(todo)} bases to go', flush=True)
+    if not todo:
+        return
     with Pool(workers or library.default_workers()) as pool, out.open('a') as f:
         for i, rec in enumerate(pool.imap_unordered(_index_one, todo, chunksize=8), 1):
             f.write(json.dumps(rec) + '\n')
@@ -143,6 +162,9 @@ def photo_masks(rgb, lm):
 def rank(lib, rgb, lm, top=10, exclude=()):
     """3D beard donors for the photo, best first: [{'id', 'path', 'score'}]; [] when the photo shows neither a
     beard nor a moustache, or before the index is built."""
+    import beard
+    import donorstyle
+    import hairmatch
     import library
     f = Path(lib) / INDEX
     if not f.exists():
@@ -150,23 +172,59 @@ def rank(lib, rgb, lm, top=10, exclude=()):
     pb, pm, rep = photo_masks(rgb, lm)
     if not (rep['has_beard'] or rep['has_moustache']):
         return []
-    import beard
     hair_map, st, *_ = beard.photo_beard(rgb, lm)
-    A = __import__('hairmatch').to_canonical(lm) * K
+    A = hairmatch.to_canonical(lm) * K
     w, h = _frame()
     look = cv2.warpAffine(hair_map.astype(np.float32), A, (w, h)) > 0.35
     want = np.array([st['moustache'], st['chin'], st['jaw']])
+
+    # Split canonical lower-face frame into moustache, chin, and jaw zones so chin/moustache shape
+    # isn't drowned out by the wider jaw area (canonical eye mid = (96, 107.5) at K=2).
+    yy, xx = np.mgrid[0:h, 0:w]
+    z_mou = (yy >= int(h * 0.566)) & (yy < int(h * 0.688)) & (np.abs(xx - w // 2) < int(w * 0.198))
+    z_chin = (yy >= int(h * 0.688)) & (yy < int(h * 0.957)) & (np.abs(xx - w // 2) < int(w * 0.198))
+    z_jaw = (yy >= int(h * 0.566)) & (yy < int(h * 0.957)) & (np.abs(xx - w // 2) >= int(w * 0.198))
+    zones = ((z_mou, 0.30), (z_chin, 0.35), (z_jaw, 0.35))
+    styles = donorstyle.load(lib)
+    heavy_long = st['chin'] >= 0.48 and st['jaw'] >= 0.34
+
     rows = []
     for r in library._read(f):
         if 'look' not in r or r['id'] in exclude:
             continue
         dl = _unpack(r['look'])
-        # where the beard is (as both read through photo_beard) and how dark / thick each part is
-        iou = (look & dl).sum() / max((look | dl).sum(), 1)
+        # Global IoU + zone-weighted IoU (with smooth empty-zone decay)
+        g_iou = (look & dl).sum() / max((look | dl).sum(), 1)
+        z_iou = 0.0
+        for z, zw in zones:
+            a_sum = (look & z).sum()
+            uni = ((look | dl) & z).sum()
+            if a_sum < 15:
+                zi = float(np.exp(-uni / 80.0))
+            else:
+                zi = (look & dl & z).sum() / max(uni, 1)
+            z_iou += zw * zi
         have = np.array([r['stats']['moustache'], r['stats']['chin'], r['stats']['jaw']])
-        score = iou - np.abs(np.clip(want, 0, 0.8) - np.clip(have, 0, 0.8)).mean() * 2
-        if not rep['has_beard'] and _unpack(r['beard']).sum() > 30:   # 3D beard on a moustache-only face
-            score -= 0.5
+        score = (0.5 * g_iou + 0.5 * z_iou) - np.abs(np.clip(want, 0, 0.8) - np.clip(have, 0, 0.8)).mean() * 1.8
+
+        # Structural beard category consistency from donor_style.json (prevents full beards on goatees,
+        # goatees on full beards, and heavy long 3D beards on light stubble)
+        cat = styles.get(library.norm(r['path']), {}).get('beard')
+        if not rep['has_beard']:
+            if _unpack(r['beard']).sum() > 30:
+                score -= 0.5
+            if cat in ('short', 'full', 'long', 'goatee'):
+                score -= 0.3
+        elif rep['goatee']:
+            if cat in ('full', 'long'):
+                score -= 0.35
+            elif cat == 'short':
+                score -= 0.15
+        else:
+            if cat in ('goatee', 'moustache'):
+                score -= 0.30
+            if not heavy_long and cat == 'long':
+                score -= 0.25
         rows.append((score, r['id'], r['path']))
     rows.sort(reverse=True)
     return [{'id': i, 'path': p, 'score': round(float(s), 3)} for s, i, p in rows[:top] if s >= MIN_SCORE]

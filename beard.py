@@ -214,9 +214,13 @@ BEARD_MIN = MOUSTACHE_MIN = 0.2
 def is_goatee(stats):
     """A chin beard with a shaved jaw: the jaw clearly less bearded than the chin - unless the jaw is full of strands
     and somewhat dark (a light beard on fair skin: Luiz Gustavo, jaw 0.20 at grain 2.05; goatees 0.63-1.02, full
-    beards 1.71-4.31; stubble that only shows as grain, jaw < 0.15, stays a goatee: Simon Graves)."""
-    if stats.get('jaw_grain', 0) >= 1.6 and stats['jaw'] >= 0.15:
+    beards 1.71-4.31; stubble that only shows as grain, jaw < 0.15, stays a goatee: Simon Graves).
+    A jaw smoother than the cheek (jaw_grain < 1.0) with less darkness than the chin is jaw shadow, not beard (238282)."""
+    jg = stats.get('jaw_grain', 0)
+    if jg >= 1.6 and stats['jaw'] >= 0.15:
         return False
+    if 0 < jg < 1.0 and stats['jaw'] < 0.85 * stats['chin']:
+        return True
     return stats['jaw'] < 0.3 and stats['jaw'] < 0.75 * stats['chin']
 
 
@@ -284,12 +288,11 @@ def photo_beard(rgb, lm):
             continue
         sb[key] = float((cheek[0] - lab0[..., 0][strip]).mean() / max(cheek[0], 1)
                         + 0.08 * max(float(np.median(grain[strip])) - 2, 0))
-    # how bearded each zone is: its darkness against the cheek, plus its grain over twice the cheek's (a light
-    # beard on light skin is barely darker but full of strands: 3.5-3.9; stubble / shadow / clean 0.8-1.8)
-    # and only when the zone is at least about as grainy as the cheek: a darker but smoother zone is shade, not hair
-    # (a clean jaw on dark skin: 32% darker than its lit cheek, grain 0.38 of the cheek's; hair 0.72-2.2)
+    # how bearded each zone is: its darkness against the cheek, plus its grain over twice the cheek's (capped at +2.0
+    # so ultra-smooth HD cheeks like 16497807 don't inflate light stubble to heavy beard; light beard on fair skin
+    # still gets up to +0.16), and gated by minimum grain so smooth shadows don't count as hair.
     stats = {k: float(((cheek[0] - lab0[..., 0][z]).mean() / max(cheek[0], 1)
-                       + 0.08 * max(float(np.median(grain[z])) - 2, 0))
+                       + 0.08 * min(max(float(np.median(grain[z])) - 2, 0), 2.0))
                       * np.clip((float(np.median(grain[z])) - 0.45) / 0.3, 0, 1)) if z.any() else 0.0
              for k, z in zones.items()}
     stats.update(sb)

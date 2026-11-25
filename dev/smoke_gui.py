@@ -134,6 +134,27 @@ def own_eyes_option():
 check('own eyeballs option reaches the texture settings', own_eyes_option)
 
 
+def ai_hair_tab02():
+    assert win.tex['hair_gen'] is win.hair_ai
+    assert win.tex['hair_gen'].value() == 0 and win.hair_box.isEnabled()
+    win.hair_ai.chk.setChecked(True)
+    try:
+        assert win.tex_values()['hair_gen'] == 1
+        assert not win.hair_box.isEnabled() and not win.pick_btns['hair'].isEnabled()
+        assert not win.hair_strip.isEnabled()
+        assert win.hair_ai.opts.isVisible() or not win.hair_ai.opts.isHidden()
+        win.hair_ai.mode.setCurrentIndex(1)
+        assert win.tex_values()['hair_gen'] == 2
+        win.hair_ai.mode.setCurrentIndex(0)
+        win.hair_ai.dir_box.setValue(5)
+        assert win.tex_values()['hair_gen_dir'] == 5
+    finally:
+        win.hair_ai.setValue(0)
+        win.hair_ai.dir_box.setValue(0)
+    assert win.hair_box.isEnabled() and win.tex_values()['hair_gen'] == 0
+check('Tab 02 AI hair checkbox toggles donor picker and reaches tex_values', ai_hair_tab02)
+
+
 def project_roundtrip():
     import json
     import numpy as np
@@ -301,7 +322,7 @@ def sliders():
         s.setValue(s.maximum())
         s.setValue(0)
     vals = win.tex_values()
-    assert vals['base_color'] == 70 and vals['delight'] == 51, vals
+    assert vals['base_color'] == 15 and vals['delight'] == 25, vals
 check('shape / hair sliders and texture defaults', sliders)
 
 

@@ -674,10 +674,17 @@ def recolor_to(donor_lab, photo_lab):
     want = np.array(photo_lab, float) - [PHOTO_HAIR_L_BIAS, 0, 0]
     donor_chroma = float(np.hypot(donor_lab[1] - 128.0, donor_lab[2] - 128.0))
     want_chroma = float(np.hypot(want[1] - 128.0, want[2] - 128.0))
-    # both near-black: nothing to do - unless the donor is dark but coloured (auburn 181563: L 41 at chroma 14 stayed
-    # brown on black-haired Arema; black hair is grey-ish, chroma < 8). Never lift dark-to-dark into grey!
-    if donor_lab[0] <= DARK_L and want[0] <= DARK_L and donor_chroma < 8.0:
-        return {}
+    # both near-black: nothing to do unless the donor is noticeably warmer/more saturated than the photo
+    # (e.g. chestnut-orange 159621 C=6.3 on neutral dark 78a0aab0 C=3.0, or auburn 181563 C=14 on black Arema).
+    # For moderately warm dark donors (5 <= donor_chroma < 8), ONLY desaturate excess orange chroma without
+    # lifting brightness into grey!
+    if donor_lab[0] <= DARK_L and want[0] <= DARK_L:
+        if donor_chroma < 5.0 or donor_chroma <= want_chroma + 2.0:
+            return {}
+        if donor_chroma < 8.0:
+            sat_ratio = float(np.clip(want_chroma / max(donor_chroma, 1e-3), 0.25, 0.80))
+            h_sat = int(np.clip(round((sat_ratio - 1.0) * 100.0), -65, -25))
+            return {'hair_sat': h_sat, 'scalp_sat': max(h_sat, -SCALP_MAX)}
     src, dst = _lab_to_rgb(donor_lab), _lab_to_rgb(np.clip(want, 0, 255))
     e1, e2 = np.array([1, -1, 0]) / np.sqrt(2), np.array([1, 1, -2]) / np.sqrt(6)
 

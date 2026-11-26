@@ -731,11 +731,33 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         st.setdefault('best_hair_dir', hair_dir)
         st.setdefault('best_hair_rec', {k: tex_opts[k] for k in texproj.HAIR if k in (tex_opts or {})})
     hg_mode = int(texproj.options(tex_opts)['hair_gen'])
-    # Mode 2 (AI Full Hair Synthesis v5): ALWAYS synthesizes a complete 3D hair mesh from scratch directly
-    # from the photo (layered straight, curtain/full bangs, fade/spiky, curly/afro, long 15-28 cm, 3D tubular
-    # braids/dreadlocks, or pure buzz) — NEVER silently replaced by a Konami donor!
-    gen_proc = bool(hair_dir) and hg_mode == 2
-    ai_mat_dir, ai_flags = None, {}
+    # Mode 2 (Option B — PES-HairNet Hybrid 3D Sculptor v9.0):
+    # Selects the closest Konami artist 3D topology across 12,186 mirrored topologies via DINOv2 +
+    # 3D GroomField + orientation + bare-forehead shape, transplants it universally (template &
+    # custom-UV bases!), then sculpts its 3D volume/silhouette/fringe/color directly to the photo!
+    import hairsculpt
+    use_opt_b = bool(hair_dir) and hg_mode == 2 and hairsculpt.is_available()
+    gen_proc = bool(hair_dir) and hg_mode == 2 and (not use_opt_b)
+    ai_mat_dir, ai_flags, optb_pick, optb_tpl_uv = None, {}, None, True
+    if use_opt_b:
+        if 'optb_pick' not in st:
+            import hairmatch as _hm
+            import library as _lib
+            _tpl_b = _hm.template_paths(lib)
+            _non_tpl = bool(_tpl_b) and (_lib.norm(base_dir) not in _tpl_b)
+            st['optb_pick'] = hairsculpt.pick_best_topology(
+                st.get('rgb_raw', rgb), fit['lm_photo'], lib or 'library', exclude={player_id},
+                prefer_card_rich=_non_tpl
+            )
+        optb_pick = st['optb_pick']
+        if optb_pick is None:
+            use_opt_b = False
+            gen_proc = True
+        else:
+            hair_dir = optb_pick['path']
+            print(f"Option B Neural Topology: {optb_pick['pid']}{'(mirror)' if optb_pick['mirror'] else ''} "
+                  f"sc={optb_pick['score']:.3f} [curly={optb_pick['is_curly']} dreads={optb_pick['is_dreads']} "
+                  f"buzz={optb_pick['is_buzz']} pulled={optb_pick['is_pulled']} long={optb_pick['is_long']}]")
     if gen_proc:
         import hairgen
         if 'ai_material' not in st:
@@ -756,38 +778,50 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             hair_dir = mat
     if hair_dir:  # donor hair: its hair_high.fmdl, hair textures and scalp paint
         print('hair from', Path(hair_dir).name)
-        try:
-            hair_bytes, extra_tex, moved, nrm_h = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex,
-                                                                  nrm, cover=weight, bearded=bearded)
-            if not gen_proc and texture_ok('hair transplant', tex, moved, 0.75):  # AI Mode 2 paints its own scalp undercoat!
+        if use_opt_b:
+            hair_bytes, extra_tex, moved, nrm_h, optb_tpl_uv = hairsculpt.transplant_universal(
+                hair_dir, base_dir, new_verts, b, P, tex, nrm, cover=weight, bearded=bearded,
+                mirror=optb_pick['mirror'], rgb=st.get('rgb_raw', rgb), lm=fit['lm_photo'], target_field=field
+            )
+            if optb_tpl_uv and texture_ok('hair transplant', tex, moved, 0.75):
                 tex, nrm = moved, nrm_h
             fpk_files['hair_high.fmdl'] = hair_bytes
-        except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
-            print(f'hair transplant skipped ({e}); keeping the base hair')
-            # Never apply a skipped donor's hair color sliders to the base's own completely different hair!
-            if not gen_proc:
-                import hairmatch
-                import library
-                ph_col = hairmatch.photo_features(rgb, st['fit']['lm_photo'])[2]
-                replace_own = bool(st.get('_auto_hair_color'))
-                if not replace_own and lib and ph_col is not None:
-                    d_col = hairmatch._visible_colors(lib).get(library.norm(hair_dir))
-                    d_rec = hairmatch.recolor_to(d_col, ph_col) if d_col is not None else {}
-                    cur_h = {k: (tex_opts or {}).get(k, texproj.DEFAULTS[k]) for k in d_rec}
-                    if d_rec and cur_h == d_rec:
-                        replace_own = True
-                if replace_own:
-                    tex_opts = {**(tex_opts or {}),
-                                **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
-                    if 'own_hair_rec' not in st:
-                        own_col = hairmatch.visible_color(base_dir, size=192)
-                        if own_col is None:
-                            own_hm = Fmdl(fpk.files((Path(base_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
-                            own_col = hairmatch.hair_color(base_dir, own_hm, b['tex'])
-                        st['own_hair_rec'] = hairmatch.recolor_to(own_col, ph_col) if (own_col is not None and ph_col is not None) else {}
-                    if st['own_hair_rec']:
-                        tex_opts = {**tex_opts, **st['own_hair_rec']}
-                        print('base hair colour to the photo', st['own_hair_rec'])
+            # Reset stale Mode-0 donor color sliders; Option B computes closed-loop Lab color lock after 3D sculpting!
+            tex_opts = {**(tex_opts or {}),
+                        **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
+        else:
+            try:
+                hair_bytes, extra_tex, moved, nrm_h = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex,
+                                                                      nrm, cover=weight, bearded=bearded)
+                if not gen_proc and texture_ok('hair transplant', tex, moved, 0.75):  # AI Mode 2 paints its own scalp undercoat!
+                    tex, nrm = moved, nrm_h
+                fpk_files['hair_high.fmdl'] = hair_bytes
+            except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
+                print(f'hair transplant skipped ({e}); keeping the base hair')
+                # Never apply a skipped donor's hair color sliders to the base's own completely different hair!
+                if not gen_proc:
+                    import hairmatch
+                    import library
+                    ph_col = hairmatch.photo_features(rgb, st['fit']['lm_photo'])[2]
+                    replace_own = bool(st.get('_auto_hair_color'))
+                    if not replace_own and lib and ph_col is not None:
+                        d_col = hairmatch._visible_colors(lib).get(library.norm(hair_dir))
+                        d_rec = hairmatch.recolor_to(d_col, ph_col) if d_col is not None else {}
+                        cur_h = {k: (tex_opts or {}).get(k, texproj.DEFAULTS[k]) for k in d_rec}
+                        if d_rec and cur_h == d_rec:
+                            replace_own = True
+                    if replace_own:
+                        tex_opts = {**(tex_opts or {}),
+                                    **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
+                        if 'own_hair_rec' not in st:
+                            own_col = hairmatch.visible_color(base_dir, size=192)
+                            if own_col is None:
+                                own_hm = Fmdl(fpk.files((Path(base_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+                                own_col = hairmatch.hair_color(base_dir, own_hm, b['tex'])
+                            st['own_hair_rec'] = hairmatch.recolor_to(own_col, ph_col) if (own_col is not None and ph_col is not None) else {}
+                        if st['own_hair_rec']:
+                            tex_opts = {**tex_opts, **st['own_hair_rec']}
+                            print('base hair colour to the photo', st['own_hair_rec'])
     if beard_dir:  # a beard base: its 3D moustache / beard instead of the hair base's
         try:
             src = fpk_files.get('hair_high.fmdl')
@@ -902,6 +936,19 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             fit_hair_shape(out, photo_hair, fit, P)
             done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
             fit['cache']['hair_guard'] = json.dumps({'final': f'Adaptive({Path(hair_dir).name})'})
+        elif use_opt_b:
+            done = hairsculpt.sculpt_to_photo(
+                out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep,
+                pick=optb_pick, used_template_uv=optb_tpl_uv,
+                extra_photos=fit.get('photos', [])[1:] if isinstance(fit, dict) else ()
+            )
+            col_rec, _tt = hairsculpt.apply_color_and_two_tone(
+                out, st.get('rgb_raw', rgb), fit['lm_photo'], photo_hair, pick=optb_pick,
+                masks=fit['cache'], used_template_uv=optb_tpl_uv
+            )
+            if col_rec:
+                tex_opts = {**(tex_opts or {}), **col_rec}
+            fit['cache']['hair_guard'] = json.dumps({'final': f"OptB-Sculpt({optb_pick['pid']}{'_M' if optb_pick['mirror'] else ''})"})
         else:
             import peshair_infer
             done = hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=comb_mode,

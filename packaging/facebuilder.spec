@@ -13,7 +13,7 @@ ort_datas, ort_bins, ort_hidden = collect_all('onnxruntime')
 # modules started by name through `OkarinFaceGeneratorWorker.exe --run <script>.py` (runpy), so the
 # import scan can't see them
 PIPELINE = ['fit', 'portrait', 'export', 'library', 'hairmatch', 'texedit', 'make_test', 'base', 'raster',
-            'landmarks', 'shape', 'hairshape', 'texproj', 'beard', 'hair', 'hairfit', 'donorstyle', 'owneye', 'hairgen', 'peshair', 'peshair_infer', 'depthface', 'flame', 'sidepoints', 'beard3d', 'facediff', 'fmdl', 'fpk', 'ftex']
+            'landmarks', 'shape', 'hairshape', 'texproj', 'beard', 'hair', 'hairfit', 'donorstyle', 'owneye', 'hairgen', 'hairsculpt', 'peshair', 'peshair_infer', 'depthface', 'flame', 'sidepoints', 'beard3d', 'facediff', 'fmdl', 'fpk', 'ftex']
 
 a = Analysis(
     [os.path.join(ROOT, 'facebuilder.py')],

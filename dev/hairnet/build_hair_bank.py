@@ -20,28 +20,66 @@ ACC_MAT_HINTS = ('cloth', 'metal', 'plastic', 'ribbon', 'band', 'tape', 'acc', '
 ACC_TEX_HINTS = ('band', 'ribbon', 'tape', 'cloth', 'acc', 'cap', 'hat', 'glass', 'headband', 'hband', 'hairband')
 
 
-def detect_has_accessory(face_dir):
-    """Return True if hair_high.fmdl contains a headband, ribbon, tape, or non-hair accessory mesh."""
+def scan_fmdl_meta(face_dir):
+    """Return `(has_accessory, is_shell_heavy)` for a Konami hair FMDL:
+      - `has_accessory`: True if hair_high contains headband, ribbon, tape, or non-hair accessory mesh.
+      - `is_shell_heavy`: True if model relies mainly on UV-dependent `fox_head_shell` (< 2200 fox_hair tris
+        and shell tris >= fox_hair tris), which loses volume on custom-UV non-template bases."""
+    has_acc = False
+    n_hair = 0
+    n_shell = 0
     try:
         raw = (Path(face_dir) / '#Win' / 'face.fpk').read_bytes()
         hm = Fmdl(fpk.files(raw)['hair_high.fmdl'])
         for m in hm.meshes:
             mat = m['material'].lower()
-            if mat.startswith(('fox_skin', 'fox_head_shell', 'fox_eye')):
-                continue
             tex_all = ' '.join(str(v).lower() for v in m['textures'].values())
-            if not mat.startswith('fox_hair'):
-                # Non-hair/non-skin material inside hair_high (e.g., headband / ribbon / cloth)!
+            nf = len(hm.faces(m))
+            if mat.startswith('fox_skin') or mat.startswith('fox_eye'):
+                continue
+            if mat.startswith('fox_head_shell'):
+                n_shell += nf
+                continue
+            if mat.startswith('fox_hair'):
+                if not any(k in tex_all for k in ('beard', 'barba', 'bigote', 'moust', 'musta')):
+                    n_hair += nf
+                if any(k in tex_all for k in ACC_TEX_HINTS):
+                    has_acc = True
+            else:
                 if any(k in mat for k in ACC_MAT_HINTS) or any(k in tex_all for k in ACC_TEX_HINTS):
-                    return True
-                # Any opaque non-skin material inside hair_high that isn't hair_parts / beard / dummy
-                if not any(k in tex_all for k in ('hair', 'beard', 'barba', 'face_bsm')):
-                    return True
-            elif any(k in tex_all for k in ACC_TEX_HINTS):
-                return True
+                    has_acc = True
+                elif not any(k in tex_all for k in ('hair', 'beard', 'barba', 'face_bsm')):
+                    has_acc = True
     except Exception:
-        return False
-    return False
+        return False, False
+    return has_acc, (n_hair < 2200) and (n_shell >= n_hair)
+
+
+def extract_profiles_64(m64_arr, f64_arr):
+    """Extract high-precision 64x64 top-crown contour `top_prof16`, forehead hairline contour `bot_prof16`,
+    and crown thickness span `crown_span` (hair height above bare forehead top)."""
+    B = len(m64_arr)
+    xs_top = np.linspace(12, 52, 17).astype(int)
+    xs_bot = np.linspace(18, 46, 17).astype(int)
+    top_p = np.zeros((B, 16), np.float32)
+    bot_p = np.zeros((B, 16), np.float32)
+    cspan = np.zeros(B, np.float32)
+    for b in range(B):
+        m = m64_arr[b] > 0.38
+        f = f64_arr[b] > 0.40
+        f_mid = f[8:32, 22:42]
+        fht = float(8 + np.nonzero(f_mid.any(axis=1))[0][0]) if f_mid.any() else 14.0
+        t_mid = m[:30, 20:44]
+        ty = float(np.nonzero(t_mid.any(axis=1))[0][0]) if t_mid.any() else fht
+        cspan[b] = max(0.0, (fht - ty) / 32.0)
+        for c in range(16):
+            sub_t = m[:34, xs_top[c]:xs_top[c + 1]]
+            if sub_t.any():
+                top_p[b, c] = (34.0 - float(np.nonzero(sub_t.any(axis=1))[0][0])) / 34.0
+            sub_b = m[6:32, xs_bot[c]:xs_bot[c + 1]]
+            if sub_b.any():
+                bot_p[b, c] = (6.0 + float(np.nonzero(sub_b.any(axis=1))[0][-1])) / 32.0
+    return top_p, bot_p, cspan
 
 
 def main():
@@ -90,24 +128,28 @@ def main():
                          (maps[:, 32:56, 44:, 0] > 0.35).mean(axis=(1, 2)))
     stats = np.stack([top_h, lo_side_h, hang_len, occ_area, front_fh_cov, side_lo_cov], axis=1).astype(np.float16)
 
-    # 4. Scan library/ for headbands / hairbands / accessories so Option B never puts unwanted headbands on players!
+    # 3b. High-precision 64x64 top-crown profile (spiky vs flat vs diagonal comb-over), forehead hairline contour, & crown span!
+    top_prof16, bot_prof16, crown_span = extract_profiles_64(maps[..., 0], maps[..., 1])
+
+    # 4. Scan library/ for headbands / accessories AND shell-heavy meshes (precomputed -> 0 runtime FMDL I/O!)
     lib_map = {}
     for rec in library.load('library'):
         p = Path(rec['path'])
         if p.name not in lib_map and (p / '#Win' / 'face.fpk').exists():
             lib_map[p.name] = p
     has_acc = np.zeros(N, dtype=bool)
+    is_shell_heavy = np.zeros(N, dtype=bool)
     t_acc = time.time()
     for i, pid in enumerate(pids):
         p = lib_map.get(pid)
         if p is not None:
-            has_acc[i] = detect_has_accessory(p)
-    print(f'Scanned {N} FMDLs for headbands/accessories in {time.time() - t_acc:.1f}s -> found {int(has_acc.sum())} with accessories', flush=True)
-    # Sanity check known headband models (34102, 181568)
-    for chk in ('34102', '181568', '143422', '837', '159704', '164474'):
+            has_acc[i], is_shell_heavy[i] = scan_fmdl_meta(p)
+    print(f'Scanned {N} FMDLs in {time.time() - t_acc:.1f}s -> acc={int(has_acc.sum())}, shell_heavy={int(is_shell_heavy.sum())}', flush=True)
+    for chk in ('34102', '181568', '143422', '15329', '59418', '159704', '164474'):
         idx = np.nonzero(pids == chk)[0]
         if len(idx):
-            print(f'  check {chk}: has_acc={bool(has_acc[idx[0]])} style={np.round(style[idx[0]], 2)}', flush=True)
+            k = int(idx[0])
+            print(f'  check {chk}: acc={bool(has_acc[k])} shell_heavy={bool(is_shell_heavy[k])} top_h={stats[k,0]*1000:.1f}mm cspan={crown_span[k]:.2f}', flush=True)
 
     out_p = Path('models/pes_hair_bank.npz')
     out_p.parent.mkdir(parents=True, exist_ok=True)
@@ -122,6 +164,10 @@ def main():
         style=style.astype(np.float16),
         stats=stats,
         has_acc=has_acc,
+        top_prof16=top_prof16.astype(np.float16),
+        bot_prof16=bot_prof16.astype(np.float16),
+        crown_span=crown_span.astype(np.float16),
+        is_shell_heavy=is_shell_heavy,
     )
     sz_mb = out_p.stat().st_size / (1024 * 1024)
     print(f'SAVED {out_p} ({sz_mb:.2f} MB) in {time.time() - t0:.1f}s total!', flush=True)

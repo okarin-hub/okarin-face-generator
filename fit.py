@@ -906,7 +906,9 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         # Automatic head_height capped: +8 mm upward (prevents stretched alien foreheads / shell creases) and
         # -12 mm downward (compresses overly tall/elongated skulls cleanly); manual GUI slider keeps full +-20 mm.
         lim_up = min(shape.limit('head_height') / 1000, HEAD_AUTO_MAX)
-        lim_dn = min(shape.limit('head_height') / 1000, HEAD_AUTO_DOWN)
+        # Protect spiky/quiff Option B builds from overly aggressive -12 mm downward skull squashing!
+        quiff_cap = 0.006 if (use_opt_b and optb_pick and (optb_pick.get('is_spiky_fade') or optb_pick.get('is_short_quiff'))) else HEAD_AUTO_DOWN
+        lim_dn = min(shape.limit('head_height') / 1000, quiff_cap)
         h = 0.0 if gap is None else float(np.clip(gap, -lim_dn, lim_up))
         if abs(h) >= CROWN_MIN:
             st['fit']['cache']['head_auto'] = h

@@ -52,6 +52,30 @@ def is_available():
     return BANK_PATH.exists() and peshair_infer.is_available()
 
 
+def _extract_profiles_64(m64, f64):
+    """Exact 64x64 top-crown contour `top_prof16`, forehead hairline contour `bot_prof16`,
+    and crown thickness span `crown_span` (hair height above bare forehead top)."""
+    xs_top = np.linspace(12, 52, 17).astype(int)
+    xs_bot = np.linspace(18, 46, 17).astype(int)
+    m = m64 > 0.38
+    f = f64 > 0.40
+    f_mid = f[8:32, 22:42]
+    fht = float(8 + np.nonzero(f_mid.any(axis=1))[0][0]) if f_mid.any() else 14.0
+    t_mid = m[:30, 20:44]
+    ty = float(np.nonzero(t_mid.any(axis=1))[0][0]) if t_mid.any() else fht
+    cspan = max(0.0, (fht - ty) / 32.0)
+    top_p = np.zeros(16, np.float32)
+    bot_p = np.zeros(16, np.float32)
+    for c in range(16):
+        sub_t = m[:34, xs_top[c]:xs_top[c + 1]]
+        if sub_t.any():
+            top_p[c] = (34.0 - float(np.nonzero(sub_t.any(axis=1))[0][0])) / 34.0
+        sub_b = m[6:32, xs_bot[c]:xs_bot[c + 1]]
+        if sub_b.any():
+            bot_p[c] = (6.0 + float(np.nonzero(sub_b.any(axis=1))[0][-1])) / 32.0
+    return top_p, bot_p, float(cspan)
+
+
 def _load_bank():
     global _bank_cache
     if _bank_cache is None:
@@ -60,6 +84,10 @@ def _load_bank():
         m32 = np.unpackbits(ds['mask32'], axis=1)[:, :1024].reshape(N, 32, 32).astype(np.float32)
         f32 = np.unpackbits(ds['face32'], axis=1)[:, :1024].reshape(N, 32, 32).astype(np.float32)
         o16 = ds['orient16'].astype(np.float32) / 127.0  # (N, 16, 16, 2) = [cos2, sin2]
+        top_p = ds['top_prof16'].astype(np.float32) if 'top_prof16' in ds else np.zeros((N, 16), np.float32)
+        bot_p = ds['bot_prof16'].astype(np.float32) if 'bot_prof16' in ds else np.zeros((N, 16), np.float32)
+        cspan = ds['crown_span'].astype(np.float32) if 'crown_span' in ds else np.zeros(N, np.float32)
+        sh_hv = ds['is_shell_heavy'].astype(bool) if 'is_shell_heavy' in ds else np.zeros(N, bool)
         _bank_cache = {
             'pid': np.array([str(x) for x in ds['pid']]),
             'dino': ds['dino'].astype(np.float32),
@@ -73,6 +101,13 @@ def _load_bank():
             'style': ds['style'].astype(np.float32),
             'stats': ds['stats'].astype(np.float32),   # [top_h, lo_side_h, hang_len, occ_area, fh_cov, side_lo_cov]
             'has_acc': ds['has_acc'].astype(bool),
+            'top_prof': top_p,
+            'top_prof_flip': top_p[:, ::-1].copy(),
+            'bot_prof': bot_p,
+            'bot_prof_flip': bot_p[:, ::-1].copy(),
+            'crown_span': cspan,
+            'is_shell_heavy': sh_hv,
+            'has_v95_profiles': bool('top_prof16' in ds),
         }
     return _bank_cache
 
@@ -236,10 +271,12 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         cv2.resize(maps_q[..., 3], (16, 16), interpolation=cv2.INTER_AREA),
     ], axis=-1).astype(np.float32)
 
-    # Photo style classification (strict physical guards prevent bun/pulled-back misfiring on fluffy afros!)
+    # Photo style classification (strict physical guards prevent bun/pulled-back misfiring on fluffy afros,
+    # and distinguish tall spiky faux-hawk fades & clean open-forehead side-swept quiffs from flat buzz-caps!)
     top_area = float((m64[:26] > 0.40).mean())
     side_lo_q = 0.5 * (float((m64[32:56, :20] > 0.40).mean()) + float((m64[32:56, 44:] > 0.40).mean()))
-    fh_cov_q = float((m64[12:28, 20:44] > 0.40).mean())
+    fh_cov_q = float((m64[12:28, 20:44] > 0.35).mean())
+    tp_q, bp_q, cs_q = _extract_profiles_64(m64, f64)
     pb_geo, upper_side_q, _lower_neck_q = _detect_pulled_back_from_photo(rgb, lm, photo_hair)
     is_buzz_q = (float(st_pred[2]) > 0.72 and top_area < 0.22) or (top_area < 0.085 and side_lo_q < 0.02)
     is_dreads_q = (not is_buzz_q) and ((float(st_pred[1]) > 0.45 and pc > 0.52) or (pc > 0.72 and side_lo_q > 0.07))
@@ -251,6 +288,17 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
     is_curly_q = (not is_buzz_q) and (not is_pulled_q) and (not is_dreads_q) and (
         (float(st_pred[0]) > 0.45) or (pc > 0.50) or (top_area > 0.36 and pc > 0.34 and upper_side_q > 0.30)
     )
+    # Tall-top quiff / side-swept / spiky fade detection (fh_cov_q < 0.28 strictly protects curtain bangs like 16497807!)
+    pred_top_q = float(np.percentile(G_pred[10:22, 10:22, 2], 90))
+    pred_los_q = float(np.percentile(
+        np.concatenate([G_pred[12:22, 2:8, 2].ravel(), G_pred[12:22, 24:30, 2].ravel()]), 75
+    ))
+    q_peaky = float(tp_q[5:11].max() - 0.5 * (tp_q[:4].mean() + tp_q[12:].mean()))
+    is_short_quiff_q = (
+        (not is_buzz_q) and (not is_curly_q) and (not is_dreads_q) and (not is_long_q) and (not is_pulled_q)
+        and (side_lo_q < 0.04) and (fh_cov_q < 0.28) and (cs_q >= 0.21) and (pred_top_q >= 0.008)
+    )
+    is_spiky_fade_q = is_short_quiff_q and (q_peaky >= 0.48) and (cs_q >= 0.28)
 
     # 3D GroomField descriptor cosine
     gq = np.concatenate([
@@ -300,11 +348,14 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
     osim0 = orient_sim(bank['o16'], o16_q)
     osim1 = orient_sim(bank['o16_flip'], o16_q)
 
-    # Style & topology gate scores
+    # Style & topology gate scores (v9.5 adds 3D crown height `top_h` + fade-contrast + hairline openness!)
     st_db = bank['style']
     stats_db = bank['stats']  # [top_h, lo_side_h, hang_len, occ_area, fh_cov, side_lo_cov]
+    top_h_db = stats_db[:, 0]
+    lo_s_db = stats_db[:, 1]
     hang_db = stats_db[:, 2]
     occ_area_db = stats_db[:, 3]
+    fh_cov_db = stats_db[:, 4]
     side_lo_db = stats_db[:, 5]
 
     st_pen = np.zeros(N, np.float32)
@@ -337,25 +388,57 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
     elif not is_dreads_q:
         st_pen += np.where(st_db[:, 0] > 0.5, -0.14, 0.0)
 
-    # Combined multi-modal neural + geometric score (strong bare-forehead parting match iou_f = 0.18!)
-    sc0 = 0.32 * sim_d0 + 0.26 * iou_h0 + 0.18 * iou_f0 + 0.10 * osim0 + 0.14 * sim_g + st_pen
-    sc1 = 0.32 * sim_d1 + 0.26 * iou_h1 + 0.18 * iou_f1 + 0.10 * osim1 + 0.14 * sim_g + st_pen - 0.015
+    # v9.5 Crown Volume & Fade-Contrast Gate (fixes Julian flat-top & Syahrul buzz-mismatch!)
+    if is_spiky_fade_q:
+        # Tall spiky faux-hawk / quiff fade: reward real 3D top height >= 17mm + tight sides <= 8mm; reject flat <= 11mm!
+        st_pen += np.where((top_h_db >= 0.017) & (lo_s_db <= 0.008), 0.16, 0.0)
+        st_pen += np.where(top_h_db >= 0.022, 0.08, 0.0)
+        st_pen += np.where(top_h_db < 0.011, -0.22, 0.0)
+        st_pen += np.where(lo_s_db > 0.011, -0.10, 0.0)
+    elif is_short_quiff_q:
+        # Clean short side-swept / textured top: reward 14-24mm top volume + tight sides; reject flat buzz caps & heavy low fringe!
+        st_pen += np.where((top_h_db >= 0.014) & (lo_s_db <= 0.009), 0.14, 0.0)
+        st_pen += np.where(top_h_db >= 0.018, 0.04, 0.0)
+        st_pen += np.where(top_h_db < 0.011, -0.18, 0.0)
+        if fh_cov_q < 0.16:
+            st_pen += np.where(fh_cov_db > 0.20, -0.14, 0.0)
+
+    # Combined multi-modal v9.5 score: balanced DINO + 64x64 top-peak contour + forehead hairline + 3D volume match!
+    if bank.get('has_v95_profiles'):
+        sim_top0 = np.clip(1.0 - np.abs(bank['top_prof'] - tp_q[None]).mean(axis=1) * 3.5, 0.0, 1.0)
+        sim_top1 = np.clip(1.0 - np.abs(bank['top_prof_flip'] - tp_q[None]).mean(axis=1) * 3.5, 0.0, 1.0)
+        sim_bot0 = np.clip(1.0 - np.abs(bank['bot_prof'] - bp_q[None]).mean(axis=1) * 3.2, 0.0, 1.0)
+        sim_bot1 = np.clip(1.0 - np.abs(bank['bot_prof_flip'] - bp_q[None]).mean(axis=1) * 3.2, 0.0, 1.0)
+        sim_vol = np.clip(1.0 - np.abs(top_h_db - pred_top_q) * 42.0 - np.abs(lo_s_db - pred_los_q) * 32.0, 0.0, 1.0)
+        sim_fh_open = np.clip(1.0 - np.abs(fh_cov_db - fh_cov_q) * 3.0, 0.0, 1.0)
+        sc0 = (0.22 * sim_d0 + 0.22 * iou_h0 + 0.14 * iou_f0 + 0.09 * osim0 + 0.11 * sim_g
+               + 0.08 * sim_top0 + 0.05 * sim_bot0 + 0.06 * sim_vol + 0.03 * sim_fh_open + st_pen)
+        sc1 = (0.22 * sim_d1 + 0.22 * iou_h1 + 0.14 * iou_f1 + 0.09 * osim1 + 0.11 * sim_g
+               + 0.08 * sim_top1 + 0.05 * sim_bot1 + 0.06 * sim_vol + 0.03 * sim_fh_open + st_pen - 0.015)
+    else:
+        sc0 = 0.32 * sim_d0 + 0.26 * iou_h0 + 0.18 * iou_f0 + 0.10 * osim0 + 0.14 * sim_g + st_pen
+        sc1 = 0.32 * sim_d1 + 0.26 * iou_h1 + 0.18 * iou_f1 + 0.10 * osim1 + 0.14 * sim_g + st_pen - 0.015
     sc_best = np.maximum(sc0, sc1)
     is_mir = sc1 > sc0
     sc_best[~avail] = -999.0
 
-    # Check top-8 candidates for headbands (e.g., 148231, 34102) & shell-heavy meshes on non-template bases!
+    # Check top-8 candidates for headbands & shell-heavy meshes on non-template bases!
     cand_idx = np.argsort(sc_best)[::-1][:8]
     chosen = int(cand_idx[0])
     if not is_buzz_q:
         best_sc = float(sc_best[chosen])
 
         def _bad_cand(idx_i):
-            p_d = lib_map[pids[int(idx_i)]]
+            ii = int(idx_i)
+            p_d = lib_map[pids[ii]]
             if _detect_photo_headband_free(p_d):
                 return True
-            if prefer_card_rich and _donor_is_shell_heavy(p_d):
-                return True
+            if prefer_card_rich:
+                if bank.get('has_v95_profiles'):
+                    if bool(bank['is_shell_heavy'][ii]):
+                        return True
+                elif _donor_is_shell_heavy(p_d):
+                    return True
             return False
 
         if _bad_cand(chosen):
@@ -379,6 +462,8 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         'is_curly': bool(is_curly_q),
         'is_pulled': bool(is_pulled_q),
         'is_long': bool(is_long_q),
+        'is_short_quiff': bool(is_short_quiff_q),
+        'is_spiky_fade': bool(is_spiky_fade_q),
         'two_tone': two_tone,
         'pc': pc,
         'fh_cov': fh_cov_q,
@@ -753,15 +838,23 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
     brow_y = float(np.nanmean(P[[105, 334], 1]))
     sv, st, sn, sc = hairgen._subdivide_scalp(v0, t0, cap0, min_y=min(ear_y - 0.06, top_y - 0.28))
 
-    # If non-template base (custom UV), paint clean photo-matched scalp undercoat onto target's own face_bsm_alp!
+    # If non-template base (custom UV), paint clean, smoothly feathered photo-matched scalp undercoat onto
+    # target's own face_bsm_alp (recessing forehead edge ~3 px behind the 3D Konami hairline so raw 256px
+    # segmentation wiggles NEVER draw wavy/zigzag forehead stripes like on Syahrul 15159!).
     # If template base (including buzz cuts!), KEEP the donor's authentic Konami scalp texture & fade,
     # and only protect bare forehead skin against painted donor headbands (e.g. 34102)!
     if not used_template_uv:
+        ph_sc = photo_hair.astype(np.float32)
+        if not (pick and pick.get('is_buzz')):
+            # Smoothly recess & feather the procedural forehead paint so transplanted 3D cards form the crisp hairline!
+            k_er = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
+            ph_er = cv2.erode(ph_sc, k_er, iterations=1)
+            ph_sc = cv2.GaussianBlur(ph_er, (0, 0), 6.5)
         hair_w_est, T_est, meta_sc = hairgen._estimate_scalp_field(
-            sv, st, sn, sc, P, fit['lm_photo'], M, toward, photo_hair, rgb,
+            sv, st, sn, sc, P, fit['lm_photo'], M, toward, ph_sc, rgb,
             style_flags={'buzz': bool(pick and pick.get('is_buzz')), 'curly': bool(pick and pick.get('is_curly'))}
         )
-        hairgen._paint_scalp_undercoat(out, face_m, sv, hair_w_est, T_est, photo_hair, rgb, M, toward, P, meta_sc)
+        hairgen._paint_scalp_undercoat(out, face_m, sv, hair_w_est, T_est, ph_sc, rgb, M, toward, P, meta_sc)
     else:
         _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P)
 
@@ -842,8 +935,13 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
 
     fringe_ph = measure_fringe_cols(ph_bool)
     is_long_or_afro = bool(pick and (pick.get('is_long') or pick.get('is_curly') or pick.get('is_dreads')))
-    max_grow = 0.036 if is_long_or_afro else 0.022
+    is_quiff_or_spiky = bool(pick and (pick.get('is_spiky_fade') or pick.get('is_short_quiff')))
+    max_grow = 0.036 if is_long_or_afro else (0.032 if is_quiff_or_spiky else 0.022)
     max_shrink = 0.022 if is_long_or_afro else 0.016
+    # Sharper angular resolution (sigma=3.2 bins ~6.4 deg) on spiky/quiff cuts preserves pointed faux-hawk peaks
+    # and diagonal side-swept quiffs; wider sigma=5.5 keeps silky continuity on long/afro/dreads!
+    ang_sigma = 3.2 if is_quiff_or_spiky else 5.5
+    ang_k = 15 if is_quiff_or_spiky else 25
 
     # --- 3 Iterative Render-in-the-Loop 3D Polar-RBF Cage Sculpting Passes ---
     for it in range(3):
@@ -860,10 +958,10 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
         # In image coords (y down): top crown = -90 deg; sides = 0 and +-180 deg; chin/neck = +90 deg
         in_chin = (ang_bins_deg > 42.0) & (ang_bins_deg < 138.0)
         dr_m[in_chin] = 0.0
-        # Smooth circularly (sigma = 5.5 bins ~ 11 deg -> silky elastic clay continuity, ZERO kinks!)
+        # Circular Gaussian smoothing (adaptive sharpness for spiky peaks vs silky flow!)
         pad = np.concatenate([dr_m[-16:], dr_m, dr_m[:16]])
-        dr_smooth = cv2.GaussianBlur(pad[None], (1, 25), 5.5)[0, 16:-16]
-        dr_step = np.clip(dr_smooth * 0.58, -0.012, 0.016)
+        dr_smooth = cv2.GaussianBlur(pad[None], (1, ang_k), ang_sigma)[0, 16:-16]
+        dr_step = np.clip(dr_smooth * 0.60, -0.012, 0.018)
 
         # Measure forehead fringe discrepancy (16 smooth columns)
         fringe_ren = measure_fringe_cols(cov)
@@ -1065,6 +1163,23 @@ def apply_color_and_two_tone(out, rgb, lm, photo_hair, pick=None, masks=None, us
                 ph_lab = ph_lab_seg
         if ph_lab is not None and cur_lab is not None:
             rec = hairmatch.recolor_to(cur_lab, ph_lab) or {}
+            # Blonde/brown donor -> jet-black photo hair (e.g. Syahrul on blonde 59418, Julian on brown 15329):
+            # multiplicative hair_bright=-60 alone stops at brown! Use direct dark dye + desat so it locks pitch-black!
+            dL_dark = float(cur_lab[0] - ph_lab[0])
+            ph_chroma = float(np.hypot(ph_lab[1] - 128.0, ph_lab[2] - 128.0))
+            if (not is_buzz) and (float(ph_lab[0]) < 24.0) and (ph_chroma < 7.0) and (dL_dark > 16.0):
+                want_rgb = np.clip(hairmatch._lab_to_rgb(np.clip([max(float(ph_lab[0]), 6.0), 128.0, 128.0], 0, 255)), 0.04, 0.14)
+                dark_hex = (int(round(want_rgb[0] * 255)) << 16) | (int(round(want_rgb[1] * 255)) << 8) | int(round(want_rgb[2] * 255))
+                rec = {
+                    'hair_dye': dark_hex,
+                    'hair_dye_amount': 96 if dL_dark > 30.0 else 88,
+                    'hair_bright': -45 if dL_dark > 35.0 else -25,
+                    'hair_sat': -50,
+                    'scalp_dye': dark_hex,
+                    'scalp_dye_amount': 75 if dL_dark > 30.0 else 55,
+                    'scalp_bright': -35 if dL_dark > 30.0 else -20,
+                    'scalp_sat': -45,
+                }
             # For buzz cuts (pure scalp paint), allow wider scalp_bright so dark charcoal buzz locks cleanly!
             if is_buzz and 'hair_bright' in rec:
                 rec['scalp_bright'] = int(np.clip(rec['hair_bright'], -60, 60))

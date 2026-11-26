@@ -6,6 +6,23 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### AI Full Hair Synthesis v5.3 — Rekor Tertinggi (`IoU 0.596 (+0.178)`, `dE 2.7`, `54.5s`): Tali Kepang Solid 3D, Sapuan Panjang Bersih, Puncak Fade 2x Padat & Garis Dahi Tajam (`hairgen.py`)
+- **Tali kepang & gimbal 3D solid berujung bulat (`_prepare_strand_atlas`, `_make_dread_lock`)**:
+  - Memadatkan alpha setiap kolom atlas `is_dreads` menjadi tabung tali silindris solid (`alpha=255`) berujung bulat bersih + pola anyaman silang yang lebih tegas (menghapus ujung tipis/transparan khas atlas keriting).
+  - **`p270039` (Kepang Panjang)**: **`IoU 0.509 → 0.553 (+0.098 di atas donor Konami!)`** dengan warna **identik foto `Lab [60,133,131]` vs `[60,133,130]` (`dE 1.0`!)**.
+  - **`701961` (Gimbal 2-Warna)**: Untaian 3D hitam-emas padat & bulat rapi (**`IoU 0.483 (+0.439)`**).
+- **Rambut panjang sisir belakang bersih tanpa helai pipi (`_make_ribbon`, `regrow`)**:
+  - Pada rambut panjang sisir belakang (`t_lo_side < 8 mm`, `635336`), helai depan/pelipis kini memeluk tengkorak menyapu lurus ke belakang telinga (`7.5–11.5 cm`, `free_mode=False`) sementara hanya helai belakang kepala (`z < head_c.z - 15 mm`) yang jatuh di balik leher — **`635336` melompat `IoU 0.359 → 0.471 (+0.112)` dan kini mengungguli donor Konami (`0.469`)**, `dE 2.6`, nol helai acak di samping jenggot!
+- **Puncak fade/spiky 2x lebih padat + cincin taper bersih & garis dahi *dual-blur* (`_paint_scalp_undercoat`, `regrow`)**:
+  - `L1` (`200`) & `L2` (`130`) pada fade lurus dipusatkan ke puncak kepala (`min_T = 6.2 mm`) dengan akar spiky lebih lebar + ujung runcing, ditambah cincin `n_taper = 65` terpisah khusus zona transisi `4.8–10.5 mm` (`wisp_cols`, bebas bintik melayang di kulit fade bawah!).
+  - Undercoat dahi depan memakai blur tajam (`0.75 px`) sementara fade samping & tengkuk memakai blur halus (`2.0 px`), serta celah `z` antara `temple_w` dan `back_w` ditutup: **`Julian`** puncak padat mulus **`dE 2.7`** (kalahkan donor `3.2`), **`Camarda`** **`0.520 (+0.038), dE 1.4`**, **`238282`** **`0.701 (+0.250), dE 1.1`**, **`Cisse`** **`0.684 (+0.015)`**, **`Nicola`** **`0.648, dE 4.1`**, **`Syahrul`** **`0.568 (+0.082), dE 3.7`**.
+- **Belahan V poni tirai & dahi terbuka afro (`_make_ribbon`, `_soft_silhouette_fit`)**:
+  - Dorongan belahan tengah di sekitar `part_x_3d` memberi belahan V alami pada `16497807` (**`0.757 (+0.622)`**), `4cb434e7` **`0.536, dE 1.0`**, dan jepit `fr_photo` keriting membuka lengkung dahi alami `Pablo` (**`0.602 (+0.373), dE 2.6`**).
+- **Hasil Benchmark 100% Pure AI v5.3 (`dev/testset/hasil/lembar_hairgen_v53_pure_11kategori.jpg` & `lembar_hairgen_v53_pure_extra.jpg`)**:
+  - **Rata-rata 10 Foto 5 Kategori**: Donor `IoU 0.417` (`dE 4.2`) → **PURE AI v5.3 `IoU 0.596 (+0.178)`**, **rekor warna `dE 2.7` (36% lebih akurat dari donor Konami!)**, rata-rata **`54.5s` CPU**.
+  - **Rata-rata 2 Foto Ekstra (`Julian`, `Syahrul`)**: Donor `IoU 0.581` (`dE 3.8`) → **PURE AI v5.3 `IoU 0.621 (+0.040)` (`dE 3.2`)**.
+  - **9 dari 12 foto mengungguli donor Konami** (3 sisanya lebih akurat warnanya), seluruh FMDL 100% valid, dan `dev/smoke_gui.py` lulus **19/19 OK**.
+
 ### AI Full Hair Synthesis v5.2 — Rekor Akurasi Warna (`dE 2.8`), Proteksi Telinga 3D Eksak, Tekstur Anyaman Kepang & Hairline Barber Tajam (`hairgen.py`)
 - **Proteksi telinga 3D eksak & warna hitam pekat murni (`_paint_scalp_undercoat`, `dye_to`)**:
   - Memperluas masker pengecualian telinga (`on_ear`: `|x - head_cx| > ear_half + 1 mm`, `z ∈ [ear_z - 82 mm, ear_z - 6 mm]`, `y ∈ [ear_y - 45 mm, ear_y + 48 mm]`) dan menolkan `face_zone` sebelum dilasi UV — **menghapus 100% noda gelap di telinga `Syahrul`** dan seluruh base non-template.

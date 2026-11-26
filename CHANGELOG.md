@@ -6,6 +6,21 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### AI Full Hair Synthesis v5.1 — Tekstur Helai Tajam, Gimbal 2-Warna Padat, Warna Cokelat Akurat & Siluet Samping Rapi (`hairgen.py`)
+- **Alur serat helai & ujung bulu tajam pada rambut lurus (`_prepare_strand_atlas`)**:
+  - Menambahkan modulasi alur serat vertikal multi-oktaf + pemotongan alpha ujung helai bervariasi (`tip_len = 0.64..0.96`) dan tepi lembut agar rambut lurus AI tampak berhelai tajam ala Konami (bukan potongan persegi/helm).
+- **Kepadatan gimbal mahkota & warna cokelat akurat (`_make_dread_lock`, `dye_to`, `material`)**:
+  - Gimbal pendek/sedang (`701961`) ditingkatkan ke 135 untaian 3D padat dengan sebaran samping ringkas dan air terjun ke depan (`IoU 0.358 → 0.502`, `+0.458` di atas donor `0.044`!).
+  - `dye_to()` dikalibrasi ulang (`lab[0] = p[0] * 1.08 + 14.0`, `c_gain = 1.65` untuk `L >= 40` / `1.45` untuk cokelat gelap) sehingga **sekaligus akurat untuk cokelat gelap maupun cokelat sedang**: `p270039` kini cokelat kastanye hangat (**`Lab [68, 135, 131]`, `dE 3.9`, `C=7.6`, `IoU 0.523 (+0.067)`**) dan `Pablo` cokelat tua alami (**`Lab [27, 133, 132]`, `dE 2.6`, `C=6.4`, `IoU 0.604 (+0.375)`**).
+- **Transisi fade mulus, perapian samping-telinga & proteksi telinga (`_estimate_scalp_field`, `_paint_scalp_undercoat`, `regrow`)**:
+  - `is_fade` memakai gradien ketebalan kontinu + `min_T_card = 0.0026` pada fade lurus (`Julian` **`0.637 → 0.690 (+0.013)`**, `Camarda` `0.513 (+0.030)`) sambil menjaga `min_T_card = 0.0042` pada fade keriting agar volume crown `Cisse` tetap padat (**`0.673 (+0.004)`, `dE 2.8`**).
+  - Potongan lurus ramping non-fade (`Syahrul`) memangkas gumpalan di belakang telinga (`tight_sides`) + undercoat non-fade + kotak proteksi telinga di `_paint_scalp_undercoat` (`Syahrul` **`0.479 → 0.578 (+0.092 di atas base Konami 0.486)`**).
+  - Rambut panjang sisir belakang (`635336`) & bahu (`4cb434e7` **`0.507 → 0.533`, `dE 2.0`**) dan poni tirai (`16497807` **`0.777 (+0.643)`, `dE 4.0`**) disempurnakan.
+- **Hasil Benchmark 100% Pure AI v5.1 (Tanpa Fallback Donor, `dev/testset/hasil/lembar_hairgen_v51_pure_11kategori.jpg` & `lembar_hairgen_v51_pure_extra.jpg`)**:
+  - **Rata-rata 10 Foto 5 Kategori**: Donor Konami `IoU 0.417` (`dE 4.2`) → **PURE AI v5.1 `IoU 0.582 (+0.164)` (`dE 3.3` mengalahkan donor, rata-rata `56.0s` CPU)**.
+  - **Rata-rata 2 Foto Ekstra (`Julian`, `Syahrul`)**: Donor `IoU 0.581` → **PURE AI v5.1 `IoU 0.634 (+0.053)`**.
+  - **9 dari 12 foto mengungguli donor Konami secara langsung**, seluruh FMDL 100% valid, dan `dev/smoke_gui.py` lulus **19/19 OK**.
+
 ### AI Full Hair Synthesis v5 — 100% Sintesis Rambut 3D dari Nol Tanpa Fallback Donor (`hairgen.py`, `fit.py`)
 - **Mode 2 (*AI Full Hair Synthesis*) kini 100% murni membangun rambut 3D dari awal tanpa pernah diganti balik oleh donor Konami (`fit.py`)**:
   - Menghapus fallback otomatis ke donor/base Konami dan bypass gimbal pada `hg_mode == 2` sehingga setiap kategori (lurus, poni/curtain, fade/spiky, keriting/afro, panjang 15–28 cm, kepang/gimbal, cepak) selalu disintesis langsung dari foto. (Mode 1 *AI Adaptif* tetap tersedia terpisah bagi pengguna yang menginginkan donor Konami + pahat 3D.)

@@ -642,14 +642,18 @@ class Main(QMainWindow):
         main_btn.clicked.connect(self.make_main_photo)
         rm = QPushButton('Hapus foto')
         rm.clicked.connect(self.remove_photo)
+        side_pts_btn = QPushButton('Tandai titik samping…')
+        side_pts_btn.setToolTip('Untuk foto samping 90°: klik ujung hidung, sudut luar mata, bawah dagu dan depan lubang '
+                                'telinga (urutan bebas). Sudut kamera foto samping (miring kepala, skala) jadi pasti, '
+                                'dan garis profilnya ikut membentuk wajah. Tanpa titik, kamera foto samping dicari otomatis.')
+        side_pts_btn.clicked.connect(self.mark_side_points)
         row.addWidget(main_btn)
+        row.addWidget(side_pts_btn)
         row.addWidget(rm)
-        # the side points button (mark_side_points) is hidden: shaping the profile from a side photo did not beat the
-        # front photo alone (tests and the user's own); projects that carry points still use them
         photos_note = QLabel('Foto utama (★, depan) dipakai untuk memilih base & rambut dan untuk '
                              'Bandingkan. Foto tambahan: ¾ (±30–60°) kiri/kanan dan samping 90° kiri/kanan. '
-                             'Foto ¾ ikut membentuk pipi & rahang dan memberi tekstur sisi wajah; foto samping 90° untuk '
-                             'tekstur dan Bandingkan. Foto belakang diabaikan.')
+                             'Foto ¾ & samping 90° ikut membentuk profil wajah (dahi, hidung, bibir, dagu) '
+                             'dan memberi tekstur sisi wajah. Foto belakang diabaikan.')
         photos_note.setWordWrap(True)
         # how the face shape is read, chosen before Generate; filled by _tab_shape (the options live in self.tex)
         shape_box = QGroupBox('Pembacaan bentuk wajah')
@@ -1817,11 +1821,11 @@ class Main(QMainWindow):
                       'wajah. Hasilnya selalu bentuk wajah manusia yang wajar.')
         self.shape_opts.addWidget(fm)
         self.tex['face_model'] = fm
-        ss = CheckValue('Bentuk dari garis foto samping 90° (eksperimen)')
+        ss = CheckValue('Bentuk profil dari foto samping 90°')
         ss.setValue(texproj.DEFAULTS['side_shape'])
-        ss.setToolTip('Mati: foto samping hanya untuk tekstur pipi / rahang dan Bandingkan. Hidup: garis profilnya ikut '
-                      'membentuk wajah - sudut kamera foto samping harus ditebak dari garis itu sendiri, dan di uji '
-                      'hasilnya rata-rata lebih buruk daripada foto depan saja (apalagi bila kepala di foto mendongak).')
+        ss.setToolTip('Hidup: garis profil foto samping 90° kiri/kanan ikut membentuk dahi, hidung, bibir, dan dagu '
+                      'secara halus lewat FLAME (kamera otomatis Huber + kompensasi kemiringan kepala, atau dikunci '
+                      'manual lewat Tandai titik samping). Mati: foto samping hanya untuk tekstur dan Bandingkan.')
         self.shape_opts.addWidget(ss)
         self.tex['side_shape'] = ss
         bf = CheckValue('Paksa jenggot tekstur (walau foto terbaca tidak berjenggot)')

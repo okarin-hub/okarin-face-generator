@@ -180,7 +180,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
             pts = side_points[i - 2] if i - 2 < len(side_points) else None
             profiles.append((rgb, side, None if pts is None else np.asarray(pts, float)))
             print(f'photo {i}: side view ({"left" if side < 0 else "right"}), outline only'
-                  + (', camera from 3 clicked points' if pts is not None else ''))
+                  + (f', camera from {len(pts)} clicked points' if pts is not None else ''))
         else:
             print(f'photo {i}: back of the head, not used for the face shape')
     lm_photo = lms[0]
@@ -226,12 +226,24 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
             pred = depthface.predict(photo_rgb, lm_photo)
         g = flame.fit(lms, depth=pred, profiles=shaping)
         dense = flame.transfer(b['verts'], P, ok, g, gb)
-        if pred is not None:   # the depth reading may not push an eye out: a bulging eye (QC: 6cb9ed81, 8 mm)
+        if pred is not None:   # the depth reading may not push an eye out (bulging eye) or hook the nose excessively
             plain = flame.transfer(b['verts'], P, ok, flame.fit(lms, profiles=shaping), gb)
             push = eye_push(dense, P) - eye_push(plain, P)
+            # Also guard frontal-only AI depth from hooking/overshooting nose tip > 5 mm without 3/4 or side confirmation
+            nose_bad = False
+            if len(lms) == 1 and not shaping and np.isfinite(P[1]).all() and len(dense[0]) and len(plain[0]):
+                j_d = np.argmin(np.linalg.norm(dense[0] - P[1], axis=1))
+                j_p = np.argmin(np.linalg.norm(plain[0] - P[1], axis=1))
+                nd = dense[1][j_d] - plain[1][j_p]
+                if abs(nd[2]) > 0.0050 or abs(nd[1]) > 0.0040:
+                    nose_bad = True
+                    print(f'AI depth damped: nose shift {np.round(nd * 1000, 1)} mm vs landmarks (blending 50%)')
+                    dense = (dense[0], 0.5 * (dense[1] + plain[1])) if len(dense[0]) == len(plain[0]) else plain
             if np.abs(push).max() > EYE_PUSH_MAX or abs(push[0] - push[1]) > EYE_PUSH_SIDES:
                 print(f'AI depth left out: it moved the eyes {np.round(push * 1000, 1)} mm deep (one eye only / too far)')
                 pred, dense = None, plain
+            elif nose_bad and len(dense[0]) != len(plain[0]):
+                pred = None
         D = np.zeros_like(D)     # the landmarks keep only what the precision / outline passes add
         print(f'face model: {len(lms)} photo(s){" + AI depth" if pred is not None else ""}'
               f'{f" + {len(shaping)} side outline(s)" if shaping else ""}, '
@@ -247,9 +259,15 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
             print(f'AI depth: {int(m.sum())} landmarks, change {1000 * np.abs(dz[m]).mean():.1f} mm mean, '
                   f'nose tip {1000 * dz[1]:+.1f} mm')
 
-    # pins: lower neck (2 cm under the chin) and the back of the skull (behind the ears)
+    # pins: lower neck (2.2 cm under the chin) and the back of the skull strictly BEHIND the entire 3D ear cartilage
+    # (pinning at ear_z - 10 mm previously sliced through the middle of the ear lobe, folding/inverting ear triangles!)
     v = b['verts']
-    pin = (v[:, 1] < P[CHIN, 1] - 0.02) | (v[:, 2] < np.nanmin(P[[EAR_L, EAR_R], 2]) - 0.01)  # one ear off the mesh: the other
+    ear_z_min = float(np.nanmin(P[[EAR_L, EAR_R], 2]))
+    ear_y_mid = float(np.nanmean(P[[EAR_L, EAR_R], 1]))
+    ear_cx = float(np.nanmean(P[[EAR_L, EAR_R], 0]))
+    in_ear_box = ((v[:, 1] > ear_y_mid - 0.045) & (v[:, 1] < ear_y_mid + 0.048)
+                  & (np.abs(v[:, 0] - ear_cx) > 0.048))
+    pin = (v[:, 1] < P[CHIN, 1] - 0.022) | (v[:, 2] < np.where(in_ear_box, ear_z_min - 0.048, ear_z_min - 0.018))
     pins = np.unique(np.round(v[pin], 5), axis=0)
     # everything the shape sliders need, so the GUI can re-solve live without MediaPipe
     cache = {'P': P, 'ok': ok, 'D_photo': D, 'pins': pins, 'top_y': float(v[:, 1].max()),
@@ -362,7 +380,26 @@ def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None):
         add = np.zeros((468, 3))
         sel = use & movable
         add[sel] = R[sel]
-        cache['D_photo'] = cache['D_photo'] + add[ok]
+        # When refining eyes + lips on top of FLAME, gently cushion adjacent chin/corner landmarks and cap cumulative
+        # local pull so lip corners NEVER fold or invert triangles against frozen neighbours!
+        if only is not None:
+            lip_nbr = [18, 200, 164, 167, 393, 57, 287, 43, 273, 106, 335, 182, 406, 83, 313]
+            sel_idx = np.nonzero(sel)[0]
+            if len(sel_idx):
+                for j in lip_nbr:
+                    if ok[j] and not movable[j] and np.isfinite(P[j]).all():
+                        d_nb = np.linalg.norm(P[sel_idx] - P[j], axis=1)
+                        k_nb = sel_idx[d_nb < 0.016]
+                        if len(k_nb):
+                            w_nb = np.exp(-((P[k_nb] - P[j]) ** 2).sum(1) / (2.0 * 0.008 ** 2))
+                            add[j] = 0.45 * (w_nb[:, None] * add[k_nb]).sum(0) / (w_nb.sum() + 1e-12)
+            cand = cache['D_photo'] + add[ok]
+            mag = np.linalg.norm(cand, axis=1, keepdims=True)
+            cap = 0.0032   # 3.2 mm fine polish cap around FLAME solution (prevents local lip/chin creases)
+            cand = np.where(mag > cap, cand * (cap / np.maximum(mag, 1e-9)), cand)
+            cache['D_photo'] = cand
+        else:
+            cache['D_photo'] = cache['D_photo'] + add[ok]
     if best is not None:
         cache['D_photo'] = best[1]
         cache['landmark_gap_mm'] = best[0]
@@ -389,7 +426,7 @@ def side_views(b, field, P, ok, lm_front, profiles):
         idx = silhouette.side_landmarks(Pd, side)
         X = silhouette.side_model_points(Pd, side, None if ear is None else ear + field(ear[None])[0])
         cam = (silhouette.points_camera(X, pts, side) if pts is not None and ok[idx].all() else
-               silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin))
+               silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin, front_z=front_z))
         if cam is not None:
             out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0], 'front_z': front_z})
     if len({o['toward'][0] for o in out}) == 1:
@@ -407,14 +444,18 @@ def side_views(b, field, P, ok, lm_front, profiles):
 
 def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
     """Refine cache['D_photo'] so the face outline matches the turned photos (silhouette.py):
-    3/4 views through their landmark cameras, side views through a searched camera."""
+    3/4 views through their landmark cameras, and (only when face_model=0) side views through a searched camera.
+    When face_model=1, FLAME already fits 90-degree side profiles globally with full anatomical prior (running
+    unconstrained landmark-only outline steps on top of FLAME double-fit the profile and created nose/chin kinks)."""
+    has_flame = 'X_dense' in cache and len(cache['X_dense']) > 0
+    use_profiles = () if has_flame else profiles
     turned = [j for j in range(1, len(lms)) if sides[j] and views[j]['vis'].sum() >= 150]
-    if not turned and not profiles:
+    if not turned and not use_profiles:
         return
     P, ok, v = cache['P'], cache['ok'], b['verts']
     front_z = np.nanmin(P[[EAR_L, EAR_R], 2]) + 0.01       # outline points must lie in front of the ears
     nose = np.argsort(np.linalg.norm(v - P[1], axis=1))[:6]
-    segs = [silhouette.segment(p[0]) for p in profiles]
+    segs = [silhouette.segment(p[0]) for p in use_profiles]
     # cameras once, before any outline correction, from landmarks the corrections don't move
     # (eyes, nose, mouth; not the face contour): refitting them each pass let the jaw outline drag
     # the camera sideways, narrowing one cheek and widening the other
@@ -432,8 +473,8 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
     pcams = [silhouette.points_camera(silhouette.side_model_points(
                  Pd, side, None if ear is None else ear + field(ear[None])[0]), pts, side)
              if pts is not None and ok[silhouette.side_landmarks(Pd, side)].all() else
-             silhouette.profile_camera(deformed0, side, nose, rgb, s_front, person, skin)
-             for (rgb, side, pts, ear), (person, skin) in zip(profiles, segs)]
+             silhouette.profile_camera(deformed0, side, nose, rgb, s_front, person, skin, front_z=front_z)
+             for (rgb, side, pts, ear), (person, skin) in zip(use_profiles, segs)]
     for it in range(iterations):
         field, _ = shape.build_field(cache, None)
         deformed = v + field(v)
@@ -443,7 +484,7 @@ def fit_outlines(b, cache, lms, rgbs, sides, views, profiles, iterations=3):
             rows = np.arange(int(lm[[105, 334], 1].mean()), int(lm[CHIN, 1]))   # brows -> chin
             p, d = silhouette.view_corrections(b, deformed, cams[j], rgbs[j], sides[j], rows, front_z)
             pts.append(p); vecs.append(d)
-        for (rgb, side, *_), cam in zip(profiles, pcams):
+        for (rgb, side, *_), cam in zip(use_profiles, pcams):
             if cam is None:
                 continue
             M, tilt = cam
@@ -549,9 +590,10 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     file: 3 clicked [x, y]} for side photos (silhouette.SIDE_POINTS)."""
     print('base', Path(base_dir).name)
     rgb_raw = rgb  # keep original photo before closed_mouth so hair ranking / curly AI sees unaltered face & hair
-    if texproj.options(tex_opts)['close_mouth']:  # a face in game stands with its mouth shut
+    if texproj.options(tex_opts)['close_mouth']:  # a face in game stands with its mouth shut (front & 3/4 only!)
         rgb = closed_mouth(rgb, 1)
-        extra_rgbs = [closed_mouth(r, i) for i, r in enumerate(extra_rgbs, 2)]
+        extra_rgbs = [closed_mouth(r, i) if silhouette.classify(r)[0] in ('front', 'turned') else r
+                      for i, r in enumerate(extra_rgbs, 2)]
     if sliders:
         print('slider mm', {k: v for k, v in sliders.items() if v})
     b = base.load(base_dir)

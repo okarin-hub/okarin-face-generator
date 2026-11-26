@@ -396,11 +396,12 @@ class LiveShaper:
 
 def dense_field(cache):
     """The face model's dense shape change (fit.solve with face_model, flame.transfer) as a field, or None: its own
-    RBF over the dense points, zero at the pins."""
+    RBF over the dense points, zero at the pins (slightly firmer smooth=4e-4 prevents high-frequency local creases)."""
     if 'X_dense' not in cache or not len(cache['X_dense']):
         return None
     pins = cache['pins']
-    return rbf_field(np.vstack([cache['X_dense'], pins]), np.vstack([cache['D_dense'], np.zeros_like(pins)]))
+    return rbf_field(np.vstack([cache['X_dense'], pins]), np.vstack([cache['D_dense'], np.zeros_like(pins)]),
+                     smooth=4 * SMOOTH)
 
 
 def build_field(cache, sliders):

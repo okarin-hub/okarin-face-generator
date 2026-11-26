@@ -509,8 +509,14 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     an = cv2.resize(a, n.shape[1::-1], interpolation=cv2.INTER_AREA)
     hg = cv2.resize(cv2.GaussianBlur(a * (2 - np.clip(det, 0, 2)), (0, 0), 0.7 * scale),
                     n.shape[1::-1], interpolation=cv2.INTER_AREA)
+    act = an > 0.1
+    unseen = 1 - cv2.resize(K, n.shape[1::-1])
     for c, g in enumerate((cv2.Sobel(hg, cv2.CV_32F, 1, 0), -cv2.Sobel(hg, cv2.CV_32F, 0, 1))):
-        n[..., c] += g / (g.std() + 1e-6) * 6 * an * (1 - cv2.resize(K, n.shape[1::-1]))
+        # Measure std ONLY inside the painted beard area (a tiny goatee on 0.5% of the texture made full-image
+        # g.std() ~0.01, exploding normal bumps 20x into [0, 255] carved chin wrinkles!).
+        scale_g = float(g[act].std()) if int(act.sum()) > 25 else float(g.std())
+        bump = np.clip(g / max(scale_g, 0.05) * 6.0, -18.0, 18.0)
+        n[..., c] += bump * an * unseen
     report['painted'] = round(float(a.sum() / max(zone_w.sum(), 1)), 3)
     if not (np.isfinite(lab).all() and np.isfinite(n).all()):  # never hand back a broken texture
         report['skipped'] = 'non-finite result'

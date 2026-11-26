@@ -36,7 +36,7 @@ DEFAULTS = {
     'donor_moustache': 0,  # 1 = keep its 3D moustache cards
     'close_mouth': 1,   # 1 = an open mouth in the photos (smile with teeth) is closed first (mouth.py)
     'ai_depth': 1,      # 1 = face depth (nose, brows, chin) read from the front photo by the depth model (depthface.py)
-    'side_shape': 0,    # 1 = 90-degree side photos' outline shapes the profile too (else: texture only)
+    'side_shape': 1,    # 1 = 90-degree side photos' outline shapes the profile too (Huber + Schur-complement camera)
     'face_model': 1,    # 1 = face shape from the FLAME head model fitted to the photos (flame.py; v2 phase 3b;
                         # dense face error 1.44 vs 1.62 mm front only, 1.67 vs 1.82 front + pitched side)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
@@ -733,6 +733,114 @@ def lift_around(photo, base, base_rgba, cover, valid):
     return np.clip(lifted - lo, -40, 40) * (fade * skin * (1 - cover))[..., None]
 
 
+def neutralize_shadow_cast(blended, base, cover, bare_skin, pos, nrm, ys, xs):
+    """Remove burnt orange-brown directional cast shadows on steep nose sidewalls and angled bare skin
+    (works on BOTH template AND non-template UV bases, leaving lips, brows, eyes, nostrils, and beard untouched!).
+    Combines:
+      1. 3D bilateral (x, y) mirror shadow equalization across the nose bridge & inner face (so non-template
+         UV bases like 127249 get the exact same one-sided nose shadow removal as template UV bases!).
+      2. Warm-chroma neutralization for shadowed orange skin (identified by warm a*/b* > 10 so dark nostrils,
+         brows, and beards are never touched!)."""
+    size = cover.shape[0]
+    sk_map = (cover > 0.45) & (bare_skin > 0.55)
+    if int(sk_map.sum()) < 400:
+        return blended
+    lab_p = cv2.cvtColor(np.clip(blended, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+    lab_b = cv2.cvtColor(np.clip(base, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+
+    # Estimate clean lit bare cheek skin reference (upper 50% lightness of bare skin = unshadowed cheek/forehead)
+    L_sk = lab_p[..., 0][sk_map]
+    lit = sk_map & (lab_p[..., 0] >= np.percentile(L_sk, 45)) & (lab_p[..., 0] <= np.percentile(L_sk, 92))
+    if int(lit.sum()) < 150:
+        lit = sk_map
+    ref_L, ref_a, ref_b = np.median(lab_p[lit], axis=0)
+
+    # Identify steep nose sidewalls in 3D space (|x - cx| < 2.8 cm, sideways normal |nrm_x| > 0.25, NOT downward nostrils!)
+    cx = float(np.median(pos[:, 0]))
+    nose_side = np.zeros((size, size), np.float32)
+    steep_nose = (np.abs(pos[:, 0] - cx) < 0.028) & (np.abs(nrm[:, 0]) > 0.25) & (nrm[:, 2] > 0.12) & (nrm[:, 1] > -0.22)
+    nose_side[ys, xs] = (steep_nose * np.clip((np.abs(nrm[:, 0]) - 0.25) / 0.28, 0.0, 1.0)).astype(np.float32)
+    nose_side = cv2.GaussianBlur(nose_side, (0, 0), max(size / 128.0, 3.0))
+
+    # 3D Bilateral (x, y) Mirror Lightness & Chroma Equalizer over the nose & inner cheek (works on ANY UV layout!)
+    # Builds a fast 64x64 binned map of mean Lab in 3D (x - cx, y) on the nose-side zone so a dark orange shadow on
+    # one side of the nose (e.g. x=+16mm: L=36, b=29) is lifted cleanly toward its lit mirror (x=-16mm: L=46, b=25)!
+    cov_v = cover[ys, xs]
+    lab_v = lab_p[ys, xs]
+    # Warm-skin test: shadowed orange skin keeps high warm chroma (a>10, b>10) even at L=32; dark hair/nostrils don't!
+    warm_v = (cov_v > 0.40) & (nrm[:, 1] > -0.22) & (nrm[:, 2] > 0.15) & (lab_v[:, 0] > ref_L - 26.0) & (lab_v[:, 1] > 10.0) & (lab_v[:, 2] > 10.0)
+    nose_3d = warm_v & (np.abs(pos[:, 0] - cx) < 0.032) & (np.abs(nrm[:, 0]) > 0.20)
+    mirror_L = np.zeros((size, size), np.float32)
+    mirror_a = np.zeros((size, size), np.float32)
+    mirror_b = np.zeros((size, size), np.float32)
+    mirror_w = np.zeros((size, size), np.float32)
+    if int(nose_3d.sum()) > 150:
+        nx = pos[nose_3d, 0] - cx
+        ny = pos[nose_3d, 1]
+        y0, y1 = float(np.percentile(ny, 2)), float(np.percentile(ny, 98))
+        if y1 - y0 > 0.015:
+            G = 48
+            gx = np.clip(((nx + 0.032) / 0.064 * G).astype(int), 0, G - 1)
+            gy = np.clip(((ny - y0) / (y1 - y0) * G).astype(int), 0, G - 1)
+            cnt = np.zeros((G, G), np.float32)
+            gsum = np.zeros((G, G, 3), np.float32)
+            np.add.at(cnt, (gy, gx), 1.0)
+            np.add.at(gsum, (gy, gx), lab_v[nose_3d])
+            ok_g = cnt > 2.0
+            gmean = np.where(ok_g[..., None], gsum / np.maximum(cnt[..., None], 1.0), 0.0)
+            gmean_mir = gmean[:, ::-1]
+            ok_both = ok_g & ok_g[:, ::-1]
+            # Smooth in 3D grid space so mirror delta has zero block artifacts
+            dL_g = np.where(ok_both, np.clip(gmean_mir[..., 0] - gmean[..., 0], 0.0, 16.0), 0.0)
+            da_g = np.where(ok_both, np.clip(gmean[..., 1] - gmean_mir[..., 1], 0.0, 8.0), 0.0)
+            db_g = np.where(ok_both, np.clip(gmean[..., 2] - gmean_mir[..., 2], 0.0, 10.0), 0.0)
+            dL_g = cv2.GaussianBlur(dL_g, (0, 0), 1.5)
+            da_g = cv2.GaussianBlur(da_g, (0, 0), 1.5)
+            db_g = cv2.GaussianBlur(db_g, (0, 0), 1.5)
+            # Sample back at every nose_3d texel
+            mirror_L[ys[nose_3d], xs[nose_3d]] = dL_g[gy, gx]
+            mirror_a[ys[nose_3d], xs[nose_3d]] = da_g[gy, gx]
+            mirror_b[ys[nose_3d], xs[nose_3d]] = db_g[gy, gx]
+            mirror_w[ys[nose_3d], xs[nose_3d]] = 1.0
+            sig_m = max(size / 128.0, 3.0)
+            mirror_L = cv2.GaussianBlur(mirror_L, (0, 0), sig_m)
+            mirror_a = cv2.GaussianBlur(mirror_a, (0, 0), sig_m)
+            mirror_b = cv2.GaussianBlur(mirror_b, (0, 0), sig_m)
+            mirror_w = cv2.GaussianBlur(mirror_w, (0, 0), sig_m)
+
+    cov_w = np.clip((cover - 0.20) / 0.35, 0.0, 1.0)
+    bare_w = cv2.GaussianBlur(np.clip((bare_skin - 0.25) / 0.45, 0.0, 1.0) * cov_w, (0, 0), max(size / 256.0, 2.0))
+    # Warm-skin gate protects dark eyebrows/beards/nostrils (low chroma) while ALLOWING dark orange nose shadows (L down to ref_L - 24)!
+    warm_chroma = np.clip((np.minimum(lab_p[..., 1], lab_p[..., 2]) - 8.0) / 6.0, 0.0, 1.0)
+    is_skin_L = np.maximum(
+        np.clip((lab_p[..., 0] - (ref_L - 16.0)) / 6.0, 0.0, 1.0),
+        np.clip((lab_p[..., 0] - (ref_L - 25.0)) / 6.0, 0.0, 1.0) * warm_chroma,
+    )
+    shadow_d = np.clip((ref_L - lab_p[..., 0] - 1.5) / 10.0, 0.0, 1.0)
+    nose_w = np.clip(nose_side * cov_w * is_skin_L, 0.0, 1.0)
+    zone_w = np.clip(np.maximum(0.95 * nose_w, 0.55 * shadow_d * bare_w * is_skin_L), 0.0, 0.95)
+
+    out_lab = lab_p.copy()
+    # 1. Apply 3D bilateral mirror equalization on shadowed nose side (kills asymmetric one-sided orange streaks!)
+    mw = np.clip(mirror_w * cov_w * is_skin_L, 0.0, 1.0)
+    out_lab[..., 0] += mirror_L * (0.82 * mw)
+    out_lab[..., 1] -= mirror_a * (0.75 * mw)
+    out_lab[..., 2] -= mirror_b * (0.85 * mw)
+
+    # 2. Pull remaining excess warm orange/red chromaticity smoothly toward clean cheek chroma
+    ex_a = np.maximum(out_lab[..., 1] - (ref_a + 0.3), 0.0)
+    ex_b = np.maximum(out_lab[..., 2] - (ref_b + 0.3), 0.0)
+    out_lab[..., 1] -= ex_a * (0.90 * zone_w)
+    out_lab[..., 2] -= ex_b * (0.92 * zone_w)
+
+    # 3. Gently lift any remaining deep cast shadow on steep nose sidewalls toward natural gentle nose shading
+    target_nose_L = np.maximum(lab_b[..., 0] - 0.5, ref_L - 3.5)
+    dark_cast = np.maximum(target_nose_L - out_lab[..., 0], 0.0)
+    out_lab[..., 0] += dark_cast * (0.68 * nose_w)
+
+    return np.clip(cv2.cvtColor(out_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
+
+
 def multiband(a, b, mask, levels=5):
     """Laplacian-pyramid blend of a over b (HxWx3 float) with mask (HxW, 1 = a): broad colour
     mixes over a wide band, fine detail switches over a narrow one (no ghosted base features)."""
@@ -887,6 +995,8 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
     blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
     blended = match_tone(blended, base, cover, o['skin_match'] / 100)
     blended = base_lowfreq(blended, base, cover, o['base_color'] / 100)
+    bare_skin = np.where(valid, skin_num / np.maximum(den, 1e-6), 0).astype(np.float32)
+    blended = neutralize_shadow_cast(blended, base, cover, bare_skin, pos, nrm, ys, xs)
     base = base + lift_around(blended, base, base_tex_rgba, cover, valid) * (o['seam'] / 100)
     plain = base * (1 - cover[..., None]) + blended * cover[..., None]
     amt = o['seam'] / 100
@@ -908,4 +1018,4 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
         plain = plain + (mb - plain) * amt
     out = base_tex_rgba.copy()
     out[:, :, :3] = np.clip(plain, 0, 255).astype(np.uint8)
-    return out, cover, np.where(valid, skin_num / np.maximum(den, 1e-6), 0).astype(np.float32)
+    return out, cover, bare_skin

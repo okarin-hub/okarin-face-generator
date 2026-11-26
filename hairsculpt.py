@@ -213,6 +213,26 @@ def _detect_two_tone_photo(rgb, photo_hair):
     return None
 
 
+def _has_separate_headband_mesh(donor_dir):
+    """True if donor carries a dedicated separate floating headband submesh (e.g. 122522 mesh[2],
+    which also pairs with sparse high-receded hairline cards on non-template bases)."""
+    try:
+        hm = Fmdl(fpk.files((Path(donor_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+        for m in hm.meshes:
+            if not m['material'].startswith('fox_hair'):
+                continue
+            f = np.array(hm.faces(m), dtype=np.int64)
+            if 220 <= len(f) <= 580 and m.get('uv'):
+                pts = np.array(hm.positions(m), dtype=np.float64)
+                dx = float(pts[:, 0].max() - pts[:, 0].min())
+                uvs = np.array(hm.uvs(m), dtype=np.float64)
+                if dx > 0.135 and float(uvs[:, 0].max()) < 0.145:
+                    return True
+    except Exception:
+        pass
+    return False
+
+
 def _donor_is_shell_heavy(donor_dir):
     """True when a donor relies mostly on a UV-dependent `fox_head_shell` (< 2200 fox_hair tris
     and shell tris >= fox_hair tris), which would lose volume on a non-template custom-UV base."""
@@ -431,7 +451,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         def _bad_cand(idx_i):
             ii = int(idx_i)
             p_d = lib_map[pids[ii]]
-            if _detect_photo_headband_free(p_d):
+            if _detect_photo_headband_free(p_d) or _has_separate_headband_mesh(p_d):
                 return True
             if prefer_card_rich:
                 if bank.get('has_v95_profiles'):
@@ -603,10 +623,71 @@ def _align_points_360(pts, donor_scalp, target_scalp):
     return out
 
 
+def _strip_3d_headband(hm, donor_dir):
+    """Detect and collapse Konami 3D headband/hairband hoop components inside `fox_hair*` meshes
+    (e.g. 122522 mesh[2], 181568 / 154986 / 142762 412-418 face solid-alpha planar hoops in UV u < 0.14).
+    Stripping the headband hoop cleanly preserves 100% of the Konami artist's hair strand topology
+    with ZERO floating black headband! Returns number of stripped faces."""
+    si = Path(donor_dir) / 'sourceimages' / '#windx11'
+    tex_cache = {}
+    stripped = 0
+    for m in hm.meshes:
+        if not m['material'].startswith('fox_hair'):
+            continue
+        f = np.array(hm.faces(m), dtype=np.int64)
+        if len(f) < 200 or not m.get('uv'):
+            continue
+        pts = np.array(hm.positions(m), dtype=np.float64)
+        uvs = np.array(hm.uvs(m), dtype=np.float64)
+        tex_name = m['textures'].get('Base_Tex_SRGB', '')
+        rgba = None
+        if tex_name:
+            fn = Path(tex_name).stem + '.ftex'
+            if fn not in tex_cache:
+                tp = si / fn
+                tex_cache[fn] = np.asarray(ftex.to_image(tp.read_bytes()).convert('RGBA')) if tp.exists() else None
+            rgba = tex_cache[fn]
+        cids = hair.card_ids(f, len(pts))
+        drop = np.zeros(len(f), dtype=bool)
+        for cid in np.unique(cids):
+            mask_c = (cids == cid)
+            nf = int(mask_c.sum())
+            if nf < 220 or nf > 580:
+                continue
+            vi = np.unique(f[mask_c])
+            pv = pts[vi]
+            dx = float(pv[:, 0].max() - pv[:, 0].min())
+            if dx < 0.135:
+                continue
+            cov = np.cov((pv - pv.mean(0)).T)
+            evals = np.sort(np.linalg.eigvalsh(cov))
+            flat = float(np.sqrt(max(evals[0], 0.0) / max(evals[2], 1e-12)))
+            if flat > 0.165:
+                continue
+            # Confirm Konami solid headband ribbon UV strip (u in [0, 0.145], high solid alpha > 32%)
+            u_max = float(uvs[vi, 0].max())
+            if u_max > 0.145:
+                continue
+            if rgba is not None:
+                uu = np.clip((uvs[vi, 0] % 1.0 * (rgba.shape[1] - 1)).astype(int), 0, rgba.shape[1] - 1)
+                vv = np.clip((uvs[vi, 1] % 1.0 * (rgba.shape[0] - 1)).astype(int), 0, rgba.shape[0] - 1)
+                solid_a = float((rgba[vv, uu, 3] > 200).mean())
+                if solid_a < 0.32:
+                    continue
+            drop |= mask_c
+        if drop.any():
+            f[drop] = f[drop][:, :1]
+            hm.set_faces(m, f)
+            stripped += int(drop.sum())
+    if stripped:
+        print(f'Option B: stripped floating 3D headband component ({stripped} tris) from donor {Path(donor_dir).name}', flush=True)
+    return stripped
+
+
 def transplant_universal(donor_dir, target_base_dir, target_verts, target_b, P, tex, nrm,
                          cover=None, bearded=False, mirror=False, rgb=None, lm=None, target_field=None):
     """Stage 2 — Universal Konami Topology Transplant (works on 100% of bases — BOTH template UV
-    AND non-template custom-UV bases!) + optional exact horizontal mirror + painted-headband guard.
+    AND non-template custom-UV bases!) + optional exact horizontal mirror + 3D headband stripping.
     Returns `(hair_bytes, extra_tex, tex, nrm, used_template_uv)`."""
     donor_b = base.load(donor_dir)
     donor_raw = fpk.files((Path(donor_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl']
@@ -617,6 +698,9 @@ def transplant_universal(donor_dir, target_base_dir, target_verts, target_b, P, 
             hb, etex, moved, nrm_h = hair.transplant(
                 donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=cover, bearded=bearded
             )
+            hm_chk = Fmdl(hb)
+            if _strip_3d_headband(hm_chk, donor_dir):
+                hb = bytes(hm_chk.data)
             return hb, etex, moved, nrm_h, True
         except AssertionError:
             pass
@@ -628,6 +712,7 @@ def transplant_universal(donor_dir, target_base_dir, target_verts, target_b, P, 
             hair.correspondence(d_uv_m, target_b['uvs'])
             x0_d = float(np.mean(donor_b['verts'][:, 0]))
             hm = Fmdl(donor_raw)
+            _strip_3d_headband(hm, donor_dir)
             _mirror_fmdl_inplace(hm, x0=x0_d)
             d_b_mir = dict(donor_b)
             d_v_m = donor_b['verts'].copy()
@@ -667,6 +752,7 @@ def transplant_universal(donor_dir, target_base_dir, target_verts, target_b, P, 
     donor_scalp, donor_nrm = _full_scalp_surface(donor_dir, field_fn=None, mirror=mirror)
     target_scalp, target_nrm = _full_scalp_surface(target_base_dir, field_fn=target_field, mirror=False)
     hm_d = Fmdl(donor_raw)
+    _strip_3d_headband(hm_d, donor_dir)
     if mirror:
         x0_d = float(np.mean(donor_b['verts'][:, 0]))
         _mirror_fmdl_inplace(hm_d, x0=x0_d)
@@ -769,8 +855,13 @@ def _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P):
     facing = (nrm @ toward) > 0.28
     ph_h = photo_hair[py, px]
     ph_f = face_skin_ph[py, px]
-    # Clear bare forehead in photo: face_skin > 0.55 AND photo_hair < 0.12 AND above brows!
-    bare_fh = in_b & facing & (ph_f > 0.55) & (ph_h < 0.12) & (pos[:, 1] > brow_y + 0.008) & (pos[:, 1] < top_y - 0.025) & (pos[:, 2] > ear_z + 0.02)
+    # Clear bare forehead in photo: stay inside central forehead (<= 82% brow span) so low-res 256px
+    # segmentation never nibbles jagged corner notches off clean Konami temple hairlines (Syahrul 59418)!
+    cx_fh = float(0.5 * (P[105, 0] + P[334, 0]))
+    fh_half = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
+    bare_fh = (in_b & facing & (ph_f > 0.55) & (ph_h < 0.12)
+               & (np.abs(pos[:, 0] - cx_fh) < 0.85 * fh_half)
+               & (pos[:, 1] > brow_y + 0.008) & (pos[:, 1] < top_y - 0.025) & (pos[:, 2] > ear_z + 0.02))
     if int(bare_fh.sum()) < 30:
         return
     # Check if current face_bsm_alp has dark hair/headband painted in this bare forehead area
@@ -993,8 +1084,18 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
             dir_move = rad_3d * (1.0 - 0.65 * is_hang[:, None]) + np.array([[0.0, -1.0, 0.0]]) * (0.65 * is_hang[:, None])
             dir_move /= np.linalg.norm(dir_move, axis=1, keepdims=True) + 1e-12
 
-            # Smooth 3D back continuity weight: front/sides move 100%, back half carries 68% so 3D volume stays round!
+            # Smooth 3D back continuity weight: front/sides move 100%, back half carries 68% so 3D volume stays round;
+            # on short quiffs/fades, keep lower-back nape sleek (prevents puffing out stray rear tufts like 59418!)
+            # and keep lower temple edges near ears gently anchored so cards stay flush to the sideburn fade (15329!).
             back_w = 0.68 + 0.32 * hairgen._smoothstep(head_c[2] - 0.08, head_c[2] + 0.02, v[:, 2])
+            if is_quiff_or_spiky:
+                low_nape = (hairgen._smoothstep(brow_y + 0.045, brow_y + 0.005, v[:, 1])
+                            * hairgen._smoothstep(head_c[2] + 0.01, head_c[2] - 0.04, v[:, 2]))
+                back_w = back_w * (1.0 - 0.82 * low_nape)
+                low_temple = (hairgen._smoothstep(brow_y + 0.030, brow_y - 0.010, v[:, 1])
+                              * hairgen._smoothstep(0.050, 0.068, np.abs(v[:, 0] - head_c[0]))
+                              * hairgen._smoothstep(head_c[2] - 0.02, head_c[2] + 0.03, v[:, 2]))
+                back_w = back_w * (1.0 - 0.65 * low_temple)
             disp = dir_move * (step_v * tw * back_w)[:, None]
 
             # Add smooth forehead fringe adjustment (front brow zone only!)
@@ -1187,8 +1288,13 @@ def apply_color_and_two_tone(out, rgb, lm, photo_hair, pick=None, masks=None, us
             if (not used_template_uv) and (seg_lab is not None):
                 s_rec = hairmatch.recolor_to(seg_lab, ph_lab) or {}
                 dL_s = float(ph_lab[0] - seg_lab[0])
-                if dL_s < -10.0 and 'scalp_bright' not in rec and 'scalp_bright' not in s_rec:
-                    s_rec['scalp_bright'] = int(np.clip(round(dL_s * 1.4), -55, -15))
+                if dL_s < -8.0 and 'scalp_bright' not in rec and 'scalp_bright' not in s_rec:
+                    s_rec['scalp_bright'] = int(np.clip(round(dL_s * 1.6), -55, -20))
+                if (float(ph_lab[0]) < 26.0) and (float(seg_lab[0]) > float(ph_lab[0]) + 8.0) and 'scalp_dye' not in rec:
+                    want_s = np.clip(hairmatch._lab_to_rgb(np.clip([max(float(ph_lab[0]), 6.0), 128.0, 128.0], 0, 255)), 0.04, 0.14)
+                    s_rec['scalp_dye'] = (int(round(want_s[0] * 255)) << 16) | (int(round(want_s[1] * 255)) << 8) | int(round(want_s[2] * 255))
+                    s_rec['scalp_dye_amount'] = 60
+                    s_rec['scalp_sat'] = -40
                 if 'scalp_sat' not in s_rec and float(np.hypot(seg_lab[1] - 128.0, seg_lab[2] - 128.0)) > 6.0 and float(np.hypot(ph_lab[1] - 128.0, ph_lab[2] - 128.0)) < 4.0:
                     s_rec['scalp_sat'] = -40
                 for k, v in s_rec.items():

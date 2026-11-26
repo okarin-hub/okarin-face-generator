@@ -95,7 +95,9 @@ def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
     ear_z = min(P[EAR_L, 2], P[EAR_R, 2])
     eye = P[list(EYES_OUT)]
     cx, half = eye[:, 0].mean(), np.abs(eye[:, 0] - eye[:, 0].mean()).max()
-    low, back = (0.0, 0.0) if bearded else (-0.03, 0.025)
+    # Above eye level there is never a beard, so always overlap back-of-head (ear_z - 0.02) by 5 mm (`back = 0.025`):
+    # `back = 0.0` for bearded faces left a 20 mm unpainted dead zone above the ear (pale diagonal temple seam on Julian!).
+    low, back = (0.0 if bearded else -0.03), 0.025
     temple = (pos[:, 1] > eye[:, 1].mean() + low) & (np.abs(pos[:, 0] - cx) > half + 0.008) & (pos[:, 2] > ear_z - back)
     z = (pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.02) & (pos[:, 1] > P[CHIN, 1])) | temple
     m = np.ones((size, size), np.float32)

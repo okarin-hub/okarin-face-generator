@@ -28,6 +28,23 @@ def segment(rgb):
     return person, skin
 
 
+def _head_top_cut(person):
+    """Dynamic bottom row of the head band (adapts cleanly to tight headshots AND wide torso shots)."""
+    h, _ = person.shape
+    ys = np.nonzero(person.any(1))[0]
+    if not len(ys):
+        return int(h * 0.6)
+    y0 = int(ys[0])
+    # Measure head width in the upper 20% of the person mask (above shoulders)
+    y_probe = min(h, y0 + max(16, int((ys[-1] - y0) * 0.25)))
+    xs = np.nonzero(person[y0:y_probe])[1]
+    if not len(xs):
+        return int(h * 0.6)
+    head_w = float(np.percentile(xs, 98) - np.percentile(xs, 2))
+    cut = y0 + int(1.45 * head_w)
+    return int(np.clip(cut, int(h * 0.45), int(h * 0.90)))
+
+
 def classify(rgb):
     """'front' / 'turned' (MediaPipe usable), 'profile' (side view: outline only) or 'back'.
     Returns (kind, landmarks or None, side) with side -1 = face points to image left, +1 right."""
@@ -36,20 +53,24 @@ def classify(rgb):
     try:
         lm = landmarks.detect(rgb)
         t = frontal(lm)
-        # a 90-degree side view can still get a whole face mesh from MediaPipe, squeezed (ear to ear about 0.8 eye
-        # widths, a real face 1.6): taken as a front photo it was projected over the face and fitted (a contact sheet's
-        # right profile, frontal 0.48). Those go on to the side-view reading below
-        span = abs(lm[454, 0] - lm[234, 0]) / max(float(np.linalg.norm(lm[33, :2] - lm[263, :2])), 1e-6)
-        if -0.1 < t < 1.1 and span > 1.25:
+        # MediaPipe occasionally hallucinates a collapsed face mesh on a 75-90 deg side profile:
+        # require BOTH sane ear-span AND non-collapsed inter-eye width relative to face height AND both eyes visible!
+        eye_dist = float(np.linalg.norm(lm[33, :2] - lm[263, :2]))
+        face_h = max(float(lm[152, 1] - 0.5 * (lm[105, 1] + lm[334, 1])), 1e-6)
+        eye_w_r = float(np.linalg.norm(lm[33, :2] - lm[133, :2]))
+        eye_w_l = float(np.linalg.norm(lm[263, :2] - lm[362, :2]))
+        eye_sym = min(eye_w_r, eye_w_l) / max(eye_w_r, eye_w_l, 1e-6)
+        span = abs(lm[454, 0] - lm[234, 0]) / max(eye_dist, 1e-6)
+        if 0.05 < t < 0.95 and span > 1.28 and (eye_dist / face_h) > 0.38 and eye_sym > 0.28:
             return ('front' if 0.35 < t < 0.65 else 'turned'), lm, (-1 if t < 0.5 else 1)
     except ValueError:
         pass
     import hairmatch
-    top = int(person.shape[0] * 0.6)                       # head, above the shoulders
+    top = _head_top_cut(person)                            # dynamic head band, works on tight headshots & wide shots
     face = hairmatch.segment(rgb, FACE_SKIN)[:top] > 0.5   # face skin only (not neck / ears' body skin)
     head_x = np.nonzero(person[:top])[1]
     fx = np.nonzero(face)[1]
-    if not len(head_x) or len(fx) < 0.01 * face.size:
+    if not len(head_x) or len(fx) < 0.008 * face.size:
         return 'back', None, 0
     off = (fx.mean() - head_x.mean()) / (np.ptp(head_x) + 1e-9)
     if abs(off) < 0.08:                                    # skin on both sides (ears), no face: back view
@@ -144,21 +165,66 @@ def split_sheet(rgb):
     return crops
 
 
-def photo_edges(person, skin, side, rows):
-    """Outline x of the photo per row (NaN where the edge is not skin, e.g. hair or clothes)."""
-    w = person.shape[1]
-    out = np.full(len(rows), np.nan)
+def photo_edges(person, skin, side, rows, smooth=True):
+    """Outline x of the photo per row (NaN where the edge is not skin, e.g. hair or clothes).
+    Probes 1..7 px inward for skin (so 1-2 px edge antialiasing or eyelashes don't punch holes),
+    bridges tiny internal gaps (<= 7 rows), rejects single-row hair/eyelash spikes, and lightly
+    Gaussian-smooths contiguous segments so `np.gradient(xp)` is crisp and noise-free."""
+    h, w = person.shape
+    out = np.full(len(rows), np.nan, dtype=np.float64)
     for i, r in enumerate(rows):
-        if not 0 <= r < person.shape[0]:
+        if not 0 <= r < h:
             continue
         cols = np.nonzero(person[r])[0]
         if not len(cols):
             continue
-        x = cols.min() if side < 0 else cols.max()
-        inner = min(max(x - 2 * side, 0), w - 1)
-        if skin[r, inner]:
-            out[i] = x
-    return out
+        x = int(cols.min() if side < 0 else cols.max())
+        # Probe 1..7 px inward for skin: accepts clean skin & thin lip/lash rim, rejects thick protruding hair/beard
+        if side < 0:
+            a, b = min(x + 1, w - 1), min(x + 7, w)
+        else:
+            a, b = max(x - 6, 0), max(x, 1)
+        if b > a and skin[r, a:b].any():
+            out[i] = float(x)
+    if not smooth or np.isfinite(out).sum() < 12:
+        return out
+    # Reject isolated spikes (stray eyelashes/hairs sticking > 3.5 px off local 7-row median)
+    valid = np.isfinite(out)
+    idx_v = np.nonzero(valid)[0]
+    cleaned = out.copy()
+    for k_i in idx_v:
+        win = out[max(0, k_i - 3):min(len(out), k_i + 4)]
+        win = win[np.isfinite(win)]
+        if len(win) >= 4 and abs(out[k_i] - np.median(win)) > 3.5:
+            cleaned[k_i] = np.nan
+    # Bridge tiny internal gaps (<= 7 rows, e.g. brow/eye/lip-slit dip) between valid skin rows
+    valid = np.isfinite(cleaned)
+    idx_v = np.nonzero(valid)[0]
+    if len(idx_v) >= 2:
+        for a, b in zip(idx_v[:-1], idx_v[1:]):
+            if 1 < (b - a) <= 7:
+                t = np.linspace(0.0, 1.0, b - a + 1)[1:-1]
+                cleaned[a + 1:b] = cleaned[a] * (1.0 - t) + cleaned[b] * t
+    # Light 1D Gaussian smoothing (sigma=1.3 px) on each contiguous valid run so slope=gradient(xp) is clean
+    ker = np.exp(-0.5 * (np.arange(-3, 4) / 1.3) ** 2)
+    ker /= ker.sum()
+    res = cleaned.copy()
+    valid = np.isfinite(cleaned)
+    i = 0
+    n = len(cleaned)
+    while i < n:
+        if not valid[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and valid[j]:
+            j += 1
+        seg = cleaned[i:j]
+        if len(seg) >= 7:
+            pad = np.pad(seg, 3, mode='edge')
+            res[i:j] = np.convolve(pad, ker, mode='valid')
+        i = j
+    return res
 
 
 def model_edges(pix, depth, tris, base_verts, side, rows, size):
@@ -195,47 +261,149 @@ def view_corrections(b, deformed, M, rgb, side, rows, front_z):
     return pts[use], np.stack([g, -g * s[use]], 1) @ step.T
 
 
-def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=np.arange(-20, 20.5, 1.0),
-                   scales=np.arange(0.8, 1.26, 0.025)):
-    """Side-view camera for a profile photo by search: head tilt (in-plane), scale (around the
-    front photo's), nose tip on the photo's most protruding point. -> (M 2x4, rows used) or None."""
+def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=None, scales=None,
+                   front_z=None, init=None):
+    """Robust side-view camera for a 90-degree profile photo via 2-stage coarse-to-fine Huber alignment
+    over (tilt, scale, dx, dy). Unlike anchoring strictly on the single nose-tip pixel (which turned
+    nose-length differences and head pitch into whole-face shape error), optimal horizontal translation
+    `dx` is solved as the robust median/Huber center across the ENTIRE forehead -> brow -> nose ->
+    lips -> chin contour, scored with perpendicular contour distance.
+    -> (M 2x4, tilt deg) or None."""
     h = rgb.shape[0]
-    rows = np.arange(int(h * 0.15), int(h * 0.7))
-    xp = photo_edges(person, skin, side, rows)
-    if np.isnan(xp).mean() > 0.8:
+    # Use FACE_SKIN strictly (excludes neck/chest/shoulders!) to bound the forehead-to-chin profile rows
+    import hairmatch
+    face_m = hairmatch.segment(rgb, FACE_SKIN) > 0.5
+    f_rows = np.nonzero(face_m.any(1))[0]
+    if len(f_rows) < 25:
+        top_cut = _head_top_cut(person)
+        f_rows = np.nonzero(skin[:top_cut].any(1))[0]
+    if len(f_rows) < 25:
         return None
-    pr = np.nanargmin(-side * xp)                                    # photo nose tip row
-    best = None
-    u, v = side * deformed[:, 2], -deformed[:, 1]                    # side view, metres
-    for deg in tilts:
-        t = np.radians(deg)
-        uu = u * np.cos(t) - v * np.sin(t)
-        vv = u * np.sin(t) + v * np.cos(t)
-        n_u, n_v = uu[nose_idx].mean(), vv[nose_idx].mean()
-        for k in scales:
-            s = s_front * k
-            px = (uu - n_u) * s + xp[pr]
-            py = (vv - n_v) * s + rows[pr]
-            # quick outline of the projected vertices (dense mesh: vertices are enough to score)
-            ri = np.round(py).astype(int)
-            sel = (ri >= rows[0]) & (ri <= rows[-1])
-            edge = np.full(len(rows), np.nan)
-            order = np.argsort(-side * px[sel])
-            r_sel, x_sel = ri[sel][order], px[sel][order]
-            first = np.unique(r_sel, return_index=True)[1]
-            edge[r_sel[first] - rows[0]] = x_sel[first]
-            e = np.abs(edge - xp)
-            score = np.nanmean(e) if np.isfinite(e).sum() > 30 else np.inf
-            if best is None or score < best[0]:
-                best = (score, deg, s, n_u, n_v)
+    r0 = max(0, int(f_rows[0]) - 4)
+    r1 = min(h, int(f_rows[-1]) + 4)
+    rows = np.arange(r0, r1)
+    xp = photo_edges(person, skin, side, rows, smooth=True)
+    valid_p = np.isfinite(xp)
+    n_valid_p = int(valid_p.sum())
+    if n_valid_p < 25:
+        return None
+    slope = np.gradient(xp)
+    inv_n = 1.0 / np.hypot(1.0, np.where(np.isfinite(slope), slope, 0.0))
+    # Coarse nose-tip anchor strictly inside middle 18%..76% of face band (never forehead, chin, or chest!)
+    mid_lo, mid_hi = int(0.18 * len(rows)), max(int(0.76 * len(rows)), int(0.18 * len(rows)) + 5)
+    xp_mid = xp.copy()
+    xp_mid[:mid_lo] = np.nan
+    xp_mid[mid_hi:] = np.nan
+    pr = int(np.nanargmin(-side * xp_mid)) if np.isfinite(xp_mid).any() else int(np.nanargmin(-side * xp))
+    face_h_px = max(float(rows[valid_p][-1] - rows[valid_p][0]), 40.0)
+
+    # Restrict projected model vertices to the FRONT face (in front of ears/occiput) so ears don't confuse profile
+    if front_z is None:
+        zmin, zmax = float(deformed[:, 2].min()), float(deformed[:, 2].max())
+        front_z = zmin + 0.42 * (zmax - zmin)
+    fmask = deformed[:, 2] >= front_z
+    vf = deformed[fmask] if fmask.sum() > 100 else deformed
+    u, v = side * vf[:, 2], -vf[:, 1]                                # side view, metres
+    u_nose = float(side * deformed[nose_idx, 2].mean())
+    v_nose = float(-deformed[nose_idx, 1].mean())
+    delta_h = max(2.2, 0.015 * face_h_px)                            # Huber threshold (px)
+    min_ov = max(24, int(0.45 * n_valid_p))
+
+    def score_grid(deg_list, k_list, dy_list):
+        best = None
+        for deg in deg_list:
+            t = np.radians(deg)
+            ct, st = np.cos(t), np.sin(t)
+            uu = u * ct - v * st
+            vv = u * st + v * ct
+            nu = u_nose * ct - v_nose * st
+            nv = u_nose * st + v_nose * ct
+            du = uu - nu
+            dv = vv - nv
+            for k in k_list:
+                s = float(s_front * k)
+                px0 = du * s + xp[pr]
+                py0 = dv * s + rows[pr]
+                # Pre-sort by protrusion once per (deg, k)
+                order = np.argsort(-side * px0)
+                px_ord = px0[order]
+                py_ord = py0[order]
+                for dy in dy_list:
+                    ri = np.round(py_ord + dy).astype(int) - r0
+                    sel = (ri >= 0) & (ri < len(rows))
+                    if not sel.any():
+                        continue
+                    r_s = ri[sel]
+                    x_s = px_ord[sel]
+                    # First hit per row in sorted protrusion order, then linearly interpolate short vertical gaps
+                    # between sparse mesh vertices (FLAME vertices are ~4-8 px apart!) into a dense continuous curve!
+                    r_u, first = np.unique(r_s, return_index=True)
+                    if len(r_u) < 12:
+                        continue
+                    x_u = x_s[first]
+                    # Keep outer envelope (a sparser non-silhouette interior vertex on an intermediate row must not dent edge)
+                    # Build dense curve via running-window outer interpolation over valid span [r_u[0]..r_u[-1]]
+                    # Step 1: take monotonic outer envelope across 3-row bins so interior vertices behind silhouette drop out
+                    bin_sz = max(3, int(round(0.022 * face_h_px)))
+                    b_id = r_s // bin_sz
+                    b_u, b_first = np.unique(b_id, return_index=True)
+                    if len(b_u) < 8:
+                        continue
+                    br = r_s[b_first].astype(np.float64)
+                    bx = x_s[b_first].astype(np.float64)
+                    ord_b = np.argsort(br)
+                    br, bx = br[ord_b], bx[ord_b]
+                    edge = np.full(len(rows), np.nan)
+                    ir0, ir1 = int(br[0]), int(br[-1]) + 1
+                    grid_r = np.arange(ir0, ir1, dtype=np.float64)
+                    edge[ir0:ir1] = np.interp(grid_r, br, bx)
+                    both = valid_p & np.isfinite(edge)
+                    n_ok = int(both.sum())
+                    if n_ok < min_ov:
+                        continue
+                    diff0 = xp[both] - edge[both]
+                    # Closed-form robust median horizontal offset dx (nose length stays a shape signal!)
+                    dx = float(np.median(diff0))
+                    res = diff0 - dx
+                    # One IRLS Huber step for sub-pixel dx
+                    w_h = 1.0 / np.maximum(np.abs(res), delta_h)
+                    dx += float((w_h * res).sum() / (w_h.sum() + 1e-12))
+                    # Perpendicular contour distance (smooth across under-nose & chin shelves!)
+                    e_perp = np.abs(diff0 - dx) * inv_n[both]
+                    huber = np.where(e_perp < delta_h, 0.5 * (e_perp ** 2) / delta_h, e_perp - 0.5 * delta_h)
+                    # Gentle scale/tilt tie-breaker + slight overlap preference so shorter slices don't cheat
+                    ov_pen = 1.0 + 0.12 * (1.0 - n_ok / max(n_valid_p, 1))
+                    prior_pen = 0.08 * face_h_px * ((k - 1.0) ** 2) + 0.00035 * (deg ** 2)
+                    sc = float(huber.mean()) * ov_pen + prior_pen
+                    if best is None or sc < best[0]:
+                        best = (sc, float(deg), float(k), float(dx), float(dy), float(nu), float(nv))
+        return best
+
+    if init is not None:
+        deg0, k0 = float(init[0]), float(init[1])
+        dy_span = max(4.0, 0.03 * face_h_px)
+        best = score_grid(np.arange(deg0 - 3.0, deg0 + 3.1, 0.5),
+                          np.arange(max(0.75, k0 - 0.05), min(1.30, k0 + 0.051), 0.01),
+                          np.linspace(-dy_span, dy_span, 7))
+    else:
+        t_grid = tilts if tilts is not None else np.arange(-20.0, 20.5, 2.0)
+        k_grid = scales if scales is not None else np.arange(0.84, 1.22, 0.04)
+        dy_span = max(8.0, 0.06 * face_h_px)
+        coarse = score_grid(t_grid, k_grid, np.linspace(-dy_span, dy_span, 5))
+        if coarse is None:
+            return None
+        _, deg0, k0, _, dy0, _, _ = coarse
+        best = score_grid(np.arange(deg0 - 2.5, deg0 + 2.6, 0.5),
+                          np.arange(max(0.75, k0 - 0.045), min(1.30, k0 + 0.046), 0.01),
+                          np.linspace(dy0 - max(4.0, 0.025 * face_h_px), dy0 + max(4.0, 0.025 * face_h_px), 7))
     if best is None or not np.isfinite(best[0]):
         return None
-    _, deg, s, n_u, n_v = best
+    _, deg, k, dx, dy, nu, nv = best
+    s = float(s_front * k)
     t = np.radians(deg)
-    # pixel = s * R(t) @ (side*z, -y) + offset, as a 2x4 affine camera on model coordinates
     R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
     A = s * R @ np.array([[0, 0, side], [0, -1, 0]], float)
-    off = np.array([xp[pr], rows[pr]]) - s * np.array([n_u, n_v])
+    off = np.array([xp[pr] + dx, rows[pr] + dy]) - s * np.array([nu, nv])
     return np.hstack([A, off[:, None]]), deg
 
 

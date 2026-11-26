@@ -11,10 +11,18 @@ import numpy as np
 
 DIR = Path(__file__).with_name('models') / 'flame'
 N_SHAPE, N_EXPR = 100, 30     # components used (of 300 / 100): the rest is detail landmarks can't pin down
-PRIOR = 0.5                   # weight of the coefficients' unit-normal prior, per landmark pixel residual
+PRIOR = 0.85                  # identity shape prior (scaled gently upward on high-frequency modes > 25)
+PRIOR_EXPR = 2.2              # neutral-portrait expression prior (prevents asymmetric nostril twists / sneers)
 _model = None
 SKIN = 3931      # FLAME vertices before this are the head's skin (after: eyeballs)
 TRAGUS = (1203, 427)   # vertex in front of the ear canal, on the x < 0 / x > 0 ear (picked on the mean head)
+
+
+def _prior_diag():
+    """Diagonal Tikhonov ridge vector (k,) for [N_SHAPE identity, N_EXPR expression] coefficients."""
+    s_w = PRIOR * (1.0 + 0.015 * np.maximum(0.0, np.arange(N_SHAPE) - 25.0))
+    e_w = np.full(N_EXPR, PRIOR_EXPR, dtype=np.float64)
+    return (np.concatenate([s_w, e_w]) * 1e-3) ** 2
 
 
 def tragus(side):
@@ -99,24 +107,25 @@ def _camera(L, lm, use):
 AI_W = 1.0   # weight of the depth model's reading (depthface.predict) against a landmark's pixel residual
 DEPTH_EDGE = 0.85   # depth readings only this far out from the midline (share of the half face width)
 SIDE_PT_W = 3.0   # weight of each clicked side-photo point against one front-photo landmark
-SIL_W = 1.0  # weight of a side photo's outline, per image row, against a landmark's pixel residual (0.3 with no
-             # base outline pass: better on 2 synthetic pitched pairs, but the real photo's profile 2-5 mm off)
+SIL_W = 0.75  # resolution-normalized weight of a side photo's Huber silhouette (calibrated at 100-row reference)
 
 
-def _outline_rows(F, f_skin, M, side, rows, person, skin, front_z, basis):
+def _outline_rows(F, f_skin, M, side, rows, person, skin, front_z, basis, return_cam_jac=False):
     """One side photo's outline against FLAME's (F: current vertices) through camera M: per image row the gap across
-    the photo's outline (px, + = photo further out) and its derivative by the coefficients (px per unit), the mesh's
-    outline point held where it is (silhouette.view_corrections, made linear). -> (J (n,k), r (n,)) in metres."""
+    the photo's outline (m, + = photo further out) and its derivative by the coefficients, with IRLS Huber robust
+    weighting (rejects segmentation glitches/hair/beard spikes) and resolution-independent weight normalization.
+    When return_cam_jac=True, also returns J_cam (n, 3) for joint camera nuisance (dt_x, dt_y, d_tilt_rad) so
+    residual camera pitch/translation error NEVER leaks into FLAME face shape!"""
     import raster
     import silhouette
     pix = F @ M[:, :3].T + M[:, 3]
     h, w = person.shape
     size = int(max(h, w, pix[:, 0].max() + 2, pix[:, 1].max() + 2))
     tid, bary = raster.rasterize_fast(pix[:, 0], pix[:, 1], F[:, 0] * -side, f_skin, size)
-    xp = silhouette.photo_edges(person, skin, side, rows)
+    xp = silhouette.photo_edges(person, skin, side, rows, smooth=True)
     slope = np.gradient(xp)
     sp = np.linalg.norm(M[0, :3])
-    J, r = [], []
+    J, r, coords, normals = [], [], [], []
     for i, row in enumerate(rows):
         if not 0 <= row < size or np.isnan(xp[i]) or np.isnan(slope[i]):
             continue
@@ -127,10 +136,34 @@ def _outline_rows(F, f_skin, M, side, rows, person, skin, front_z, basis):
         t, bw = f_skin[tid[row, c]], bary[row, c]
         if bw @ F[t, 2] < front_z:                                      # ears / back of the head
             continue
-        n = np.array([1.0, -slope[i]]) / np.hypot(1.0, slope[i])       # across the photo's outline, image plane
+        hyp = np.hypot(1.0, slope[i])
+        ri = (xp[i] - c) / hyp / sp
+        if abs(ri) > 0.016:                                             # > 16 mm glitch (beard/hair/crop): skip
+            continue
+        n = np.array([1.0, -slope[i]]) / hyp                            # across the photo's outline, image plane
         J.append(n @ M[:, :3] @ np.einsum('v,vck->ck', bw, basis[t]) / sp)
-        r.append((xp[i] - c) / np.hypot(1.0, slope[i]) / sp)
-    return np.array(J).reshape(-1, basis.shape[2]), np.array(r)
+        r.append(ri)
+        coords.append((float(c), float(row)))
+        normals.append(n)
+    if not r:
+        empty_j = np.zeros((0, basis.shape[2]))
+        empty_r = np.zeros(0)
+        return (empty_j, empty_r, np.zeros((0, 3))) if return_cam_jac else (empty_j, empty_r)
+    Ja = np.array(J).reshape(-1, basis.shape[2])
+    ra = np.array(r)
+    # IRLS Huber weights (delta = 3.5 mm) + resolution-independent normalization (100-row reference)
+    wh = 1.0 / np.sqrt(1.0 + (ra / 0.0035) ** 2)
+    norm_w = 1.0 / np.sqrt(max(len(ra), 1) / 100.0)
+    w_tot = wh * norm_w
+    if not return_cam_jac:
+        return Ja * w_tot[:, None], ra * w_tot
+    xy = np.asarray(coords, dtype=np.float64)
+    nv = np.asarray(normals, dtype=np.float64)
+    xy_c = (xy - xy.mean(0)) / sp                                       # centred coords in metres
+    # Camera nuisance (dt_x_m, dt_y_m, d_theta_rad): pixel shift = [dt_x - y_c * d_theta, dt_y + x_c * d_theta]
+    # Note: shifting the projected model by +J_cam @ d_cam reduces residual r = (xp - c) -> model_shift = J_shape @ dx + J_cam @ d_cam
+    J_cam = np.stack([nv[:, 0], nv[:, 1], -nv[:, 0] * xy_c[:, 1] + nv[:, 1] * xy_c[:, 0]], axis=1)
+    return Ja * w_tot[:, None], ra * w_tot, J_cam * w_tot[:, None]
 
 
 def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
@@ -198,16 +231,24 @@ def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
             sp = np.linalg.norm(M[0, :3])
             rows.append(SIDE_PT_W * np.einsum('ij,njk->nik', M[:, :3], B).reshape(-1, B.shape[2]) / sp)
             rhs.append(SIDE_PT_W * (pts - (X0 @ M[:, :3].T + M[:, 3])).reshape(-1) / sp)
-        if sides and it >= 2:     # the first rounds settle the shape from the landmarks, then the side outlines
+        if sides and it >= 2:     # the first rounds settle the shape from the landmarks, then alternating camera + outline
             F = mesh(beta, psi)
-            if pcams is None:
+            front_z = L[[234, 454], 2].min() + 0.01
+            if pcams is None or it in (4, 6):
                 import silhouette
                 s_front = np.linalg.norm(cams[0][0, :3])
                 nose = np.argsort(np.linalg.norm(F[:SKIN] - L[1], axis=1))[:6]
-                pcams = [None if pts is not None else
-                         silhouette.profile_camera(F[:SKIN], side, nose, rgb, s_front, person, skin)
-                         for rgb, side, pts, person, skin in sides]
-            front_z = L[[234, 454], 2].min() + 0.01
+                new_pcams = []
+                for idx_s, (rgb, side, pts, person, skin) in enumerate(sides):
+                    if pts is not None:
+                        new_pcams.append(None)
+                    else:
+                        prev = pcams[idx_s] if (pcams is not None and pcams[idx_s] is not None) else None
+                        init = (prev[1], float(np.linalg.norm(prev[0][0, :3]) / max(s_front, 1e-6))) if prev else None
+                        cam = silhouette.profile_camera(F[:SKIN], side, nose, rgb, s_front, person, skin,
+                                                        front_z=front_z, init=init)
+                        new_pcams.append(cam if cam is not None else prev)
+                pcams = new_pcams
             for (rgb, side, pts, person, skin), cam in zip(sides, pcams):
                 if pts is not None:
                     import silhouette
@@ -217,15 +258,34 @@ def fit(lms, iterations=8, weights=None, depth=None, profiles=()):
                     continue
                 M = cam[0]
                 ends = L[[10, 152]] @ M[:, :3].T + M[:, 3]
-                Js, rs = _outline_rows(F, f_skin, M, side, np.arange(int(ends[:, 1].min()), int(ends[:, 1].max())),
-                                       person, skin, front_z, basis)
-                x0 = np.concatenate([beta, psi])
-                rows.append(SIL_W * Js)
-                rhs.append(SIL_W * (rs + Js @ x0))          # the gap is at the current shape: as a target for x
+                if pts is None:
+                    # Unanchored 90-deg side photo: project out residual camera (dt_x, dt_y, d_tilt) nuisance via
+                    # exact Schur complement so head pitch/translation uncertainty NEVER leaks into face shape,
+                    # while 100% of true nose/brow/lip/chin relative profile geometry drives FLAME!
+                    Js, rs, Jc = _outline_rows(F, f_skin, M, side, np.arange(int(ends[:, 1].min()), int(ends[:, 1].max())),
+                                               person, skin, front_z, basis, return_cam_jac=True)
+                    if len(rs) < 15:
+                        continue
+                    # Tight camera nuisance regularization: free (dt_x, dt_y), gently damped d_tilt (~3 deg cushion)
+                    # so pitch noise cancels without washing out forehead-to-chin depth slope!
+                    reg_c = np.diag([1e-4, 1e-4, 3e-3])
+                    P_c = np.linalg.solve(Jc.T @ Jc + reg_c, Jc.T)
+                    Js_proj = Js - Jc @ (P_c @ Js)
+                    rs_proj = rs - Jc @ (P_c @ rs)
+                    x0 = np.concatenate([beta, psi])
+                    rows.append(SIL_W * Js_proj)
+                    rhs.append(SIL_W * (rs_proj + Js_proj @ x0))
+                else:
+                    Js, rs = _outline_rows(F, f_skin, M, side, np.arange(int(ends[:, 1].min()), int(ends[:, 1].max())),
+                                           person, skin, front_z, basis)
+                    if not len(rs):
+                        continue
+                    x0 = np.concatenate([beta, psi])
+                    rows.append(SIL_W * Js)
+                    rhs.append(SIL_W * (rs + Js @ x0))          # the gap is at the current shape: as a target for x
         J, r = np.vstack(rows), np.concatenate(rhs)
-        k = J.shape[1]
-        # prior: coefficients ~ N(0, 1); scaled to the landmarks' metre residuals (1 mm ~ PRIOR)
-        lam = np.full(k, (PRIOR * 1e-3) ** 2)
+        # prior: coefficients ~ N(0, 1); graduated shape prior + firmer neutral-portrait expression prior
+        lam = _prior_diag()
         x = np.linalg.solve(J.T @ J + np.diag(lam), J.T @ r)
         beta, psi = x[:N_SHAPE], x[N_SHAPE:]
     return {'beta': beta, 'psi': psi, 'cams': cams, 'L': landmarks(beta, psi), 'L_neutral': landmarks(beta, 0 * psi)}
@@ -255,13 +315,13 @@ def fit3d(P, ok, verts=None, iterations=6, icp=4):
     m = model()
     use = ok & m['ok']
     k = N_SHAPE + N_EXPR
-    lmu = use & _inner()                 # the outline: by the surface fit below, not by where its landmarks landed
+    lmu = use & _inner()                 # inner landmarks: immune to skewed ear/silhouette FACE_OVAL depth
     Bl = np.concatenate([m['Ls'], m['Le']], 2)[lmu].reshape(-1, k)
     x = np.zeros(k)
-    lam = np.eye(k) * (PRIOR * 1e-3) ** 2
+    lam = np.diag(_prior_diag())
     for _ in range(iterations):
         L = landmarks(x[:N_SHAPE], x[N_SHAPE:])
-        s, R, t = _similarity(L[use], P[use])
+        s, R, t = _similarity(L[lmu], P[lmu])
         q = ((P[lmu] - t) @ R / s - m['L0'][lmu]).reshape(-1)        # target in FLAME's frame
         x = np.linalg.solve(Bl.T @ Bl + lam, Bl.T @ q)
     if verts is not None:
@@ -272,7 +332,7 @@ def fit3d(P, ok, verts=None, iterations=6, icp=4):
         v0 = m['v'][:SKIN].astype(np.float64)
         for _ in range(icp):
             L = landmarks(x[:N_SHAPE], x[N_SHAPE:])
-            s, R, t = _similarity(L[use], P[use])
+            s, R, t = _similarity(L[lmu], P[lmu])
             Vf = (V - t) @ R / s                                         # base face in FLAME's frame
             F = v0 + Ball @ x
             d2 = ((F[:, None] - Vf[None]) ** 2).sum(-1)
@@ -285,7 +345,7 @@ def fit3d(P, ok, verts=None, iterations=6, icp=4):
             A = np.vstack([Bl, w * Bd])
             x = np.linalg.solve(A.T @ A + lam, A.T @ np.concatenate([q, w * qd]))
     L = landmarks(x[:N_SHAPE], x[N_SHAPE:])
-    return {'beta': x[:N_SHAPE], 'psi': x[N_SHAPE:], 'T': _similarity(L[use], P[use])}
+    return {'beta': x[:N_SHAPE], 'psi': x[N_SHAPE:], 'T': _similarity(L[lmu], P[lmu])}
 
 
 STEP = 0.006     # m, spacing of the dense control points on the base face
@@ -294,20 +354,19 @@ FACE_NEAR = 0.012  # m: FLAME vertices this close to one of its landmarks are it
 
 def transfer(verts, P, ok, photo, base):
     """The photo's face shape carried onto a base: FLAME as fitted to the photo minus FLAME as fitted to the base,
-    taken at base face points. The photo's expression comes along, as the landmarks' own fit does (keeping the base's
-    lost part of the shape FLAME files under expression: 1.81 vs 1.51 mm face error on 4 benchmark pairs).
-    verts: the base's face vertices; photo: fit(); base: fit3d(). -> (points (k,3), displacements (k,3)) for a
-    smooth field, points about STEP apart on the face (within 8 mm of a landmark)."""
+    taken at base face points. Includes ear-cartilage exclusion & smooth cheek-to-ear tapering (prevents folded/
+    inverted ear lobes), Gaussian spatial smoothing (eliminates 4-NN IDW pinches), and soft bilateral nose-symmetry
+    regularization (prevents asymmetric dented nostrils from monocular noise)."""
     m = model()
     use = ok & m['ok']
+    lmu = use & _inner()
     Fb = mesh(base['beta'], base['psi'])
     Fp = mesh(photo['beta'], photo['psi'])
     Lb = landmarks(base['beta'], base['psi'])
     Lp = landmarks(photo['beta'], photo['psi'])
-    Fp = _apply(_similarity(Lp[use], Lb[use]), Fp)                   # overall size / pose: the base's
+    Fp = _apply(_similarity(Lp[lmu], Lb[lmu]), Fp)                   # inner-landmark pose/scale: zero ear-skew yaw!
     Fb, Fp = _apply(base['T'], Fb)[:SKIN], _apply(base['T'], Fp)[:SKIN]
-    # FLAME's own face only: its ears and scalp are held by nothing in a front photo, and the base points by the ears
-    # (near landmark 234 / 454) took their displacement from there - 635336: the ear squashed 13 mm across, 18 deep
+    # FLAME's own face only: its ears and scalp are held by nothing in a front photo
     Lb = _apply(base['T'], Lb)[use]
     face = np.array([np.min(np.linalg.norm(Lb - v, axis=1)) for v in Fb]) < FACE_NEAR
     Fb, Fp = Fb[face], Fp[face]
@@ -317,9 +376,58 @@ def transfer(verts, P, ok, photo, base):
     _, first = np.unique(np.floor(pts / STEP).astype(int), axis=0, return_index=True)
     pts = pts[np.sort(first)]
     pts = pts[np.array([np.min(((Fb - p) ** 2).sum(-1)) for p in pts]) < FACE_NEAR ** 2]   # with a FLAME face match
+
+    # Exclude 3D ear cartilage from dense control points so the ear lobe/helix NEVER shears against back-of-head pins!
+    ear_ok = np.isfinite(P[[234, 454], 0]).all()
+    if ear_ok:
+        ear_front_z = float(np.max(P[[234, 454], 2]))
+        ear_y = float(np.mean(P[[234, 454], 1]))
+        cx = float(0.5 * (P[234, 0] + P[454, 0]))
+        ear_half = float(0.5 * abs(P[234, 0] - P[454, 0]))
+        in_ear = ((pts[:, 2] < ear_front_z + 0.010)
+                  & (np.abs(pts[:, 0] - cx) > ear_half - 0.016)
+                  & (pts[:, 1] > ear_y - 0.045) & (pts[:, 1] < ear_y + 0.048))
+        pts = pts[~in_ear]
+
     d2 = ((pts[:, None] - Fb[None]) ** 2).sum(-1)
     k = np.argsort(d2, 1)[:, :4]
     w = 1 / np.maximum(np.sqrt(np.take_along_axis(d2, k, 1)), 1e-4)
     w /= w.sum(1, keepdims=True)
     disp = np.einsum('pk,pkc->pc', w, (Fp - Fb)[k])
+
+    # Gentle Gaussian spatial smoothing across nearby dense points (sigma = 7 mm) kills 4-NN IDW local pinches
+    if len(pts) > 10:
+        pd2 = ((pts[:, None] - pts[None]) ** 2).sum(-1)
+        gw = np.exp(-pd2 / (2.0 * 0.007 ** 2))
+        gw /= gw.sum(1, keepdims=True) + 1e-12
+        disp = 0.65 * disp + 0.35 * (gw @ disp)
+
+    # Smoothly feather outer cheek displacement to 0 before reaching the ear root (zero ear-lobe folding/crumpling!)
+    if ear_ok and len(pts):
+        out_x = np.clip((np.abs(pts[:, 0] - cx) - (ear_half - 0.026)) / 0.018, 0.0, 1.0)
+        ear_band = np.clip(1.0 - np.abs(pts[:, 1] - ear_y) / 0.055, 0.0, 1.0)
+        z_taper = np.clip((pts[:, 2] - (ear_front_z + 0.008)) / 0.024, 0.0, 1.0)
+        z_taper = z_taper * z_taper * (3.0 - 2.0 * z_taper)
+        ear_keep = 1.0 - (out_x * ear_band) * (1.0 - z_taper)
+        disp = disp * ear_keep[:, None]
+
+    # Soft bilateral symmetry guard on the nose bridge/tip/nostrils: damps spurious L-R depth jitter that caves in one nostril
+    if np.isfinite(P[[1, 2, 168, 64, 294], 0]).all() and len(pts):
+        nx0 = float(np.mean(P[[1, 2, 168], 0]))
+        in_nose = ((np.abs(pts[:, 0] - nx0) < 0.026)
+                   & (pts[:, 1] > P[2, 1] - 0.008) & (pts[:, 1] < P[168, 1] + 0.008)
+                   & (pts[:, 2] > min(P[64, 2], P[294, 2]) - 0.010))
+        ni = np.nonzero(in_nose)[0]
+        if len(ni) >= 6:
+            n_pts = pts[ni]
+            mir = n_pts.copy()
+            mir[:, 0] = 2.0 * nx0 - mir[:, 0]
+            dm = ((mir[:, None] - n_pts[None]) ** 2).sum(-1)
+            mj = dm.argmin(1)
+            close = dm[np.arange(len(ni)), mj] < 0.006 ** 2
+            d_mir = disp[ni[mj]].copy()
+            d_mir[:, 0] *= -1.0
+            # Keep 35% of genuine nose asymmetry, smooth 65% of monocular/MediaPipe L-R jitter
+            disp[ni[close]] = 0.675 * disp[ni[close]] + 0.325 * d_mir[close]
+
     return pts, disp

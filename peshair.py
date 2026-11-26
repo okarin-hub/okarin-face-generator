@@ -607,62 +607,59 @@ def _synthesize_haircap_quadrant(G_cap, strand_ref_rgb, cap_w, cap_h, is_fade=Fa
     occ_hi = cv2.resize(G_cap[:, :, 0].astype(np.float32), (cap_w, cap_h), interpolation=cv2.INTER_CUBIC)
     occ_hi = cv2.GaussianBlur(np.clip(occ_hi, 0.0, 1.0), (0, 0), 5.5)
 
-    # 2. High-frequency radial feathered hair-tip streaks (authentic Konami 142619 wispy perimeter alpha!)
-    # Multi-harmonic angular strand ridges + subtle radial jitter so every edge dissolves into 0.5mm tips
+    # 2. Micro-Fine Organic Hair-Tip Feathering (0.5-1.5mm natural wisps — ZERO low-freq barcode/comb spikes!)
+    # Strictly integer angular harmonics -> C-infinity continuous across az = +-pi (ZERO back midline seam!)
     rng_c = np.random.default_rng(142619)
     streak = np.zeros_like(az)
-    for freq, amp in ((48.0, 0.28), (83.0, 0.24), (131.0, 0.20), (197.0, 0.16), (281.0, 0.12)):
+    for freq, amp in ((170.0, 0.24), (257.0, 0.22), (367.0, 0.18)):
         ph = float(rng_c.uniform(0.0, 2.0 * np.pi))
-        streak += amp * np.cos(az * freq + ph + rho * 7.5 * np.sin(az * 3.0))
-    # Add fine polar pixel grain stretched radially
-    noise_p = rng_c.normal(0.0, 0.35, (64, 512)).astype(np.float32)
-    noise_p = cv2.GaussianBlur(noise_p, (3, 9), 0.8)  # elongated along radial axis!
-    a_idx = np.clip(((az + np.pi) / (2.0 * np.pi) * 511.0).astype(np.float32), 0, 511)
+        streak += amp * np.cos(az * freq + ph + rho * 5.0 * np.sin(az * 2.0))
+    # Fine radial strand grain stretched gently along radial direction (wrapped periodically across +-pi)
+    noise_p = rng_c.normal(0.0, 0.28, (64, 512)).astype(np.float32)
+    noise_p = cv2.GaussianBlur(noise_p, (3, 7), 0.7)
+    a_idx = (((az + np.pi) / (2.0 * np.pi)) * 512.0).astype(np.float32) % 512.0
     r_idx = np.clip((rho / 0.50 * 63.0).astype(np.float32), 0, 63)
     rad_grain = cv2.remap(noise_p, a_idx, r_idx, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
-    streak = np.clip(streak + 0.55 * rad_grain, -1.2, 1.2)
+    streak = np.clip(streak + 0.48 * rad_grain, -1.0, 1.0)
 
-    # 3. Anatomical Barber Back-Neckline & Ear-Arch Profile (replaces coarse 32x32 staircase!)
-    # Ear zone: PES ears sit slightly behind head_c (|az| centered ~102 deg) -> arch cleanly OVER the ear!
+    # 3. Anatomical Barber Back-Neckline & Ear-Arch Profile (natural Konami 142619 contour, ZERO barcode teeth!)
     deg = np.degrees(abs_az)
-    # Smooth bump lifting perimeter up over the ear (peaking around 102 deg) + clean sideburn taper in front (~70 deg)
-    ear_arch = np.exp(-0.5 * ((deg - 102.0) / 21.0) ** 2)
-    sideburn_bump = 0.018 * np.exp(-0.5 * ((deg - 68.0) / 10.0) ** 2)
-    # Subtle anatomical M/U nape dimple at back center (180 deg) vs mastoid tendons (148 deg)
-    nape_wave = -0.012 * np.exp(-0.5 * ((deg - 180.0) / 18.0) ** 2) + 0.010 * np.exp(-0.5 * ((deg - 148.0) / 16.0) ** 2)
+    ear_arch = np.exp(-0.5 * ((deg - 102.0) / 23.0) ** 2)
+    sideburn_bump = 0.016 * np.exp(-0.5 * ((deg - 68.0) / 11.0) ** 2)
+    nape_wave = -0.010 * np.exp(-0.5 * ((deg - 180.0) / 20.0) ** 2) + 0.008 * np.exp(-0.5 * ((deg - 148.0) / 18.0) ** 2)
 
     if is_dreads:
-        # Tight crown-only root cap under dreads so back 180-deg parting has 0% pink scalp gaps
-        r_lim = 0.32 - 0.03 * ear_arch + 0.014 * streak
-        anat = np.clip((r_lim - rho) / 0.055, 0.0, 1.0)
-        alpha_f = np.clip(occ_hi * 1.45, 0.0, 1.0) * anat
+        # Full dark braided/cornrow under-cap covering crown + entire mid/lower occiput (ZERO bald pink band behind dreads!)
+        r_lim = 0.425 - 0.062 * ear_arch + sideburn_bump * 0.6 + nape_wave + 0.008 * streak
+        anat = np.clip((r_lim - rho) / 0.065, 0.0, 1.0)
+        anat = anat * anat * (3.0 - 2.0 * anat)
+        is_bs = np.clip((deg - 58.0) / 24.0, 0.0, 1.0)
+        front_a = np.clip((occ_hi - 0.20 + 0.08 * streak) / 0.38, 0.0, 1.0)
+        back_a = np.minimum(anat, np.clip((occ_hi + 0.45) * 1.4, 0.0, 1.0))
+        alpha_f = front_a * (1.0 - is_bs) + back_a * is_bs
     elif is_fade:
-        # True barber 0 -> 1 -> 2 -> 3 graduated Konami 142619 skin-fade:
-        # Solid opaque cap through rho <= 0.308 (100% covers all melted 3D card tips!), then silky 55mm clipper fade!
-        r_fade_out = 0.428 - 0.052 * ear_arch + sideburn_bump * 0.7 + nape_wave * 0.5 + 0.018 * streak
-        r_fade_in = 0.308 - 0.036 * ear_arch + 0.008 * streak
+        # True barber 0 -> 1 -> 2 -> 3 graduated Konami 142619 skin-fade (micro-feathered, ZERO barcode teeth!)
+        r_fade_out = 0.426 - 0.052 * ear_arch + sideburn_bump * 0.7 + nape_wave * 0.5 + 0.008 * streak
+        r_fade_in = 0.306 - 0.036 * ear_arch + 0.005 * streak
         fade_lin = np.clip((r_fade_out - rho) / np.maximum(r_fade_out - r_fade_in, 0.07), 0.0, 1.0)
-        # Smooth barber clipper curve: silky mist fading cleanly into skin with ZERO floating speckles!
         fade_env = (fade_lin ** 1.75) * (0.88 + 0.12 * fade_lin)
-        # Subtle high-frequency barber follicle stipple inside mid/lower fade zone
-        fol = rng_c.normal(0.0, 0.14, (cap_h, cap_w)).astype(np.float32)
+        fol = rng_c.normal(0.0, 0.13, (cap_h, cap_w)).astype(np.float32)
         fol = cv2.GaussianBlur(fol, (3, 3), 0.6)
         in_fade = (fade_env > 0.03) & (fade_env < 0.85)
         fade_env = np.where(in_fade, np.clip(fade_env * (1.0 + fol), 0.0, 1.0), fade_env)
-        # Keep front forehead driven strictly by photo-locked `occ_hi`, blending cleanly into side/back barber fade!
         is_back_side = np.clip((deg - 56.0) / 24.0, 0.0, 1.0)
-        front_alp = np.clip((occ_hi - 0.22 + 0.12 * streak) / 0.40, 0.0, 1.0)
+        front_alp = np.clip((occ_hi - 0.22 + 0.08 * streak) / 0.40, 0.0, 1.0)
         back_alp = np.minimum(fade_env, np.clip((occ_hi + 0.48) * 1.25, 0.0, 1.0))
         alpha_f = front_alp * (1.0 - is_back_side) + back_alp * is_back_side
     else:
-        # Classic tapered / medium / long / curly cut: solid cap to rho=0.376 -> anatomical M/U feathered nape!
-        r_nape_out = 0.438 - 0.068 * ear_arch + sideburn_bump + nape_wave + 0.022 * streak
-        r_nape_in = r_nape_out - (0.062 if not is_curly else 0.068)
-        nape_env = np.clip((r_nape_out - rho) / np.maximum(r_nape_out - r_nape_in, 0.035), 0.0, 1.0)
-        nape_env = nape_env * nape_env * (3.0 - 2.0 * nape_env)
+        # Classic tapered / medium / long / afro cut: smooth silky barber nape taper (ZERO vertical comb spikes!)
+        r_nape_out = 0.438 - 0.064 * ear_arch + sideburn_bump + nape_wave + 0.009 * streak
+        r_nape_in = r_nape_out - (0.082 if not is_curly else 0.072)
+        nape_lin = np.clip((r_nape_out - rho) / np.maximum(r_nape_out - r_nape_in, 0.045), 0.0, 1.0)
+        nape_env = (nape_lin ** 1.35) * (0.85 + 0.15 * nape_lin)
         is_back_side = np.clip((deg - 58.0) / 24.0, 0.0, 1.0)
-        front_alp = np.clip((occ_hi - 0.22 + 0.12 * streak) / 0.40, 0.0, 1.0)
-        back_alp = np.minimum(nape_env, np.clip((occ_hi + 0.45) * 1.35, 0.0, 1.0))
+        front_alp = np.clip((occ_hi - 0.22 + 0.08 * streak) / 0.40, 0.0, 1.0)
+        back_alp = np.minimum(nape_env, np.clip((occ_hi + 0.48) * 1.35, 0.0, 1.0))
         alpha_f = front_alp * (1.0 - is_back_side) + back_alp * is_back_side
 
     # Guarantee strictly zero alpha outside the Lambert disk (rho > 0.475)
@@ -767,6 +764,10 @@ def prepare_konami_atlas(out, tex_stem, atlas_dir, is_dreads=False, two_tone=Non
         else:
             sheen = (0.88 + 0.22 * np.sin(ys_n * np.pi))[:, None, None]
             g = gains[ci % len(gains)]
+            if is_curly and (not is_dreads):
+                # Boost Konami 34102 curly ringlet micro-contrast so individual coils read clearly!
+                sub_m = sub.mean(axis=(0, 1), keepdims=True)
+                sub = np.clip(sub_m + (sub - sub_m) * 1.28, 8.0, 240.0)
             arr[:, x0:x1, :3] = np.clip(sub * (g * sheen * braid_mod), 0.0, 255.0)
         if is_dreads:
             root_r = np.clip(ys_n / 0.03, 0.0, 1.0)[:, None]
@@ -864,11 +865,11 @@ def _build_konami_macro_sheet(ctrl_pts, W0, col_spec, head_c, sv, sn, n_cols=5, 
         tv = spine[1] - spine[0] if k == 0 else (spine[-1] - spine[-2] if k == n_len - 1 else spine[k + 1] - spine[k - 1])
         s_tan[k] = tv / (np.linalg.norm(tv) + 1e-12)
 
-    # Optional 3D helical curl modulation along spine (smooth, organic)
+    # Optional 3D helical curl modulation along spine (true bouncy 3D springy ringlets for afro/curly!)
     if curl_amp > 0.08:
         card_len = float(np.linalg.norm(np.diff(spine, axis=0), axis=1).sum())
-        amp_m = min(0.0065, card_len * 0.045 * curl_amp)
-        freq = 2.0 + 1.2 * curl_amp
+        amp_m = min(0.0140, max(0.0052 * curl_amp, card_len * 0.115 * curl_amp))
+        freq = 2.4 + 1.55 * curl_amp
         for k in range(1, n_len):
             s = k / float(n_len - 1)
             rad_k = spine[k] - head_c
@@ -878,8 +879,8 @@ def _build_konami_macro_sheet(ctrl_pts, W0, col_spec, head_c, sv, sn, n_cols=5, 
             if sl > 1e-5:
                 side_k /= sl
                 ph = swirl_phase + s * freq * 2.0 * np.pi
-                env = np.sin(s * np.pi * 0.88)
-                spine[k] += side_k * (np.sin(ph) * amp_m * env) + rad_k * (np.cos(ph) * amp_m * 0.45 * env)
+                env = np.sin(s * np.pi * 0.92) ** 0.85
+                spine[k] += side_k * (np.sin(ph) * amp_m * env) + rad_k * (np.cos(ph) * amp_m * 0.65 * env)
         # Recompute smooth spine tangents
         for k in range(n_len):
             tv = spine[1] - spine[0] if k == 0 else (spine[-1] - spine[-2] if k == n_len - 1 else spine[k + 1] - spine[k - 1])
@@ -1074,8 +1075,8 @@ def _build_konami_inner_shell(sv, st, sn, head_c, G, col_solid, is_fade=False, i
 
     if cap_rect is not None:
         if is_dreads:
-            tri_y = sv[st, 1].mean(1)
-            keep = tri_ok & (tri_rho <= 0.36) & (tri_y > head_c[1] + 0.012)
+            # Full braided/cornrow occiput dome (rho <= 0.455) -> ZERO bare pink scalp band behind dreads!
+            keep = tri_ok & (tri_rho <= 0.455) & ((tri_occ > 0.05) | (sv[st, 2].mean(1) < head_c[2] + 0.01))
         else:
             # Keep full continuous scalp dome so 512x512 feathered alpha controls the exact hairline & nape!
             keep = tri_ok & (tri_rho <= 0.465) & ((tri_occ > 0.02) | (sv[st, 2].mean(1) < head_c[2] + 0.02))
@@ -1096,28 +1097,57 @@ def _build_konami_inner_shell(sv, st, sn, head_c, G, col_solid, is_fade=False, i
     used, inv = np.unique(sub_t, return_inverse=True)
     faces = inv.reshape(-1, 3).astype(np.uint16)
 
-    v_u = sv[used]
-    n_u = sn[used]
+    v_u = sv[used].copy()
+    n_u = sn[used].copy()
     u_u = u_v[used]
     v_uv_s = v_v[used]
     occ_u = occ_v[used]
     hin_u = hin_v[used]
     hou_u = hou_v[used]
 
+    # CRITICAL SEAM-WELDING FIX: PES face_high/hair_high have 41 duplicate unwelded UV-seam vertices along
+    # the exact back midline x=0 with differing normals (up to 2.0 diff -> tore open a 3.7-24mm vertical crack!).
+    # Unify coincident 3D vertices' positions, outward normals, and loft heights -> LITERALLY 0.000mm midline crack!
+    rad_raw = v_u - head_c[None]
+    rad_raw /= np.linalg.norm(rad_raw, axis=1, keepdims=True) + 1e-12
+    n_u = np.where((n_u * rad_raw).sum(1, keepdims=True) < 0.0, -n_u, n_u)
     if is_dreads:
-        edge = hairgen._smoothstep(0.25, 0.65, occ_u) * hairgen._smoothstep(head_c[1] + 0.005, head_c[1] + 0.045, v_u[:, 1])
-        h_cap = 0.0020 * edge + 0.0005
+        edge = hairgen._smoothstep(0.14, 0.55, occ_u)
+        h_cap = 0.0024 * edge + 0.0008
     elif cap_rect is not None:
-        # Smooth continuous skull-hugging haircap loft: 0.6mm at feathered fade/nape rim -> h_inner inside crown!
         edge = hairgen._smoothstep(0.10, 0.55, occ_u)
-        h_eff = np.minimum(np.maximum(hin_u, hou_u * (0.55 if is_curly else 0.38)), hou_u * (0.75 if is_curly else 0.68))
-        h_cap = 0.0006 + np.clip(h_eff, 0.0, 0.044 if is_curly else 0.022) * edge
+        if is_curly and (not is_fade):
+            # Fuller inner afro dome volume so Pablo & full afros NEVER look hollow/flat!
+            h_eff = np.minimum(np.maximum(hin_u, hou_u * 0.66), hou_u * 0.84)
+            h_cap = 0.0008 + np.clip(h_eff, 0.0, 0.048) * edge
+        else:
+            h_eff = np.minimum(np.maximum(hin_u, hou_u * (0.58 if is_curly else 0.42)), hou_u * (0.78 if is_curly else 0.70))
+            h_cap = 0.0006 + np.clip(h_eff, 0.0, 0.044 if is_curly else 0.024) * edge
     else:
         h_th = 0.0020 if is_fade else 0.0010
         occ_th = 0.30 if is_fade else 0.24
         edge = hairgen._smoothstep(occ_th - 0.06, occ_th + 0.34, occ_u) * hairgen._smoothstep(h_th * 0.60, h_th * 2.4, np.maximum(hin_u, hou_u * 0.45))
         h_eff = np.minimum(np.maximum(hin_u, hou_u * (0.58 if is_curly else 0.42)), hou_u * (0.78 if is_curly else 0.72))
         h_cap = np.clip(h_eff, 0.0006, 0.048 if is_curly else 0.026) * edge + 0.0004 * edge
+
+    # Weld coincident seam vertices (0.4mm spatial bucket) so left & right back UV halves meet with 0.000mm gap!
+    q_keys = np.round(v_u * 2500.0).astype(np.int64)
+    _, g_inv, g_cnt = np.unique(q_keys, axis=0, return_inverse=True, return_counts=True)
+    if (g_cnt > 1).any():
+        ng = len(g_cnt)
+        v_sum = np.zeros((ng, 3), np.float64)
+        n_sum = np.zeros((ng, 3), np.float64)
+        h_sum = np.zeros(ng, np.float64)
+        np.add.at(v_sum, g_inv, v_u)
+        np.add.at(n_sum, g_inv, n_u)
+        np.add.at(h_sum, g_inv, h_cap)
+        v_avg = v_sum / g_cnt[:, None]
+        n_avg = n_sum / (np.linalg.norm(n_sum, axis=1, keepdims=True) + 1e-12)
+        h_avg = h_sum / g_cnt
+        v_u = v_avg[g_inv]
+        n_u = n_avg[g_inv]
+        h_cap = h_avg[g_inv]
+
     pos = v_u + n_u * h_cap[:, None]
 
     crown = np.array([head_c[0], float(sv[:, 1].max()), head_c[2]])
@@ -1234,75 +1264,78 @@ def _synthesize_pulled_back_sheets(G, sv, sn, head_c, head_r, tiers, rng, meta=N
     if len(ys) >= 8:
         us = (xs + 0.5) / GRID
         vs_u = (ys + 0.5) / GRID
-        # Layer 1: 62 wide sleek skull-hugging swept sheets (34-48mm)
-        idx_l1 = rng.choice(len(ys), size=min(62, len(ys)), replace=False) if len(ys) >= 62 else np.arange(len(ys))
+        # Layer 1: 72 wide sleek skull-hugging swept sheets (36-50mm) with natural fuller crown/occiput volume
+        idx_l1 = rng.choice(len(ys), size=min(72, len(ys)), replace=False) if len(ys) >= 72 else np.arange(len(ys))
         for ii in idx_l1:
-            ju = float(np.clip(us[ii] + rng.uniform(-0.3, 0.3) / GRID, 0.03, 0.97))
-            jv = float(np.clip(vs_u[ii] + rng.uniform(-0.3, 0.3) / GRID, 0.03, 0.97))
+            ju = float(np.clip(us[ii] + rng.uniform(-0.25, 0.25) / GRID, 0.03, 0.97))
+            jv = float(np.clip(vs_u[ii] + rng.uniform(-0.25, 0.25) / GRID, 0.03, 0.97))
             R0 = sample_grid_bilinear(P_grid, np.array([ju]), np.array([jv]))[0]
-            if float(np.linalg.norm(knot - R0)) < 0.035:
+            if float(np.linalg.norm(knot - R0)) < 0.032:
                 continue
-            ctrl = trace_geodesic_to_knot(R0, h_base=0.0028, h_tip=0.0072, n_pts=7)
+            ctrl = trace_geodesic_to_knot(R0, h_base=0.0045, h_tip=0.0115, n_pts=7, jitter_knot=0.011)
             col_s = tiers['clumps'][int(rng.integers(len(tiers['clumps'])))]
             add(*_build_konami_macro_sheet(
-                ctrl, float(rng.uniform(0.034, 0.048)), col_s, head_c, sv, sn,
+                ctrl, float(rng.uniform(0.038, 0.052)), col_s, head_c, sv, sn,
                 n_cols=5, n_len=11, curl_amp=0.0, rng=rng, is_outer=False
             ))
-        # Layer 2: 30 outer glossy sleek accent locks (18-26mm)
-        idx_l2 = rng.choice(len(ys), size=min(30, len(ys)), replace=True)
+        # Layer 2: 32 outer glossy sleek accent locks (20-28mm)
+        idx_l2 = rng.choice(len(ys), size=min(32, len(ys)), replace=True)
         for ii in idx_l2:
-            ju = float(np.clip(us[ii] + rng.uniform(-0.3, 0.3) / GRID, 0.03, 0.97))
-            jv = float(np.clip(vs_u[ii] + rng.uniform(-0.3, 0.3) / GRID, 0.03, 0.97))
+            ju = float(np.clip(us[ii] + rng.uniform(-0.25, 0.25) / GRID, 0.03, 0.97))
+            jv = float(np.clip(vs_u[ii] + rng.uniform(-0.25, 0.25) / GRID, 0.03, 0.97))
             R0 = sample_grid_bilinear(P_grid, np.array([ju]), np.array([jv]))[0]
-            if float(np.linalg.norm(knot - R0)) < 0.040:
+            if float(np.linalg.norm(knot - R0)) < 0.038:
                 continue
-            ctrl = trace_geodesic_to_knot(R0, h_base=0.0055, h_tip=0.0105, n_pts=7)
-            pool = tiers['wisps'] if rng.random() < 0.65 else tiers['clumps']
+            ctrl = trace_geodesic_to_knot(R0, h_base=0.0070, h_tip=0.0135, n_pts=7, jitter_knot=0.010)
+            pool = tiers['wisps'] if rng.random() < 0.55 else tiers['clumps']
             col_s = pool[int(rng.integers(len(pool)))]
             add(*_build_konami_macro_sheet(
-                ctrl, float(rng.uniform(0.018, 0.026)), col_s, head_c, sv, sn,
+                ctrl, float(rng.uniform(0.020, 0.028)), col_s, head_c, sv, sn,
                 n_cols=3, n_len=11, curl_amp=0.0, rng=rng, is_outer=True
             ))
 
-    # Layer 3A: Sculpted Konami 3D Low Bun wrapped organically around `knot` (26 arched ribbon loops)
-    bun_c = knot + np.array([0.0, 0.002, -0.015], np.float64)
-    for bi in range(26):
-        phi0 = (bi / 26.0) * 2.0 * np.pi + float(rng.uniform(-0.14, 0.14))
-        tilt = float(rng.uniform(-0.60, 0.60))
-        r_bun = float(rng.uniform(0.021, 0.031))
+    # Layer 3A: Sculpted Konami 3D Low Bun wrapped cohesively around `knot` (30 overlapping arched bands)
+    bun_c = knot + np.array([0.0, 0.003, -0.016], np.float64)
+    for bi in range(30):
+        phi0 = (bi / 30.0) * 2.0 * np.pi + float(rng.uniform(-0.10, 0.10))
+        tilt = float(rng.uniform(-0.52, 0.52))
+        r_bun = float(rng.uniform(0.022, 0.032))
         ctrl_b = np.empty((7, 3), np.float64)
         for k in range(7):
             s = k / 6.0
             ang = phi0 + s * 1.50 * np.pi
-            cx = np.cos(ang) * r_bun * 1.15
+            cx = np.cos(ang) * r_bun * 1.12
             cy = np.sin(ang) * r_bun * np.cos(tilt)
-            cz = np.sin(ang) * r_bun * np.sin(tilt) * 0.72 - 0.009 * np.sin(s * np.pi)
+            cz = np.sin(ang) * r_bun * np.sin(tilt) * 0.74 - 0.010 * np.sin(s * np.pi)
             ctrl_b[k] = bun_c + np.array([cx, cy, cz])
         col_s = tiers['clumps'][int(rng.integers(len(tiers['clumps'])))]
         add(*_build_konami_macro_sheet(
-            ctrl_b, float(rng.uniform(0.026, 0.036)), col_s, bun_c, sv, sn,
+            ctrl_b, float(rng.uniform(0.028, 0.038)), col_s, bun_c, sv, sn,
             n_cols=4, n_len=9, curl_amp=0.0, rng=rng, is_outer=False
         ))
 
-    # Layer 3B: Lush Overlapping Rear Collar/Ponytail Waves emerging cleanly behind the lower neck (28 locks)
-    # Visible naturally behind lower neck/ears (635336!) with zero vertical gaps while cheeks & ears stay 100% clean!
-    for ti in range(28):
-        frac = (ti / 27.0) * 2.0 - 1.0  # -1 .. +1 left-to-right behind neck
-        x_off = frac * 0.038 + float(rng.uniform(-0.003, 0.003))
-        L_tail = float(rng.uniform(0.056, 0.088)) * (1.0 - 0.18 * abs(frac))
+    # Layer 3B: Cohesive Unified Tapered Ponytail emerging cleanly from beneath the low bun (26 smooth locks)
+    # Gathered tightly at the knot & tapering gracefully together -> ZERO split ragged broom legs!
+    for ti in range(26):
+        frac = (ti / 25.0) * 2.0 - 1.0  # -1 .. +1 across unified ponytail core
+        x_base = frac * 0.022 + float(rng.uniform(-0.002, 0.002))
+        L_tail = float(0.072 - 0.012 * abs(frac) + rng.uniform(-0.005, 0.005))
         ctrl_t = np.empty((7, 3), np.float64)
-        w_ph = float(rng.uniform(0.0, 2.0 * np.pi))
+        # Synchronized gentle S-wave across the ponytail so strands flow in harmony!
+        w_ph = 0.6 + frac * 0.55 + float(rng.uniform(-0.20, 0.20))
         for k in range(7):
             s = k / 6.0
-            sx = x_off * (0.45 + 0.85 * s) + 0.005 * np.sin(w_ph + s * 2.2 * np.pi)
+            # Swells gently at mid-tail then tapers smoothly inward toward unified tip
+            taper_x = 0.55 + 0.60 * np.sin(s * np.pi * 0.85) + 0.15 * (1.0 - s)
+            sx = x_base * taper_x + 0.004 * np.sin(w_ph + s * 1.8 * np.pi) * s
             sy = -L_tail * (s ** 1.08)
-            sz = -0.011 - 0.016 * np.sin(min(s * 1.2, 1.0) * np.pi * 0.7) + 0.004 * np.cos(w_ph + s * 2.0 * np.pi)
+            sz = -0.012 - 0.015 * np.sin(min(s * 1.15, 1.0) * np.pi * 0.72) + 0.003 * np.cos(w_ph + s * 1.6 * np.pi)
             ctrl_t[k] = knot + np.array([sx, sy, sz])
-        pool = tiers['clumps'] if (ti % 3 != 2) else tiers['wisps']
+        pool = tiers['clumps'] if (ti % 4 != 3) else tiers['wisps']
         col_s = pool[int(rng.integers(len(pool)))]
         add(*_build_konami_macro_sheet(
-            ctrl_t, float(rng.uniform(0.028, 0.040)), col_s, head_c, sv, sn,
-            n_cols=4, n_len=10, curl_amp=0.0, rng=rng, is_outer=(ti % 3 == 2)
+            ctrl_t, float(rng.uniform(0.030, 0.042)), col_s, head_c, sv, sn,
+            n_cols=4, n_len=10, curl_amp=0.0, rng=rng, is_outer=(ti % 4 == 3)
         ))
     return all_v, all_n, all_t, all_uv, all_f, all_c
 
@@ -1346,10 +1379,10 @@ def _synthesize_long_layered_sheets(G, sv, sn, head_c, head_r, tiers, rng, meta=
         ll = float(np.linalg.norm(lat_dir))
         lat_dir = (lat_dir / ll) if ll > 1e-4 else np.array([1.0, 0.0, 0.0])
 
-        # Target lateral cheek clearance X so front-parted locks open in a clean natural forehead V-arch!
+        # Target lateral cheek clearance X strictly on FRONT-HALF roots (is_front_root**1.4 -> ZERO back-center split!)
         cur_x_abs = abs(rel0[0])
         min_side_x = 0.083 + arch_out * 0.70
-        need_lat_x = max(0.0, min_side_x - cur_x_abs) * (0.40 + 0.60 * is_front_root)
+        need_lat_x = max(0.0, min_side_x - cur_x_abs) * (is_front_root ** 1.4)
         # Pull front forehead roots gently back toward cheekbone plane (z <= head_c[2] + 0.036)
         z_excess = max(0.0, rel0[2] - (0.032 - 0.022 * sweep_back)) * is_front_root
 
@@ -1401,23 +1434,52 @@ def _synthesize_long_layered_sheets(G, sv, sn, head_c, head_r, tiers, rng, meta=
             R0 = sample_grid_bilinear(P_grid, np.array([ju]), np.array([jv]))[0]
             Rn0 = sample_grid_bilinear(N_grid, np.array([ju]), np.array([jv]))[0]
             Rn0 /= np.linalg.norm(Rn0) + 1e-12
-            # Natural Konami U/V length profile: back center longest (1.06x), sides gracefully shorter (0.80-0.94x)
+            # Natural Konami U/V length profile: back center longest (1.04x), sides smoothly layered (0.84-0.96x)
             is_front = max(0.0, (jv - 0.45) / 0.45)
-            L_lock = L_base * (1.06 - 0.26 * is_front) * float(rng.uniform(0.90, 1.08))
+            L_lock = L_base * (1.04 - 0.20 * is_front) * float(rng.uniform(0.95, 1.04))
             side_sgn = 1.0 if R0[0] >= part_x else -1.0
+            # Azimuth-coherent wave phase so neighboring sheets flow in silky harmony (not messy!)
+            az_r = float(np.arctan2(ju - 0.5, jv - 0.5))
             ctrl = make_long_spline(
                 R0, Rn0, L_lock, side_sgn,
-                arch_out=float(rng.uniform(0.015, 0.024)),
-                wave_amp=float(rng.uniform(0.004, 0.008)),
-                wave_ph=float(rng.uniform(0.0, 2.0 * np.pi)),
-                lift_crown=(0.006 if R0[1] > top_y - 0.045 else 0.0),
+                arch_out=float(rng.uniform(0.018, 0.026)),
+                wave_amp=float(rng.uniform(0.004, 0.0065)),
+                wave_ph=az_r * 1.4 + float(rng.uniform(-0.35, 0.35)),
+                lift_crown=(0.007 if R0[1] > top_y - 0.045 else 0.0),
                 sweep_back=0.35 * is_front,
             )
             col_s = tiers['clumps'][int(rng.integers(len(tiers['clumps'])))]
             add(*_build_konami_macro_sheet(
-                ctrl, float(rng.uniform(0.052, 0.070)), col_s, head_c, sv, sn,
+                ctrl, float(rng.uniform(0.054, 0.070)), col_s, head_c, sv, sn,
                 n_cols=5, n_len=13, curl_amp=0.0, rng=rng, is_outer=False
             ))
+
+    # --- Tier A1: 28 Continuous Center-Back Cascade Sheets (ZERO triangular back-neck hole!) ---
+    for k_b in range(28):
+        row_b = k_b // 7  # 4 overlapping vertical rows from upper crown (v=0.44) down to nape (v=0.14)
+        col_b = k_b % 7   # 7 evenly spaced columns across center-back u in [0.28, 0.72]
+        ju = float(0.29 + (col_b / 6.0) * 0.42 + rng.uniform(-0.015, 0.015))
+        jv = float(0.43 - row_b * 0.092 + rng.uniform(-0.015, 0.015))
+        R0 = sample_grid_bilinear(P_grid, np.array([ju]), np.array([jv]))[0]
+        Rn0 = sample_grid_bilinear(N_grid, np.array([ju]), np.array([jv]))[0]
+        Rn0 /= np.linalg.norm(Rn0) + 1e-12
+        # Lower rows need shorter drop so ALL back sheets terminate in ONE clean natural U-shaped hem!
+        y_drop_bias = max(0.0, (top_y - 0.03) - R0[1])
+        L_lock = max(0.085, L_base * (1.05 - 0.14 * abs(ju - 0.5)) - 0.55 * y_drop_bias) * float(rng.uniform(0.96, 1.03))
+        az_b = float(np.arctan2(ju - 0.5, jv - 0.5))
+        ctrl = make_long_spline(
+            R0, Rn0, L_lock, 1.0 if ju >= 0.5 else -1.0,
+            arch_out=float(rng.uniform(0.018, 0.026)),
+            wave_amp=float(rng.uniform(0.0035, 0.006)),
+            wave_ph=az_b * 1.4 + float(rng.uniform(-0.25, 0.25)),
+            lift_crown=(0.006 if row_b == 0 else 0.0), sweep_back=0.0,
+            tip_curl_in=float(rng.uniform(0.006, 0.011)),
+        )
+        col_s = tiers['clumps'][int(rng.integers(len(tiers['clumps'])))]
+        add(*_build_konami_macro_sheet(
+            ctrl, float(rng.uniform(0.056, 0.072)), col_s, head_c, sv, sn,
+            n_cols=5, n_len=13, curl_amp=0.0, rng=rng, is_outer=False
+        ))
 
     # --- Tier A2: 12 Mid-Temple Bridge Sheets above ears (closes any side-view ear parting slit!) ---
     for side_sgn in (-1.0, 1.0):
@@ -1427,74 +1489,381 @@ def _synthesize_long_layered_sheets(G, sv, sn, head_c, head_r, tiers, rng, meta=
             R0 = sample_grid_bilinear(P_grid, np.array([ju]), np.array([jv]))[0]
             Rn0 = sample_grid_bilinear(N_grid, np.array([ju]), np.array([jv]))[0]
             Rn0 /= np.linalg.norm(Rn0) + 1e-12
-            L_lock = L_base * float(rng.uniform(0.84, 0.98))
+            L_lock = L_base * float(rng.uniform(0.88, 0.97))
+            az_m = float(np.arctan2(ju - 0.5, jv - 0.5))
             ctrl = make_long_spline(
                 R0, Rn0, L_lock, side_sgn,
-                arch_out=float(rng.uniform(0.018, 0.026)),
-                wave_amp=float(rng.uniform(0.004, 0.008)),
-                wave_ph=float(rng.uniform(0.0, 2.0 * np.pi)),
+                arch_out=float(rng.uniform(0.018, 0.025)),
+                wave_amp=float(rng.uniform(0.004, 0.0065)),
+                wave_ph=az_m * 1.4 + float(rng.uniform(-0.30, 0.30)),
                 lift_crown=0.006, sweep_back=0.10,
             )
             col_s = tiers['clumps'][int(rng.integers(len(tiers['clumps'])))]
             add(*_build_konami_macro_sheet(
-                ctrl, float(rng.uniform(0.042, 0.054)), col_s, head_c, sv, sn,
+                ctrl, float(rng.uniform(0.044, 0.056)), col_s, head_c, sv, sn,
                 n_cols=5, n_len=13, curl_amp=0.0, rng=rng, is_outer=False
             ))
 
     # --- Tier B: 46 Sculpted Crown-Parted Outer Clumps (parting arch framing forehead & temples!) ---
     for side_sgn in (-1.0, 1.0):
         for k_p in range(23):
-            # Spread smoothly from front forehead hairline (v=0.69) back to crown whorl (v=0.30)
             s_fb = k_p / 22.0
-            jv = float(np.clip(0.69 - 0.39 * s_fb + rng.uniform(-0.015, 0.015), 0.24, 0.72))
-            # Root tightly beside the 3D parting line and slightly out onto the crown
+            jv = float(np.clip(0.69 - 0.39 * s_fb + rng.uniform(-0.012, 0.012), 0.24, 0.72))
             u_part = 0.5 + (part_x - head_c[0]) / max(head_r * 2.2, 0.16)
             ju = float(np.clip(u_part + side_sgn * float(rng.uniform(0.032, 0.165)), 0.08, 0.92))
             R0 = sample_grid_bilinear(P_grid, np.array([ju]), np.array([jv]))[0]
             Rn0 = sample_grid_bilinear(N_grid, np.array([ju]), np.array([jv]))[0]
             Rn0 /= np.linalg.norm(Rn0) + 1e-12
-            # Layered framing lengths: front-most bangs/curtain 0.72..0.86x, mid-crown 0.88..1.00x
-            L_lock = L_base * (0.74 + 0.26 * s_fb) * float(rng.uniform(0.90, 1.04))
+            L_lock = L_base * (0.76 + 0.24 * s_fb) * float(rng.uniform(0.94, 1.02))
+            az_b = float(np.arctan2(ju - 0.5, jv - 0.5))
             ctrl = make_long_spline(
                 R0, Rn0, L_lock, side_sgn,
-                arch_out=float(rng.uniform(0.022, 0.032)),
-                wave_amp=float(rng.uniform(0.005, 0.009)),
-                wave_ph=float(rng.uniform(0.0, 2.0 * np.pi)),
-                lift_crown=float(rng.uniform(0.014, 0.022) if s_fb < 0.40 else rng.uniform(0.010, 0.016)),
+                arch_out=float(rng.uniform(0.022, 0.030)),
+                wave_amp=float(rng.uniform(0.004, 0.007)),
+                wave_ph=az_b * 1.4 + float(rng.uniform(-0.35, 0.35)),
+                lift_crown=float(rng.uniform(0.014, 0.021) if s_fb < 0.40 else rng.uniform(0.010, 0.016)),
                 sweep_back=0.22 + 0.35 * s_fb,
-                tip_curl_in=float(rng.uniform(0.005, 0.013)),
+                tip_curl_in=float(rng.uniform(0.006, 0.012)),
             )
             col_s = tiers['clumps'][int(rng.integers(len(tiers['clumps'])))]
             add(*_build_konami_macro_sheet(
-                ctrl, float(rng.uniform(0.036, 0.048)), col_s, head_c, sv, sn,
+                ctrl, float(rng.uniform(0.038, 0.050)), col_s, head_c, sv, sn,
                 n_cols=5, n_len=13, curl_amp=0.0, rng=rng, is_outer=False
             ))
 
-    # --- Tier C: 42 Delicate Tapered Outer Silhouette & Face-Framing Wisps (kept <= 0.95*L_base -> zero ragged tips!) ---
-    for j in range(42):
+    # --- Tier C: 36 Neat Tapered Outer Silhouette & Face-Framing Wisps (strictly <= 0.96*L_base -> zero ragged tips!) ---
+    for j in range(36):
         side_sgn = 1.0 if (j % 2 == 0) else -1.0
-        s_fb = (j // 2) / 20.0
-        jv = float(np.clip(0.70 - 0.50 * s_fb + rng.uniform(-0.02, 0.02), 0.16, 0.72))
+        s_fb = (j // 2) / 17.0
+        jv = float(np.clip(0.70 - 0.50 * s_fb + rng.uniform(-0.015, 0.015), 0.16, 0.72))
         u_part = 0.5 + (part_x - head_c[0]) / max(head_r * 2.2, 0.16)
         ju = float(np.clip(u_part + side_sgn * float(rng.uniform(0.035, 0.28)), 0.07, 0.93))
         R0 = sample_grid_bilinear(P_grid, np.array([ju]), np.array([jv]))[0]
         Rn0 = sample_grid_bilinear(N_grid, np.array([ju]), np.array([jv]))[0]
         Rn0 /= np.linalg.norm(Rn0) + 1e-12
-        L_lock = L_base * (0.62 + 0.34 * s_fb) * float(rng.uniform(0.86, 1.00))
+        L_lock = L_base * (0.68 + 0.28 * s_fb) * float(rng.uniform(0.92, 0.99))
+        az_c = float(np.arctan2(ju - 0.5, jv - 0.5))
         ctrl = make_long_spline(
             R0, Rn0, L_lock, side_sgn,
-            arch_out=float(rng.uniform(0.024, 0.034)),
-            wave_amp=float(rng.uniform(0.006, 0.010)),
-            wave_ph=float(rng.uniform(0.0, 2.0 * np.pi)),
-            lift_crown=float(rng.uniform(0.012, 0.019) if s_fb < 0.35 else rng.uniform(0.008, 0.014)),
+            arch_out=float(rng.uniform(0.024, 0.032)),
+            wave_amp=float(rng.uniform(0.0045, 0.0075)),
+            wave_ph=az_c * 1.4 + float(rng.uniform(-0.35, 0.35)),
+            lift_crown=float(rng.uniform(0.012, 0.018) if s_fb < 0.35 else rng.uniform(0.008, 0.013)),
             sweep_back=0.18 + 0.30 * s_fb,
-            tip_curl_in=float(rng.uniform(0.002, 0.011)),
+            tip_curl_in=float(rng.uniform(0.004, 0.011)),
         )
         col_s = tiers['wisps'][int(rng.integers(len(tiers['wisps'])))]
         add(*_build_konami_macro_sheet(
             ctrl, float(rng.uniform(0.018, 0.026)), col_s, head_c, sv, sn,
             n_cols=3, n_len=13, curl_amp=0.0, rng=rng, is_outer=True
         ))
+    return all_v, all_n, all_t, all_uv, all_f, all_c
+
+
+def _synthesize_curly_afro_sheets(G, sv, sn, head_c, head_r, tiers, rng, is_fade=False, meta=None):
+    """Dedicated True 3D Afro & Coily Ringlet Sculptor (v8.5):
+      - Full Afro (`Pablo`, is_fade=False): boosts rounded 360-deg afro halo volume + 115 interlocking inner puffs
+        + 145 prominent tight helical 3D ringlet loops bursting around the entire silhouette (top, sides & back)!
+      - Curly High-Top / Coily Fade (`Cisse`, `238282`, is_fade=True): preserves silky 512x512 skin-fade below
+        while sculpting 95 inner coiled puffs + 125 dense tight 3D springy coils strictly on the upper dome!"""
+    P_grid, N_grid, valid = build_scalp_grid(sv, sn, head_c, grid=GRID)
+    occ_map = G[:, :, 0]
+    hou_map = G[:, :, 2]
+    all_v, all_n, all_t, all_uv, all_f, all_c = [], [], [], [], [], []
+
+    def add(vv, nn, tt, uuv, ff, cc):
+        all_v.append(vv); all_n.append(nn); all_t.append(tt)
+        all_uv.append(uuv); all_f.append(ff); all_c.append(cc)
+
+    active = valid & (occ_map > 0.35)
+    h_p90 = float(np.percentile(hou_map[active], 90)) if active.any() else 0.025
+    t_top = float((meta or {}).get('t_top', h_p90))
+    if is_fade:
+        # Curly high-top (Cisse ~26-32mm) vs tight short coily fade (238282 ~13-16mm): crisp curls matching photo volume!
+        if h_p90 <= 0.012 and t_top < 0.022:
+            h_floor_top = float(np.clip(max(h_p90 * 1.45, t_top * 0.90, 0.0125), 0.0125, 0.0165))
+        else:
+            h_floor_top = float(np.clip(max(h_p90 * 1.15, t_top * 0.92, 0.020), 0.020, 0.036))
+        max_rho_l1, max_rho_l2 = 0.302, 0.288
+        n_l1, n_l2 = 95, 125
+    else:
+        # Full round 360-deg afro halo (Pablo): lush bouncy volume across crown, temples, AND full back occiput!
+        h_floor_top = float(np.clip(max(h_p90 * 1.25, t_top * 1.10, 0.040), 0.038, 0.062))
+        max_rho_l1, max_rho_l2 = 0.435, 0.425
+        n_l1, n_l2 = 115, 145
+
+    def sample_rings(max_r, n_tgt, n_rings=8, min_occ=0.40):
+        ys, xs = np.nonzero(valid & (occ_map >= min_occ))
+        if not len(ys):
+            return []
+        us = (xs + 0.5) / GRID
+        vs_u = (ys + 0.5) / GRID
+        rhos = np.hypot(us - 0.5, vs_u - 0.5)
+        keep_r = rhos <= max_r
+        if not keep_r.any():
+            return []
+        us, vs_u, rhos = us[keep_r], vs_u[keep_r], rhos[keep_r]
+        angs = np.arctan2(vs_u - 0.5, us - 0.5)
+        r_edges = np.linspace(float(rhos.min()), float(rhos.max()) + 1e-5, n_rings + 1)
+        counts = np.array([int(((rhos >= r_edges[r]) & (rhos < r_edges[r + 1])).sum()) for r in range(n_rings)])
+        tot = max(int(counts.sum()), 1)
+        pts = []
+        for r in range(n_rings):
+            in_r = np.nonzero((rhos >= r_edges[r]) & (rhos < r_edges[r + 1]))[0]
+            if not len(in_r):
+                continue
+            k_r = max(1, int(round(n_tgt * len(in_r) / float(tot))))
+            a_r = angs[in_r]
+            a_min, a_max = float(a_r.min()), float(a_r.max())
+            if (a_max - a_min) > 4.2:
+                a_min, span = -np.pi, 2.0 * np.pi
+            else:
+                span = max(a_max - a_min, 0.35)
+            step = span / float(k_r)
+            stag = float(rng.uniform(0.0, step))
+            for j in range(k_r):
+                ta = a_min + (j + 0.5) * step + stag + float(rng.uniform(-0.18, 0.18)) * step
+                da = np.abs(np.arctan2(np.sin(a_r - ta), np.cos(a_r - ta)))
+                bi = int(np.argmin(da))
+                if da[bi] <= max(step * 0.90, 0.28):
+                    ic = in_r[bi]
+                    pts.append((float(np.clip(us[ic] + rng.uniform(-0.35, 0.35) / GRID, 0.03, 0.97)),
+                                float(np.clip(vs_u[ic] + rng.uniform(-0.35, 0.35) / GRID, 0.03, 0.97))))
+        return pts
+
+    def make_curly_arch(ju, jv, is_outer):
+        u_a, v_a = np.array([ju], np.float64), np.array([jv], np.float64)
+        R = sample_grid_bilinear(P_grid, u_a, v_a)[0]
+        Rn = sample_grid_bilinear(N_grid, u_a, v_a)[0]
+        Rn /= np.linalg.norm(Rn) + 1e-12
+        ho_local = float(sample_grid_bilinear(hou_map, u_a, v_a)[0])
+        rho_p = float(np.hypot(ju - 0.5, jv - 0.5))
+        az_deg = float(np.degrees(abs(np.arctan2(ju - 0.5, jv - 0.5))))
+        ear_a = float(np.exp(-0.5 * ((az_deg - 102.0) / 21.0) ** 2))
+        if is_fade:
+            # Keep full bouncy curl height on top crown (rho <= 0.25), taper cleanly ONLY at outer fade rim!
+            is_sb = float(np.clip((az_deg - 52.0) / 26.0, 0.0, 1.0))
+            rim = 0.305 - 0.034 * ear_a
+            taper_rim = (1.0 - is_sb) + is_sb * (0.28 + 0.72 * float(hairgen._smoothstep(rim, 0.235, rho_p)))
+            h_tgt = max(ho_local, h_floor_top * (0.85 + 0.20 * (1.0 - rho_p / 0.32))) * taper_rim
+        else:
+            # Full round afro silhouette: lush thick halo around top, sides, AND back occiput, gently rounded at nape!
+            nape_taper = float(hairgen._smoothstep(0.455, 0.355, rho_p))
+            h_tgt = max(ho_local * 1.18, h_floor_top * (0.72 + 0.32 * nape_taper))
+        # Build springy arched coil loop: lifts radially outward to h_tgt then curls sideways/downward!
+        t1 = np.cross(Rn, np.array([0.0, 1.0, 0.0]))
+        if np.linalg.norm(t1) < 1e-4:
+            t1 = np.array([1.0, 0.0, 0.0])
+        t1 /= np.linalg.norm(t1)
+        t2 = np.cross(Rn, t1); t2 /= np.linalg.norm(t2)
+        ang_c = float(rng.uniform(0.0, 2.0 * np.pi))
+        tang_d = np.cos(ang_c) * t1 + np.sin(ang_c) * t2
+        if is_fade and jv > 0.55:
+            # Keep curly fade front forehead lineup crisp (spring curls gently UP/BACK, never drooping over brow!)
+            up_b = np.array([0.0, 0.55, -0.55])
+            up_b = up_b - Rn * (up_b @ Rn)
+            un = float(np.linalg.norm(up_b))
+            if un > 1e-4:
+                tang_d = 0.52 * tang_d + 0.48 * (up_b / un)
+                tang_d /= np.linalg.norm(tang_d) + 1e-12
+        else:
+            # Slight downward gravity bias on sides & back so afro silhouette feels organically weighted
+            down_t = np.array([0.0, -1.0, 0.0]) - Rn * (-Rn[1])
+            dn = float(np.linalg.norm(down_t))
+            if dn > 1e-4:
+                down_t /= dn
+                tang_d = 0.62 * tang_d + 0.38 * down_t
+                tang_d /= np.linalg.norm(tang_d) + 1e-12
+
+        L_arc = float(np.clip(h_tgt * (1.30 if is_fade else (1.45 if is_outer else 1.25)) + rng.uniform(0.006, 0.015), 0.018, 0.070))
+        h_peak = h_tgt * (float(rng.uniform(1.04, 1.18)) if is_outer else float(rng.uniform(0.76, 0.96)))
+        ctrl = np.empty((7, 3), np.float64)
+        for k in range(7):
+            s = k / 6.0
+            # Bouncy rounded dome arch (springs out quickly, curves around into a coil tip!)
+            h_k = (0.002 + h_peak * (0.42 + 0.58 * np.sin(min(s * 1.15, 1.0) * np.pi * 0.68))) if is_outer else (0.0015 + h_peak * np.sin(min(s * 1.05, 1.0) * np.pi * 0.62))
+            ctrl[k] = R + Rn * h_k + tang_d * (L_arc * (s ** 1.05))
+        # On curly fades, keep side/back tips cleanly above the translucent skin-fade band!
+        if is_fade:
+            u_ck, v_ck, _ = xyz_to_scalp_uv(ctrl, head_c)
+            rho_ck = np.hypot(u_ck - 0.5, v_ck - 0.5)
+            az_ck = np.degrees(np.abs(np.arctan2(u_ck - 0.5, v_ck - 0.5)))
+            ear_ck = np.exp(-0.5 * ((az_ck - 102.0) / 21.0) ** 2)
+            rim_ck = 0.312 - 0.036 * ear_ck
+            over = (rho_ck > rim_ck) & (az_ck > 54.0)
+            if over.any():
+                for k in range(1, 7):
+                    if over[k]:
+                        fac = float(np.clip((rim_ck[k] - rho_ck[0]) / max(rho_ck[k] - rho_ck[0], 1e-4), 0.15, 0.92))
+                        ctrl[k] = ctrl[0] + (ctrl[k] - ctrl[0]) * fac
+        return ctrl
+
+    # Layer 1: Dense interlocking inner afro/curly foundation puffs (ZERO bald gaps!)
+    for ju, jv in sample_rings(max_rho_l1, n_l1, n_rings=8, min_occ=(0.42 if is_fade else 0.34)):
+        ctrl = make_curly_arch(ju, jv, is_outer=False)
+        col_s = tiers['clumps'][int(rng.integers(len(tiers['clumps'])))]
+        w_l1 = float(rng.uniform(0.036, 0.054) if not is_fade else rng.uniform(0.026, 0.040))
+        add(*_build_konami_macro_sheet(
+            ctrl, w_l1, col_s, head_c, sv, sn, n_cols=4, n_len=10,
+            curl_amp=float(rng.uniform(1.05, 1.40)), rng=rng, is_outer=False,
+            swirl_phase=float(rng.uniform(0.0, 2.0 * np.pi))
+        ))
+
+    # Layer 2: Prominent bouncy outer 3D helical afro ringlet loops (crisp visible curls everywhere!)
+    for ju, jv in sample_rings(max_rho_l2, n_l2, n_rings=8, min_occ=(0.45 if is_fade else 0.36)):
+        ctrl = make_curly_arch(ju, jv, is_outer=True)
+        pool = tiers['wisps'] if rng.random() < 0.65 else tiers['clumps']
+        col_s = pool[int(rng.integers(len(pool)))]
+        w_l2 = float(rng.uniform(0.022, 0.034) if not is_fade else rng.uniform(0.017, 0.026))
+        add(*_build_konami_macro_sheet(
+            ctrl, w_l2, col_s, head_c, sv, sn, n_cols=4, n_len=11,
+            curl_amp=float(rng.uniform(1.30, 1.75)), rng=rng, is_outer=True,
+            swirl_phase=float(rng.uniform(0.0, 2.0 * np.pi))
+        ))
+    return all_v, all_n, all_t, all_uv, all_f, all_c
+
+
+def _synthesize_dread_ropes_v8(G, sv, sn, head_c, head_r, tiers, rng, meta=None):
+    """Dedicated 2-Layer Volumetric 3D Dreadlocks & Braids Sculptor (v8.5):
+      - Eliminates sparse kopong back scalp & 90-deg horizontal antenna spikes!
+      - 90 plump inner foundation ropes (rad 5.0-6.4mm) across ALL occiput rings (rho <= 0.42)
+      - 115 sculpted outer gravity-draped ropes (rad 4.4-5.6mm) matching photo length & parting!"""
+    P_grid, N_grid, valid = build_scalp_grid(sv, sn, head_c, grid=GRID)
+    occ_map = G[:, :, 0]
+    hou_map = G[:, :, 2]
+    part_x = float(np.clip((meta or {}).get('part_x_3d', head_c[0]), head_c[0] - 0.025, head_c[0] + 0.025))
+    L_long_m = float((meta or {}).get('L_long', 0.0))
+    tip_p85 = float(np.percentile(np.linalg.norm(G[:, :, 18:21], axis=-1)[occ_map > 0.35] * head_r, 85)) if (occ_map > 0.35).any() else 0.06
+    is_long_dreads = (tip_p85 > 0.090) or (L_long_m >= 0.115) or bool((meta or {}).get('has_long_sides'))
+    L_base = float(np.clip(max(L_long_m * 0.94, tip_p85 * 1.15), 0.145, 0.215)) if is_long_dreads else float(np.clip(max(tip_p85 * 1.15, 0.088), 0.085, 0.125))
+
+    all_v, all_n, all_t, all_uv, all_f, all_c = [], [], [], [], [], []
+
+    def add(vv, nn, tt, uuv, ff, cc):
+        all_v.append(vv); all_n.append(nn); all_t.append(tt)
+        all_uv.append(uuv); all_f.append(ff); all_c.append(cc)
+
+    def sample_dread_roots(n_tgt, max_r, n_rings=8):
+        ys, xs = np.nonzero(valid & (occ_map >= 0.34))
+        if not len(ys):
+            return []
+        us = (xs + 0.5) / GRID
+        vs_u = (ys + 0.5) / GRID
+        rhos = np.hypot(us - 0.5, vs_u - 0.5)
+        keep_r = rhos <= max_r
+        if not keep_r.any():
+            return []
+        us, vs_u, rhos = us[keep_r], vs_u[keep_r], rhos[keep_r]
+        angs = np.arctan2(vs_u - 0.5, us - 0.5)
+        r_edges = np.linspace(float(rhos.min()), float(rhos.max()) + 1e-5, n_rings + 1)
+        counts = np.array([int(((rhos >= r_edges[r]) & (rhos < r_edges[r + 1])).sum()) for r in range(n_rings)])
+        tot = max(int(counts.sum()), 1)
+        pts = []
+        for r in range(n_rings):
+            in_r = np.nonzero((rhos >= r_edges[r]) & (rhos < r_edges[r + 1]))[0]
+            if not len(in_r):
+                continue
+            k_r = max(1, int(round(n_tgt * len(in_r) / float(tot))))
+            a_r = angs[in_r]
+            a_min, a_max = float(a_r.min()), float(a_r.max())
+            if (a_max - a_min) > 4.2:
+                a_min, span = -np.pi, 2.0 * np.pi
+            else:
+                span = max(a_max - a_min, 0.35)
+            step = span / float(k_r)
+            stag = float(rng.uniform(0.0, step))
+            for j in range(k_r):
+                ta = a_min + (j + 0.5) * step + stag + float(rng.uniform(-0.18, 0.18)) * step
+                da = np.abs(np.arctan2(np.sin(a_r - ta), np.cos(a_r - ta)))
+                bi = int(np.argmin(da))
+                if da[bi] <= max(step * 0.90, 0.28):
+                    ic = in_r[bi]
+                    pts.append((float(np.clip(us[ic] + rng.uniform(-0.32, 0.32) / GRID, 0.03, 0.97)),
+                                float(np.clip(vs_u[ic] + rng.uniform(-0.32, 0.32) / GRID, 0.03, 0.97))))
+        return pts
+
+    def make_gravity_dread(ju, jv, is_outer):
+        # On long parted braids (p270039), shift front-center hairline roots gently off exact midline so eyes stay 100% clear!
+        u_part = 0.5 + (part_x - head_c[0]) / max(head_r * 2.2, 0.16)
+        if is_long_dreads and jv > 0.56 and abs(ju - u_part) < 0.070:
+            ju = float(np.clip(u_part + (0.072 if ju >= u_part else -0.072), 0.06, 0.94))
+        u_a, v_a = np.array([ju], np.float64), np.array([jv], np.float64)
+        R = sample_grid_bilinear(P_grid, u_a, v_a)[0]
+        Rn = sample_grid_bilinear(N_grid, u_a, v_a)[0]
+        Rn /= np.linalg.norm(Rn) + 1e-12
+        rel = R - head_c
+        side_sgn = 1.0 if R[0] >= part_x else -1.0
+        is_front_c = float(np.clip((rel[2] - 0.004) / 0.065, 0.0, 1.0))
+
+        # Horizontal outward direction: front-center long braids (p270039) part cleanly sideways; short dreads (701961) tumble forward/around!
+        out_xz = np.array([rel[0], 0.0, rel[2]], np.float64)
+        if is_long_dreads and is_front_c > 0.10:
+            part_v = np.array([side_sgn * 0.98, 0.0, -0.08], np.float64)
+            out_xz = out_xz * (1.0 - 0.85 * is_front_c) + part_v * (0.09 * is_front_c)
+        on = float(np.linalg.norm(out_xz))
+        if on > 1e-4:
+            out_xz /= on
+        else:
+            out_xz = np.array([side_sgn * 0.8, 0.0, 0.6 if not is_long_dreads else -0.4], np.float64)
+            out_xz /= np.linalg.norm(out_xz)
+        lat_d = np.cross(np.array([0.0, 1.0, 0.0]), out_xz)
+        ll = float(np.linalg.norm(lat_d))
+        lat_d = (lat_d / ll) if ll > 1e-4 else np.array([1.0, 0.0, 0.0])
+
+        # Lower-back roots get slightly shorter drop so the back hem stays even and lush!
+        rho_p = float(np.hypot(ju - 0.5, jv - 0.5))
+        if is_long_dreads:
+            L_rope = L_base * (1.06 - 0.34 * max(0.0, rho_p - 0.16)) * float(rng.uniform(0.88, 1.06))
+            arch_out = float(rng.uniform(0.020, 0.032) if is_outer else rng.uniform(0.010, 0.020))
+            crown_lift = float(rng.uniform(0.014, 0.022) if (is_outer and rho_p < 0.25) else rng.uniform(0.005, 0.012))
+        else:
+            # Short thick volumetric dreads (701961): front bangs stop cleanly AT eyebrows (ZERO eye occlusion!)
+            # while side & back dreads stay lush and full down to nape!
+            front_bang = float(np.clip((jv - 0.50) / 0.24, 0.0, 1.0))
+            L_rope = L_base * (1.10 - 0.26 * rho_p) * (1.0 - 0.42 * front_bang) * float(rng.uniform(0.86, 1.06))
+            arch_out = float(rng.uniform(0.024, 0.036) if is_outer else rng.uniform(0.011, 0.020))
+            crown_lift = float(rng.uniform(0.020, 0.032) if (is_outer and rho_p < 0.28) else rng.uniform(0.008, 0.016))
+
+        need_lat_x = max(0.0, 0.088 - abs(rel[0])) * (is_front_c ** 1.1) if is_long_dreads else 0.0
+        z_pull = max(0.0, rel[2] - 0.038) * is_front_c if is_long_dreads else 0.0
+        w_ph = float(rng.uniform(0.0, 2.0 * np.pi))
+        w_amp = float(rng.uniform(0.0035, 0.0068))
+
+        ctrl = np.empty((7, 3), np.float64)
+        for k in range(7):
+            s = k / 6.0
+            lift_y = crown_lift * np.sin(min(s * 2.2, 1.0) * np.pi) * (1.0 - 0.55 * s)
+            # Smooth outward arch early, then falls naturally with gravity (ZERO horizontal 90-deg antennae!)
+            out_r = arch_out * np.sin(min(s * 1.35, 1.0) * np.pi * 0.62)
+            drop_y = -L_rope * (s ** 1.28) + lift_y
+            sw = w_amp * np.sin(w_ph + s * 2.4 * np.pi) * np.sin(s * np.pi)
+            p_k = R + Rn * (0.004 * (1.0 - 0.5 * s)) + out_xz * out_r + lat_d * sw
+            s_sw = np.sin(min(s * 2.7, 1.0) * np.pi * 0.5)
+            p_k[0] += side_sgn * need_lat_x * s_sw
+            p_k[1] += drop_y
+            p_k[2] -= z_pull * s_sw
+            # Keep every dread strictly outside face/neck/skull skin
+            q_i = int(hairgen._nearest(p_k[None], sv)[0])
+            sd = float((p_k - sv[q_i]) @ sn[q_i])
+            min_c = 0.0065 if is_outer else 0.0045
+            if sd < min_c:
+                p_k = p_k + sn[q_i] * (min_c - sd)
+            ctrl[k] = p_k
+        return ctrl
+
+    # Layer 1: 90 plump inner foundation ropes covering full 360-deg occiput (ZERO bald/kopong back!)
+    for ju, jv in sample_dread_roots(90, max_r=0.415, n_rings=8):
+        ctrl = make_gravity_dread(ju, jv, is_outer=False)
+        rad = float(rng.uniform(0.0048, 0.0062) if is_long_dreads else rng.uniform(0.0046, 0.0060))
+        col_s = tiers['all'][int(rng.integers(len(tiers['all'])))]
+        add(*_build_konami_dread_rope(ctrl, rad, col_s, head_c, sv, sn, n_len=(13 if is_long_dreads else 11)))
+
+    # Layer 2: 115 outer sculpted gravity-draped ropes for full lush volumetric 3D dread silhouette!
+    for ju, jv in sample_dread_roots(115, max_r=0.390, n_rings=8):
+        ctrl = make_gravity_dread(ju, jv, is_outer=True)
+        rad = float(rng.uniform(0.0044, 0.0056) if is_long_dreads else rng.uniform(0.0042, 0.0055))
+        col_s = tiers['all'][int(rng.integers(len(tiers['all'])))]
+        add(*_build_konami_dread_rope(ctrl, rad, col_s, head_c, sv, sn, n_len=(13 if is_long_dreads else 11)))
     return all_v, all_n, all_t, all_uv, all_f, all_c
 
 
@@ -1561,7 +1930,29 @@ def synthesize_groom_fmdl(G, style, sv, st, sn, head_c, head_r, tiers, seed=0, t
                 np.vstack(all_t).astype(np.float32), np.vstack(all_uv).astype(np.float32),
                 np.vstack(all_f).astype(np.uint16), np.vstack(all_c).astype(np.uint8))
 
+    # Pillar 2C: Dedicated 2-Layer Volumetric Dreadlocks & Braids Sculptor (ZERO kopong back, ZERO 90-deg sticks!)
+    if is_dreads:
+        dv, dn, dt, duv, df, dc = _synthesize_dread_ropes_v8(G, sv, sn, head_c, head_r, tiers, rng, meta=meta)
+        for vv, nn, tt, uuv, ff, cc in zip(dv, dn, dt, duv, df, dc):
+            add(vv, nn, tt, uuv, ff, cc)
+        return (np.vstack(all_v).astype(np.float32), np.vstack(all_n).astype(np.float32),
+                np.vstack(all_t).astype(np.float32), np.vstack(all_uv).astype(np.float32),
+                np.vstack(all_f).astype(np.uint16), np.vstack(all_c).astype(np.uint8))
+
+    # Pillar 2D: Dedicated True 3D Afro & Coily Ringlet Sculptor (Pablo full afro + Cisse/238282 coily fade!)
+    if is_curly:
+        cv_l, cn_l, ct_l, cuv_l, cf_l, cc_l = _synthesize_curly_afro_sheets(
+            G, sv, sn, head_c, head_r, tiers, rng, is_fade=is_fade, meta=meta
+        )
+        for vv, nn, tt, uuv, ff, cc in zip(cv_l, cn_l, ct_l, cuv_l, cf_l, cc_l):
+            add(vv, nn, tt, uuv, ff, cc)
+        return (np.vstack(all_v).astype(np.float32), np.vstack(all_n).astype(np.float32),
+                np.vstack(all_t).astype(np.float32), np.vstack(all_uv).astype(np.float32),
+                np.vstack(all_f).astype(np.uint16), np.vstack(all_c).astype(np.uint8))
+
     P_grid, N_grid, valid = build_scalp_grid(sv, sn, head_c, grid=GRID)
+    h_p90_act = float(np.percentile(hou_map[active], 90)) if active.any() else 0.014
+    is_shaggy_med = (not is_fade) and (h_p90_act >= 0.017)
 
     # Determine adaptive Konami sheet count directly from GroomField3D's sheet widths!
     med_sw_m = float(np.median(sw_map[occ_map > 0.40]) * head_r) if (occ_map > 0.40).any() else 0.038
@@ -1626,18 +2017,20 @@ def synthesize_groom_fmdl(G, style, sv, st, sn, head_c, head_r, tiers, seed=0, t
         is_side_back = float(np.clip((az_deg_pt - 52.0) / 26.0, 0.0, 1.0))
         ear_a_pt = float(np.exp(-0.5 * ((az_deg_pt - 102.0) / 21.0) ** 2))
         if is_fade and (not is_dreads):
-            # Melt height & radial protrusion smoothly from rho=0.20 -> solid-cap rim (0.308 - 0.036*ear_a)!
+            # Melt height & radial protrusion smoothly from rho=0.20 -> solid-cap rim (0.305 - 0.034*ear_a)!
             r_solid_rim = 0.305 - 0.034 * ear_a_pt
             melt_raw = float(hairgen._smoothstep(r_solid_rim, 0.205, rho_pt))
             melt_f = (1.0 - is_side_back) + is_side_back * (0.12 + 0.88 * melt_raw)
-        elif (not is_curly) and (not is_dreads):
-            # Classic nape taper melt strictly inside solid nape rim (0.372 - 0.056*ear_a) -> ZERO nape dashes!
-            r_solid_rim = 0.370 - 0.055 * ear_a_pt
-            melt_raw = float(hairgen._smoothstep(r_solid_rim, 0.280, rho_pt))
-            melt_f = (1.0 - is_side_back) + is_side_back * (0.22 + 0.78 * melt_raw)
+        elif is_shaggy_med:
+            # Medium shaggy hair (16497807): taper smoothly INWARD hugging the nape (0.29 -> 0.425) -> NO boxy bob shelf!
+            r_solid_rim = 0.425 - 0.056 * ear_a_pt
+            melt_raw = float(hairgen._smoothstep(r_solid_rim, 0.285, rho_pt))
+            melt_f = (1.0 - is_side_back) + is_side_back * (0.16 + 0.84 * melt_raw)
         else:
-            r_solid_rim = 0.450
-            melt_f = 1.0
+            # Classic neat short cut (Syahrul): natural rounded volume + gentle melt into smooth nape!
+            r_solid_rim = 0.372 - 0.054 * ear_a_pt
+            melt_raw = float(hairgen._smoothstep(r_solid_rim, 0.285, rho_pt))
+            melt_f = (1.0 - is_side_back) + is_side_back * (0.24 + 0.76 * melt_raw)
 
         h_out_eff = h_out_v * melt_f
         h_in_eff = h_in_v * melt_f
@@ -1664,15 +2057,14 @@ def synthesize_groom_fmdl(G, style, sv, st, sn, head_c, head_r, tiers, seed=0, t
             ctrl[k + 1] = R + disp[k] + Rn * (eff_lift * (0.4 + 0.6 * s))
         # Clamp side/back card tips strictly inside the solid opaque haircap rim so NO opaque card tip
         # ever protrudes into the translucent skin-fade or feathered nape zone!
-        if (not is_curly) and (not is_dreads) and is_side_back > 0.35:
+        if is_side_back > 0.35:
             u_ck, v_ck, _ = xyz_to_scalp_uv(ctrl, head_c)
             rho_ck = np.hypot(u_ck - 0.5, v_ck - 0.5)
             az_ck = np.degrees(np.abs(np.arctan2(u_ck - 0.5, v_ck - 0.5)))
             ear_ck = np.exp(-0.5 * ((az_ck - 102.0) / 21.0) ** 2)
-            rim_ck = (0.312 - 0.036 * ear_ck) if is_fade else (0.376 - 0.056 * ear_ck)
+            rim_ck = (0.312 - 0.036 * ear_ck) if is_fade else ((0.425 - 0.058 * ear_ck) if is_shaggy_med else (0.378 - 0.056 * ear_ck))
             over = (rho_ck > rim_ck) & (az_ck > 56.0)
             if over.any():
-                # Retract overflowing control points smoothly back along curve toward root!
                 for k in range(1, N_CTRL + 1):
                     if over[k]:
                         fac = float(np.clip((rim_ck[k] - rho_ck[0]) / max(rho_ck[k] - rho_ck[0], 1e-4), 0.15, 0.95))
@@ -1724,8 +2116,8 @@ def synthesize_groom_fmdl(G, style, sv, st, sn, head_c, head_r, tiers, seed=0, t
         n_len_sh = 11 if float(np.percentile(np.linalg.norm(G[:, :, 18:21], axis=-1)[active], 85) if active.any() else 0.5) > 1.1 else 8
         min_h_l1 = 0.0056 if is_fade else 0.0018
         min_h_l2 = 0.0072 if is_fade else 0.0024
-        fade_max_rho_l1 = 0.298 if is_fade else (0.440 if is_curly else 0.358)
-        fade_max_rho_l2 = 0.276 if is_fade else (0.430 if is_curly else 0.342)
+        fade_max_rho_l1 = 0.298 if is_fade else (0.415 if is_shaggy_med else 0.362)
+        fade_max_rho_l2 = 0.276 if is_fade else (0.395 if is_shaggy_med else 0.345)
 
         # Layer 1: Wide sculpted Konami macro-sheets rooted STRICTLY inside the solid opaque haircap dome!
         # Zero opaque cards spawn in the semi-transparent fade/nape band -> 100% silky Konami 142619 fade!

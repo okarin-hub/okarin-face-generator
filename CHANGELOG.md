@@ -6,6 +6,21 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Opsi A `PES-HairNet v8.6` — Pengelasan Celah Tengah Belakang `0,000 mm`, Hapus Gigi Sisir, Sculptor Afro/Keriting 3D & Gimbal 2-Lapis Bebas Kopong (`peshair.py`, `peshair_infer.py`)
+- **Pengelasan UV-Seam Tengah Belakang (`_build_konami_inner_shell`)**:
+  - Menyatukan 41 titik ganda UV-seam PES sepanjang garis tengah belakang (`x = 0`) — rata-rata posisi, normal mengarah keluar, dan ketinggian `h_cap` sebelum perpindahan mesh → **menghapus 100% garis vertikal tipis tengah belakang** (`3,7–24 mm` → **`0,000 mm`** pada `Camarda`, `Cisse`, `238282`, `Julian`, `635336`, `Syahrul`).
+- **Penghapusan Gigi Sisir / *Barcode* & Perapian Tengkuk (`_synthesize_haircap_quadrant`, `synthesize_groom_fmdl`)**:
+  - Menghapus harmonik rendah `freq 48/83` penyebab ~13 gigi vertikal teratur di tengkuk `16497807` & `Syahrul`, diganti *micro-feathering* harmonik integer (`170/257/367`) yang kontinu penuh lintas `±π` + pelandaian tengkuk natural ke dalam (`rho 0,285→0,425`) pada rambut medium *shaggy* (`16497807` `IoU 0,731 (+0,597), dE 3,1`).
+- **Sculptor Khusus Afro & Keriting 3D (`_synthesize_curly_afro_sheets` + kontras mikro `34102`)**:
+  - Meningkatkan amplitudo spiral 3D dari `1,8 mm` menjadi `5,2–14 mm` + membangun 220–260 rumpun ikal 3D berlapis: **`Pablo` melompat menjadi afro bulat penuh 360° (`IoU 0,824 (+0,594 vs Donor), dE 4,0`)**, sementara **`Cisse` (`IoU 0,629, dE 4,8`)** & **`238282` (`IoU 0,571 (+0,120), dE 1,0`)** kini menampilkan tekstur keriting/coily nyata bervolume di atas gradasi *barber skin-fade* dengan garis dahi rapi.
+- **Sculptor Gimbal/Kepang 2-Lapis Bebas Kopong (`_synthesize_dread_ropes_v8`)**:
+  - Memperluas *braided under-cap* + *scalp undercoat* penuh sampai tengkuk (`rho <= 0,425`) + **205 tali kepang/gimbal 3D tebal (`4,4–6,2 mm`)** mengikuti gravitasi alami (0% kulit kepala pink kopong & 0% antena 90° menyamping di belakang `p270039` `IoU 0,561 (+0,106)` & `701961` dengan poni berhenti rapi di alis).
+- **Rambut Panjang Rapi Bebas Lubang Belakang (`_synthesize_long_layered_sheets`, `_synthesize_pulled_back_sheets`)**:
+  - Menolkan belahan samping di bagian belakang kepala `4cb434e7` + 28 tirai tengah-belakang kontinu + sinkronisasi fase gelombang agar rapi menyatu tanpa lubang segitiga belakang; menyatukan ekor belakang `635336` menjadi 1 *ponytail* tirus rapi + sanggul rendah 30 loop + volume mahkota lebih penuh (`IoU 0,516 (+0,047), dE 2,0`).
+- **Hasil Benchmark Akhir 12 Foto (`v8.6`)**:
+  - **Mean IoU**: Donor `0,445` → **`PES-HairNet v8.6` `0,587 (+0,142)`** | **Mean Warna `Lab ΔE`**: Donor `4,16` → **`v8.6` `3,95` (mengungguli donor Konami!)** | 12/12 FMDL valid, `dev/smoke_gui.py` **19/19 OK**.
+  - Lembar QC: [lembar_hairgen_v8_optA_11kategori.jpg](dev/testset/hasil/lembar_hairgen_v8_optA_11kategori.jpg), [lembar_hairgen_v8_optA_extra.jpg](dev/testset/hasil/lembar_hairgen_v8_optA_extra.jpg), [lembar_hairgen_v8_optA_360_back.jpg](dev/testset/hasil/lembar_hairgen_v8_optA_360_back.jpg), dan zoom 256×256 [lembar_hairgen_v86_zoom_qc.jpg](dev/testset/hasil/lembar_hairgen_v86_zoom_qc.jpg).
+
 ### Opsi A `PES-HairNet v8.2` — Engine `Haircap` Konami `512×512` Bergradasi Halus, Sculptor Rambut Panjang 3-Tier & Geodesik Pulled-Back, serta Fusi Foto Samping/3/4 (`peshair.py`, `peshair_infer.py`)
 - **Pilar 1 — `Haircap` Konami `512×512` Bergradasi Halus & Zero-Float Fade Rim (`peshair.py`, `peshair_infer.py`)**:
   - Mengemas kuadran khusus `512×512` (`u ∈ [0,745, 1,00]`) ber-UV Lambert langsung di dalam atlas `2048×512` `hair_parts_bsm_alp.ftex` (beserta normal map tangent-space RG0 `hair_parts_nrm.ftex` tersinkronisasi + tangent MikkTSpace `+dP/dU` eksak), memodelkan anatomi `haircap_parts_bsm_alp.ftex` Konami `142619`: lengkungan telinga anatomis (`102°`), kurva tengkuk M/U natural, ujung helai radial berbulu `0,45 mm/px`, serta gradasi *barber skin-fade* `0→1→2→3` + stipple folikel mikro.

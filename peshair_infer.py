@@ -262,8 +262,9 @@ def _refine_groom_to_photo(G, style, sv, sn, head_c, head_r, M, toward, photo_ha
             is_forehead_bang = need_c & (vv_g > 0.56) & (not has_bun)
             if is_forehead_bang.any() and meta.get('has_fringe'):
                 L_bang = float(np.clip(meta.get('fringe_drop', 0.025) + 0.018, 0.024, 0.068)) / head_r
-                side_x = np.sign(uu_g - 0.5) * (0.48 if meta.get('is_curtain') else 0.15)
-                bang_dir = np.stack([side_x, np.full_like(side_x, -0.82), np.full_like(side_x, 0.25)], axis=-1).astype(np.float32)
+                side_x = np.sign(uu_g - 0.5) * (0.54 if meta.get('is_curtain') else 0.15)
+                bang_z = 0.08 if meta.get('is_curtain') else 0.20
+                bang_dir = np.stack([side_x, np.full_like(side_x, -0.84), np.full_like(side_x, bang_z)], axis=-1).astype(np.float32)
                 bang_dir /= np.linalg.norm(bang_dir, axis=-1, keepdims=True) + 1e-8
                 for k_c in range(peshair.N_CTRL):
                     s = (k_c + 1) / float(peshair.N_CTRL)
@@ -749,16 +750,18 @@ def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, r
     else:
         # Tuck scalp paint slightly inside the 512x512 feathered haircap boundary so the crisp feathered
         # haircap alpha controls the visible back neckline & skin-fade transition without painted smudge below!
-        ear_a = np.exp(-0.5 * ((az_sv - 102.0) / 21.0) ** 2)
+        ear_a = np.exp(-0.5 * ((az_sv - 102.0) / 23.0) ** 2)
         if is_fade_eff:
-            # Soft barber fade undercoat matching the graduated 512x512 skin-fade (rho 0.308 -> 0.425)
+            # Soft barber fade undercoat matching the graduated 512x512 skin-fade (rho 0.306 -> 0.426)
             r_lim_s = 0.415 - 0.050 * ear_a
             tuck = np.clip((r_lim_s - rho_sv) / 0.110, 0.0, 1.0) ** 1.6
         elif is_dreads:
-            tuck = np.clip((0.33 - rho_sv) / 0.05, 0.0, 1.0)
+            # Full dark braided/cornrow occiput undercoat matching extended dread haircap -> ZERO bald pink band!
+            r_lim_s = 0.422 - 0.062 * ear_a
+            tuck = np.clip((r_lim_s - rho_sv) / 0.065, 0.0, 1.0)
         else:
-            r_lim_s = 0.425 - 0.064 * ear_a
-            tuck = np.clip((r_lim_s - rho_sv) / 0.060, 0.0, 1.0)
+            r_lim_s = 0.425 - 0.062 * ear_a
+            tuck = np.clip((r_lim_s - rho_sv) / 0.070, 0.0, 1.0)
         is_bs = np.clip((az_sv - 60.0) / 25.0, 0.0, 1.0)
         tuck_w = (1.0 - is_bs) + is_bs * tuck
         hw_blend = np.clip(np.maximum(hair_w_est * 0.85, 0.72 * occ_sv) * tuck_w, 0.0, 1.0)
@@ -770,16 +773,19 @@ def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, r
         return 1  # Pure buzz cut succeeded cleanly
 
     pos, nrm, tan, uv, tris, cols = geom
-    # Gentle Stage-2 post-mesh bidirectional silhouette alignment (protect sculpted bun, long layered waves & dreads!)
+    # Gentle Stage-2 post-mesh bidirectional silhouette alignment (protect sculpted bun, curly coils, long waves & dreads!)
     if (not is_dreads) and (not is_buzz):
         if has_bun:
-            # Never stretch/flatten the sculpted occipital bun or rear waves; gently align front/top only!
+            # Never stretch/flatten the sculpted occipital bun or unified ponytail; gently align front/top only!
             sw_soft = np.where(pos[:, 2] > head_c[2] - 0.015, 0.22, 0.0).astype(np.float32)
         elif is_long_layered:
-            # Gentle alignment on crown/upper body while preserving tapered organic S-wave tips!
-            sw_soft = np.where(pos[:, 1] > head_c[1] - 0.04, 0.36, 0.16).astype(np.float32)
+            # Gentle alignment on crown/upper body while preserving smooth continuous back cascade & tips!
+            sw_soft = np.where(pos[:, 1] > head_c[1] - 0.04, 0.32, 0.14).astype(np.float32)
+        elif is_curly:
+            # Preserve bouncy 3D afro ringlet volume & coils (never squash afro silhouette flat!)
+            sw_soft = np.full(len(pos), 0.35 if is_fade_eff else 0.28, np.float32)
         else:
-            sw_soft = np.full(len(pos), 0.55, np.float32)
+            sw_soft = np.full(len(pos), 0.50, np.float32)
         pos = hairgen._soft_silhouette_fit(pos, meta, sv, sn, M, toward, sw_soft)
         # Re-blend Konami sphere outward normals after silhouette fit
         rad = pos.astype(np.float64) - head_c[None]

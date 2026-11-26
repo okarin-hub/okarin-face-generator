@@ -1,0 +1,1448 @@
+"""PES-Native 3D Hair Representation (GroomField3D) & Konami Macro-Sheet FMDL Engine (v7 / Milestone 1).
+
+Reverse-engineered directly from real Konami PES 2021 FMDL hair assets:
+- Canonical 32x32 Lambert Azimuthal Equal-Area Scalp UV Tensor (`GroomField3D`, 25 channels):
+    ch 0      : occ        (0..1 scalp hair coverage / fade density)
+    ch 1      : h_inner    (m, continuous inner volume shell height above scalp)
+    ch 2      : h_outer    (m, outer 3D silhouette envelope height above scalp)
+    ch 3..20  : curve[1..6](6 x 3 normalized 3D displacement spline control points from root / head_r)
+    ch 21     : sheet_w    (normalized Konami macro-sheet width / head_r, typically 0.25..0.85 = 25..85 mm)
+    ch 22     : curl_amp   (0..1 local 3D helix/wave energy)
+    ch 23     : tier_wisp  (0..1 dense base clump vs outer feathered flyaway)
+    ch 24     : root_lift  (normalized root height above scalp / head_r)
+  Plus global style vector `style` (4 floats): [is_curly, is_dreads, is_buzz, has_bun].
+
+- Konami PES-Native FMDL Synthesizer (`synthesize_groom_fmdl`):
+    1. True Konami MikkTSpace Tangents: Tangent = +dP/dU (across card width, w=+1.0), so Fox Engine
+       anisotropic hair sheen and hair_parts_nrm.ftex decode at the exact native orientation.
+    2. True Konami Sphere-Blended Outward Normals: n = norm(0.75 * radial_out + 0.25 * sheet_nrm),
+       guaranteeing n.radial ~ 0.90 (100% > 0) for seamless continuous lighting without dark card seams.
+    3. True Konami Fox Engine RGBA Vertex Colors: R = root-to-tip wind sway (4..62), G = 0,
+       B = Konami AO (52..72), A = 255.
+    4. True Konami Wide Sculpted Macro-Sheets: 45-140 curved 5-column sheets (30-80 mm wide) +
+       zero-hole inner volume dome + outer feathered flyaway accents + volumetric 3D braided ropes.
+    5. Synchronized Konami 3-Tier Atlas & Tangent-Space Normal Map (`hair_parts_nrm.ftex`, Fox RG0 format).
+"""
+from pathlib import Path
+import json
+import cv2
+import numpy as np
+from PIL import Image
+import fpk
+import ftex
+from fmdl import Fmdl, replace_mesh_geometry
+import hairgen
+
+GRID = 32
+N_CTRL = 6          # 6 3D spline points from root -> tip
+N_CH = 25           # occ, h_inner, h_outer, 6*3 curve, sheet_w, curl_amp, tier_wisp, root_lift
+COS_MIN = -0.62     # Lambert projection reaches polar angle ~128 deg (down to lower nape & sideburns)
+DISK_R = 0.48       # inscribed radius in [0, 1]^2 UV map
+ATLAS_CACHE = 'peshair_atlas_v7.json'
+
+
+# ---------------------------------------------------------------------------
+# 1. Canonical PES Head Frame & Lambert Azimuthal Equal-Area Scalp UV
+# ---------------------------------------------------------------------------
+
+def head_frame(v_skin):
+    """Canonical (head_c, head_r, top_y) of a PES 2021 head skin mesh (face_high + hair_high)."""
+    top_y = float(v_skin[:, 1].max())
+    upper = v_skin[v_skin[:, 1] > top_y - 0.21]
+    if len(upper) < 30:
+        upper = v_skin
+    head_c = 0.5 * (upper.min(0) + upper.max(0))
+    head_r = float(np.percentile(np.linalg.norm(upper - head_c, axis=1), 75))
+    head_r = max(head_r, 0.080)
+    return head_c.astype(np.float64), float(head_r), top_y
+
+
+def xyz_to_scalp_uv(pts, head_c):
+    """Map 3D points around the PES head to canonical Lambert Azimuthal Equal-Area UV in [0, 1]^2.
+    Center (0.5, 0.5) = crown (+Y); v > 0.5 = front forehead (+Z); v < 0.5 = back occiput (-Z);
+    u > 0.5 = player's left (+X); u < 0.5 = player's right (-X).
+    Returns (u, v, inside_disk_mask)."""
+    d = np.asarray(pts, dtype=np.float64) - head_c[None]
+    ln = np.linalg.norm(d, axis=1, keepdims=True) + 1e-12
+    u_dir = d / ln
+    cos_t = np.clip(u_dir[:, 1], -1.0, 1.0)
+    rho = np.sqrt(np.maximum(0.0, 1.0 - cos_t) / (1.0 - COS_MIN)) * DISK_R
+    h_xz = np.hypot(u_dir[:, 0], u_dir[:, 2])
+    sx = np.where(h_xz > 1e-6, u_dir[:, 0] / np.maximum(h_xz, 1e-6), 0.0)
+    sz = np.where(h_xz > 1e-6, u_dir[:, 2] / np.maximum(h_xz, 1e-6), 1.0)
+    u = 0.5 + rho * sx
+    v = 0.5 + rho * sz
+    inside = (cos_t >= COS_MIN) & (rho <= DISK_R + 1e-4)
+    return u, v, inside
+
+
+def scalp_uv_to_dir(u, v):
+    """Inverse Lambert Azimuthal Equal-Area: UV in [0, 1]^2 -> unit 3D ray (dx, dy, dz) from head_c."""
+    du = u - 0.5
+    dv = v - 0.5
+    rho = np.hypot(du, dv)
+    inside = rho <= DISK_R + 1e-4
+    t = np.clip(rho / DISK_R, 0.0, 1.0)
+    cos_t = 1.0 - (t * t) * (1.0 - COS_MIN)
+    sin_t = np.sqrt(np.maximum(0.0, 1.0 - cos_t * cos_t))
+    sx = np.where(rho > 1e-6, du / np.maximum(rho, 1e-6), 0.0)
+    sz = np.where(rho > 1e-6, dv / np.maximum(rho, 1e-6), 0.0)
+    dirs = np.stack([sin_t * sx, cos_t, sin_t * sz], axis=-1)
+    dirs /= np.linalg.norm(dirs, axis=-1, keepdims=True) + 1e-12
+    return dirs, inside
+
+
+def build_scalp_grid(sv, sn, head_c, grid=GRID):
+    """Map every (i, j) cell of the canonical 32x32 Lambert scalp UV grid to its exact 3D skull
+    position P_grid (32,32,3), outward normal N_grid (32,32,3), and valid mask (32,32)."""
+    xs = (np.arange(grid, dtype=np.float64) + 0.5) / grid
+    uu, vv = np.meshgrid(xs, xs)  # uu = col (x), vv = row (y)
+    dirs, inside = scalp_uv_to_dir(uu, vv)  # (G, G, 3)
+
+    sv_dir = sv - head_c[None]
+    sv_dir /= np.linalg.norm(sv_dir, axis=1, keepdims=True) + 1e-12
+    # Match each grid ray to nearest skull direction (fast dot-product argmax)
+    q_dirs = dirs.reshape(-1, 3)
+    dots = q_dirs @ sv_dir.T  # (1024, N_sv)
+    # Soft top-3 average for ultra-smooth skull surface without facet jitter
+    top_k = np.argpartition(dots, -3, axis=1)[:, -3:]
+    rows = np.arange(len(q_dirs))[:, None]
+    w = np.maximum(dots[rows, top_k], 0.0) ** 8 + 1e-9
+    w /= w.sum(axis=1, keepdims=True)
+    P_flat = (w[:, :, None] * sv[top_k]).sum(1)
+    N_flat = (w[:, :, None] * sn[top_k]).sum(1)
+    N_flat /= np.linalg.norm(N_flat, axis=1, keepdims=True) + 1e-12
+    return P_flat.reshape(grid, grid, 3), N_flat.reshape(grid, grid, 3), inside
+
+
+def sample_grid_bilinear(field, u, v):
+    """Bilinear sample (G, G, ...) float array at normalized (u, v) in [0, 1]."""
+    g = field.shape[0]
+    fx = np.clip(u * g - 0.5, 0.0, g - 1.001)
+    fy = np.clip(v * g - 0.5, 0.0, g - 1.001)
+    x0 = np.floor(fx).astype(int)
+    y0 = np.floor(fy).astype(int)
+    x1 = np.minimum(x0 + 1, g - 1)
+    y1 = np.minimum(y0 + 1, g - 1)
+    wx = (fx - x0)
+    wy = (fy - y0)
+    if field.ndim == 3:
+        wx = wx[:, None]
+        wy = wy[:, None]
+    v00 = field[y0, x0]
+    v10 = field[y0, x1]
+    v01 = field[y1, x0]
+    v11 = field[y1, x1]
+    return (v00 * (1 - wx) * (1 - wy) + v10 * wx * (1 - wy) +
+            v01 * (1 - wx) * wy + v11 * wx * wy)
+
+
+# ---------------------------------------------------------------------------
+# 2. Konami FMDL -> GroomField3D Extractor (Round-Trip & 9,300 Dataset Builder)
+# ---------------------------------------------------------------------------
+
+def _is_beard_mesh(m, pos, head_c, top_y):
+    """Reject 3D beard/moustache meshes so GroomField3D strictly captures scalp hair."""
+    tex = m['textures'].get('Base_Tex_SRGB', '').lower()
+    if any(k in tex for k in ('beard', 'barba', 'bigote', 'moust', 'musta')):
+        return True
+    # Geometric check: all vertices strictly in lower front face (below nose/cheek level)
+    if len(pos) and float(np.percentile(pos[:, 1], 90)) < top_y - 0.145 and float(np.median(pos[:, 2])) > head_c[2] + 0.03:
+        return True
+    return False
+
+
+def _extract_card_spline(pc, uvc, vs, ns, head_c, v_root_is_low=None):
+    """Extract a 7-point (root + 6 ctrl) 3D spline, physical width, curl energy, and root height
+    from one connected Konami hair card/sheet component."""
+    n = len(pc)
+    if n < 4:
+        return None
+    # Height above scalp for every vertex in this card
+    q = hairgen._nearest(pc, vs)
+    h = ((pc - vs[q]) * ns[q]).sum(1)
+    if uvc is not None and (uvc[:, 1].max() - uvc[:, 1].min()) > 0.05:
+        v_coord = uvc[:, 1]
+        v_lo, v_hi = float(v_coord.min()), float(v_coord.max())
+        s_raw = (v_coord - v_lo) / max(v_hi - v_lo, 1e-6)
+        if v_root_is_low is not None:
+            # Trust mesh-wide Konami UV atlas root direction (100% consistent on slicked-back & hanging hair!)
+            if not v_root_is_low:
+                s_raw = 1.0 - s_raw
+        else:
+            m0 = s_raw <= 0.28
+            m1 = s_raw >= 0.72
+            if m0.any() and m1.any():
+                h0, h1 = float(np.median(h[m0])), float(np.median(h[m1]))
+                y0, y1 = float(np.median(pc[m0, 1])), float(np.median(pc[m1, 1]))
+                z0, z1 = float(np.median(pc[m0, 2])), float(np.median(pc[m1, 2]))
+                # Flip if high-V end is clearly closer to scalp, OR tied on hanging back/side hair (not swept-back forehead)
+                if (h1 < h0 - 0.0012) or (abs(h1 - h0) <= 0.0012 and y1 > y0 and not (z0 > head_c[2] + 0.025 and z1 < z0)):
+                    s_raw = 1.0 - s_raw
+    else:
+        # Fallback: project along principal axis with root = closest to scalp
+        pc0 = pc - pc.mean(0)
+        _, _, vt = np.linalg.svd(pc0, full_matrices=False)
+        proj = pc0 @ vt[0]
+        s_raw = (proj - proj.min()) / max(proj.max() - proj.min(), 1e-6)
+        m0, m1 = s_raw <= 0.28, s_raw >= 0.72
+        if m0.any() and m1.any() and float(np.median(h[m1])) < float(np.median(h[m0])):
+            s_raw = 1.0 - s_raw
+
+    # Sample 7 spine points along s in [0, 1] via Gaussian-weighted local mean
+    s_grid = np.linspace(0.0, 1.0, N_CTRL + 1)
+    spine = np.empty((N_CTRL + 1, 3), np.float64)
+    widths = []
+    for k, sk in enumerate(s_grid):
+        w = np.exp(-0.5 * ((s_raw - sk) / 0.14) ** 2) + 1e-6
+        w /= w.sum()
+        pk = (w[:, None] * pc).sum(0)
+        spine[k] = pk
+        if 0.12 <= sk <= 0.72:
+            # Measure cross-width perpendicular to local spine tangent
+            near = np.abs(s_raw - sk) < 0.20
+            if near.sum() >= 2:
+                d_pts = pc[near] - pk[None]
+                if k > 0:
+                    tv = pk - spine[k - 1]
+                    tn = np.linalg.norm(tv)
+                    if tn > 1e-5:
+                        tv /= tn
+                        d_pts = d_pts - (d_pts @ tv)[:, None] * tv[None]
+                if len(d_pts) >= 2:
+                    _, _, vt_w = np.linalg.svd(d_pts, full_matrices=False)
+                    pr_w = d_pts @ vt_w[0]
+                    widths.append(float(pr_w.max() - pr_w.min()))
+
+    card_len = float(np.linalg.norm(np.diff(spine, axis=0), axis=1).sum())
+    if card_len < 0.005:
+        return None
+    card_w = float(np.median(widths)) if widths else max(0.015, card_len * 0.45)
+    card_w = float(np.clip(card_w, 0.006, 0.095))
+
+    # Measure local curliness: deviation of intermediate spine points from smooth quadratic fit
+    t_fit = np.linspace(0.0, 1.0, N_CTRL + 1)
+    A = np.stack([np.ones_like(t_fit), t_fit, t_fit * t_fit], axis=1)
+    coef, *_ = np.linalg.lstsq(A, spine, rcond=None)
+    resid = np.linalg.norm(spine - A @ coef, axis=1).mean()
+    curl_amp = float(np.clip(resid / max(card_len * 0.075, 0.002), 0.0, 1.0))
+
+    # Root projection onto scalp
+    q0 = int(hairgen._nearest(spine[0:1], vs)[0])
+    root_s = vs[q0]
+    root_h = float(np.clip((spine[0] - root_s) @ ns[q0], 0.0, 0.045))
+    return spine, root_s, root_h, card_w, curl_amp, card_len, s_raw
+
+
+def _diffuse_field_on_disk(grid_vals, weights, valid_mask, iters=12):
+    """Smooth weighted inpainting/diffusion of sparse card attributes across the 32x32 scalp disk
+    so every occupied cell holds a clean, continuous 3D Konami hair curve."""
+    g = grid_vals.shape[0]
+    has = weights > 1e-4
+    if not has.any():
+        return np.zeros_like(grid_vals)
+    out = np.where(has[..., None] if grid_vals.ndim == 3 else has,
+                   grid_vals / np.maximum(weights[..., None] if grid_vals.ndim == 3 else weights, 1e-6),
+                   0.0)
+    known = has.astype(np.float32)
+    # Normalized convolution pyramid-like iterative fill
+    k3 = np.array([[0.5, 1.0, 0.5], [1.0, 2.0, 1.0], [0.5, 1.0, 0.5]], np.float32)
+    k3 /= k3.sum()
+    cur = out.astype(np.float32).copy()
+    cur_w = known.copy()
+    for _ in range(iters):
+        num = cv2.filter2D(cur * (cur_w[..., None] if cur.ndim == 3 else cur_w), -1, k3, borderType=cv2.BORDER_REPLICATE)
+        den = cv2.filter2D(cur_w, -1, k3, borderType=cv2.BORDER_REPLICATE)
+        filled = np.where((den[..., None] if cur.ndim == 3 else den) > 1e-5,
+                          num / np.maximum(den[..., None] if cur.ndim == 3 else den, 1e-5), cur)
+        # Keep observed cells anchored strongly while smoothly blending empty neighbors
+        keep = (has[..., None] if cur.ndim == 3 else has)
+        cur = np.where(keep, 0.72 * out + 0.28 * filled, filled)
+        cur_w = np.clip(np.maximum(known, den * 1.4), 0.0, 1.0)
+    if cur.ndim == 3:
+        cur[~valid_mask] = 0.0
+    else:
+        cur[~valid_mask] = 0.0
+    return cur
+
+
+def extract_groom_fmdl(face_fm, hair_fm, is_curly_hint=None, is_dreads_hint=None):
+    """Extract canonical GroomField3D (`G`: 32x32x25 float32, `style`: 4 floats) directly from
+    any real Konami PES 2021 face_high.fmdl + hair_high.fmdl pair."""
+    vs, ts, ns, _ = hairgen.scalp(face_fm, hair_fm)
+    head_c, head_r, top_y = head_frame(vs)
+    P_grid, N_grid, valid = build_scalp_grid(vs, ns, head_c, grid=GRID)
+
+    # Accumulators on 32x32 grid
+    h_bins = [[[] for _ in range(GRID)] for _ in range(GRID)]
+    root_hits = np.zeros((GRID, GRID), np.float32)
+    cap_h_sum = np.zeros((GRID, GRID), np.float64)
+    cap_h_cnt = np.zeros((GRID, GRID), np.float64)
+    curve_sum = np.zeros((GRID, GRID, N_CTRL * 3), np.float64)
+    w_sum = np.zeros((GRID, GRID), np.float64)
+    sw_sum = np.zeros((GRID, GRID), np.float64)
+    curl_sum = np.zeros((GRID, GRID), np.float64)
+    wisp_sum = np.zeros((GRID, GRID), np.float64)
+    rlift_sum = np.zeros((GRID, GRID), np.float64)
+
+    all_hair_pts = []
+    n_cards = 0
+    n_dread_like = 0
+    card_lens = []
+    card_wids = []
+    card_curls = []
+
+    for m in hair_fm.meshes:
+        mat = m['material']
+        if not mat.startswith('fox_hair'):
+            continue
+        pos = np.array(hair_fm.positions(m), dtype=np.float64)
+        if not len(pos) or _is_beard_mesh(m, pos, head_c, top_y):
+            continue
+        uvs = np.array(hair_fm.uvs(m), dtype=np.float64) if m['uv'] else None
+        comps, clean_f = hairgen._cards(hair_fm, m)
+        if not len(clean_f):
+            continue
+        tex = m['textures'].get('Base_Tex_SRGB', '').lower()
+        is_haircap_mesh = 'haircap' in tex
+
+        # Filter out degenerate collapsed vertices & beard verts in lower-front face
+        used_v = np.unique(clean_f)
+        p_used = pos[used_v]
+        not_beard = ~((p_used[:, 1] < top_y - 0.145) & (p_used[:, 2] > head_c[2] + 0.025))
+        p_used = p_used[not_beard]
+        if not len(p_used):
+            continue
+        all_hair_pts.append(p_used)
+
+        # Splat hair surface heights onto 32x32 grid (for h_outer envelope)
+        q_u = hairgen._nearest(p_used, vs)
+        h_u = np.clip(((p_used - vs[q_u]) * ns[q_u]).sum(1), -0.005, 0.11)
+        u_v, v_v, ok_v = xyz_to_scalp_uv(p_used, head_c)
+        ix = np.clip((u_v * GRID).astype(int), 0, GRID - 1)
+        iy = np.clip((v_v * GRID).astype(int), 0, GRID - 1)
+        for k_i in np.nonzero(ok_v)[0]:
+            h_bins[iy[k_i]][ix[k_i]].append(float(h_u[k_i]))
+            if is_haircap_mesh:
+                cap_h_sum[iy[k_i], ix[k_i]] += max(0.0, float(h_u[k_i]))
+                cap_h_cnt[iy[k_i], ix[k_i]] += 1.0
+                root_hits[iy[k_i], ix[k_i]] += 0.6
+
+        # Determine mesh-wide Konami UV root direction (v_low vs v_high closer to scalp across ALL cards!)
+        v_root_is_low = None
+        if uvs is not None and not is_haircap_mesh and len(comps) >= 4:
+            lo_hs, hi_hs = [], []
+            for c in comps:
+                if len(c) < 4 or len(c) > 220:
+                    continue
+                pc_t = pos[c]
+                uvc_t = uvs[c, 1]
+                vrng = float(uvc_t.max() - uvc_t.min())
+                if vrng < 0.08:
+                    continue
+                qt = hairgen._nearest(pc_t, vs)
+                ht = ((pc_t - vs[qt]) * ns[qt]).sum(1)
+                sn_t = (uvc_t - uvc_t.min()) / vrng
+                m0, m1 = sn_t <= 0.25, sn_t >= 0.75
+                if m0.any() and m1.any():
+                    lo_hs.append(float(np.median(ht[m0])))
+                    hi_hs.append(float(np.median(ht[m1])))
+            if len(lo_hs) >= 4:
+                d_lh = float(np.median(hi_hs) - np.median(lo_hs))
+                if abs(d_lh) > 0.0006:
+                    v_root_is_low = (d_lh > 0.0)
+
+        # Extract 3D spline curves from each card component (skip single-piece haircap dome)
+        for c in comps:
+            if len(c) < 4:
+                continue
+            pc = pos[c]
+            # Skip beard components
+            if float(np.percentile(pc[:, 1], 90)) < top_y - 0.145 and float(np.median(pc[:, 2])) > head_c[2] + 0.025:
+                continue
+            # Detect single-piece scalp dome / haircap (huge component spanning > 140mm in both axes)
+            span_xz = np.hypot(pc[:, 0].max() - pc[:, 0].min(), pc[:, 2].max() - pc[:, 2].min())
+            if is_haircap_mesh or (len(c) > 220 and span_xz > 0.15):
+                qc = hairgen._nearest(pc, vs)
+                hc_v = np.clip(((pc - vs[qc]) * ns[qc]).sum(1), 0.0, 0.05)
+                uc, vc, okc = xyz_to_scalp_uv(pc, head_c)
+                icx = np.clip((uc * GRID).astype(int), 0, GRID - 1)
+                icy = np.clip((vc * GRID).astype(int), 0, GRID - 1)
+                for j_i in np.nonzero(okc)[0]:
+                    cap_h_sum[icy[j_i], icx[j_i]] += float(hc_v[j_i])
+                    cap_h_cnt[icy[j_i], icx[j_i]] += 1.0
+                    root_hits[icy[j_i], icx[j_i]] += 0.6
+                continue
+
+            uvc = uvs[c] if uvs is not None else None
+            res = _extract_card_spline(pc, uvc, vs, ns, head_c, v_root_is_low=v_root_is_low)
+            if res is None:
+                continue
+            spine, root_s, root_h, cw, curl, clen, s_raw = res
+            n_cards += 1
+            card_lens.append(clen)
+            card_wids.append(cw)
+            card_curls.append(curl)
+            if cw < 0.0155 and clen > 0.025:
+                n_dread_like += 1
+
+            # Mark scalp occupancy strictly from root + basal 65% of card (prevents hanging tips bleeding onto bare forehead!)
+            basal = pc[s_raw <= 0.65]
+            if len(basal):
+                ub, vb, okb = xyz_to_scalp_uv(basal, head_c)
+                ibx = np.clip((ub * GRID).astype(int), 0, GRID - 1)
+                iby = np.clip((vb * GRID).astype(int), 0, GRID - 1)
+                for b_i in np.nonzero(okb)[0]:
+                    root_hits[iby[b_i], ibx[b_i]] += 1.0
+
+            # Splat curve into tight neighborhood around root UV cell (Gaussian kernel)
+            ur, vr, okr = xyz_to_scalp_uv(root_s[None], head_c)
+            if not okr[0]:
+                continue
+            rel_curve = ((spine[1:] - root_s[None]) / head_r).reshape(-1)  # (18,)
+            wisp_v = float(np.clip((0.032 - cw) / 0.020, 0.0, 1.0))
+            if uvc is not None and float(np.median(uvc[:, 0])) > 0.72:
+                wisp_v = max(wisp_v, 0.75)
+
+            gx = ur[0] * GRID - 0.5
+            gy = vr[0] * GRID - 0.5
+            ix0, iy0 = int(round(gx)), int(round(gy))
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    yy, xx = iy0 + dy, ix0 + dx
+                    if 0 <= yy < GRID and 0 <= xx < GRID and valid[yy, xx]:
+                        wt = float(np.exp(-0.5 * ((xx - gx) ** 2 + (yy - gy) ** 2) / 0.65))
+                        curve_sum[yy, xx] += wt * rel_curve
+                        sw_sum[yy, xx] += wt * (cw / head_r)
+                        curl_sum[yy, xx] += wt * curl
+                        wisp_sum[yy, xx] += wt * wisp_v
+                        rlift_sum[yy, xx] += wt * (root_h / head_r)
+                        w_sum[yy, xx] += wt
+
+    # Assemble sharp occupancy (from basal roots & haircap), h_inner, and h_outer on 32x32 grid
+    occ = np.zeros((GRID, GRID), np.float32)
+    h_inner = np.zeros((GRID, GRID), np.float32)
+    h_outer = np.zeros((GRID, GRID), np.float32)
+    for y in range(GRID):
+        for x in range(GRID):
+            if not valid[y, x]:
+                continue
+            hb = h_bins[y][x]
+            rh = float(root_hits[y, x])
+            if rh > 0.1 or len(hb) >= 2:
+                occ[y, x] = float(np.clip(rh / 3.5, 0.0, 1.0)) if rh > 0.1 else float(np.clip(len(hb) / 10.0, 0.0, 0.35))
+            if len(hb) >= 1:
+                arr = np.asarray(hb, np.float32)
+                h_outer[y, x] = float(np.percentile(arr, 90))
+                if cap_h_cnt[y, x] > 0:
+                    h_inner[y, x] = float(cap_h_sum[y, x] / cap_h_cnt[y, x])
+                else:
+                    h_inner[y, x] = float(np.clip(np.percentile(arr, 35), 0.001, h_outer[y, x] * 0.78))
+
+    # Crisp hairline preservation: light 0.45 sigma smoothing without bleeding onto bare forehead!
+    occ = cv2.GaussianBlur(occ, (3, 3), 0.45) * valid.astype(np.float32)
+    if occ.max() > 0.15:
+        occ = np.clip(occ / max(float(np.percentile(occ[occ > 0.15], 80)), 0.55), 0.0, 1.0)
+    h_inner = cv2.GaussianBlur(np.maximum(h_inner, 0.0), (3, 3), 0.65) * valid.astype(np.float32)
+    h_outer = cv2.GaussianBlur(np.maximum(h_outer, h_inner), (3, 3), 0.65) * valid.astype(np.float32)
+
+    curve_f = _diffuse_field_on_disk(curve_sum, w_sum, valid, iters=10)
+    sw_f = _diffuse_field_on_disk(sw_sum, w_sum, valid, iters=8)
+    curl_f = _diffuse_field_on_disk(curl_sum, w_sum, valid, iters=8)
+    wisp_f = _diffuse_field_on_disk(wisp_sum, w_sum, valid, iters=8)
+    rlift_f = _diffuse_field_on_disk(rlift_sum, w_sum, valid, iters=8)
+
+    # Default sensible sheet width if buzz/empty
+    sw_f = np.where(sw_f > 0.05, np.clip(sw_f, 0.08, 0.95), 0.35).astype(np.float32)
+
+    G = np.zeros((GRID, GRID, N_CH), np.float32)
+    G[:, :, 0] = occ
+    G[:, :, 1] = np.clip(h_inner, 0.0, 0.075)
+    G[:, :, 2] = np.clip(h_outer, 0.0, 0.11)
+    G[:, :, 3:21] = np.clip(curve_f, -3.2, 3.2)
+    G[:, :, 21] = sw_f
+    G[:, :, 22] = np.clip(curl_f, 0.0, 1.0)
+    G[:, :, 23] = np.clip(wisp_f, 0.0, 1.0)
+    G[:, :, 24] = np.clip(rlift_f, 0.0, 0.45)
+
+    # Global style vector: [is_curly, is_dreads, is_buzz, has_bun]
+    ho_max = float(h_outer[valid].max()) if valid.any() else 0.0
+    is_buzz = 1.0 if (n_cards < 6 or (ho_max < 0.0018 and n_cards < 12)) else 0.0
+    is_dreads = (1.0 if is_dreads_hint else 0.0) if is_dreads_hint is not None else (
+        1.0 if (n_cards >= 35 and n_dread_like / max(n_cards, 1) > 0.36) else 0.0
+    )
+    med_curl = float(np.median(card_curls)) if card_curls else 0.0
+    is_curly = (1.0 if is_curly_hint else 0.0) if is_curly_hint is not None else float(np.clip((med_curl - 0.32) / 0.35, 0.0, 1.0))
+    # Detect localized bun/ponytail behind occiput (must be protruding locally at back while top/sides stay sleek!)
+    has_bun = 0.0
+    if all_hair_pts:
+        hp = np.vstack(all_hair_pts)
+        back_z = float(vs[:, 2].min())
+        protr = hp[(hp[:, 2] < back_z - 0.022) & (np.abs(hp[:, 0] - head_c[0]) < 0.048) & (hp[:, 1] > head_c[1] - 0.08)]
+        top_p90 = float(np.percentile(h_outer[12:20, 12:20], 90))
+        if len(protr) >= 35 and top_p90 < 0.022 and float(np.percentile(hp[:, 1], 10)) > head_c[1] - 0.10:
+            has_bun = 1.0
+    style = np.array([is_curly, is_dreads, is_buzz, has_bun], np.float32)
+    return G, style
+
+
+def extract_groom(face_dir, is_curly_hint=None, is_dreads_hint=None):
+    """Extract GroomField3D from a PES 2021 face folder containing #Win/face.fpk."""
+    fpk_path = Path(face_dir) / '#Win' / 'face.fpk'
+    fs = fpk.files(fpk_path.read_bytes())
+    return extract_groom_fmdl(Fmdl(fs['face_high.fmdl']), Fmdl(fs['hair_high.fmdl']),
+                              is_curly_hint=is_curly_hint, is_dreads_hint=is_dreads_hint)
+
+
+# ---------------------------------------------------------------------------
+# 3. Konami 3-Tier Atlas Selector & Synchronized Tangent-Space Normal Map
+# ---------------------------------------------------------------------------
+
+def _classify_atlas_tiers(rgba):
+    """Analyze a Konami hair_parts_bsm_alp RGBA atlas into 3 Konami tiers:
+    - solid_col : densest high-opacity column (for inner volume dome / macro base sheets)
+    - clump_cols: thick sculpted macro-clump columns (density 0.45..0.88)
+    - wisp_cols : fine feathered flyaway columns (density 0.18..0.52)"""
+    cols = hairgen.analyze_atlas(rgba)
+    if not cols:
+        cols = [{'u0': 0.125 * k + 0.01, 'u1': 0.125 * (k + 1) - 0.01,
+                 'v_root': 0.02, 'v_tip': 0.96, 'v_core0': 0.15, 'v_core1': 0.55,
+                 'density': 0.55, 'core_density': 0.75, 'grad': 0.05, 'sr': 5.0} for k in range(1, 7)]
+    # Sort by core_density descending
+    cols_s = sorted(cols, key=lambda c: (c['core_density'], c['density']), reverse=True)
+    solid_col = cols_s[0]
+    n = len(cols_s)
+    # Exclude the flat solid base block (cols_s[0]) from sculpted outer clumps when >= 3 columns exist
+    # so curly atlases (34102) put crisp interlocking ringlets on cards instead of flat base blocks!
+    if n >= 3:
+        clump_cols = cols_s[1:max(2, min(5, (n + 1) // 2 + 1))]
+    else:
+        clump_cols = cols_s[:max(1, n)]
+    wisp_cols = cols_s[max(0, n - min(3, max(1, n // 2))):]
+    return {'all': cols_s, 'solid': solid_col, 'clumps': clump_cols, 'wisps': wisp_cols}
+
+
+def synthesize_hair_normal_map(rgba, strength=2.2):
+    """Generate a Fox Engine Konami-native tangent-space hair normal map (`hair_parts_nrm.ftex`)
+    strictly aligned with MikkTSpace +dU / +dV tangents (Konami RG0 format: R=nx, G=ny, B=0, A=255)."""
+    h, w = rgba.shape[:2]
+    rgb = rgba[..., :3].astype(np.float32) / 255.0
+    alp = rgba[..., 3].astype(np.float32) / 255.0
+    luma = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    # Height field combines individual strand ridges (luma) + clump thickness (alpha)
+    hf = cv2.GaussianBlur(luma * 0.65 + alp * 0.35, (3, 3), 0.7)
+    gx = cv2.Sobel(hf, cv2.CV_32F, 1, 0, ksize=3) * strength
+    gy = cv2.Sobel(hf, cv2.CV_32F, 0, 1, ksize=3) * (strength * 0.55)
+    nz = np.ones_like(gx)
+    inv = 1.0 / np.sqrt(gx * gx + gy * gy + nz * nz + 1e-8)
+    nx = -gx * inv
+    ny = -gy * inv
+    nrm = np.zeros((h, w, 4), np.uint8)
+    nrm[..., 0] = np.clip(np.round(128.0 + nx * 127.0), 0, 255).astype(np.uint8)
+    nrm[..., 1] = np.clip(np.round(128.0 + ny * 127.0), 0, 255).astype(np.uint8)
+    nrm[..., 2] = 0
+    nrm[..., 3] = 255
+    return nrm
+
+
+def pick_konami_atlas(lib, want_curly=False):
+    """Select verified Konami 3-tier hair atlas donor from library (prefers rich curved clumps +
+    real curly ringlets like 34102 over wooly cotton-ball atlases like 101234!)."""
+    lib = Path(lib)
+    cache_f = lib / ATLAS_CACHE
+    try:
+        cache = json.loads(cache_f.read_text(encoding='utf-8')) if cache_f.exists() else {}
+    except ValueError:
+        cache = {}
+    key = 'curly' if want_curly else 'straight'
+    if isinstance(cache.get(key), dict) and Path(cache[key].get('path', '')).exists():
+        return cache[key]
+
+    import library
+    recs = {Path(r['path']).name: r['path'] for r in library.load(str(lib))}
+    # Curated verified Konami studio 3-tier atlases (inspected directly in konami_atlas_anatomy.jpg):
+    # Straight: 134859 / 59840 (solid opaque base + curved clumps + fine flyaways!) -> fallback 231
+    # Curly: 34102 (real sharp interlocking curly ringlets + solid base block!) -> fallback 101234
+    prefs = ('34102', '101234') if want_curly else ('59840', '134859', '231')
+    chosen = None
+    for pid in prefs:
+        p = recs.get(pid)
+        if p and (Path(p) / 'sourceimages' / '#windx11' / 'hair_parts_bsm_alp.ftex').exists():
+            chosen = p
+            break
+    if chosen is None:
+        return None
+    # Read actual mean Lab color of opaque pixels for accurate neutral recoloring
+    ft = Path(chosen) / 'sourceimages' / '#windx11' / 'hair_parts_bsm_alp.ftex'
+    im = np.asarray(ftex.to_image(ft.read_bytes()).convert('RGBA'))
+    op = im[..., 3] > 128
+    med_rgb = np.median(im[op, :3], axis=0).astype(np.uint8) if op.sum() > 200 else np.array([45, 42, 40], np.uint8)
+    med_lab = cv2.cvtColor(med_rgb[None, None], cv2.COLOR_RGB2LAB)[0, 0].astype(float).tolist()
+    entry = {'path': chosen, 'color_lab': med_lab}
+    cache[key] = entry
+    try:
+        cache_f.write_text(json.dumps(cache, indent=1), encoding='utf-8')
+    except OSError:
+        pass
+    return entry
+
+
+def prepare_konami_atlas(out, tex_stem, atlas_dir, is_dreads=False, two_tone=None, neutral_luma=62.0):
+    """Copy verified Konami 3-tier atlas into output, normalize it cleanly to neutral high-contrast
+    grayscale (so dye_to / recolor hits ANY photo hair color from jet-black to blonde/chestnut with
+    zero original color cast while keeping 100% of Konami's real photographic strand detail!),
+    solidify dread ropes when is_dreads=True, and write synchronized Fox Engine hair_parts_nrm.ftex."""
+    si_out = Path(out) / 'sourceimages' / '#windx11'
+    ft_path = si_out / f'{tex_stem}.ftex'
+    if not ft_path.exists():
+        return None, None, False
+    raw_ft = ft_path.read_bytes()
+    if atlas_dir is not None:
+        si_mat = Path(atlas_dir) / 'sourceimages' / '#windx11'
+        mat_bsm = si_mat / 'hair_parts_bsm_alp.ftex'
+        if mat_bsm.exists():
+            raw_ft = mat_bsm.read_bytes()
+            for suf in ('srm', 'trm'):
+                src_s = si_mat / f'hair_parts_{suf}.ftex'
+                dst_s = si_out / f'{tex_stem.replace("bsm_alp", suf).replace("bsm", suf)}.ftex'
+                if src_s.exists() and dst_s.parent.exists():
+                    dst_s.write_bytes(src_s.read_bytes())
+    rgba = np.asarray(ftex.to_image(raw_ft).convert('RGBA')).copy()
+    tiers = _classify_atlas_tiers(rgba)
+    h, w = rgba.shape[:2]
+    arr = rgba.astype(np.float32)
+
+    # Neutralize Konami atlas to balanced neutral-grey preserving 100% of Konami's photographic strand contrast
+    op_all = arr[..., 3] > 96
+    luma_all = 0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]
+    med_l = float(np.median(luma_all[op_all])) if int(op_all.sum()) > 500 else 60.0
+    scale_l = float(np.clip(neutral_luma / max(med_l, 18.0), 0.75, 3.8))
+    # Preserve local strand highlight contrast cleanly around neutral_luma
+    luma_norm = np.clip((luma_all - med_l) * min(scale_l, 2.2) + neutral_luma, 14.0, 235.0)
+    arr[..., 0] = luma_norm
+    arr[..., 1] = luma_norm
+    arr[..., 2] = luma_norm
+
+    two_tone_baked = False
+    root_rgb = tip_rgb = None
+    if two_tone is not None:
+        import hairmatch
+        root_rgb = hairmatch._lab_to_rgb(np.clip(two_tone[0], 0, 255)) * 255.0
+        tip_rgb = hairmatch._lab_to_rgb(np.clip(two_tone[1], 0, 255)) * 255.0
+        two_tone_baked = True
+
+    gains = [0.84, 0.94, 1.02, 1.12, 0.90, 1.06, 1.16, 0.96]
+    for ci, col in enumerate(tiers['all']):
+        x0 = max(0, int(round(col['u0'] * w)))
+        x1 = min(w, int(round(col['u1'] * w)))
+        cw = x1 - x0
+        if cw < 4:
+            continue
+        ys_n = np.linspace(0.0, 1.0, h, dtype=np.float32)
+        if col['v_root'] > col['v_tip']:
+            ys_n = 1.0 - ys_n
+        xs_u = np.linspace(0.0, 1.0, cw, dtype=np.float32)
+        sub = arr[:, x0:x1, :3]
+        alp = arr[:, x0:x1, 3]
+        if is_dreads:
+            plait = (np.sin(ys_n[:, None] * (32.0 * np.pi) + xs_u[None, :] * (3.5 * np.pi)) *
+                     np.sin(ys_n[:, None] * (32.0 * np.pi) - xs_u[None, :] * (3.5 * np.pi)))
+            cyl = (0.88 + 0.20 * np.sin(xs_u * np.pi))[None, :]
+            braid_mod = (cyl * (1.00 + 0.18 * plait))[:, :, None]
+        else:
+            braid_mod = 1.0
+        if two_tone_baked:
+            detail = np.clip(sub[..., 0:1] / max(neutral_luma, 30.0), 0.45, 1.55)
+            t_mix = np.clip((ys_n - 0.34) / 0.44, 0.0, 1.0)[:, None, None]
+            ombre = root_rgb[None, None] * (1.0 - t_mix) + tip_rgb[None, None] * t_mix
+            g = 0.90 + 0.20 * (ci / max(len(tiers['all']) - 1, 1))
+            arr[:, x0:x1, :3] = np.clip(ombre * detail * g * braid_mod, 0.0, 255.0)
+        else:
+            sheen = (0.88 + 0.22 * np.sin(ys_n * np.pi))[:, None, None]
+            g = gains[ci % len(gains)]
+            arr[:, x0:x1, :3] = np.clip(sub * (g * sheen * braid_mod), 0.0, 255.0)
+        if is_dreads:
+            # Closed 3D cylindrical tubes wrap U around circumference -> keep full horizontal alpha opaque (255)!
+            root_r = np.clip(ys_n / 0.03, 0.0, 1.0)[:, None]
+            tip_r = np.clip((0.97 - ys_n[:, None]) / 0.04, 0.0, 1.0)
+            arr[:, x0:x1, 3] = np.clip(255.0 * root_r * tip_r, 0.0, 255.0)
+        elif col is tiers['solid']:
+            # Guarantee solid opaque inner core on Tier 0 column so inner volume dome has 0% pinholes!
+            in_core = (ys_n >= min(col['v_core0'], col['v_core1'])) & (ys_n <= max(col['v_core0'], col['v_core1']))
+            edge_f = np.clip(np.minimum(xs_u, 1.0 - xs_u) / 0.05, 0.0, 1.0)[None, :]
+            arr[:, x0:x1, 3][in_core] = np.maximum(alp[in_core], 248.0 * edge_f)
+
+    out_u8 = np.clip(arr, 0, 255).astype(np.uint8)
+    ft_path.write_bytes(ftex.write_like(raw_ft, Image.fromarray(out_u8), convert=True))
+
+    # Write synchronized Konami Fox Engine tangent-space normal map!
+    nrm_stem = tex_stem.replace('bsm_alp', 'nrm').replace('bsm', 'nrm')
+    nrm_path = si_out / f'{nrm_stem}.ftex'
+    if nrm_path.exists():
+        raw_nrm = nrm_path.read_bytes()
+        nrm_u8 = synthesize_hair_normal_map(out_u8)
+        nrm_img = Image.fromarray(nrm_u8)
+        try:
+            ref_sz = ftex.to_image(raw_nrm).size
+            if nrm_img.size != ref_sz:
+                nrm_img = nrm_img.resize(ref_sz, Image.LANCZOS)
+            nrm_path.write_bytes(ftex.write_like(raw_nrm, nrm_img, convert=True))
+        except ValueError:
+            pass
+    return out_u8, tiers, two_tone_baked
+
+
+# ---------------------------------------------------------------------------
+# 4. Konami PES-Native Macro-Sheet FMDL Synthesizer (GroomField3D -> FMDL!)
+# ---------------------------------------------------------------------------
+
+def _catmull_rom_resample(pts, n_out):
+    """Smooth Catmull-Rom spline evaluation through 3D control points `pts` (M, 3) -> (n_out, 3)."""
+    m = len(pts)
+    if m < 2:
+        return np.repeat(pts[:1], n_out, axis=0)
+    # Pad endpoints by linear reflection
+    p = np.vstack([2 * pts[0] - pts[1], pts, 2 * pts[-1] - pts[-2]])
+    ts = np.linspace(0.0, m - 1 - 1e-6, n_out)
+    out = np.empty((n_out, 3), np.float64)
+    for i, t_val in enumerate(ts):
+        seg = min(int(t_val), m - 2)
+        u = t_val - seg
+        p0, p1, p2, p3 = p[seg], p[seg + 1], p[seg + 2], p[seg + 3]
+        u2, u3 = u * u, u * u * u
+        out[i] = 0.5 * ((2 * p1) + (-p0 + p2) * u +
+                        (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 +
+                        (-p0 + 3 * p1 - 3 * p2 + p3) * u3)
+    return out
+
+
+def _build_konami_macro_sheet(ctrl_pts, W0, col_spec, head_c, sv, sn, n_cols=5, n_len=10,
+                              curl_amp=0.0, rng=None, is_outer=False, swirl_phase=0.0):
+    """Build ONE Konami PES-native wide sculpted macro-sheet (n_len x n_cols curved 3D strip):
+    - 5-column arched cross-section smoothly hugging the 3D head curvature (30-80 mm wide!)
+    - TRUE Konami Sphere-Blended Outward Normals (n.radial ~ 0.90, 100% > 0 -> zero dark seams!)
+    - TRUE Konami MikkTSpace Tangents (+dP/dU across card width, w=+1.0!)
+    - TRUE Konami Fox Engine Vertex Colors (R=wind sway 4..62, G=0, B=AO 52..72, A=255)
+    - Guaranteed outward FMDL CW triangle winding."""
+    spine = _catmull_rom_resample(ctrl_pts, n_len)
+    # Enforce gentle scalp clearance so no inner segment clips inside skull
+    q_s = hairgen._nearest(spine, sv)
+    signed = ((spine - sv[q_s]) * sn[q_s]).sum(1)
+    push = np.maximum(0.0014 - signed, 0.0)
+    spine = spine + sn[q_s] * push[:, None]
+
+    # Spine tangents (along V, root -> tip)
+    s_tan = np.empty((n_len, 3), np.float64)
+    for k in range(n_len):
+        tv = spine[1] - spine[0] if k == 0 else (spine[-1] - spine[-2] if k == n_len - 1 else spine[k + 1] - spine[k - 1])
+        s_tan[k] = tv / (np.linalg.norm(tv) + 1e-12)
+
+    # Optional 3D helical curl modulation along spine (smooth, organic)
+    if curl_amp > 0.08:
+        card_len = float(np.linalg.norm(np.diff(spine, axis=0), axis=1).sum())
+        amp_m = min(0.0065, card_len * 0.045 * curl_amp)
+        freq = 2.0 + 1.2 * curl_amp
+        for k in range(1, n_len):
+            s = k / float(n_len - 1)
+            rad_k = spine[k] - head_c
+            rad_k /= np.linalg.norm(rad_k) + 1e-12
+            side_k = np.cross(rad_k, s_tan[k])
+            sl = np.linalg.norm(side_k)
+            if sl > 1e-5:
+                side_k /= sl
+                ph = swirl_phase + s * freq * 2.0 * np.pi
+                env = np.sin(s * np.pi * 0.88)
+                spine[k] += side_k * (np.sin(ph) * amp_m * env) + rad_k * (np.cos(ph) * amp_m * 0.45 * env)
+        # Recompute smooth spine tangents
+        for k in range(n_len):
+            tv = spine[1] - spine[0] if k == 0 else (spine[-1] - spine[-2] if k == n_len - 1 else spine[k + 1] - spine[k - 1])
+            s_tan[k] = tv / (np.linalg.norm(tv) + 1e-12)
+
+    verts = np.empty((n_len * n_cols, 3), np.float32)
+    norms = np.empty((n_len * n_cols, 3), np.float32)
+    tans = np.empty((n_len * n_cols, 3), np.float32)
+    uvs = np.empty((n_len * n_cols, 2), np.float32)
+    cols = np.empty((n_len * n_cols, 4), np.uint8)
+
+    u0, u1 = col_spec['u0'], col_spec['u1']
+    v_root, v_tip = col_spec['v_root'], col_spec['v_tip']
+    if rng is not None and rng.random() < 0.5:
+        u0, u1 = u1, u0
+    du_sign = 1.0 if u1 >= u0 else -1.0
+    xs_c = np.linspace(-1.0, 1.0, n_cols)
+    us_c = np.linspace(u0, u1, n_cols)
+
+    # Konami sheet camber: curves smoothly around the head radius (proportional to W0^2 / (2*R))
+    # so wide 60 mm sheets hug the skull naturally instead of poking out like flat boards!
+    taper = 0.42 if is_outer else 0.24
+    for k in range(n_len):
+        s = k / float(n_len - 1)
+        t_k = s_tan[k]
+        rad_k = spine[k] - head_c
+        r_dist = float(np.linalg.norm(rad_k)) + 1e-12
+        rad_k /= r_dist
+
+        # Orthonormal frame: side_k (+dP/dU), rn_k (outward surface normal)
+        side_k = np.cross(rad_k, t_k)
+        sl = float(np.linalg.norm(side_k))
+        if sl < 1e-5:
+            side_k = np.cross(np.array([0.0, 1.0, 0.0]), t_k)
+            sl = float(np.linalg.norm(side_k)) + 1e-9
+        side_k /= sl
+        rn_k = np.cross(t_k, side_k)
+        if rn_k @ rad_k < 0:
+            rn_k = -rn_k
+        rn_k /= np.linalg.norm(rn_k) + 1e-12
+
+        half_w = 0.5 * W0 * (1.0 - taper * (s ** 1.5))
+        # Natural cylindrical arch wrapping around the head contour!
+        arch_depth = min(0.012, (half_w * half_w) / max(1.6 * r_dist, 0.14)) * (0.4 + 0.6 * np.sin(s * np.pi))
+        v_k = v_root + (v_tip - v_root) * s
+
+        # Konami Fox Engine Vertex Color: R = wind sway (4..62), G = 0, B = AO (52..72), A = 255
+        sway_r = int(round(4 + (58 if is_outer else 38) * (s ** 1.4)))
+        ao_b = int(round(52 + 20 * s))
+        c_row = (sway_r, 0, ao_b, 255)
+
+        # TRUE Konami MikkTSpace Tangent: points along +dP/dU (across sheet width)!
+        tan_u = side_k * du_sign
+
+        for c_i in range(n_cols):
+            xc = xs_c[c_i]  # -1..+1
+            # Curved cross-section wrapping edges smoothly inward around the head dome while keeping spine exact!
+            off_n = -arch_depth * (xc * xc)
+            p_v = spine[k] + side_k * (xc * half_w) + rn_k * off_n
+            # TRUE Konami Sphere-Blended Outward Normal (n.radial ~ 0.90, 100% > 0!)
+            rad_v = p_v - head_c
+            rad_v /= np.linalg.norm(rad_v) + 1e-12
+            n_v = 0.74 * rad_v + 0.26 * rn_k
+            n_v /= np.linalg.norm(n_v) + 1e-12
+            # Orthogonalize +dP/dU tangent to n_v
+            tu = tan_u - n_v * (tan_u @ n_v)
+            tu /= np.linalg.norm(tu) + 1e-12
+
+            idx = k * n_cols + c_i
+            verts[idx] = p_v
+            norms[idx] = n_v
+            tans[idx] = tu
+            uvs[idx] = (us_c[c_i], v_k)
+            cols[idx] = c_row
+
+    # Build FMDL CW outward triangles
+    tris = []
+    for k in range(n_len - 1):
+        r0, r1 = k * n_cols, (k + 1) * n_cols
+        for c_i in range(n_cols - 1):
+            a, b, d, e = r0 + c_i, r0 + c_i + 1, r1 + c_i, r1 + c_i + 1
+            for t_tri in ((a, b, e), (a, e, d)):
+                va, vb, vc = verts[t_tri[0]], verts[t_tri[1]], verts[t_tri[2]]
+                if float(np.cross(vc - va, vb - va) @ norms[t_tri[0]]) < 0.0:
+                    tris.append((t_tri[0], t_tri[2], t_tri[1]))
+                else:
+                    tris.append(t_tri)
+    return verts, norms, tans, uvs, np.asarray(tris, dtype=np.uint16), cols
+
+
+def _build_konami_dread_rope(ctrl_pts, radius, col_spec, head_c, sv, sn, n_len=11):
+    """Build ONE Konami PES-native closed 4-sided cylindrical 3D braided/dreadlock tube along `ctrl_pts`,
+    using a twist-free Parallel Transport frame, sphere-blended outward normals, & +dP/dU tangents."""
+    spine = _catmull_rom_resample(ctrl_pts, n_len)
+    q_s = hairgen._nearest(spine, sv)
+    signed = ((spine - sv[q_s]) * sn[q_s]).sum(1)
+    push = np.maximum(radius * 1.35 + 0.0025 - signed, 0.0)
+    spine = spine + sn[q_s] * push[:, None]
+
+    s_tan = np.empty((n_len, 3), np.float64)
+    for k in range(n_len):
+        tv = spine[1] - spine[0] if k == 0 else (spine[-1] - spine[-2] if k == n_len - 1 else spine[k + 1] - spine[k - 1])
+        s_tan[k] = tv / (np.linalg.norm(tv) + 1e-12)
+
+    # Twist-free Parallel Transport frame (e1, e2) along the braid spine
+    ref = np.array([0.0, 0.0, 1.0]) if abs(s_tan[0, 2]) < 0.85 else np.array([1.0, 0.0, 0.0])
+    e1_arr = np.empty((n_len, 3), np.float64)
+    e2_arr = np.empty((n_len, 3), np.float64)
+    e1 = np.cross(s_tan[0], ref); e1 /= np.linalg.norm(e1) + 1e-12
+    e2 = np.cross(s_tan[0], e1); e2 /= np.linalg.norm(e2) + 1e-12
+    e1_arr[0], e2_arr[0] = e1, e2
+    for k in range(1, n_len):
+        t_k = s_tan[k]
+        e1 = e1 - t_k * (e1 @ t_k)
+        nl = np.linalg.norm(e1)
+        if nl < 1e-5:
+            r_fb = np.array([0.0, 0.0, 1.0]) if abs(t_k[2]) < 0.85 else np.array([1.0, 0.0, 0.0])
+            e1 = np.cross(t_k, r_fb)
+            nl = np.linalg.norm(e1) + 1e-12
+        e1 /= nl
+        e2 = np.cross(t_k, e1); e2 /= np.linalg.norm(e2) + 1e-12
+        e1_arr[k], e2_arr[k] = e1, e2
+
+    # Closed 4-sided tube (5 columns around perimeter, inset strictly inside column opaque band)
+    n_ring = 5
+    angs = np.linspace(0.0, 2.0 * np.pi, n_ring)
+    u0, u1 = col_spec['u0'], col_spec['u1']
+    du_pad = 0.12 * (u1 - u0)
+    v_root, v_tip = col_spec['v_root'], col_spec['v_tip']
+    us_c = np.linspace(u0 + du_pad, u1 - du_pad, n_ring)
+
+    verts = np.empty((n_len * n_ring, 3), np.float32)
+    norms = np.empty((n_len * n_ring, 3), np.float32)
+    tans = np.empty((n_len * n_ring, 3), np.float32)
+    uvs = np.empty((n_len * n_ring, 2), np.float32)
+    cols = np.empty((n_len * n_ring, 4), np.uint8)
+
+    for k in range(n_len):
+        s = k / float(n_len - 1)
+        r_k = radius * (1.0 - 0.42 * (s ** 2.2))
+        v_k = v_root + (v_tip - v_root) * s
+        rad_k = spine[k] - head_c; rad_k /= np.linalg.norm(rad_k) + 1e-12
+        c_row = (int(round(6 + 52 * (s ** 1.4))), 0, int(round(56 + 18 * s)), 255)
+        for c_i in range(n_ring):
+            ca, sa = np.cos(angs[c_i]), np.sin(angs[c_i])
+            out_d = ca * e1_arr[k] + sa * e2_arr[k]
+            tan_d = -sa * e1_arr[k] + ca * e2_arr[k]  # +dP/dU around circumference
+            p_v = spine[k] + out_d * r_k
+            # Blend cylindrical normal with radial outward normal so braids stay luminous without black cracks
+            n_v = 0.55 * out_d + 0.45 * rad_k
+            n_v /= np.linalg.norm(n_v) + 1e-12
+            tu = tan_d - n_v * (tan_d @ n_v); tu /= np.linalg.norm(tu) + 1e-12
+            idx = k * n_ring + c_i
+            verts[idx] = p_v
+            norms[idx] = n_v
+            tans[idx] = tu
+            uvs[idx] = (us_c[c_i], v_k)
+            cols[idx] = c_row
+
+    tris = []
+    for k in range(n_len - 1):
+        r0, r1 = k * n_ring, (k + 1) * n_ring
+        for c_i in range(n_ring - 1):
+            a, b, d, e = r0 + c_i, r0 + c_i + 1, r1 + c_i, r1 + c_i + 1
+            for t_tri in ((a, b, e), (a, e, d)):
+                va, vb, vc = verts[t_tri[0]], verts[t_tri[1]], verts[t_tri[2]]
+                # Winding strictly outward from braid axis (`verts - spine`)!
+                out_ref = verts[t_tri[0]] - spine[k].astype(np.float32)
+                if float(np.cross(vc - va, vb - va) @ out_ref) < 0.0:
+                    tris.append((t_tri[0], t_tri[2], t_tri[1]))
+                else:
+                    tris.append(t_tri)
+    return verts, norms, tans, uvs, np.asarray(tris, dtype=np.uint16), cols
+
+
+def _build_konami_inner_shell(sv, st, sn, head_c, G, col_solid, is_fade=False, is_curly=False, two_tone=False):
+    """Konami Layer 0: Smooth continuous inner volume shell sculpted directly from `G[:,:,1]` (`h_inner`),
+    with Konami radial outward normals, MikkTSpace +dU tangents, and soft rim fade -> 0% bald holes!"""
+    u_v, v_v, ok_v = xyz_to_scalp_uv(sv, head_c)
+    occ_v = np.where(ok_v, sample_grid_bilinear(G[:, :, 0], u_v, v_v), 0.0)
+    hin_v = np.where(ok_v, sample_grid_bilinear(G[:, :, 1], u_v, v_v), 0.0)
+    hou_v = np.where(ok_v, sample_grid_bilinear(G[:, :, 2], u_v, v_v), 0.0)
+
+    tri_occ = occ_v[st].mean(1)
+    tri_h = np.maximum(hin_v, hou_v * 0.45)[st].mean(1)
+    occ_th = 0.46 if is_fade else 0.34
+    h_th = 0.0048 if is_fade else 0.0014
+    keep = (tri_occ > occ_th) & (tri_h > h_th)
+    if not keep.any():
+        return None
+    sub_t = st[keep]
+    used, inv = np.unique(sub_t, return_inverse=True)
+    faces = inv.reshape(-1, 3).astype(np.uint16)
+
+    v_u = sv[used]
+    n_u = sn[used]
+    occ_u = occ_v[used]
+    hin_u = hin_v[used]
+    hou_u = hou_v[used]
+
+    edge = hairgen._smoothstep(occ_th - 0.05, occ_th + 0.32, occ_u) * hairgen._smoothstep(h_th * 0.75, h_th * 2.5, np.maximum(hin_u, hou_u * 0.45))
+    h_eff = np.minimum(np.maximum(hin_u, hou_u * (0.58 if is_curly else 0.40)), hou_u * (0.78 if is_curly else 0.70))
+    h_cap = np.clip(h_eff, 0.0005, 0.048 if is_curly else 0.026) * edge + 0.0004 * edge
+    pos = v_u + n_u * h_cap[:, None]
+
+    # Radial tiled UV inside solid core column (strictly inside opaque core!)
+    crown = np.array([head_c[0], float(sv[:, 1].max()), head_c[2]])
+    rel = v_u - crown
+    az = np.arctan2(rel[:, 0], rel[:, 2])
+    dist = np.linalg.norm(rel, axis=1)
+    u0, u1 = col_solid['u0'], col_solid['u1']
+    du = u1 - u0
+    u_uv = u0 + du * (0.50 + 0.30 * np.sin(az * 10.0))
+    vc0, vc1 = col_solid['v_core0'], col_solid['v_core1']
+    if two_tone:
+        vr, vt = col_solid['v_root'], col_solid['v_tip']
+        vc0, vc1 = vr + 0.06 * (vt - vr), vr + 0.25 * (vt - vr)
+    v_core = vc0 + (vc1 - vc0) * (0.12 + 0.76 * np.clip(dist / 0.17, 0.0, 1.0))
+    rim = hairgen._smoothstep(0.0, 0.50 if is_fade else 0.30, edge)
+    v_uv = v_core * rim + col_solid['v_tip'] * (1.0 - rim)
+    uvs = np.stack([u_uv, v_uv], axis=1).astype(np.float32)
+
+    # Sphere-blended outward normals & MikkTSpace +dU tangents (perpendicular to radial flow!)
+    rad = pos - head_c[None]
+    rad /= np.linalg.norm(rad, axis=1, keepdims=True) + 1e-12
+    nrm = 0.72 * rad + 0.28 * n_u
+    nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-12
+    flow = rel - nrm * (rel * nrm).sum(1, keepdims=True)
+    flow /= np.linalg.norm(flow, axis=1, keepdims=True) + 1e-12
+    tan = np.cross(nrm, flow)  # +dP/dU perpendicular to strand V flow!
+    tan /= np.linalg.norm(tan, axis=1, keepdims=True) + 1e-12
+
+    ao_b = np.clip(np.round(48 + 16 * edge), 42, 68).astype(np.uint8)
+    cols = np.stack([np.full_like(ao_b, 4), np.zeros_like(ao_b), ao_b, np.full_like(ao_b, 255)], axis=1)
+    return pos.astype(np.float32), nrm.astype(np.float32), tan.astype(np.float32), uvs, faces, cols
+
+
+def synthesize_groom_fmdl(G, style, sv, st, sn, head_c, head_r, tiers, seed=0, two_tone=False):
+    """Synthesize a complete Konami PES-native 3D hair geometry tuple
+    `(pos, nrm, tan, uv, tris, cols)` directly from a canonical `GroomField3D` (`32x32x25`)!
+    Zero style-specific hack rules — 100% driven by the 3D spline field `G`."""
+    rng = np.random.default_rng(seed + 42)
+    is_curly = float(style[0]) > 0.5
+    is_dreads = float(style[1]) > 0.5
+    is_buzz = float(style[2]) > 0.5
+
+    if is_buzz:
+        return None
+
+    occ_map = G[:, :, 0]
+    hou_map = G[:, :, 2]
+    sw_map = G[:, :, 21]
+    # Detect skin-fade contrast from G itself (top thick while lower perimeter thin)
+    active = occ_map > 0.25
+    is_fade = False
+    if active.sum() > 20:
+        h_p90 = float(np.percentile(hou_map[active], 90))
+        h_p20 = float(np.percentile(hou_map[active], 20))
+        is_fade = (not is_curly) and (not is_dreads) and (h_p90 >= 0.011) and (h_p20 <= 0.0055) and (h_p90 >= h_p20 + 0.007)
+
+    all_v, all_n, all_t, all_uv, all_f, all_c = [], [], [], [], [], []
+    v_off = 0
+
+    def add(vv, nn, tt, uuv, ff, cc):
+        nonlocal v_off
+        all_v.append(vv); all_n.append(nn); all_t.append(tt)
+        all_uv.append(uuv); all_f.append(ff + np.uint16(v_off)); all_c.append(cc)
+        v_off += len(vv)
+
+    # Layer 0: Konami sculpted continuous inner volume shell (skip on sleek open braids so scalp parts show cleanly!)
+    if not is_dreads:
+        cap_col = tiers['solid']
+        cap = _build_konami_inner_shell(sv, st, sn, head_c, G, cap_col, is_fade=is_fade, is_curly=is_curly, two_tone=two_tone)
+        if cap is not None:
+            add(*cap)
+
+    P_grid, N_grid, valid = build_scalp_grid(sv, sn, head_c, grid=GRID)
+
+    # Determine adaptive Konami sheet count directly from GroomField3D's sheet widths!
+    med_sw_m = float(np.median(sw_map[occ_map > 0.40]) * head_r) if (occ_map > 0.40).any() else 0.038
+    med_sw_m = float(np.clip(med_sw_m, 0.018, 0.078))
+
+    def sample_uv_rings(min_occ, min_h, n_target, n_rings=8, r_bias=0.0):
+        """Stratified concentric ring root sampler directly in canonical 32x32 Lambert UV disk."""
+        ys, xs = np.nonzero(valid & (occ_map >= min_occ) & (hou_map >= min_h))
+        if not len(ys):
+            return []
+        us = (xs + 0.5) / GRID
+        vs_u = (ys + 0.5) / GRID
+        rhos = np.hypot(us - 0.5, vs_u - 0.5)
+        angs = np.arctan2(vs_u - 0.5, us - 0.5)
+        r_edges = np.linspace(float(rhos.min()), float(rhos.max()) + 1e-5, n_rings + 1)
+        counts = np.array([int(((rhos >= r_edges[r]) & (rhos < r_edges[r + 1])).sum()) for r in range(n_rings)])
+        tot = max(int(counts.sum()), 1)
+        pts_uv = []
+        for r in range(n_rings):
+            in_r = np.nonzero((rhos >= r_edges[r]) & (rhos < r_edges[r + 1]))[0]
+            if not len(in_r):
+                continue
+            k_r = max(1, int(round(n_target * len(in_r) / float(tot))))
+            a_r = angs[in_r]
+            a_min, a_max = float(a_r.min()), float(a_r.max())
+            span = max(a_max - a_min, 0.35)
+            step = span / float(k_r)
+            stagger = (0.5 * step) if (r % 2 == 1) else 0.0
+            for j in range(k_r):
+                ta = a_min + (j + 0.5) * step + stagger + float(rng.uniform(-0.15, 0.15)) * step
+                da = np.abs(np.arctan2(np.sin(a_r - ta), np.cos(a_r - ta)))
+                bi = int(np.argmin(da))
+                if da[bi] <= max(step * 0.85, 0.25):
+                    idx_cell = in_r[bi]
+                    ju = float(np.clip(us[idx_cell] + rng.uniform(-0.32, 0.32) / GRID, 0.02, 0.98))
+                    jv = float(np.clip(vs_u[idx_cell] + rng.uniform(-0.32, 0.32) / GRID, 0.02, 0.98))
+                    pts_uv.append((ju, jv))
+        return pts_uv
+
+    def eval_ctrl(ju, jv, lift_extra=0.0, envelope_target=0.0):
+        u_a = np.array([ju], np.float64)
+        v_a = np.array([jv], np.float64)
+        R = sample_grid_bilinear(P_grid, u_a, v_a)[0]
+        Rn = sample_grid_bilinear(N_grid, u_a, v_a)[0]
+        Rn /= np.linalg.norm(Rn) + 1e-12
+        g_v = sample_grid_bilinear(G, u_a, v_a)[0]
+        h_in_v = float(g_v[1])
+        h_out_v = float(g_v[2])
+        eff_lift = min(lift_extra, max(0.0004, h_out_v * 0.35))
+        rlift = float(g_v[24]) * head_r + eff_lift
+        disp = g_v[3:21].reshape(N_CTRL, 3) * head_r
+        # Root at R + rlift*Rn; subsequent 6 control points follow GroomField3D's exact 3D curve!
+        ctrl = np.empty((N_CTRL + 1, 3), np.float64)
+        ctrl[0] = R + Rn * max(rlift, 0.0010)
+        for k in range(N_CTRL):
+            s = (k + 1) / float(N_CTRL)
+            ctrl[k + 1] = R + disp[k] + Rn * (eff_lift * (0.4 + 0.6 * s))
+        # Radial volume envelope lofting (critical for curly afros like 34102 where opposite curls
+        # average out in 32x32 curve field — restores exact Konami 3D silhouette thickness `h_outer`!)
+        if envelope_target > 0.0 and h_out_v > 0.010:
+            q_c = hairgen._nearest(ctrl, sv)
+            h_cur = ((ctrl - sv[q_c]) * sn[q_c]).sum(1)
+            # Sample local target h_outer along each spline point's scalp UV!
+            u_c, v_c, ok_c = xyz_to_scalp_uv(ctrl, head_c)
+            ho_c = np.where(ok_c, sample_grid_bilinear(G[:, :, 2], u_c, v_c), h_out_v)
+            hi_c = np.where(ok_c, sample_grid_bilinear(G[:, :, 1], u_c, v_c), h_in_v)
+            s_arr = np.linspace(0.0, 1.0, N_CTRL + 1)
+            # Smooth bell loft: root starts near h_inner, body/tip reaches envelope_target * h_outer!
+            h_want = hi_c * (1.0 - 0.55 * s_arr) + (ho_c * envelope_target) * (0.35 + 0.65 * np.sin(np.minimum(s_arr * 1.15, 1.0) * np.pi * 0.5))
+            loft = np.maximum(h_want - h_cur, 0.0)
+            ctrl = ctrl + sn[q_c] * loft[:, None]
+        sw_m = float(np.clip(g_v[21] * head_r, 0.012, 0.088))
+        curl_v = float(g_v[22])
+        wisp_v = float(g_v[23])
+        return ctrl, sw_m, curl_v, wisp_v
+
+    if is_dreads:
+        # Sleek volumetric 3D braided/dreadlock ropes following GroomField3D's exact 3D curves!
+        # Adaptive radius: slightly fuller (3.6-5.2 mm) for chin/shoulder-length dreads, sleek (2.8-4.4 mm) for short braids
+        tip_p85 = float(np.percentile(np.linalg.norm(G[:, :, 18:21], axis=-1)[occ_map > 0.35] * head_r, 85)) if (occ_map > 0.35).any() else 0.05
+        is_long_dreads = tip_p85 > 0.085
+        roots = sample_uv_rings(min_occ=0.42, min_h=0.005, n_target=(132 if is_long_dreads else 115), n_rings=8)
+        for ju, jv in roots:
+            ctrl, sw_m, _curl, _wisp = eval_ctrl(ju, jv, lift_extra=0.0008)
+            clen = float(np.linalg.norm(np.diff(ctrl, axis=0), axis=1).sum())
+            if clen < 0.018:
+                continue
+            rad = float(np.clip(sw_m * (0.32 if is_long_dreads else 0.28),
+                                0.0036 if is_long_dreads else 0.0028,
+                                0.0052 if is_long_dreads else 0.0046))
+            col_s = tiers['all'][int(rng.integers(len(tiers['all'])))]
+            add(*_build_konami_dread_rope(ctrl, rad, col_s, head_c, sv, sn, n_len=(13 if is_long_dreads else 11)))
+    else:
+        # Konami adaptive sheet budget: wide 60mm sheets -> ~75 L1 + 45 L2; narrow 24mm -> ~145 L1 + 85 L2!
+        area_scale = float(np.clip(0.038 / med_sw_m, 0.55, 1.45))
+        if is_curly:
+            # Curly/Afro needs rich multi-layer interlocking ringlet cloud reaching full h_outer (34102)!
+            n_l1 = int(round(100 * max(area_scale, 0.85)))
+            n_l2 = int(round(90 * max(area_scale, 0.85)))
+        else:
+            n_l1 = int(round(105 * area_scale))
+            n_l2 = int(round(62 * area_scale))
+        n_cols_l1 = 5 if med_sw_m >= 0.032 else 4
+        n_len_sh = 11 if float(np.percentile(np.linalg.norm(G[:, :, 18:21], axis=-1)[active], 85) if active.any() else 0.5) > 1.1 else 8
+        min_h_l1 = 0.0055 if is_fade else 0.0014
+        min_h_l2 = 0.0075 if is_fade else 0.0018
+
+        # Layer 1: Wide sculpted Konami macro-sheets (5-col curved sheets -> solid flowing mass!)
+        r1_uv = sample_uv_rings(min_occ=0.42, min_h=min_h_l1, n_target=n_l1, n_rings=8)
+        for ju, jv in r1_uv:
+            ctrl, sw_m, curl_v, wisp_v = eval_ctrl(
+                ju, jv, lift_extra=0.0005,
+                envelope_target=(0.86 if is_curly else 0.72)
+            )
+            clen = float(np.linalg.norm(np.diff(ctrl, axis=0), axis=1).sum())
+            if clen < 0.007:
+                continue
+            pool = tiers['clumps']
+            col_s = pool[int(rng.integers(len(pool)))]
+            add(*_build_konami_macro_sheet(
+                ctrl, sw_m * (1.22 if is_curly else 1.10), col_s, head_c, sv, sn,
+                n_cols=n_cols_l1, n_len=n_len_sh,
+                curl_amp=max(curl_v, 0.65) if is_curly else 0.0,
+                rng=rng, is_outer=False, swirl_phase=float(rng.uniform(0, 2 * np.pi))
+            ))
+
+        # Layer 2: Sculpted outer silhouette locks & fine Konami flyaways!
+        r2_uv = sample_uv_rings(min_occ=0.48, min_h=min_h_l2, n_target=n_l2, n_rings=7)
+        for ju, jv in r2_uv:
+            ctrl, sw_m, curl_v, wisp_v = eval_ctrl(
+                ju, jv, lift_extra=0.0024,
+                envelope_target=(1.04 if is_curly else 0.94)
+            )
+            clen = float(np.linalg.norm(np.diff(ctrl, axis=0), axis=1).sum())
+            if clen < 0.007:
+                continue
+            pool = (tiers['wisps'] if rng.random() < 0.60 else tiers['clumps']) if is_curly else (tiers['wisps'] if (wisp_v > 0.45 or rng.random() < 0.55) else tiers['clumps'])
+            col_s = pool[int(rng.integers(len(pool)))]
+            add(*_build_konami_macro_sheet(
+                ctrl, sw_m * (1.05 if is_curly else 0.78), col_s, head_c, sv, sn,
+                n_cols=(4 if is_curly else 3), n_len=n_len_sh,
+                curl_amp=max(curl_v * 1.15, 0.85) if is_curly else 0.0,
+                rng=rng, is_outer=True, swirl_phase=float(rng.uniform(0, 2 * np.pi))
+            ))
+
+    if not all_v:
+        return None
+    return (np.vstack(all_v).astype(np.float32), np.vstack(all_n).astype(np.float32),
+            np.vstack(all_t).astype(np.float32), np.vstack(all_uv).astype(np.float32),
+            np.vstack(all_f).astype(np.uint16), np.vstack(all_c).astype(np.uint8))
+
+
+def write_groom_to_face(out_dir, G, style, atlas_dir, recolor_opts=None, two_tone=None, seed=0):
+    """Write a synthesized Konami PES-native FMDL hair from `GroomField3D` into `out_dir/#Win/face.fpk`
+    + synchronized atlas & tangent-space normal map. Preserves any 3D beard meshes untouched."""
+    fpk_path = Path(out_dir) / '#Win' / 'face.fpk'
+    raw = fpk_path.read_bytes()
+    files = fpk.files(raw)
+    face, hair_m = Fmdl(files['face_high.fmdl']), Fmdl(files['hair_high.fmdl'])
+    v0, t0, _n0, cap0 = hairgen.scalp(face, hair_m)
+    head_c, head_r, top_y = head_frame(v0)
+    sv, st, sn, _sc = hairgen._subdivide_scalp(v0, t0, cap0, min_y=top_y - 0.30)
+
+    target_m = None
+    for m in hair_m.meshes:
+        if m['material'].startswith('fox_hair_mat') and m['uv'] and 'hair_parts' in m['textures'].get('Base_Tex_SRGB', '').lower():
+            target_m = m
+            break
+    if target_m is None:
+        for m in hair_m.meshes:
+            if m['material'].startswith('fox_hair') and m['uv']:
+                target_m = m
+                break
+    if target_m is None:
+        return 0
+
+    tex_stem = Path(target_m['textures'].get('Base_Tex_SRGB', 'hair_parts_bsm_alp.dds')).stem
+    is_dreads = float(style[1]) > 0.5
+    _, tiers, two_tone_baked = prepare_konami_atlas(
+        out_dir, tex_stem, atlas_dir, is_dreads=is_dreads, two_tone=two_tone
+    )
+    if tiers is None:
+        return 0
+
+    geom = synthesize_groom_fmdl(G, style, sv, st, sn, head_c, head_r, tiers, seed=seed, two_tone=two_tone_baked)
+    # Collapse all non-target hair/shell meshes (keeping 3D beards intact)
+    for m in hair_m.meshes:
+        if m['index'] == target_m['index'] and geom is not None:
+            continue
+        if m['material'].startswith(('fox_hair', 'fox_head_shell')):
+            tex_m = m['textures'].get('Base_Tex_SRGB', '').lower()
+            if any(k in tex_m for k in ('beard', 'barba', 'bigote', 'moust', 'musta')):
+                continue
+            f_m = np.array(hair_m.faces(m), dtype=np.int64)
+            f_m[:] = f_m[:, :1]
+            hair_m.set_faces(m, f_m)
+
+    if geom is None:
+        fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
+        return 0
+
+    pos, nrm, tan, uv, tris, cols = geom
+    new_hair = replace_mesh_geometry(bytes(hair_m.data), target_m['index'], pos, nrm, tan, uv, tris, colors=cols)
+    fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': new_hair}))
+
+    # Apply hair recolor if requested (unless two-tone already baked)
+    if recolor_opts and not two_tone_baked:
+        import texproj
+        ft_p = Path(out_dir) / 'sourceimages' / '#windx11' / f'{tex_stem}.ftex'
+        raw_ft = ft_p.read_bytes()
+        im = np.asarray(ftex.to_image(raw_ft).convert('RGBA'))
+        p_opts = texproj.part_opts(texproj.options(recolor_opts), 'hair')
+        rgb_f = im[..., :3].astype(np.float32) / 255.0
+        rgb2 = np.clip(texproj.hair_color(rgb_f, p_opts) * 255.0, 0, 255).astype(np.uint8)
+        im2 = np.dstack([rgb2, im[..., 3]])
+        ft_p.write_bytes(ftex.write_like(raw_ft, Image.fromarray(im2), convert=True))
+    return len(tris)
+
+
+# ---------------------------------------------------------------------------
+# 5. Domain-Invariant Photo Feature Extractor (Shared by Training & Inference!)
+# ---------------------------------------------------------------------------
+
+MAP_SIZE = 64
+_dino_sess = None
+_depth_sess = None
+_depth_prov = None
+
+
+def _get_dino_session():
+    global _dino_sess
+    if _dino_sess is None:
+        import os
+        import onnxruntime as ort
+        p = Path(__file__).with_name('models') / 'dinov2_small_q.onnx'
+        so = ort.SessionOptions()
+        nt = int(os.environ.get('PESHAIR_ORT_THREADS', '0') or '0')
+        if nt > 0:
+            so.intra_op_num_threads = nt
+            so.inter_op_num_threads = 1
+        # CPU on purpose: fast (~40ms) and int8 quantized DINOv2 can fail on DirectML
+        _dino_sess = ort.InferenceSession(str(p), sess_options=so, providers=['CPUExecutionProvider'])
+    return _dino_sess
+
+
+def _get_depth_session(use_dml=False):
+    global _depth_sess, _depth_prov
+    want = 'dml' if use_dml else 'cpu'
+    if _depth_sess is None or _depth_prov != want:
+        import onnxruntime as ort
+        p = Path(__file__).with_name('models') / 'depth' / 'model.onnx'
+        provs = ['DmlExecutionProvider', 'CPUExecutionProvider'] if use_dml else ['CPUExecutionProvider']
+        _depth_sess = ort.InferenceSession(str(p), providers=provs)
+        _depth_prov = want
+    return _depth_sess
+
+
+def canonical_square_affine(lm, size=MAP_SIZE):
+    """2x3 affine mapping image pixels -> exact 1:1 square `size x size` canonical head frame
+    centered symmetrically on nose/eyes (`x_canon in [-16, 112], y_canon in [0, 128]`),
+    so horizontal flip `[:, ::-1]` is mathematically exact with 0 px shift!"""
+    import hairmatch
+    A = hairmatch.to_canonical(lm).astype(np.float64)
+    scale = float(size) / 128.0
+    A_sq = A * scale
+    A_sq[0, 2] += 16.0 * scale
+    return A_sq
+
+
+def _segment_hair_and_face(rgb):
+    """Run MediaPipe selfie_multiclass_256x256 ONCE and return `(hair_prob, face_skin_prob)`."""
+    import hairmatch
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions, vision
+    if hairmatch._seg is None:
+        hairmatch._seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+            base_options=BaseOptions(model_asset_path=str(hairmatch.MODEL)), output_confidence_masks=True))
+    res = hairmatch._seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb[:, :, :3])))
+    h, w = rgb.shape[:2]
+    hair_m = res.confidence_masks[hairmatch.HAIR_CLASS].numpy_view().reshape(h, w).astype(np.float32)
+    face_m = res.confidence_masks[3].numpy_view().reshape(h, w).astype(np.float32)
+    return hair_m, face_m
+
+
+def _structure_tensor_maps(gray_u8, hair_m):
+    """Multi-scale lighting-invariant strand orientation & coherence maps (`cos2, sin2, coh`).
+    Doubled angle `(cos 2*theta, sin 2*theta)` has zero 0/180 wrap discontinuity."""
+    g = gray_u8.astype(np.float32) / 255.0
+    # Contrast-normalize locally so black hair strands have crisp gradients like brown/blonde hair
+    blur_bg = cv2.GaussianBlur(g, (0, 0), 3.0)
+    hp = g - blur_bg
+    jxx = np.zeros_like(g)
+    jxy = np.zeros_like(g)
+    jyy = np.zeros_like(g)
+    for sig_d, sig_i, w_s in ((0.8, 2.0, 0.55), (1.6, 3.2, 0.45)):
+        gs = cv2.GaussianBlur(hp, (0, 0), sig_d)
+        gx = cv2.Sobel(gs, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(gs, cv2.CV_32F, 0, 1, ksize=3)
+        # Strand tangent is perpendicular to image intensity gradient: t = (-gy, gx)
+        tx, ty = -gy, gx
+        jxx += w_s * cv2.GaussianBlur(tx * tx, (0, 0), sig_i)
+        jxy += w_s * cv2.GaussianBlur(tx * ty, (0, 0), sig_i)
+        jyy += w_s * cv2.GaussianBlur(ty * ty, (0, 0), sig_i)
+    tr = jxx + jyy + 1e-6
+    diff = jxx - jyy
+    rad = np.sqrt(diff * diff + 4.0 * jxy * jxy + 1e-12)
+    coh = np.clip(rad / tr, 0.0, 1.0)
+    # cos(2*theta) = diff / rad, sin(2*theta) = 2*jxy / rad
+    cos2 = (diff / rad) * coh * hair_m
+    sin2 = (2.0 * jxy / rad) * coh * hair_m
+    coh_m = coh * hair_m
+    return cos2.astype(np.float32), sin2.astype(np.float32), coh_m.astype(np.float32)
+
+
+def _depth_crop_box(rgb, lm):
+    """Square Depth Anything V2 crop covering full head + afro + long hair + chin."""
+    x0, y0 = lm[:, :2].min(0)
+    x1, y1 = lm[:, :2].max(0)
+    cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1) - 0.14 * (y1 - y0)
+    r = max(x1 - x0, y1 - y0) * 0.92
+    box = np.array([cx - r, cy - r, cx + r, cy + r]).round().astype(int)
+    h, w = rgb.shape[:2]
+    pad = max(0, -box[0], -box[1], box[2] - w, box[3] - h)
+    img = cv2.copyMakeBorder(rgb, pad, pad, pad, pad, cv2.BORDER_REPLICATE) if pad else rgb
+    crop = img[box[1] + pad:box[3] + pad, box[0] + pad:box[2] + pad]
+    x = cv2.resize(crop, (518, 518), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+    x = (x - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
+    return x.transpose(2, 0, 1).astype(np.float32), box
+
+
+def compute_rel_depth_map(depth_518, box, lm, hair_m_64, face_m_64, size=MAP_SIZE):
+    """Warp 518x518 Depth Anything V2 output into canonical `size x size` square and normalize
+    relative to the face skin depth -> lighting/camera-invariant `[-1, +1]` hair relief map!"""
+    A_sq = canonical_square_affine(lm, size=size)
+    # Map canonical square pixel -> original image pixel -> depth_518 pixel
+    A_3 = np.vstack([A_sq, [0.0, 0.0, 1.0]])
+    A_inv = np.linalg.inv(A_3)[:2]
+    # depth_518 coords = (img_xy - box[:2]) * (518 / box_w)
+    sc = 518.0 / max(float(box[2] - box[0]), 1.0)
+    M = A_inv.copy()
+    M[:, :2] *= sc
+    M[0, 2] = (A_inv[0, 2] - box[0]) * sc
+    M[1, 2] = (A_inv[1, 2] - box[1]) * sc
+    d_64 = cv2.warpAffine(depth_518.astype(np.float32), M, (size, size),
+                          flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                          borderMode=cv2.BORDER_REPLICATE)
+    face_sel = face_m_64 > 0.55
+    if int(face_sel.sum()) >= 20:
+        med_f = float(np.median(d_64[face_sel]))
+        std_f = max(float(np.std(d_64[face_sel])), 0.08 * abs(med_f) + 1e-3)
+    else:
+        med_f = float(np.median(d_64))
+        std_f = max(float(np.std(d_64)), 1e-3)
+    rel = np.tanh((d_64 - med_f) / (2.2 * std_f)) * hair_m_64
+    return rel.astype(np.float32)
+
+
+def extract_photo_inputs(rgb, lm, use_dml=False, include_flip=False, skip_depth=False):
+    """Extract canonical domain-invariant inputs for PES-HairNet from ANY portrait photo or PES render:
+      - `dino`: `(768,)` L2-normalized DINOv2-Small feature on canonical masked hair crop
+      - `maps`: `(64, 64, 6)` float32 `[hair_mask, face_skin, orient_cos2, orient_sin2, orient_coh, rel_depth]`
+      - optionally `dino_flip` `(768,)` for exact horizontal-mirror training augmentation
+      - optionally `depth_in = (x_3x518x518, box)` when `skip_depth=True` (for batched GPU extraction!)."""
+    import hairmatch
+    hair_raw, face_raw = _segment_hair_and_face(rgb)
+
+    # 1. Canonical 128x128 square maps for crisp high-res structure tensor -> downsample to 64x64
+    A_128 = canonical_square_affine(lm, size=128)
+    rgb_128 = cv2.warpAffine(rgb, A_128, (128, 128), flags=cv2.INTER_AREA, borderValue=(128, 128, 128))
+    hair_128 = cv2.warpAffine(hair_raw, A_128, (128, 128), flags=cv2.INTER_LINEAR, borderValue=0.0)
+    face_128 = cv2.warpAffine(face_raw, A_128, (128, 128), flags=cv2.INTER_LINEAR, borderValue=0.0)
+    gray_128 = cv2.cvtColor(rgb_128, cv2.COLOR_RGB2GRAY)
+    c2_128, s2_128, coh_128 = _structure_tensor_maps(gray_128, hair_128)
+
+    maps = np.empty((MAP_SIZE, MAP_SIZE, 6), np.float32)
+    maps[:, :, 0] = cv2.resize(hair_128, (MAP_SIZE, MAP_SIZE), interpolation=cv2.INTER_AREA)
+    maps[:, :, 1] = cv2.resize(face_128, (MAP_SIZE, MAP_SIZE), interpolation=cv2.INTER_AREA)
+    maps[:, :, 2] = cv2.resize(c2_128, (MAP_SIZE, MAP_SIZE), interpolation=cv2.INTER_AREA)
+    maps[:, :, 3] = cv2.resize(s2_128, (MAP_SIZE, MAP_SIZE), interpolation=cv2.INTER_AREA)
+    maps[:, :, 4] = cv2.resize(coh_128, (MAP_SIZE, MAP_SIZE), interpolation=cv2.INTER_AREA)
+    maps[:, :, 5] = 0.0
+
+    # 2. DINOv2-Small on canonical 224x224 hair-only crop (reuses hair_raw — zero duplicate segmentation!)
+    A_k3 = hairmatch.to_canonical(lm) * 3.0
+    w3, h3 = hairmatch.W * 3, hairmatch.H * 3
+    img3 = cv2.warpAffine(rgb, A_k3, (w3, h3), flags=cv2.INTER_AREA, borderValue=(128, 128, 128))
+    m3 = cv2.GaussianBlur(cv2.warpAffine(hair_raw, A_k3, (w3, h3)), (0, 0), 1.5)[..., None]
+    sq = np.full((h3, h3, 3), 128.0, np.float32)
+    sq[:, (h3 - w3) // 2:(h3 - w3) // 2 + w3] = img3 * m3 + 128.0 * (1.0 - m3)
+    crop224 = cv2.resize(sq, (224, 224), interpolation=cv2.INTER_AREA)
+    mean = np.array([0.485, 0.456, 0.406], np.float32)
+    std = np.array([0.229, 0.224, 0.225], np.float32)
+    x0 = ((crop224 / 255.0 - mean) / std).transpose(2, 0, 1)
+    sess_d = _get_dino_session()
+    if include_flip:
+        x1 = ((crop224[:, ::-1] / 255.0 - mean) / std).transpose(2, 0, 1)
+        xb = np.stack([x0, x1], axis=0).astype(np.float32)
+        out_d = sess_d.run(None, {'pixel_values': xb})[0]
+        e0 = np.concatenate([out_d[0, 0], out_d[0, 1:].mean(0)])
+        e1 = np.concatenate([out_d[1, 0], out_d[1, 1:].mean(0)])
+        dino = (e0 / (np.linalg.norm(e0) + 1e-8)).astype(np.float32)
+        dino_flip = (e1 / (np.linalg.norm(e1) + 1e-8)).astype(np.float32)
+    else:
+        out_d = sess_d.run(None, {'pixel_values': x0[None].astype(np.float32)})[0]
+        e0 = np.concatenate([out_d[0, 0], out_d[0, 1:].mean(0)])
+        dino = (e0 / (np.linalg.norm(e0) + 1e-8)).astype(np.float32)
+        dino_flip = None
+
+    # 3. Relative Depth Anything V2 Small (channel 5)
+    depth_in = _depth_crop_box(rgb, lm)
+    if not skip_depth:
+        sess_z = _get_depth_session(use_dml=use_dml)
+        d518 = sess_z.run(None, {'pixel_values': depth_in[0][None]})[0][0]
+        maps[:, :, 5] = compute_rel_depth_map(d518, depth_in[1], lm, maps[:, :, 0], maps[:, :, 1], size=MAP_SIZE)
+
+    return {'dino': dino, 'dino_flip': dino_flip, 'maps': maps, 'depth_in': depth_in}

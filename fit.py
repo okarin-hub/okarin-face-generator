@@ -903,14 +903,15 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
             fit['cache']['hair_guard'] = json.dumps({'final': f'Adaptive({Path(hair_dir).name})'})
         else:
+            import peshair_infer
             done = hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=comb_mode,
-                                  rgb=st.get('rgb_raw', rgb), mat_dir=ai_mat_dir, style_flags=ai_flags)
+                                  rgb=st.get('rgb_raw', rgb), mat_dir=ai_mat_dir, style_flags=ai_flags, lib=lib or 'library')
             # If regrow baked a custom two-tone root-to-tip photo ombre directly onto hair_parts_bsm_alp
             # (e.g. black roots + golden-orange tips on 701961), skip flat single-color hair_dye in post_hair!
             if ai_flags.get('two_tone_baked'):
                 tex_opts = {**(tex_opts or {}),
                             **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
-            fit['cache']['hair_guard'] = json.dumps({'final': 'AI-v5'})
+            fit['cache']['hair_guard'] = json.dumps({'final': 'PES-HairNet-v7' if peshair_infer.is_available() else 'AI-v6'})
         if not done:
             fit_hair_shape(out, photo_hair, fit, P)
     else:

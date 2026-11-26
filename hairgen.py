@@ -385,51 +385,63 @@ def material(lib, rgb, player_id):
         'donor_seg_iou': float(donor_seg_iou),
     }
 
-    f = Path(lib) / POOL_CACHE
-    try:
-        cache = json.loads(f.read_text()) if f.exists() else {}
-    except ValueError:
-        cache = {}
-    key = 'curly' if curly else 'straight'
-    colors = None
-    if not isinstance(cache.get(key), dict) or not Path(cache[key].get('path', '')).exists():
-        colors = {}
-        for line in (Path(lib) / 'hair_index.jsonl').read_text(encoding='utf-8').splitlines():
-            r = json.loads(line)
-            colors[library.norm(r['path'])] = r.get('color_lab')
-        cands = []
-        for rec in library.load(lib):
-            c = colors.get(library.norm(rec['path']))
-            cu, length = style(rec['path']) or (None, None)
-            if c and length in ('short', 'medium', 'long') and bool(cu) == curly and 30 < c[0] < 115:
-                cands.append((abs(c[1] - 128) + abs(c[2] - 128), rec['path'], c))
-        best = (0.0, None, None, 0)
-        for _chroma, path, c in sorted(cands, key=lambda x: x[0])[:80]:
-            try:
-                sc, n_cols = _atlas_score(path, want_curly=curly)
-            except (OSError, KeyError, ValueError):
-                sc, n_cols = 0.0, 0
-            if sc > best[0]:
-                best = (sc, path, c, n_cols)
-        if best[1] is None:
-            if curly and isinstance(cache.get('straight'), dict) and Path(cache['straight'].get('path', '')).exists():
-                m = cache['straight']
-            else:
-                return None, {}, flags
+    import peshair_infer
+    use_peshairnet = peshair_infer.is_available()
+    if use_peshairnet:
+        import peshair
+        km = peshair.pick_konami_atlas(lib, want_curly=curly)
+        if km is not None:
+            # Neutralized Konami 3-tier studio atlas has exact neutral_luma=62 -> Lab [67, 128, 128]
+            m = {'path': km['path'], 'color_lab': [67.0, 128.0, 128.0]}
         else:
-            cache[key] = {'path': best[1], 'score': round(best[0], 3), 'cols': best[3], 'color_lab': best[2]}
-            try:
-                f.write_text(json.dumps(cache, indent=1))
-            except OSError:
-                pass
+            use_peshairnet = False
+
+    if not use_peshairnet:
+        f = Path(lib) / POOL_CACHE
+        try:
+            cache = json.loads(f.read_text()) if f.exists() else {}
+        except ValueError:
+            cache = {}
+        key = 'curly' if curly else 'straight'
+        colors = None
+        if not isinstance(cache.get(key), dict) or not Path(cache[key].get('path', '')).exists():
+            colors = {}
+            for line in (Path(lib) / 'hair_index.jsonl').read_text(encoding='utf-8').splitlines():
+                r = json.loads(line)
+                colors[library.norm(r['path'])] = r.get('color_lab')
+            cands = []
+            for rec in library.load(lib):
+                c = colors.get(library.norm(rec['path']))
+                cu, length = style(rec['path']) or (None, None)
+                if c and length in ('short', 'medium', 'long') and bool(cu) == curly and 30 < c[0] < 115:
+                    cands.append((abs(c[1] - 128) + abs(c[2] - 128), rec['path'], c))
+            best = (0.0, None, None, 0)
+            for _chroma, path, c in sorted(cands, key=lambda x: x[0])[:80]:
+                try:
+                    sc, n_cols = _atlas_score(path, want_curly=curly)
+                except (OSError, KeyError, ValueError):
+                    sc, n_cols = 0.0, 0
+                if sc > best[0]:
+                    best = (sc, path, c, n_cols)
+            if best[1] is None:
+                if curly and isinstance(cache.get('straight'), dict) and Path(cache['straight'].get('path', '')).exists():
+                    m = cache['straight']
+                else:
+                    return None, {}, flags
+            else:
+                cache[key] = {'path': best[1], 'score': round(best[0], 3), 'cols': best[3], 'color_lab': best[2]}
+                try:
+                    f.write_text(json.dumps(cache, indent=1))
+                except OSError:
+                    pass
+                m = cache[key]
+        else:
             m = cache[key]
-    else:
-        m = cache[key]
-    if not m.get('color_lab'):
-        if colors is None:
-            colors = {library.norm(json.loads(l)['path']): json.loads(l).get('color_lab')
-                      for l in (Path(lib) / 'hair_index.jsonl').read_text(encoding='utf-8').splitlines()}
-        m['color_lab'] = colors.get(library.norm(m['path'])) or [35, 128, 128]
+        if not m.get('color_lab'):
+            if colors is None:
+                colors = {library.norm(json.loads(l)['path']): json.loads(l).get('color_lab')
+                          for l in (Path(lib) / 'hair_index.jsonl').read_text(encoding='utf-8').splitlines()}
+            m['color_lab'] = colors.get(library.norm(m['path'])) or [35, 128, 128]
     photo_col = hairmatch.photo_features(rgb, lm)[2]
     if photo_col is not None:
         pcol = np.array(photo_col, float)
@@ -437,7 +449,11 @@ def material(lib, rgb, player_id):
         # Use shading-compensated dye_to for dark hair on light material (231/101234) OR colored dreads/braids
         # (e.g. p270039 L=60 warm brown: crossed-star tubes shade ~0.55x so direct recolor rendered too dark L=23!)
         if (m['color_lab'][0] > 70 and pcol[0] < 45) or (flags.get('dreads') and p_chr >= 3.5):
-            rec = dye_to(m['color_lab'], pcol)
+            # Compensate closed 3D dread tube self-shadowing slightly on lighter brown/auburn dreads (e.g. p270039 L=60)
+            pcol_adj = pcol.copy()
+            if use_peshairnet and flags.get('dreads') and pcol[0] > 42.0:
+                pcol_adj[0] = min(pcol[0] + 10.0, 155.0)
+            rec = dye_to(m['color_lab'], pcol_adj)
         else:
             rec = hairmatch.recolor_to(m['color_lab'], pcol)
             if not rec and abs(m['color_lab'][0] - pcol[0]) > 25:
@@ -2368,16 +2384,23 @@ def _prepare_strand_atlas(out, tex_stem, mat_dir, curly, two_tone=None, is_dread
     return rgba, cols, two_tone_baked
 
 
-def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir=None, style_flags=None):
-    """Mode 2 (AI Full Hair Synthesis v5 — 100% Built From Scratch, Zero Donor Fallback):
-    Synthesizes a complete Konami-grade 3D hair mesh directly into hair_high.fmdl via replace_mesh_geometry:
-    - Layered straight / curtain bangs / full fringe / fade / spiky with 4 tiers (Tucked Base Cap +
-      Inner Shingles + Outer Volume + Crown-Rooted Fringe + Feathered Silhouette Wisps)
-    - Curly / Afro volumetric helical ribbons (Pablo, Cisse, 238282)
-    - Long flowing 15-28 cm shoulder-length ribbons (4cb434e7, 635336)
-    - True 3D volumetric crossed-star tubular braids & dreadlocks + two-tone ombre (p270039, 701961)
-    - Pure buzz cut painted charcoal scalp undercoat (Nicola)
-    - Bidirectional 2D-to-3D photo silhouette conformance (both push-out and pull-in)."""
+def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir=None, style_flags=None, lib='library'):
+    """Mode 2 (AI Full Hair Synthesis v7 Path B — 100% Built From Scratch, Zero Donor Fallback):
+    Primary engine: Neural PES-HairNet (`models/pes_hairnet.onnx`) + Stage-2 photo-exact refinement +
+    Konami PES-native macro-sheet FMDL synthesizer (`peshair_infer.py` + `peshair.py`).
+    Falls back cleanly to Pure AI procedural v6 only if `models/pes_hairnet.onnx` is absent."""
+    if rgb is not None:
+        try:
+            import peshair_infer
+            if peshair_infer.is_available():
+                n_tri = peshair_infer.synthesize_neural_hair(
+                    out, photo_hair, fit, P, keep=keep, seed=seed, mode=mode,
+                    rgb=rgb, mat_dir=mat_dir, style_flags=style_flags, lib=lib
+                )
+                if n_tri > 0:
+                    return n_tri
+        except Exception as e:
+            print(f'PES-HairNet fallback to procedural v6 ({type(e).__name__}: {e})')
     import texproj
     style_flags = style_flags if isinstance(style_flags, dict) else {}
     fpk_path = Path(out) / '#Win' / 'face.fpk'

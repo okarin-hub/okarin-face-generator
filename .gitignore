@@ -1,5 +1,6 @@
 # environments & build output
 .venv/
+.venv-train/
 .venv-build/
 _build/
 released/

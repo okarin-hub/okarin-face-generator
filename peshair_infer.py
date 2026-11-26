@@ -178,8 +178,13 @@ def _refine_groom_to_photo(G, style, sv, sn, head_c, head_r, M, toward, photo_ha
     occ = np.where(valid & not_bare_fh, np.maximum(occ, occ_cl * 0.96), occ)
 
     # B. Crown-to-Occiput Core (top crown + upper sides + upper-to-mid back of head, rho <= 0.33):
-    # Treat curly fades with tight lower sides (Cisse, 238282: t_lo_side < 9mm) as tapered fades too!
-    is_fade_photo = bool(meta.get('is_fade')) or (float(meta.get('t_lo_side', 0.02)) < 0.0085 and not meta.get('has_long_sides'))
+    # Only classify as true skin-fade when photo explicitly has fade OR tall curly high-top fade (Cisse/238282)!
+    # Prevents neat classic low-taper straight cuts (Syahrul, t_top ~ 10mm) from being turned into high skin fades!
+    is_fade_photo = bool(meta.get('is_fade')) or (
+        is_curly and (float(meta.get('t_lo_side', 0.02)) < 0.0075) and (t_top_m >= 0.015) and (not meta.get('has_long_sides'))
+    )
+    meta['is_fade_eff'] = bool(is_fade_photo and (not is_dreads) and (not has_bun))
+    meta['on_ear_grid'] = on_ear_grid
     crown_back_core = valid & not_bare_fh & (rho_g <= 0.33) & (vv_g <= 0.64)
     occ = np.where(crown_back_core, np.maximum(occ, 0.86), occ)
 
@@ -490,6 +495,142 @@ def _refine_groom_to_photo(G, style, sv, sn, head_c, head_r, M, toward, photo_ha
     return G, style
 
 
+def _fuse_extra_views_into_groom(G, style, sv, sn, head_c, head_r, extra_photos, on_ear_grid=None):
+    """Pillar 3 — Multi-View Side & 3/4 Photo Hair Profile Fusion (zero cost when only front photo given!).
+    Uses already-calibrated cameras `M` & `toward` from `fit['photos'][1:]` to lock real side/back
+    occupancy (`occ`) and back-of-head profile thickness (`h_outer`) directly from the user's extra photos."""
+    if not extra_photos or float(style[2]) > 0.5:
+        return G, 0
+    valid_views = [ph for ph in extra_photos if isinstance(ph, dict) and ('M' in ph) and ('rgb' in ph)]
+    if not valid_views:
+        return G, 0
+
+    G = G.copy()
+    P_grid, N_grid, valid = peshair.build_scalp_grid(sv, sn, head_c, grid=peshair.GRID)
+    Pg_flat = P_grid.reshape(-1, 3)
+    Ng_flat = N_grid.reshape(-1, 3)
+    ys_u = (np.arange(peshair.GRID, dtype=np.float32) + 0.5) / peshair.GRID
+    xs_u = (np.arange(peshair.GRID, dtype=np.float32) + 0.5) / peshair.GRID
+    uu_g, vv_g = np.meshgrid(xs_u, ys_u)
+    ear_m = on_ear_grid if on_ear_grid is not None else np.zeros((peshair.GRID, peshair.GRID), bool)
+
+    seg_cache = {}
+    n_fused = 0
+    for ph in valid_views:
+        rgb_e = ph['rgb']
+        M_e = np.asarray(ph['M'], dtype=np.float64)
+        tw_e = np.asarray(ph.get('toward', [1.0, 0.0, 0.0]), dtype=np.float64)
+        tw_e /= np.linalg.norm(tw_e) + 1e-12
+        s_px_e = float(np.sqrt(max(abs(np.linalg.det(M_e[:, :2])), 1e-6)))
+        # Side camera has M[:, 0] small & M[:, 2] large -> use row norms for scale
+        s_px_e = max(s_px_e, float(0.5 * (np.linalg.norm(M_e[0, :3]) + np.linalg.norm(M_e[1, :3]))))
+        if s_px_e < 40.0:
+            continue
+
+        key_id = id(rgb_e)
+        if key_id not in seg_cache:
+            eh_m, ef_m = peshair._segment_hair_and_face(rgb_e)
+            if int((eh_m > 0.45).sum()) < 150:
+                # 90-deg side profiles: MediaPipe hair class can drop out -> derive crisp hair from silhouette.segment!
+                import silhouette
+                person_e, skin_e = silhouette.segment(rgb_e)
+                eh_m = (person_e & (~skin_e)).astype(np.float32)
+                ef_m = skin_e.astype(np.float32)
+                # Restrict fallback non-skin mask strictly above neck/collar using projected head_c
+                hc_y_e = float((np.append(head_c, 1.0) @ M_e.T)[1])
+                y_cut = int(round(hc_y_e + 0.13 * s_px_e))
+                if 0 < y_cut < eh_m.shape[0]:
+                    eh_m[y_cut:, :] = 0.0
+            eh_dil = cv2.dilate(eh_m.astype(np.float32), np.ones((5, 5), np.uint8))
+            seg_cache[key_id] = (eh_m, ef_m, eh_dil)
+        eh_m, ef_m, eh_dil = seg_cache[key_id]
+        h_e, w_e = eh_m.shape
+        if int((eh_m > 0.45).sum()) < 80:
+            continue
+
+        # 1. Project 32x32 canonical scalp grid into side/3/4 photo
+        pix_e = np.hstack([Pg_flat, np.ones((len(Pg_flat), 1))]) @ M_e.T
+        px_e = np.clip(pix_e[:, 0].round().astype(int), 0, w_e - 1)
+        py_e = np.clip(pix_e[:, 1].round().astype(int), 0, h_e - 1)
+        in_e = (pix_e[:, 0] >= 0) & (pix_e[:, 0] < w_e) & (pix_e[:, 1] >= 0) & (pix_e[:, 1] < h_e)
+        fac_e = (Ng_flat @ tw_e).reshape(peshair.GRID, peshair.GRID)
+        vis_e = valid & (~ear_m) & in_e.reshape(peshair.GRID, peshair.GRID) & (fac_e > 0.18)
+
+        # Lock real side/back occupancy from this side/3/4 photo (leaves front forehead controlled by front view)
+        side_back = vv_g <= 0.64
+        eh_g = eh_m[py_e, px_e].reshape(peshair.GRID, peshair.GRID)
+        ef_g = ef_m[py_e, px_e].reshape(peshair.GRID, peshair.GRID)
+        ehd_g = eh_dil[py_e, px_e].reshape(peshair.GRID, peshair.GRID)
+        vw_e = np.clip((fac_e - 0.18) / 0.42, 0.0, 1.0) * (vis_e & side_back).astype(np.float32)
+
+        # Boost where extra photo genuinely shows hair on side/back
+        boost_e = vw_e * np.clip((eh_g - 0.40) / 0.35, 0.0, 1.0)
+        G[:, :, 0] = np.maximum(G[:, :, 0], G[:, :, 0] * (1.0 - 0.60 * boost_e) + 0.90 * boost_e)
+        # Trim where extra photo genuinely shows bare skin on lower side/nape fade
+        bare_e = vw_e * (ef_g > 0.28).astype(np.float32) * np.clip((0.18 - ehd_g) / 0.14, 0.0, 1.0)
+        G[:, :, 0] = G[:, :, 0] * (1.0 - 0.72 * bare_e)
+
+        # 2. Polar silhouette thickness alignment for the BACK & TOP profile visible in this side/3/4 view!
+        hc_px = (np.append(head_c, 1.0) @ M_e.T)
+        cx_e, cy_e = float(hc_px[0]), float(hc_px[1])
+        ys_h, xs_h = np.nonzero(eh_m > 0.45)
+        r_side = np.zeros(180, np.float32)
+        ang_h = np.arctan2(ys_h - cy_e, xs_h - cx_e)
+        rr_h = np.hypot(xs_h - cx_e, ys_h - cy_e)
+        bi_h = np.clip(((ang_h + np.pi) / (2.0 * np.pi) * 180.0).astype(int), 0, 179)
+        np.maximum.at(r_side, bi_h, rr_h)
+
+        # Projected skull radius in this side view
+        pix_sk = np.hstack([P_grid[valid], np.ones((int(valid.sum()), 1))]) @ M_e.T
+        r_sk = np.zeros(180, np.float32)
+        bi_s = np.clip(((np.arctan2(pix_sk[:, 1] - cy_e, pix_sk[:, 0] - cx_e) + np.pi) / (2.0 * np.pi) * 180.0).astype(int), 0, 179)
+        np.maximum.at(r_sk, bi_s, np.hypot(pix_sk[:, 0] - cx_e, pix_sk[:, 1] - cy_e))
+
+        occ_m = valid & (G[:, :, 0] > 0.30)
+        if occ_m.any() and (r_side > 5.0).sum() >= 15 and (r_sk > 5.0).sum() >= 15:
+            p_env = P_grid + N_grid * G[:, :, 2:3]
+            tips = P_grid + G[:, :, 18:21] * head_r
+            pts_c = np.vstack([p_env[occ_m], tips[occ_m]])
+            pix_c = np.hstack([pts_c, np.ones((len(pts_c), 1))]) @ M_e.T
+            r_pred = np.zeros(180, np.float32)
+            bi_c = np.clip(((np.arctan2(pix_c[:, 1] - cy_e, pix_c[:, 0] - cx_e) + np.pi) / (2.0 * np.pi) * 180.0).astype(int), 0, 179)
+            np.maximum.at(r_pred, bi_c, np.hypot(pix_c[:, 0] - cx_e, pix_c[:, 1] - cy_e))
+
+            for arr_r in (r_side, r_sk, r_pred):
+                nz = arr_r > 5.0
+                if nz.sum() >= 10:
+                    iz = np.nonzero(nz)[0]
+                    arr_r[:] = np.interp(np.arange(180), np.concatenate([iz - 180, iz, iz + 180]),
+                                         np.concatenate([arr_r[iz], arr_r[iz], arr_r[iz]]))
+
+            h_side_m = np.maximum((r_side - r_sk) / s_px_e, 0.0)
+            h_pred_m = np.maximum((r_pred - r_sk) / s_px_e, 0.004)
+            ratio_e = np.clip((h_side_m + 0.003) / (h_pred_m + 0.003), 0.62, 1.85)
+            pad_e = np.concatenate([ratio_e[-6:], ratio_e, ratio_e[:6]])
+            ratio_e = cv2.GaussianBlur(pad_e[None].astype(np.float32), (1, 11), 2.0)[0, 6:-6]
+
+            pix_g = pix_e.reshape(peshair.GRID, peshair.GRID, 2)
+            bi_g = np.clip(((np.arctan2(pix_g[:, :, 1] - cy_e, pix_g[:, :, 0] - cx_e) + np.pi) / (2.0 * np.pi) * 180.0).astype(int), 0, 179)
+            # Apply ONLY along the side/back silhouette contour (`|fac_e| < 0.50` & `vv_g <= 0.60`)!
+            rim_e = np.clip((0.52 - np.abs(fac_e)) / 0.35, 0.0, 1.0) * (valid & (vv_g <= 0.60)).astype(np.float32)
+            r_cell_e = 1.0 + (ratio_e[bi_g] - 1.0) * (0.60 * rim_e)
+            G[:, :, 2] = np.clip(G[:, :, 2] * r_cell_e, 0.0, 0.11)
+            G[:, :, 1] = np.clip(np.minimum(G[:, :, 1] * (0.5 + 0.5 * r_cell_e), G[:, :, 2] * 0.80), 0.0, 0.075)
+            for k_c in range(peshair.N_CTRL):
+                sl = slice(3 + k_c * 3, 6 + k_c * 3)
+                d_vec = G[:, :, sl]
+                rad_c = (d_vec * N_grid).sum(axis=-1, keepdims=True)
+                tang_c = d_vec - rad_c * N_grid
+                s_k = (k_c + 1) / float(peshair.N_CTRL)
+                r_sc = 1.0 + (r_cell_e[:, :, None] - 1.0) * (0.45 * s_k)
+                G[:, :, sl] = np.clip(tang_c + np.where(rad_c > 0, rad_c * r_sc, rad_c) * N_grid, -3.2, 3.2)
+
+        n_fused += 1
+
+    G[:, :, 0] = np.where(ear_m, 0.0, np.clip(G[:, :, 0], 0.0, 1.0))
+    return G, n_fused
+
+
 def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None,
                            mat_dir=None, style_flags=None, lib='library'):
     """Drop-in Path B Neural PES-HairNet entry point for Mode 2 (`hair_gen == 2`).
@@ -532,6 +673,7 @@ def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, r
 
     # 2. Stage-1 Neural PES-HairNet 360 deg 3D GroomField prediction (< 15 ms CPU!)
     meta['pc'] = float(style_flags.get('pc', 0.0))
+    meta['ear_y'] = ear_y
     G_pred, style_pred, inp = predict_groom(rgb, fit['lm_photo'], use_dml_depth=False)
     _, face_skin_raw = peshair._segment_hair_and_face(rgb)
 
@@ -541,50 +683,41 @@ def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, r
         P_lm3d=P, hair_w_est=hair_w_est, T_est=T_est, face_skin_raw=face_skin_raw, mode=mode
     )
 
+    # Pillar 3: Optional Side / 3/4 Photo Hair Profile Fusion (when extra views were attached in Tab 01!)
+    extra_photos = fit.get('photos', [])[1:] if isinstance(fit, dict) else []
+    G, n_extra_fused = _fuse_extra_views_into_groom(
+        G, style, sv, sn, head_c, head_r, extra_photos, on_ear_grid=meta.get('on_ear_grid')
+    )
+
     is_curly = float(style[0]) > 0.5
     is_dreads = float(style[1]) > 0.5
     is_buzz = float(style[2]) > 0.5
     has_bun = float(style[3]) > 0.5
+    is_fade_eff = bool(meta.get('is_fade_eff', meta.get('is_fade', False)))
+    is_long_layered = (not is_curly) and (not is_dreads) and (not has_bun) and bool(meta.get('has_long_sides')) and (float(meta.get('L_long', 0.0)) >= 0.135)
 
-    # Pick verified Konami 3-tier studio atlas (59840/134859 straight vs 34102 real curly ringlets!)
+    # Pick verified Konami 3-tier studio atlas + pack dedicated high-res 512x512 Konami feathered `haircap` (Pillar 1!)
     atl_info = peshair.pick_konami_atlas(lib, want_curly=is_curly) if Path(lib).exists() else None
     atlas_dir = atl_info['path'] if atl_info else mat_dir
     tex_stem = Path(target_m['textures'].get('Base_Tex_SRGB', 'hair_parts_bsm_alp.dds')).stem
     _, tiers, two_tone_baked = peshair.prepare_konami_atlas(
-        out, tex_stem, atlas_dir, is_dreads=is_dreads, two_tone=meta.get('two_tone'), neutral_luma=62.0
+        out, tex_stem, atlas_dir, is_dreads=is_dreads, two_tone=meta.get('two_tone'), neutral_luma=62.0,
+        G_cap=(None if is_buzz else G), is_fade=is_fade_eff, is_curly=is_curly
     )
     if tiers is None:
         return 0
     if two_tone_baked:
         style_flags['two_tone_baked'] = True
 
-    print(f"PES-HairNet v7 (Path B): style=[curly={style[0]:.2f} dreads={style[1]:.2f} buzz={style[2]:.2f} bun={style[3]:.2f}] "
-          f"h_max={G[:,:,2].max()*1000:.0f}mm occ_cells={(G[:,:,0]>0.35).sum()} two_tone={two_tone_baked} "
-          f"atlas={Path(atlas_dir).name if atlas_dir else 'base'}")
+    sculpt_tag = 'pulled-bun' if (has_bun and not is_dreads) else ('long-3tier' if is_long_layered else 'groom')
+    print(f"PES-HairNet v8 (OptA/{sculpt_tag}): style=[curly={style[0]:.2f} dreads={style[1]:.2f} buzz={style[2]:.2f} bun={style[3]:.2f}] "
+          f"fade={is_fade_eff} h_max={G[:,:,2].max()*1000:.0f}mm occ_cells={(G[:,:,0]>0.35).sum()} "
+          f"extra_views={n_extra_fused} two_tone={two_tone_baked} atlas={Path(atlas_dir).name if atlas_dir else 'base'}")
 
-    # 4. Stage-3 Konami PES-Native Macro-Sheet FMDL Synthesis!
+    # 4. Stage-3 Konami PES-Native Macro-Sheet + 512x512 Haircap + Dedicated Sculptor FMDL Synthesis!
     geom = peshair.synthesize_groom_fmdl(
-        G, style, sv, st, sn, head_c, head_r, tiers, seed=seed, two_tone=two_tone_baked
+        G, style, sv, st, sn, head_c, head_r, tiers, seed=seed, two_tone=two_tone_baked, meta=meta
     )
-
-    # Optional sculpted occipital low bun when pulled-back bun is active (`635336`!)
-    if geom is not None and has_bun and (not is_buzz) and (not is_dreads):
-        pos, nrm, tan, uv, tris, cols = geom
-        rng = np.random.default_rng(seed + 77)
-        bun_res = hairgen._make_pulled_back_bun(sv, sn, meta, tiers['clumps'], rng)
-        if bun_res is not None:
-            bv, bn, bt, buv, bf, bc, _bsw = bun_res
-            # Convert bun tangents to Konami +dU orientation (perpendicular to strand V)
-            bt_u = np.cross(bn, bt)
-            bt_u /= np.linalg.norm(bt_u, axis=1, keepdims=True) + 1e-12
-            v_off = len(pos)
-            pos = np.vstack([pos, bv]).astype(np.float32)
-            nrm = np.vstack([nrm, bn]).astype(np.float32)
-            tan = np.vstack([tan, bt_u]).astype(np.float32)
-            uv = np.vstack([uv, buv]).astype(np.float32)
-            tris = np.vstack([tris, bf + np.uint16(v_off)]).astype(np.uint16)
-            cols = np.vstack([cols, bc]).astype(np.uint8)
-            geom = (pos, nrm, tan, uv, tris, cols)
 
     # Collapse all non-target hair/shell meshes (preserving 3D beards untouched!)
     keep = keep or {}
@@ -604,16 +737,32 @@ def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, r
                 f_m[:] = f_m[:, :1]
             hair_m.set_faces(m, f_m)
 
-    # Always paint clean topology-ear-masked scalp undercoat (never erase buzz/fade scalp paint when neural occ is 0!)
+    # Paint clean topology-ear-masked scalp undercoat tucked softly inside the 512x512 feathered haircap!
     u_sv, v_sv, ok_sv = peshair.xyz_to_scalp_uv(sv, head_c)
+    rho_sv = np.hypot(u_sv - 0.5, v_sv - 0.5)
+    az_sv = np.degrees(np.abs(np.arctan2(u_sv - 0.5, v_sv - 0.5)))
     occ_sv = np.where(ok_sv, peshair.sample_grid_bilinear(G[:, :, 0], u_sv, v_sv), 0.0)
     ho_sv = np.where(ok_sv, peshair.sample_grid_bilinear(G[:, :, 2], u_sv, v_sv), 0.0)
     if is_buzz:
         hw_blend = hair_w_est.copy()
         T_blend = T_est.copy()
     else:
-        hw_blend = np.clip(np.maximum(hair_w_est, 0.70 * occ_sv), 0.0, 1.0)
-        T_blend = np.maximum(ho_sv, T_est * 0.65)
+        # Tuck scalp paint slightly inside the 512x512 feathered haircap boundary so the crisp feathered
+        # haircap alpha controls the visible back neckline & skin-fade transition without painted smudge below!
+        ear_a = np.exp(-0.5 * ((az_sv - 102.0) / 21.0) ** 2)
+        if is_fade_eff:
+            # Soft barber fade undercoat matching the graduated 512x512 skin-fade (rho 0.308 -> 0.425)
+            r_lim_s = 0.415 - 0.050 * ear_a
+            tuck = np.clip((r_lim_s - rho_sv) / 0.110, 0.0, 1.0) ** 1.6
+        elif is_dreads:
+            tuck = np.clip((0.33 - rho_sv) / 0.05, 0.0, 1.0)
+        else:
+            r_lim_s = 0.425 - 0.064 * ear_a
+            tuck = np.clip((r_lim_s - rho_sv) / 0.060, 0.0, 1.0)
+        is_bs = np.clip((az_sv - 60.0) / 25.0, 0.0, 1.0)
+        tuck_w = (1.0 - is_bs) + is_bs * tuck
+        hw_blend = np.clip(np.maximum(hair_w_est * 0.85, 0.72 * occ_sv) * tuck_w, 0.0, 1.0)
+        T_blend = np.maximum(ho_sv, T_est * 0.60) * tuck_w
     hairgen._paint_scalp_undercoat(out, face, sv, hw_blend, T_blend, photo_hair, rgb, M, toward, P, meta)
 
     if geom is None:
@@ -621,9 +770,16 @@ def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, r
         return 1  # Pure buzz cut succeeded cleanly
 
     pos, nrm, tan, uv, tris, cols = geom
-    # Gentle Stage-2 post-mesh bidirectional silhouette alignment (preserve tight buzz haircap & dread tubes!)
+    # Gentle Stage-2 post-mesh bidirectional silhouette alignment (protect sculpted bun, long layered waves & dreads!)
     if (not is_dreads) and (not is_buzz):
-        sw_soft = np.full(len(pos), 0.55, np.float32)
+        if has_bun:
+            # Never stretch/flatten the sculpted occipital bun or rear waves; gently align front/top only!
+            sw_soft = np.where(pos[:, 2] > head_c[2] - 0.015, 0.22, 0.0).astype(np.float32)
+        elif is_long_layered:
+            # Gentle alignment on crown/upper body while preserving tapered organic S-wave tips!
+            sw_soft = np.where(pos[:, 1] > head_c[1] - 0.04, 0.36, 0.16).astype(np.float32)
+        else:
+            sw_soft = np.full(len(pos), 0.55, np.float32)
         pos = hairgen._soft_silhouette_fit(pos, meta, sv, sn, M, toward, sw_soft)
         # Re-blend Konami sphere outward normals after silhouette fit
         rad = pos.astype(np.float64) - head_c[None]

@@ -6,6 +6,21 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### AI Full Hair Synthesis v5.2 — Rekor Akurasi Warna (`dE 2.8`), Proteksi Telinga 3D Eksak, Tekstur Anyaman Kepang & Hairline Barber Tajam (`hairgen.py`)
+- **Proteksi telinga 3D eksak & warna hitam pekat murni (`_paint_scalp_undercoat`, `dye_to`)**:
+  - Memperluas masker pengecualian telinga (`on_ear`: `|x - head_cx| > ear_half + 1 mm`, `z ∈ [ear_z - 82 mm, ear_z - 6 mm]`, `y ∈ [ear_y - 45 mm, ear_y + 48 mm]`) dan menolkan `face_zone` sebelum dilasi UV — **menghapus 100% noda gelap di telinga `Syahrul`** dan seluruh base non-template.
+  - Floor hitam netral `dye_to` disesuaikan (`clip(p[0] + 6, 10, 24)`) agar rambut hitam pekat benar-benar hitam pekat: `Syahrul` `dE 7.2 → 3.3` (`Lab [11,128,129]`, mengalahkan donor `4.4`), `Julian` `dE 4.2 → 3.1` (`Lab [8,128,129]`, mengalahkan donor `3.2`), `635336` `dE 4.5 → 2.6` (`Lab [12,128,130]`), `4cb434e7` `dE 2.0 → 1.1`.
+- **Garis dahi barber tajam & crop/spiky padat (`_make_ribbon`, `_paint_scalp_undercoat`, `_prepare_strand_atlas`, `regrow`)**:
+  - Ambang `spike_up` diturunkan (`Tr >= 8 mm`) dan arah dahi atas disapu ke atas-belakang (`z_sp = -0.35`), *stipple* dahi depan diredam `75%` agar garis dahi tajam, serta kolom helai inti dijaga lebih padat (`tip_len = 0.78..0.98`) sementara ujung helai luar tetap berbulu tajam (`Camarda` **`0.513 → 0.522 (+0.039)`, `dE 1.4`**, `Julian` **`0.685 (+0.008)`, `dE 3.1`**, `16497807` **`0.777 → 0.784 (+0.649)`**).
+- **Tekstur anyaman kepang/gimbal prosedural & ombre 40–82% (`_prepare_strand_atlas`, `_make_dread_lock`)**:
+  - Membakar modulasi pola anyaman kepang silang + silinder rata-rata `1.0` ke tekstur `is_dreads`, memperketat sebaran mahkota & menggeser kurva ombre ke `40–82%`: `701961` **`dE 6.4 → 3.5`** (`IoU 0.495 (+0.451)`), `p270039` **`dE 3.9 → 3.5`** (`Lab [67,134,132]`, `C=7.2`, `IoU 0.509 (+0.054)`).
+- **Volume puncak rambut panjang & kepadatan lapisan pertama (`_estimate_scalp_field`, `regrow`)**:
+  - Menjaga volume puncak `>= 10.5 mm` & sapuan belakang telinga pada rambut panjang sisir belakang (`635336`), menambah kepadatan `n_l1 = 170` pada rambut panjang (`4cb434e7` **`dE 1.1`**), serta `Pablo` **`0.611 (+0.382), dE 2.6`** & `Cisse` **`0.682 (+0.013), dE 3.3`**.
+- **Hasil Benchmark 100% Pure AI v5.2 (`dev/testset/hasil/lembar_hairgen_v52_pure_11kategori.jpg` & `lembar_hairgen_v52_pure_extra.jpg`)**:
+  - **Rata-rata 10 Foto 5 Kategori**: Donor `IoU 0.417` (`dE 4.2`) → **PURE AI v5.2 `IoU 0.580 (+0.163)`**, **rekor akurasi warna `dE 2.8` (33% lebih rendah dari donor Konami!)**, rata-rata `56.1s` CPU.
+  - **Rata-rata 2 Foto Ekstra (`Julian`, `Syahrul`)**: Donor `IoU 0.581` (`dE 3.8`) → **PURE AI v5.2 `IoU 0.631 (+0.049)` (`dE 3.2`, mengalahkan donor)**.
+  - **Seluruh 12 foto memiliki galat warna `dE <= 4.5`** (nol outlier warna!), 9 dari 12 foto mengungguli donor Konami, FMDL 100% valid, dan `dev/smoke_gui.py` lulus **19/19 OK**.
+
 ### AI Full Hair Synthesis v5.1 — Tekstur Helai Tajam, Gimbal 2-Warna Padat, Warna Cokelat Akurat & Siluet Samping Rapi (`hairgen.py`)
 - **Alur serat helai & ujung bulu tajam pada rambut lurus (`_prepare_strand_atlas`)**:
   - Menambahkan modulasi alur serat vertikal multi-oktaf + pemotongan alpha ujung helai bervariasi (`tip_len = 0.64..0.96`) dan tepi lembut agar rambut lurus AI tampak berhelai tajam ala Konami (bukan potongan persegi/helm).

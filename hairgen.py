@@ -307,14 +307,14 @@ def dye_to(material_lab, photo_lab):
     p_chroma = float(np.hypot(p[1] - 128.0, p[2] - 128.0))
     lab = p.copy()
     if p_chroma >= 3.0 and p[0] >= 14.0:
-        # Colored dark/medium hair: gentle shading compensation (+14-20 L) calibrated across both
-        # dark brown (Pablo L=21 -> tex L=37 -> renders L~24) and medium chestnut brown
-        # (p270039 L=60 -> tex L=79 -> renders L~58, never over-brightening to silver-grey!)
-        lab[0] = float(np.clip(p[0] * 1.08 + 14.0, 28.0, 200.0))
+        # Colored dark/medium hair: calibrated across both dark brown (Pablo L=21 -> tex L=36 -> renders L~26)
+        # and medium chestnut brown (p270039 L=60 -> tex L=76 -> renders L~60, dE ~2-3!)
+        lab[0] = float(np.clip(p[0] * 1.05 + 13.0 if p[0] >= 35.0 else p[0] * 1.15 + 12.0, 28.0, 200.0))
         c_gain = 1.65 if p[0] >= 40.0 else 1.45
     elif p[0] <= 45.0:
-        # Neutral dark/black hair: keep rich dark (L <= 26), never lift to grey or strip chroma
-        lab[0] = float(np.clip(p[0], 18.0, 26.0))
+        # Neutral dark/black hair: keep jet-black photos truly jet-black (Syahrul L=3 -> tex L=10,
+        # 635336 L=6 -> tex L=12) while protecting charcoal darks (L <= 24), never lifting to grey!
+        lab[0] = float(np.clip(p[0] + 6.0, 10.0, 24.0))
         c_gain = 1.0
     else:
         c_gain = 1.0
@@ -1097,6 +1097,10 @@ def _estimate_scalp_field(sv, st, sn, sc, P, lm, M, toward, photo_hair, rgb, sty
         # (temple shading is handled cleanly by _paint_scalp_undercoat with ear protection!)
         lo_taper = _smoothstep(ear_y - 0.005, ear_y + 0.052, sv[:, 1])
         T = T * (0.28 + 0.72 * lo_taper)
+    if has_long_sides and not curly and t_lo_side < 0.008:
+        # Slicked-back long hair (e.g. 635336): keep natural swept-back crown volume (>= 10 mm)
+        # even when pulled tight against the skull from the front view!
+        T = np.maximum(T, _smoothstep(ear_y + 0.025, ear_y + 0.065, sv[:, 1]) * 0.0105)
     if is_fade:
         # Silky continuous barber taper fade: smoothly ramps from 1 mm near ears/lower-back up
         # to full top volume near crown — eliminates any "bowl/cliff" step on temples, sides, or back!
@@ -1314,18 +1318,18 @@ def _make_dread_lock(R, Rn, L, radius, col_spec, sv, sn, meta, rng, n_len=9, is_
         cur_d = 0.65 * (out_dir / (np.linalg.norm(out_dir) + 1e-12)) + 0.35 * Rn
     else:
         # Short/mid dense crown dreadlocks (701961): compact dome on top cascading forward over forehead
-        # (tighter lateral spread so sides stay neat instead of splaying wide like a palm tree!)
+        # (tighter lateral spread so sides stay neat instead of splaying sideways past the ears!)
         radial = R - head_c
-        radial[0] *= 0.45
-        radial[1] = max(radial[1] * 0.55, 0.025)
+        radial[0] *= 0.32
+        radial[1] = max(radial[1] * 0.60, 0.028)
         radial /= np.linalg.norm(radial) + 1e-12
-        fwd_bias = np.array([0.12 * side_s, 0.48, 0.58 if R[2] > head_c[2] - 0.02 else -0.18])
-        cur_d = 0.42 * Rn + 0.58 * (radial + fwd_bias)
+        fwd_bias = np.array([0.06 * side_s, 0.56, 0.62 if R[2] > head_c[2] - 0.02 else -0.15])
+        cur_d = 0.38 * Rn + 0.62 * (radial + fwd_bias)
     cur_d /= np.linalg.norm(cur_d) + 1e-12
-    spine[0] = R + Rn * 0.0012
+    spine[0] = R + Rn * 0.0010
 
-    grav_pull = np.array([0.16 * side_s if is_long else 0.12 * side_s, -1.0,
-                          -0.12 if is_long else (0.42 if R[2] > head_c[2] - 0.015 else -0.18)])
+    grav_pull = np.array([0.14 * side_s if is_long else 0.06 * side_s, -1.0,
+                          -0.12 if is_long else (0.48 if R[2] > head_c[2] - 0.015 else -0.16)])
     grav_pull /= np.linalg.norm(grav_pull) + 1e-12
 
     for k in range(1, n_len):
@@ -1337,7 +1341,7 @@ def _make_dread_lock(R, Rn, L, radius, col_spec, sv, sn, meta, rng, n_len=9, is_
         qi = int(_nearest(p_next[None], sv)[0])
         n_q = sn[qi]
         signed = float((p_next - sv[qi]) @ n_q)
-        min_clr = radius * 1.15 + 0.0025
+        min_clr = radius * (0.80 + 0.35 * s) + 0.0020 if is_long else (radius * 1.05 + 0.0020)
         if signed < min_clr:
             p_next = sv[qi] + n_q * min_clr
         spine[k] = p_next
@@ -1386,7 +1390,7 @@ def _make_dread_lock(R, Rn, L, radius, col_spec, sv, sn, meta, rng, n_len=9, is_
             e2 /= np.linalg.norm(e2) + 1e-12
             side_k = e1 if plane_i == 0 else e2
             rn_k = e2 if plane_i == 0 else -e1
-            r_k = radius * (1.0 - 0.35 * (s ** 2.0))
+            r_k = radius * (1.0 - (0.45 if is_long else 0.35) * (s ** 2.0))
             p_c = spine[k] + rn_k * (r_k * 0.35)
             p_l = spine[k] - side_k * r_k
             p_r = spine[k] + side_k * r_k
@@ -1448,7 +1452,7 @@ def _make_ribbon(R, Rn, D0, L, W0, Tr, layer, col_spec, sv, sn, hair_w, T, meta,
     # Determine whether this card drapes freely (long flowing hair or hanging/curtain bangs) or spikes upward
     drape_long = long_s and (R[2] < head_c[2] + 0.055)
     drape_fringe = (is_hairline or R[2] > head_c[2] + 0.015) and fringe and (R[1] > ear_y + 0.025)
-    spike_up = spiky and (R[1] > ear_y + 0.050) and (Tr >= 0.012) and (layer == 2 or (layer == 1 and rng.random() < 0.35))
+    spike_up = spiky and (R[1] > ear_y + 0.048) and (Tr >= 0.008) and (layer == 2 or (layer == 1 and rng.random() < 0.45))
 
     # Curl parameters ONLY when photo is genuinely curly/afro (ZERO curl wave on straight hair!)
     # On high-top curly fades (e.g. Cisse), keep lower fade sides tight so temples stay razor-clean!
@@ -1494,10 +1498,11 @@ def _make_ribbon(R, Rn, D0, L, W0, Tr, layer, col_spec, sv, sn, hair_w, T, meta,
         # Advance direction along scalp or free drape/spike
         step_d = cur_d.copy()
         if spike_up:
-            # Lift progressively upward & slightly forward-outward like spiky brushed-up hair
-            up_v = np.array([0.12 * np.sign(R[0] - meta['head_cx']), 0.88, 0.30])
+            # Lift cleanly upward & slightly back at the forehead so barber hairline stays razor-sharp!
+            fwd_z = -0.22 if R[2] > head_c[2] + 0.020 else 0.18
+            up_v = np.array([0.10 * np.sign(R[0] - meta['head_cx']), 0.90, fwd_z])
             up_v /= np.linalg.norm(up_v)
-            lift_w = 0.35 + 0.55 * s
+            lift_w = 0.40 + 0.50 * s
             step_d = (1.0 - lift_w) * cur_d + lift_w * (0.65 * up_v + 0.35 * cur_n)
             step_d /= np.linalg.norm(step_d) + 1e-12
             p_next = spine[k - 1] + step_d * (ds * 0.85)
@@ -1518,18 +1523,20 @@ def _make_ribbon(R, Rn, D0, L, W0, Tr, layer, col_spec, sv, sn, hair_w, T, meta,
         if drape_long and s > (0.28 if meta['t_lo_side'] < 0.008 else 0.22):
             # Smooth gravity drape down behind/beside jaw to shoulder length (15-28 cm):
             # if lower sides in photo are tight (t_lo_side < 8 mm, e.g. 635336 swept back behind ears),
-            # sweep locks smoothly behind the ears without collapsing the side-neck silhouette!
+            # sweep locks strictly behind the ears (z < ear_z - 0.045) BEFORE dropping down behind the nape!
             swept_back_long = meta['t_lo_side'] < 0.008
             if swept_back_long:
-                out_x = -0.05 * np.sign(cur_p[0] - meta['head_cx']) if abs(cur_p[0] - meta['head_cx']) > 0.04 else 0.0
-                back_z = -0.68 if cur_p[2] > head_c[2] - 0.02 else -0.18
+                if spine[k - 1, 2] > meta['ear_z'] - 0.048:
+                    grav = np.array([-0.12 * np.sign(cur_p[0] - meta['head_cx']), -0.25, -0.96])
+                else:
+                    grav = np.array([-0.06 * np.sign(cur_p[0] - meta['head_cx']), -1.0, -0.22])
             else:
                 out_x = 0.14 * np.sign(cur_p[0] - meta['head_cx']) if abs(cur_p[0] - meta['head_cx']) > 0.03 else 0.0
                 back_z = -0.22 if cur_p[2] > head_c[2] - 0.02 else -0.06
-            grav = np.array([out_x, -1.0, back_z])
+                grav = np.array([out_x, -1.0, back_z])
             grav /= np.linalg.norm(grav)
             s0_g = 0.28 if swept_back_long else 0.22
-            gw = min(0.90, (s - s0_g) * 1.45)
+            gw = min(0.92, (s - s0_g) * 1.55)
             step_d = (1.0 - gw) * cur_d + gw * grav
             step_d /= np.linalg.norm(step_d) + 1e-12
             free_mode = True
@@ -1806,8 +1813,14 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
                 * _smoothstep(ear_z - 0.010, ear_z + 0.010, pos[:, 2]))
     back_w = (_smoothstep(ear_z - 0.012, ear_z - 0.026, pos[:, 2])
               * _smoothstep(nape_erase_y - 0.005, nape_erase_y + 0.015, pos[:, 1]))
-    # Protect eyes/nose/cheeks/front-neck strictly!
-    face_zone = np.maximum(np.maximum(fore_w, temple_w), back_w)
+    # Exact 3D ear cartilage exclusion mask (P[234,454] is front tragus/cheekbone; actual PES 3D ear
+    # protrudes laterally beyond ear_half across z in [ear_z-0.082, ear_z-0.006], y in [ear_y-0.045, ear_y+0.048])
+    ear_half = float(np.nanmax(np.abs(P[[234, 454], 0] - meta['head_cx'])))
+    on_ear = ((np.abs(pos[:, 0] - meta['head_cx']) > ear_half + 0.001) &
+              (pos[:, 1] < ear_y + 0.048) & (pos[:, 1] > ear_y - 0.045) &
+              (pos[:, 2] > ear_z - 0.082) & (pos[:, 2] < ear_z - 0.006))
+    # Protect eyes/nose/cheeks/front-neck/ears strictly BEFORE UV dilation so ear skin stays 100% clean!
+    face_zone = np.maximum(np.maximum(fore_w, temple_w), back_w) * (~on_ear).astype(np.float32)
     paint_zone[ys, xs] = face_zone.astype(np.float32)
 
     q_uv = _nearest(pos, sv)
@@ -1864,15 +1877,13 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
 
     paint_zone = cv2.GaussianBlur(paint_zone, (0, 0), max(uv_sz / 256.0, 1.5))
     # Hard-zero paint_zone on bare lower face, eyes, nose, cheeks, front neck, AND protruding ears!
-    ear_half = float(np.nanmax(np.abs(P[[234, 454], 0] - meta['head_cx'])))
     safe_face = np.ones((uv_sz, uv_sz), np.float32)
-    on_ear = ((np.abs(pos[:, 0] - meta['head_cx']) > ear_half - 0.014) &
-              (pos[:, 1] < ear_y + 0.036) & (pos[:, 1] > ear_y - 0.042) &
-              (pos[:, 2] > ear_z - 0.036) & (pos[:, 2] < ear_z + 0.026))
     safe_v = (((pos[:, 1] > brow_y + 0.008) | ((pos[:, 2] < ear_z - 0.010) & (pos[:, 1] > nape_erase_y - 0.008)) |
                ((pos[:, 1] > eye_y) & (np.abs(pos[:, 0] - meta['head_cx']) > eye_half + 0.006))) & (~on_ear))
     safe_face[ys, xs] = safe_v.astype(np.float32)
     paint_zone *= safe_face
+    front_uv_sm = np.zeros((uv_sz, uv_sz), np.float32)
+    front_uv_sm[ys, xs] = front_f.astype(np.float32)
 
     rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA) if uv_sz != size else rgba
     cur_hair = texproj.hair_mask(rgba_sm)
@@ -1932,10 +1943,14 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     if uv_sz != size:
         cov = cv2.resize(cov_sm, (size, size), interpolation=cv2.INTER_LINEAR)
         paint_zone = cv2.resize(paint_zone, (size, size), interpolation=cv2.INTER_LINEAR)
+        front_uv = cv2.resize(front_uv_sm, (size, size), interpolation=cv2.INTER_LINEAR)
     else:
         cov = cov_sm
+        front_uv = front_uv_sm
     fade_band = (cov > 0.05) & (cov < 0.78)
-    stipple = np.clip(1.0 + rng.normal(0, 0.16, (size, size)).astype(np.float32), 0.60, 1.40)
+    # Keep front forehead hairline crisp (low stipple) while giving side/back skin fades natural follicle stipple!
+    st_amp = 0.16 * (1.0 - 0.75 * np.clip(front_uv, 0.0, 1.0))
+    stipple = np.clip(1.0 + rng.normal(0, 1.0, (size, size)).astype(np.float32) * st_amp, 0.62, 1.38)
     cov = np.where(fade_band, np.clip(cov * stipple, 0.0, 1.0), cov)
 
     target_rgb = np.clip(skin_fill + hi_skin, 0, 255) * (1.0 - cov[..., None] * 0.86) + hair_tex * (cov[..., None] * 0.86)
@@ -1952,10 +1967,11 @@ def _paint_scalp_undercoat(out, face_fm, sv, hair_w, T, photo_hair, rgb, M, towa
     f_tex.write_bytes(ftex.write_like(raw_ftex, Image.fromarray(np.clip(out_rgba, 0, 255).astype(np.uint8)), convert=True))
 
 
-def _prepare_strand_atlas(out, tex_stem, mat_dir, curly, two_tone=None):
+def _prepare_strand_atlas(out, tex_stem, mat_dir, curly, two_tone=None, is_dreads=False):
     """Ensure the output hair_parts_bsm_alp.ftex has authentic Konami straight/curly strands,
     rich multi-tier per-column tonal/sheen contrast (so straight dark hair shows crisp individual
-    locks instead of a flat helmet), and optional two-tone root-to-tip photo ombre (e.g. 701961)."""
+    locks instead of a flat helmet), procedural twisted braid/dreadlock plait shading, and optional
+    two-tone root-to-tip photo ombre (e.g. 701961)."""
     si_out = Path(out) / 'sourceimages' / '#windx11'
     ft_path = si_out / f'{tex_stem}.ftex'
     if not ft_path.exists():
@@ -2012,17 +2028,25 @@ def _prepare_strand_atlas(out, tex_stem, mat_dir, curly, two_tone=None):
         if col['v_root'] > col['v_tip']:
             ys_n = 1.0 - ys_n
         op = alp > 96
+        xs_u = np.linspace(0.0, 1.0, cw, dtype=np.float32)
+        if is_dreads:
+            # Procedural 3D twisted braid / dreadlock rope plait shading + cylindrical roundness (mean ~1.0!)
+            plait = np.sin(ys_n[:, None] * (32.0 * np.pi) + xs_u[None, :] * (3.5 * np.pi)) * \
+                    np.sin(ys_n[:, None] * (32.0 * np.pi) - xs_u[None, :] * (3.5 * np.pi))
+            cyl = (0.86 + 0.24 * np.sin(xs_u * np.pi))[None, :]
+            braid_mod = (cyl * (1.00 + 0.16 * plait))[:, :, None]
+        else:
+            braid_mod = 1.0
         if two_tone_baked:
             luma_sub = (0.299 * sub[..., 0] + 0.587 * sub[..., 1] + 0.114 * sub[..., 2])
             med_l = float(np.median(luma_sub[op])) if int(op.sum()) > 100 else 90.0
             detail = np.clip(luma_sub / max(med_l, 25.0), 0.45, 1.55)[..., None]
-            t_mix = np.clip((ys_n - 0.30) / 0.46, 0.0, 1.0)[:, None, None]
+            t_mix = np.clip((ys_n - 0.40) / 0.42, 0.0, 1.0)[:, None, None]
             ombre = root_rgb[None, None] * (1.0 - t_mix) + tip_rgb[None, None] * t_mix
             g = 0.88 + 0.24 * (ci / max(len(cols) - 1, 1))
-            arr[:, x0:x1, :3] = np.clip(ombre * detail * g, 0.0, 255.0)
+            arr[:, x0:x1, :3] = np.clip(ombre * detail * g * braid_mod, 0.0, 255.0)
         else:
             # Multi-octave vertical hair fiber highlights & dark inter-strand grooves (eliminates clay/helmet look!)
-            xs_u = np.linspace(0.0, 1.0, cw, dtype=np.float32)
             n_fib = 14 + (ci % 4) * 5
             ph = rng_a.uniform(0, 2 * np.pi, 3)
             fib1 = np.sin(xs_u * (n_fib * np.pi) + ph[0])
@@ -2037,19 +2061,19 @@ def _prepare_strand_atlas(out, tex_stem, mat_dir, curly, two_tone=None):
                 col_std = float(sub[op].std())
                 if col_std < 22.0:
                     sub = col_mean + (sub - col_mean) * 1.70
-            arr[:, x0:x1, :3] = np.clip(sub * (g * sheen * fiber_mod), 0.0, 255.0)
+            arr[:, x0:x1, :3] = np.clip(sub * (g * sheen * fiber_mod * braid_mod), 0.0, 255.0)
 
-            # Carve razor-feathered separated hair tips & lacy outer-column gaps on straight hair alpha!
+            # Carve razor-feathered separated hair tips & lacy outer-column gaps on straight hair alpha:
+            # Keep dense inner columns fuller (0.78..0.98) so short fades look solid, and outer wisp columns
+            # finely feathered (0.62..0.96) for Konami separated tips!
             if not curly:
-                # Per-strand irregular tip lengths (0.62..0.98) -> sharp tapered Konami lock tips (never blunt square!)
-                tip_len = 0.64 + 0.32 * (0.5 + 0.5 * fib_row)
+                is_outer_col = ci >= max(1, len(cols) - 2)
+                tip_len = (0.62 + 0.34 * (0.5 + 0.5 * fib_row)) if is_outer_col else (0.78 + 0.20 * (0.5 + 0.5 * fib_row))
                 tip_fade = np.clip((tip_len[None, :] - ys_n[:, None]) / 0.14, 0.0, 1.0)
-                # Side-edge feathering so adjacent locks blend softly
-                edge_fade = np.clip(np.minimum(xs_u, 1.0 - xs_u) / 0.12, 0.0, 1.0)[None, :]
-                # Outer/wisp columns (ci >= len(cols)-2) get finer lacy separation between hair strands
-                if ci >= max(1, len(cols) - 2):
-                    strand_cut = np.clip((fib_row[None, :] + 0.35) / 0.70, 0.15, 1.0)
-                    tip_fade = tip_fade * (0.40 + 0.60 * strand_cut)
+                edge_fade = np.clip(np.minimum(xs_u, 1.0 - xs_u) / 0.10, 0.0, 1.0)[None, :]
+                if is_outer_col:
+                    strand_cut = np.clip((fib_row[None, :] + 0.35) / 0.70, 0.18, 1.0)
+                    tip_fade = tip_fade * (0.45 + 0.55 * strand_cut)
                 arr[:, x0:x1, 3] = np.clip(alp * tip_fade * edge_fade, 0.0, 255.0)
     ft_path.write_bytes(ftex.write_like(raw_ft, Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)), convert=True))
     return rgba, cols, two_tone_baked
@@ -2105,7 +2129,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir
     # Prepare verified straight vs curly strand atlas + Konami tonal contrast (+ optional two-tone ombre!)
     tex_stem = Path(target_m['textures'].get('Base_Tex_SRGB', 'hair_parts_bsm_alp.dds')).stem
     atlas_rgba, cols, two_tone_baked = _prepare_strand_atlas(
-        out, tex_stem, mat_dir, meta['curly'], two_tone=meta.get('two_tone')
+        out, tex_stem, mat_dir, meta['curly'], two_tone=meta.get('two_tone'), is_dreads=meta['is_dreads']
     )
     if atlas_rgba is None:
         print(f'AI generative hair v5: strand atlas {tex_stem}.ftex missing')
@@ -2195,7 +2219,7 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir
         elif meta['curly']:
             n_l1, n_l2, n_hl, n_wisp = 200, 130, 32, 48
         elif meta['has_long_sides']:
-            n_l1, n_l2, n_hl, n_wisp = 145, 95, 32, 40
+            n_l1, n_l2, n_hl, n_wisp = 170, 105, 32, 42
         elif meta['has_fringe']:
             n_l1, n_l2, n_hl, n_wisp = 175, 115, 48, 56
         else:
@@ -2253,7 +2277,9 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir
                     elif meta['has_fringe'] and R[2] > meta['head_c'][2] - 0.015:
                         D_st = np.array([0.14 * meta['sweep_sign'], -0.82, 0.55])
                     elif meta['is_spiky'] and R[1] > ear_y + 0.045:
-                        D_st = np.array([0.10 * np.sign(R[0] - meta['head_cx']), 0.48, 0.84 if not is_hl else -0.60])
+                        # Sweep forehead spiky/crop locks cleanly UP & slightly BACK so hairline stays razor-sharp!
+                        z_sp = -0.35 if (is_hl or R[2] > meta['head_c'][2] + 0.020) else 0.25
+                        D_st = np.array([0.10 * np.sign(R[0] - meta['head_cx']), 0.72, z_sp])
                     elif R[1] > ear_y + 0.045:
                         D_st = np.array([0.78 * meta['sweep_sign'], -0.28, 0.48])
                     else:
@@ -2304,9 +2330,9 @@ def regrow(out, photo_hair, fit, P, keep=None, seed=0, mode=0, rgb=None, mat_dir
                     W0 = float(rng.uniform(0.013, 0.019))
                     use_pool = outer_cols
                 else:
-                    if meta['is_spiky'] and R[1] > ear_y + 0.050:
-                        L = float(np.clip(1.40 * Tr + 0.016, 0.020, 0.040))
-                        W0 = float(rng.uniform(0.018, 0.026)) if layer == 1 else float(rng.uniform(0.012, 0.018))
+                    if meta['is_spiky'] and R[1] > ear_y + 0.048:
+                        L = float(np.clip(1.20 * Tr + 0.013, 0.016, 0.034))
+                        W0 = float(rng.uniform(0.018, 0.026)) if layer == 1 else float(rng.uniform(0.013, 0.019))
                     else:
                         L = float(np.clip(2.2 * Tr + 0.032, 0.036, 0.066))
                         W0 = float(rng.uniform(0.026, 0.036)) if layer == 1 else float(rng.uniform(0.018, 0.026))

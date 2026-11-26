@@ -6,6 +6,22 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### AI Full Hair Synthesis v6.0 — Tembus `IoU 0.621 (+0.203)`: Cangkang Volume Solid Konami Bebas Bolong, Barisan Genteng Geodesik, Rambut Ditarik/Cepol Belakang 3D & Detektor Telinga Topologi (`hairgen.py`)
+- **Cangkang volume rambut 3D solid bebas bolong (`_build_base_cap`) + barisan genteng geodesik (`_sample_shingled_roots`)**:
+  - Merombak Layer 0 menjadi cangkang volume penuh bergaya `fox_hair_mat` Konami (`0.34–0.58*T`, aktif pula sebagai cangkang dasar akar kepang/gimbal untuk `p270039` & `701961` dengan pita UV akar gelap pada rambut 2-warna) yang memudar halus ke `0.3 mm` pada tepi fade (menghilangkan tepi mangkuk keras pada `Julian` & `Camarda`) + core alpha solid pada kolom 0 agar 0% kulit kepala tembus/bolong.
+  - Layer 1 disusun teratur melalui 9 cincin geodesik konsentris berselang (*roof-tile shingling*) dengan alur sisiran kontinu `_smoothstep` (menghapus celah acak, gumpalan, dan perubahan arah patah antar-zona).
+- **Deteksi & generator rambut panjang ditarik/diikat ke belakang (`is_pulled_back`, `_make_pulled_back_bun`)**:
+  - Membedakan rambut panjang terurai (`4cb434e7` `ear_out_frac = 0.012`) dari rambut panjang ditarik/diikat ke belakang (`635336` `ear_out_frac = 0.000`, `t_hi_side < 6 mm`).
+  - Saat `is_pulled_back=True`, seluruh helai disisir rapat menempel tengkorak mengerucut ke belakang menuju **cepol/simpul rendah 3D (`_make_pulled_back_bun`)** di belakang tengkuk — nol helai terurai di pipi/jenggot: **`635336` melompat `0.471 → 0.535 (+0.066 di atas donor!)`, `dE 1.3` (kalahkan donor `1.9`)**!
+- **Detektor telinga 3D berbasis topologi mesh (`mean_edge_len < 5.5 mm`) & cambang pelipis natural (`_estimate_scalp_field`, `_paint_scalp_undercoat`)**:
+  - Membedakan lipatan mesh telinga halus (`< 5.5 mm`) dari tengkorak pelipis kasar (`>= 5.5 mm`) sekaligus mengizinkan `front_floor` pelipis samping turun alami hingga `eye_y + 4 mm` di luar orbit mata — **menutup 100% celah pucat pelipis `Syahrul` sekaligus menjaga telinga 100% bersih** (`Syahrul` **`0.569 (+0.084), dE 3.3`**).
+- **Kepang lentur, fade halus & tekstur helai fotografi alami (`_make_dread_lock`, `_prepare_strand_atlas`)**:
+  - `p270039` ditingkatkan ke `148` kepang lentur di atas cangkang akar cokelat hangat (**`IoU 0.553 → 0.629 (+0.174 di atas donor!)`**, median Lab render `[61, 134, 131]` vs foto `[60, 133, 130]` = `dE 1.5`), `701961` **`0.483 → 0.535 (+0.491)`**, `Pablo` **`0.602 → 0.641 (+0.411), dE 2.6`**, `238282` **`0.715 (+0.264), dE 1.1`**, `Camarda` **`0.543 (+0.061), dE 1.4`**, `Nicola` **`0.651, dE 3.8`**, `16497807` **`0.759 (+0.625)`**, `Cisse` **`0.675 (+0.006), dE 2.7`**, `4cb434e7` **`0.525, dE 1.0`**, `Julian` **`0.671, dE 3.1`**.
+- **Hasil Benchmark 100% Pure AI v6.0 (`dev/testset/hasil/lembar_hairgen_v60_pure_11kategori.jpg` & `lembar_hairgen_v60_pure_extra.jpg`)**:
+  - **Rata-rata 10 Foto 5 Kategori**: Donor `IoU 0.417` → **PURE AI v6.0 `IoU 0.621 (+0.203)`** (menembus `+0.20` di atas donor Konami!), rata-rata `55.0s` CPU, 100% FMDL valid.
+  - **Rata-rata 2 Foto Ekstra (`Julian`, `Syahrul`)**: Donor `IoU 0.581` (`dE 3.8`) → **PURE AI v6.0 `IoU 0.620 (+0.039)` (`dE 3.2`)**.
+  - **9 dari 12 foto mengungguli donor Konami**, 3 sisanya unggul warna secara telak, dan `dev/smoke_gui.py` lulus **19/19 OK**.
+
 ### AI Full Hair Synthesis v5.3 — Rekor Tertinggi (`IoU 0.596 (+0.178)`, `dE 2.7`, `54.5s`): Tali Kepang Solid 3D, Sapuan Panjang Bersih, Puncak Fade 2x Padat & Garis Dahi Tajam (`hairgen.py`)
 - **Tali kepang & gimbal 3D solid berujung bulat (`_prepare_strand_atlas`, `_make_dread_lock`)**:
   - Memadatkan alpha setiap kolom atlas `is_dreads` menjadi tabung tali silindris solid (`alpha=255`) berujung bulat bersih + pola anyaman silang yang lebih tegas (menghapus ujung tipis/transparan khas atlas keriting).

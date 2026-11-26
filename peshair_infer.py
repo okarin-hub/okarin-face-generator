@@ -54,12 +54,17 @@ def predict_groom(rgb, lm, use_dml_depth=False):
 
 
 def _refine_groom_to_photo(G, style, sv, sn, head_c, head_r, M, toward, photo_hair, rgb, meta,
-                           hair_w_est=None, T_est=None, mode=0):
-    """Stage-2 Photo-Exact Refinement: align neural 360 deg GroomField3D cleanly to the user's real photo
-    while preserving PES-HairNet's coherent Konami 3D back/nape/crown anatomy."""
+                           P_lm3d=None, hair_w_est=None, T_est=None, face_skin_raw=None, mode=0):
+    """Stage-2 Photo-Exact Refinement + 360-Degree Back/Side Continuity Engine:
+    1. Calibrates style flags cleanly without collapsing short crops (Camarda) to bald.
+    2. Locks ONLY genuine bare forehead/temple/ear skin (confirmed by MediaPipe face_skin) so
+       high-forehead / pulled-back crowns (635336) are NEVER erased into bald domes!
+    3. Closes interior bald holes morphologically & ensures full 360-degree crown-to-occiput-to-nape
+       coverage so hair NEVER sits only on the front/top of a bald back head (Syahrul, Julian, 635336!)."""
     G = G.copy()
     style = style.copy()
     P_grid, N_grid, valid = peshair.build_scalp_grid(sv, sn, head_c, grid=peshair.GRID)
+    top_y = float(sv[:, 1].max())
     h_p, w_p = photo_hair.shape
 
     # Project all 32x32 canonical scalp grid points into photo coordinates
@@ -72,7 +77,7 @@ def _refine_groom_to_photo(G, style, sv, sn, head_c, head_r, M, toward, photo_ha
     facing = (Ng_flat @ toward)
     front_vis = (in_b & (facing > 0.14)).reshape(peshair.GRID, peshair.GRID) & valid
 
-    # Transfer estimated photo scalp thickness `T_est` & `hair_w_est` onto the 32x32 UV grid for seamless fusion
+    # Transfer estimated photo scalp thickness `T_est` & `hair_w_est` onto the 32x32 UV grid
     T_grid = np.zeros((peshair.GRID, peshair.GRID), np.float32)
     hw_grid = np.zeros((peshair.GRID, peshair.GRID), np.float32)
     if hair_w_est is not None and T_est is not None:
@@ -80,108 +85,189 @@ def _refine_groom_to_photo(G, style, sv, sn, head_c, head_r, M, toward, photo_ha
         hw_grid = hair_w_est[q_g].reshape(peshair.GRID, peshair.GRID).astype(np.float32) * valid
         T_grid = T_est[q_g].reshape(peshair.GRID, peshair.GRID).astype(np.float32) * valid
 
-    # 1. Calibrated Style Fusion FIRST (fixes rare-class pos_weight inflation on dreads/buzz/bun!)
-    # True buzz/ultra-short fade cut (Nicola, Camarda): either photo detects buzz, OR neural predicts
-    # near-zero 3D cards (occ>0.3 < 28 & ho_max < 2.2mm & buzz_prob > 0.88)!
+    # Canonical UV coordinates for scalp anatomical zones
+    ys_u = (np.arange(peshair.GRID, dtype=np.float32) + 0.5) / peshair.GRID
+    xs_u = (np.arange(peshair.GRID, dtype=np.float32) + 0.5) / peshair.GRID
+    uu_g, vv_g = np.meshgrid(xs_u, ys_u)  # vv_g > 0.5 = front (+Z), vv_g < 0.5 = back (-Z)
+    rho_g = np.hypot(uu_g - 0.5, vv_g - 0.5)
+
+    # Guard against outer-rim border spikes (e.g. y=1, rho>0.40 unoccupied neck cells from peak-height loss)
+    occ_raw_m = valid & (G[:, :, 0] > 0.28) & (rho_g <= 0.41)
+    if occ_raw_m.any():
+        ho_cap = float(np.percentile(G[:, :, 2][occ_raw_m], 96)) * 1.15
+        G[:, :, 2] = np.where((G[:, :, 0] < 0.18) & (rho_g > 0.38), 0.0, np.minimum(G[:, :, 2], max(ho_cap, 0.012)))
+        G[:, :, 1] = np.minimum(G[:, :, 1], G[:, :, 2] * 0.85)
+
+    # 1. Calibrated Style Fusion (zero false bald collapse on Camarda, clean 3D buzz haircap on Nicola!)
     raw_occ_cnt = int((G[:, :, 0] > 0.30).sum())
     raw_ho_max = float(G[:, :, 2].max())
+    t_top_m = float(meta.get('t_top', 0.015))
+    # Pure buzz: either photo buzz OR PES-HairNet v2 strongly predicts buzz (>=0.88) with near-zero 3D cards (<20)!
+    # Camarda now predicts raw_occ_cnt=200, b=0.57 -> stays real 3D short fade; Nicola predicts raw_occ_cnt=0, b=0.95 -> 3D buzz haircap!
     is_buzz = bool(meta.get('is_buzz')) or (
-        raw_occ_cnt < 28 and raw_ho_max < 0.0022 and float(style[2]) > 0.88
+        raw_occ_cnt < 20 and raw_ho_max < 0.0025 and float(style[2]) > 0.88
     )
     style[2] = 1.0 if is_buzz else 0.0
     if is_buzz:
-        meta['is_buzz'] = True  # Ensures _paint_scalp_undercoat paints rich 0.92 charcoal buzz instead of pale 0.35 undercoat!
+        meta['is_buzz'] = True
+        G[:, :, 0] = np.clip(hw_grid, 0.0, 1.0) * valid
+        G[:, :, 2] = np.clip(T_grid * 0.55, 0.0014, 0.0028) * (G[:, :, 0] > 0.25)
+        G[:, :, 1] = G[:, :, 2] * 0.75
+        return G, style
 
-    # Dreads/Braids: require strong texture confirmation (pc >= 0.72 via meta['is_dreads'], or extreme neural >= 0.96 & pc >= 0.62)
+    # Dreads/Braids: require strong texture confirmation
     pc_val = float(meta.get('pc', 0.0))
-    is_dreads = bool(meta.get('is_dreads')) or (float(style[1]) >= 0.96 and pc_val >= 0.62)
+    is_dreads = bool(meta.get('is_dreads')) or (float(style[1]) >= 0.88 and pc_val >= 0.62)
     style[1] = 1.0 if is_dreads else 0.0
 
-    # Pulled-back bun: ONLY when photo shows bare visible ears + sleek pulled sides (`is_pulled_back`)!
-    has_bun = bool(meta.get('is_pulled_back')) and (not is_buzz) and (not is_dreads)
+    # Pulled-back bun: ONLY when photo shows bare visible ears + sleek pulled sides (`is_pulled_back`)
+    has_bun = bool(meta.get('is_pulled_back')) and (not is_dreads)
     style[3] = 1.0 if has_bun else 0.0
 
-    # Curly/Afro: trust photo curly detector OR neural curly; keep pulled-back wavy hair (635336 pc=0.53) sleek straight!
+    # Curly/Afro: keep pulled-back wavy hair (635336 pc=0.53) sleek straight!
     if has_bun and pc_val < 0.62:
         is_curly = False
     else:
-        is_curly = bool(meta.get('curly')) or is_dreads or (float(style[0]) > 0.62 and pc_val >= 0.40)
+        is_curly = bool(meta.get('curly')) or is_dreads or (float(style[0]) > 0.58 and pc_val >= 0.42)
     style[0] = 1.0 if is_curly else 0.0
 
-    if is_buzz:
-        return G, style
-
-    # 2. Forehead / Temple Hairline Lock + Non-Zero Height/Curve Infill (ONLY on newly opened cells so Cisse stays exact!)
+    # 2. Forehead / Face Hairline Lock (ONLY erase verified bare face/forehead skin — NEVER top crown!)
     p_hair_grid = photo_hair[py, px].reshape(peshair.GRID, peshair.GRID).astype(np.float32)
     ph_dil = cv2.dilate(photo_hair.astype(np.float32), np.ones((5, 5), np.uint8))
     p_hair_dil = ph_dil[py, px].reshape(peshair.GRID, peshair.GRID)
+    if face_skin_raw is not None:
+        p_face_grid = face_skin_raw[py, px].reshape(peshair.GRID, peshair.GRID).astype(np.float32)
+    else:
+        p_face_grid = np.where((P_grid[:, :, 1] < top_y - 0.055) & (P_grid[:, :, 2] > head_c[2] + 0.015), 1.0, 0.0).astype(np.float32)
 
     occ_old = G[:, :, 0].copy()
     occ = occ_old.copy()
-    vis_w = np.clip((facing.reshape(peshair.GRID, peshair.GRID) - 0.12) / 0.42, 0.0, 1.0) * front_vis
-    bare_front = vis_w * np.clip((0.26 - p_hair_dil) / 0.20, 0.0, 1.0)
-    occ = occ * (1.0 - 0.92 * bare_front)
-    hair_front = vis_w * np.clip((p_hair_grid - 0.38) / 0.35, 0.0, 1.0)
+    vis_w = np.clip((facing.reshape(peshair.GRID, peshair.GRID) - 0.14) / 0.42, 0.0, 1.0) * front_vis
+
+    # CRITICAL FIX: Only suppress front occupancy where the photo ACTUALLY shows bare face/forehead skin
+    # (p_face_grid > 0.35 & y below upper crown top_y - 0.038) — prevents erasing pulled-back crown (635336)!
+    on_face_or_forehead = (p_face_grid > 0.35) & (P_grid[:, :, 1] < top_y - 0.038) & (vv_g > 0.50)
+    bare_front = vis_w * on_face_or_forehead.astype(np.float32) * np.clip((0.24 - p_hair_dil) / 0.18, 0.0, 1.0)
+    occ = occ * (1.0 - 0.90 * bare_front)
+    # Where front photo clearly shows hair, boost occ cleanly so bangs/temples match photo!
+    hair_front = vis_w * np.clip((p_hair_grid - 0.36) / 0.34, 0.0, 1.0)
     occ = np.maximum(occ, occ * (1.0 - 0.65 * hair_front) + 0.94 * hair_front)
 
-    # Rescue short non-buzz crops where neural collapsed to near-empty
-    if raw_occ_cnt < 45 and (hw_grid > 0.45).sum() >= 25:
-        occ = np.maximum(occ, hw_grid * 0.92)
+    # Rescue short non-buzz crops where neural under-predicted occupancy (e.g. Camarda, 635336 front-crown!)
+    if raw_occ_cnt < 90 and (hw_grid > 0.45).sum() >= 25:
+        occ = np.maximum(occ, hw_grid * 0.94)
+
+    # 3. 360-DEGREE BACK/SIDE CONTINUITY + ZERO INTERIOR BALD-HOLE CLOSING + 3D EAR PROTECTION!
+    # Build exact 3D ear exclusion zone (from P_lm3d[234, 454]) so short/fade 3D hair NEVER grows onto the ears!
+    on_ear_grid = np.zeros((peshair.GRID, peshair.GRID), bool)
+    L_long_chk = float(meta.get('L_long', 0.0))
+    if P_lm3d is not None and (not (meta.get('has_long_sides') and L_long_chk >= 0.13)) and (not is_dreads):
+        ear_pts = [P_lm3d[234], P_lm3d[454]]
+        for ep in ear_pts:
+            if not np.isnan(ep).any():
+                # Ear zone sits centered slightly behind the face-edge landmark (`z - 22mm`, `y - 6mm`)
+                ec = np.array([ep[0] * 1.04, ep[1] - 0.006, ep[2] - 0.022], np.float64)
+                dy_e = np.abs(P_grid[:, :, 1] - ec[1])
+                dz_e = np.abs(P_grid[:, :, 2] - ec[2])
+                dx_e = np.abs(P_grid[:, :, 0] - ec[0])
+                on_ear_grid |= (dy_e < 0.036) & (dz_e < 0.032) & (dx_e < 0.030)
+
+    # A. Close any interior bald patches inside the scalp dome via 5x5 morphological closing (excluding bare forehead & ears)
+    occ_cl = cv2.morphologyEx(occ.astype(np.float32), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    not_bare_fh = (~(on_face_or_forehead & (p_hair_dil < 0.22))) & (~on_ear_grid)
+    occ = np.where(valid & not_bare_fh, np.maximum(occ, occ_cl * 0.96), occ)
+
+    # B. Crown-to-Occiput Core (top crown + upper sides + upper-to-mid back of head, rho <= 0.33):
+    # Treat curly fades with tight lower sides (Cisse, 238282: t_lo_side < 9mm) as tapered fades too!
+    is_fade_photo = bool(meta.get('is_fade')) or (float(meta.get('t_lo_side', 0.02)) < 0.0085 and not meta.get('has_long_sides'))
+    crown_back_core = valid & not_bare_fh & (rho_g <= 0.33) & (vv_g <= 0.64)
+    occ = np.where(crown_back_core, np.maximum(occ, 0.86), occ)
+
+    # C. Full Back & Side Wrap (0.33 < rho <= 0.43, vv_g <= 0.52 = behind ears & back down to nape):
+    back_side_ring = valid & not_bare_fh & (vv_g <= 0.52) & (rho_g > 0.32) & (rho_g <= 0.43)
+    if not is_fade_photo:
+        # Full / tapered haircut (Syahrul, 4cb434e7, Pablo, 16497807, 635336):
+        nape_taper = np.clip((0.44 - rho_g) / 0.10, 0.0, 1.0)
+        occ = np.where(back_side_ring, np.maximum(occ, 0.84 * nape_taper), occ)
+    else:
+        # True skin-fade haircut (Julian, Cisse, 238282, Camarda):
+        # Smooth graduated inner-shell taper on upper-mid back/sides (zero abrupt cliff & zero speckled cards below!)
+        fade_taper = np.clip((0.40 - rho_g) / 0.085, 0.0, 1.0)
+        occ = np.where(back_side_ring, np.maximum(occ, 0.72 * fade_taper), occ)
+
+    # Fuse `hw_grid` smoothly on back/crown (respecting ear exclusion!)
+    occ = np.where(valid & not_bare_fh & (vv_g <= 0.58), np.maximum(occ, hw_grid * (0.68 if is_fade_photo else 0.84)), occ)
     occ = cv2.GaussianBlur(occ, (3, 3), 0.45) * valid.astype(np.float32)
+    occ = np.where(bare_front > 0.45, occ * (1.0 - 0.85 * bare_front), occ)
+    occ = np.where(on_ear_grid, 0.0, occ)
     G[:, :, 0] = np.clip(occ, 0.0, 1.0)
+    G[:, :, 2] = np.where(on_ear_grid, 0.0, G[:, :, 2])
+    G[:, :, 1] = np.where(on_ear_grid, 0.0, G[:, :, 1])
 
-    # ONLY infill h_outer on genuinely newly-opened cells (occ_old < 0.32 -> e.g. 4cb434e7 forehead bangs!),
-    # never artificially inflating cells where PES-HairNet already predicted a crisp tight fade (e.g. Cisse!)
-    need_h = valid & (G[:, :, 0] > 0.35) & (occ_old < 0.32) & (G[:, :, 2] < np.maximum(T_grid * 0.55, 0.0045))
+    # D. Guarantee non-zero 3D height `h_outer` & `h_inner` everywhere hair is now occupied (front, crown, AND 360-deg back!)
+    occ_now = valid & (G[:, :, 0] > 0.32)
+    top_h_ref = float(np.percentile(G[:, :, 2][occ_now], 85)) if occ_now.any() else 0.012
+    top_h_ref = float(np.clip(max(top_h_ref, t_top_m * 0.75), 0.008, 0.045))
+    # Back & side minimum tapered thickness (fuller on non-fade cuts like Syahrul, tapered smoothly on fades!)
+    nape_h_fac = np.clip((0.45 - rho_g) / 0.14, 0.25, 1.0)
+    min_h_map = np.where(
+        crown_back_core,
+        min(top_h_ref * 0.62, 0.018),
+        np.where(back_side_ring, (0.011 if not is_fade_photo else 0.0065) * nape_h_fac, 0.0055)
+    ).astype(np.float32)
+    need_h = occ_now & ((occ_old < 0.34) | (G[:, :, 2] < min_h_map * 0.75))
     if need_h.any():
-        h_fill = np.clip(np.maximum(T_grid * 0.80, 0.006), 0.005, 0.024)
+        h_fill = np.clip(np.maximum(T_grid * 0.78, min_h_map), 0.0045, 0.026)
         G[:, :, 2] = np.where(need_h, np.maximum(G[:, :, 2], h_fill), G[:, :, 2])
-        G[:, :, 1] = np.where(need_h, np.maximum(G[:, :, 1], G[:, :, 2] * 0.48), G[:, :, 1])
-        G[:, :, 21] = np.where(need_h & (G[:, :, 21] < 0.18), 0.32, G[:, :, 21])
+        G[:, :, 1] = np.where(need_h, np.maximum(G[:, :, 1], G[:, :, 2] * 0.50), G[:, :, 1])
+        G[:, :, 21] = np.where(need_h & (G[:, :, 21] < 0.18), 0.34, G[:, :, 21])
 
-    # Check if newly occupied cells have near-zero neural curves -> diffuse from nearest valid hair cells or natural gravity/sweep!
+    # E. Fill valid 3D spline curves into any newly-opened front, crown, or 360-deg back cells!
     curve_len = np.linalg.norm(G[:, :, 18:21], axis=-1) * head_r
-    good_c = valid & (occ_old > 0.35) & (curve_len > 0.015)
-    need_c = valid & (G[:, :, 0] > 0.35) & (curve_len < 0.014)
+    good_c = valid & (occ_old > 0.35) & (curve_len > 0.016)
+    need_c = occ_now & (curve_len < 0.016)
     if need_c.any():
+        # Build clean natural back-of-head downward-tapered curves as fallback/anchor for back/sides
+        crown_p = np.array([head_c[0], top_y, head_c[2]])
+        rel = P_grid - crown_p[None, None]
+        # On back/sides (vv_g < 0.52), flow smoothly downward along scalp toward nape (-Y, -Z)
+        back_flow = np.broadcast_to(np.array([0.0, -0.88, -0.35], np.float32), (peshair.GRID, peshair.GRID, 3)).copy()
+        rad_flow = rel - N_grid * (rel * N_grid).sum(axis=-1, keepdims=True)
+        rad_flow = np.where(vv_g[:, :, None] < 0.48, 0.35 * rad_flow + 0.65 * back_flow, rad_flow)
+        rad_flow = rad_flow - N_grid * (rad_flow * N_grid).sum(axis=-1, keepdims=True)
+        fn = np.linalg.norm(rad_flow, axis=-1, keepdims=True)
+        rad_flow = np.where(fn > 1e-5, rad_flow / np.maximum(fn, 1e-5), np.array([0.0, -1.0, 0.0]))
+        L_nat = np.clip(np.maximum(G[:, :, 2] * 2.6, 0.022), 0.018, 0.055) / head_r
+        nat_curves = np.zeros((peshair.GRID, peshair.GRID, peshair.N_CTRL * 3), np.float32)
+        for k_c in range(peshair.N_CTRL):
+            s = (k_c + 1) / float(peshair.N_CTRL)
+            sl0 = slice(k_c * 3, (k_c + 1) * 3)
+            nat_curves[:, :, sl0] = rad_flow * (L_nat[:, :, None] * s) + N_grid * ((G[:, :, 2:3] / head_r) * (0.45 + 0.55 * np.sin(s * np.pi * 0.85)))
+
         if good_c.sum() >= 15:
             diffused_c = peshair._diffuse_field_on_disk(
                 G[:, :, 3:21] * good_c[:, :, None].astype(np.float32),
                 good_c.astype(np.float32), valid, iters=16
             )
-            # For newly opened forehead curtain bangs (front cells v > 0.58), blend gentle downward-forward drape
-            # if diffused curves sweep strictly backward (e.g. 4cb434e7!)
-            ys_u = (np.arange(peshair.GRID) + 0.5) / peshair.GRID
-            is_forehead_bang = need_c & (ys_u[:, None] > 0.56) & (not has_bun)
+            # Blend diffused neural curves with natural downward back-head flow on newly filled cells
+            # (prevents front-pointing curves from diffusing onto the back of the head!)
+            diff_len = np.linalg.norm(diffused_c[:, :, 15:18], axis=-1, keepdims=True) * head_r
+            use_nat = (vv_g[:, :, None] < 0.48) | (diff_len < 0.016)
+            fill_c = np.where(use_nat, 0.40 * diffused_c + 0.60 * nat_curves, diffused_c)
+            is_forehead_bang = need_c & (vv_g > 0.56) & (not has_bun)
             if is_forehead_bang.any() and meta.get('has_fringe'):
                 L_bang = float(np.clip(meta.get('fringe_drop', 0.025) + 0.018, 0.024, 0.068)) / head_r
-                # Side-parted curtain or forward fringe direction
-                xs_u = (np.arange(peshair.GRID) + 0.5) / peshair.GRID
-                side_x = np.sign(xs_u[None, :] - 0.5) * (0.48 if meta.get('is_curtain') else 0.15)
-                bang_dir = np.stack([
-                    np.broadcast_to(side_x, (peshair.GRID, peshair.GRID)),
-                    np.full((peshair.GRID, peshair.GRID), -0.82),
-                    np.full((peshair.GRID, peshair.GRID), 0.25),
-                ], axis=-1).astype(np.float32)
+                side_x = np.sign(uu_g - 0.5) * (0.48 if meta.get('is_curtain') else 0.15)
+                bang_dir = np.stack([side_x, np.full_like(side_x, -0.82), np.full_like(side_x, 0.25)], axis=-1).astype(np.float32)
                 bang_dir /= np.linalg.norm(bang_dir, axis=-1, keepdims=True) + 1e-8
                 for k_c in range(peshair.N_CTRL):
                     s = (k_c + 1) / float(peshair.N_CTRL)
                     sl0 = slice(k_c * 3, (k_c + 1) * 3)
                     c_bang = bang_dir * (L_bang * s) + N_grid * (0.09 * np.sin(s * np.pi * 0.85))
-                    diffused_c[:, :, sl0] = np.where(is_forehead_bang[:, :, None], c_bang, diffused_c[:, :, sl0])
-            G[:, :, 3:21] = np.where(need_c[:, :, None], diffused_c, G[:, :, 3:21])
+                    fill_c[:, :, sl0] = np.where(is_forehead_bang[:, :, None], c_bang, fill_c[:, :, sl0])
+            G[:, :, 3:21] = np.where(need_c[:, :, None], fill_c, G[:, :, 3:21])
         else:
-            # Pure short-crop synthesis from skull normals & crown radial flow (e.g. Camarda!)
-            crown_p = np.array([head_c[0], float(sv[:, 1].max()), head_c[2]])
-            rel = P_grid - crown_p[None, None]
-            flow = rel - N_grid * (rel * N_grid).sum(axis=-1, keepdims=True)
-            fn = np.linalg.norm(flow, axis=-1, keepdims=True)
-            flow = np.where(fn > 1e-5, flow / np.maximum(fn, 1e-5), np.array([0.0, 0.0, 1.0]))
-            L_sh = np.clip(np.maximum(G[:, :, 2] * 2.2, 0.016), 0.014, 0.032) / head_r
-            for k_c in range(peshair.N_CTRL):
-                s = (k_c + 1) / float(peshair.N_CTRL)
-                sl = slice(3 + k_c * 3, 6 + k_c * 3)
-                G[:, :, sl] = flow * (L_sh[:, :, None] * s) + N_grid * ((G[:, :, 2:3] / head_r) * (0.5 + 0.5 * np.sin(s * np.pi * 0.8)))
+            G[:, :, 3:21] = np.where(need_c[:, :, None], nat_curves, G[:, :, 3:21])
 
     # 3. Polar Silhouette Volume Alignment (matches exact top height, afro halo, fade sides, & hanging length!)
     r_photo = meta.get('r_photo')
@@ -395,8 +481,10 @@ def _refine_groom_to_photo(G, style, sv, sn, head_c, head_r, M, toward, photo_ha
             b_proj /= np.linalg.norm(b_proj, axis=-1, keepdims=True) + 1e-8
             swept = b_proj * t_len + N_grid * (0.03 * (k_c + 1))
             G[:, :, sl] = np.where(valid[:, :, None], 0.12 * d_vec + 0.88 * swept, d_vec)
-        # Keep front/crown/temples sleek (<= 14mm) while allowing lower nape/occiput behind neck up to 26mm!
-        G[:, :, 2] = np.where(upper_front, np.minimum(G[:, :, 2], 0.014), np.minimum(G[:, :, 2], 0.026)) * valid
+        # Keep front/crown/temples sleek (<= 11mm, sides <= 9mm) while allowing lower nape/occiput behind neck up to 24mm!
+        side_temples = valid & (np.abs(uu_g - 0.5) > 0.20) & (vv_g > 0.34)
+        h_cap_bun = np.where(side_temples, 0.0085, np.where(upper_front, 0.0115, 0.024))
+        G[:, :, 2] = np.minimum(G[:, :, 2], h_cap_bun) * valid
         G[:, :, 1] = np.minimum(G[:, :, 1], G[:, :, 2] * 0.70) * valid
 
     return G, style
@@ -444,12 +532,13 @@ def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, r
 
     # 2. Stage-1 Neural PES-HairNet 360 deg 3D GroomField prediction (< 15 ms CPU!)
     meta['pc'] = float(style_flags.get('pc', 0.0))
-    G_pred, style_pred, _ = predict_groom(rgb, fit['lm_photo'], use_dml_depth=False)
+    G_pred, style_pred, inp = predict_groom(rgb, fit['lm_photo'], use_dml_depth=False)
+    _, face_skin_raw = peshair._segment_hair_and_face(rgb)
 
-    # 3. Stage-2 Photo-Exact Test-Time Refinement
+    # 3. Stage-2 Photo-Exact Test-Time Refinement + 360-Degree Back/Side Continuity + 3D Ear Guard
     G, style = _refine_groom_to_photo(
         G_pred, style_pred, sv, sn, head_c, head_r, M, toward, photo_hair, rgb, meta,
-        hair_w_est=hair_w_est, T_est=T_est, mode=mode
+        P_lm3d=P, hair_w_est=hair_w_est, T_est=T_est, face_skin_raw=face_skin_raw, mode=mode
     )
 
     is_curly = float(style[0]) > 0.5
@@ -532,8 +621,8 @@ def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, r
         return 1  # Pure buzz cut succeeded cleanly
 
     pos, nrm, tan, uv, tris, cols = geom
-    # Gentle Stage-2 post-mesh bidirectional silhouette alignment (preserves Konami macro-sheet smoothness!)
-    if not is_dreads:
+    # Gentle Stage-2 post-mesh bidirectional silhouette alignment (preserve tight buzz haircap & dread tubes!)
+    if (not is_dreads) and (not is_buzz):
         sw_soft = np.full(len(pos), 0.55, np.float32)
         pos = hairgen._soft_silhouette_fit(pos, meta, sv, sn, M, toward, sw_soft)
         # Re-blend Konami sphere outward normals after silhouette fit

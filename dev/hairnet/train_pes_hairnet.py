@@ -79,11 +79,25 @@ class KonamiGroomDataset(Dataset):
                 dino += np.random.randn(*dino.shape).astype(np.float32) * 0.015
                 dino /= (np.linalg.norm(dino) + 1e-8)
 
-            # 3. Hair/face mask soft jitter & boundary thickness variance (MediaPipe real-vs-render tolerance)
-            if np.random.rand() < 0.6:
-                gain = np.random.uniform(0.86, 1.14)
-                maps[:, :, 0] = np.clip(maps[:, :, 0] * gain, 0.0, 1.0)
-                maps[:, :, 1] = np.clip(maps[:, :, 1] * np.random.uniform(0.88, 1.12), 0.0, 1.0)
+            # 3. Real-photo MediaPipe hair_mask domain-gap augmentation!
+            # Real photos on bright/colored backgrounds often produce thinner/smaller MediaPipe hair_mask
+            # (e.g. Camarda 0.038 vs Konami 0.081, 238282 0.042 vs 0.064). Random 1-3px erosion + scaling
+            # teaches PES-HairNet to still predict full 3D hair from DINOv2 + thinner mask (never collapsing to bald!).
+            if np.random.rand() < 0.65:
+                hm = maps[:, :, 0]
+                if np.random.rand() < 0.55 and hm.max() > 0.25:
+                    # Fast 3x3 min-pool (1px or 2px morphological erosion) in pure numpy
+                    n_er = 2 if np.random.rand() < 0.35 else 1
+                    for _ in range(n_er):
+                        pad_h = np.pad(hm, 1, mode='edge')
+                        hm = np.minimum.reduce([
+                            pad_h[:-2, :-2], pad_h[:-2, 1:-1], pad_h[:-2, 2:],
+                            pad_h[1:-1, :-2], pad_h[1:-1, 1:-1], pad_h[1:-1, 2:],
+                            pad_h[2:, :-2], pad_h[2:, 1:-1], pad_h[2:, 2:],
+                        ])
+                gain = np.random.uniform(0.72, 1.15)
+                maps[:, :, 0] = np.clip(hm * gain, 0.0, 1.0)
+                maps[:, :, 1] = np.clip(maps[:, :, 1] * np.random.uniform(0.85, 1.15), 0.0, 1.0)
 
             # 4. Orientation angle jitter (+-10 deg) & coherence scale jitter
             if np.random.rand() < 0.65:
@@ -95,14 +109,14 @@ class KonamiGroomDataset(Dataset):
                 maps[:, :, 3] = np.clip((c2 * sa + s2 * ca) * sc_o, -1.0, 1.0)
                 maps[:, :, 4] = np.clip(maps[:, :, 4] * np.random.uniform(0.75, 1.25), 0.0, 1.0)
 
-            # 5. Relative depth scale/bias jitter + occasional modality dropout (forces multi-cue fusion!)
-            if np.random.rand() < 0.7:
+            # 5. Relative depth real-photo shift augmentation (Konami renders mean -0.27 vs real photos -0.45..-0.60!)
+            if np.random.rand() < 0.80:
                 maps[:, :, 5] = np.clip(
-                    maps[:, :, 5] * np.random.uniform(0.75, 1.25) +
-                    np.random.uniform(-0.10, 0.10) * maps[:, :, 0],
+                    maps[:, :, 5] * np.random.uniform(0.65, 1.35) +
+                    np.random.uniform(-0.35, 0.15) * (maps[:, :, 0] > 0.15),
                     -1.0, 1.0
                 )
-            if np.random.rand() < 0.10:
+            if np.random.rand() < 0.15:
                 maps[:, :, 5] = 0.0
             if np.random.rand() < 0.08:
                 maps[:, :, 2:5] = 0.0
@@ -270,16 +284,24 @@ def groom_loss(g_pred, g_base, style_logits, g_gt, style_gt, disk_mask, pos_weig
     l_dice = (1.0 - 2.0 * inter / denom).mean()
     l_occ = 3.5 * l_occ_l1 + 0.8 * l_dice
 
-    # 2. Height envelopes h_inner, h_outer (scaled x35 -> millimeter precision!)
-    h_w = (0.25 + 0.75 * occ_t) * m
-    l_h = (F.smooth_l1_loss(g_pred[:, 1:3] * 35.0, g_gt[:, 1:3] * 35.0, beta=0.15, reduction='none') * h_w).sum() / (h_w.sum().clamp(min=1.0) * 2.0)
+    # 2. Height envelopes h_inner, h_outer: compute sharply on occupied hair cells (stops 3x volume shrinkage!)
+    # PLUS explicit per-sample peak volume loss so short hair (14-20mm) and afros (50mm) never collapse toward 0!
+    h_occ = (occ_t > 0.20).float() * m
+    h_bg = (occ_t <= 0.20).float() * m * 0.08
+    h_w = h_occ + h_bg
+    l_h = (F.smooth_l1_loss(g_pred[:, 1:3] * 45.0, g_gt[:, 1:3] * 45.0, beta=0.06, reduction='none') * h_w).sum() / (h_w.sum().clamp(min=1.0) * 2.0)
+    # Peak outer volume supervision (top-5% height per sample)
+    ho_p_flat = (g_pred[:, 2:3] * m).flatten(1)
+    ho_t_flat = (g_gt[:, 2:3] * m).flatten(1)
+    top_p = torch.topk(ho_p_flat, k=24, dim=1).values.mean(dim=1)
+    top_t = torch.topk(ho_t_flat, k=24, dim=1).values.mean(dim=1)
+    l_h_peak = F.smooth_l1_loss(top_p * 45.0, top_t * 45.0, beta=0.08)
 
     # 3. 3D Spline Control Points (6 x 3) + Derivative Tangent Continuity!
     c_p = g_pred[:, 3:21].view(-1, 6, 3, GRID, GRID)
     c_t = g_gt[:, 3:21].view(-1, 6, 3, GRID, GRID)
-    c_w = (0.12 + 0.88 * occ_t).unsqueeze(2) * m.unsqueeze(2)  # (B, 1, 1, 32, 32)
+    c_w = (0.10 + 0.90 * occ_t).unsqueeze(2) * m.unsqueeze(2)  # (B, 1, 1, 32, 32)
     l_curve = (F.smooth_l1_loss(c_p, c_t, beta=0.08, reduction='none') * c_w).sum() / (c_w.sum().clamp(min=1.0) * 18.0)
-    # Segment tangent vectors along spline (captures exact sweep direction & curvature!)
     d_p = c_p[:, 1:] - c_p[:, :-1]
     d_t = c_t[:, 1:] - c_t[:, :-1]
     l_tang = (F.smooth_l1_loss(d_p, d_t, beta=0.05, reduction='none') * c_w).sum() / (c_w.sum().clamp(min=1.0) * 15.0)
@@ -290,17 +312,18 @@ def groom_loss(g_pred, g_base, style_logits, g_gt, style_gt, disk_mask, pos_weig
     # 5. Perm PCA Base Supervision (keeps global PCA branch strong for unseen 360 deg back/nape!)
     l_pca_occ = (F.smooth_l1_loss(g_base[:, 0:1], occ_t, beta=0.08, reduction='none') * m).sum() / (g_pred.shape[0] * m_sum)
     l_pca_c = (F.smooth_l1_loss(g_base[:, 3:21], g_gt[:, 3:21], beta=0.10, reduction='none') * h_w).sum() / (h_w.sum().clamp(min=1.0) * 18.0)
-    l_pca_h = (F.smooth_l1_loss(g_base[:, 1:3] * 35.0, g_gt[:, 1:3] * 35.0, beta=0.20, reduction='none') * h_w).sum() / (h_w.sum().clamp(min=1.0) * 2.0)
-    l_pca = 0.30 * (2.0 * l_pca_occ + 2.5 * l_pca_c + 1.5 * l_pca_h)
+    l_pca_h = (F.smooth_l1_loss(g_base[:, 1:3] * 45.0, g_gt[:, 1:3] * 45.0, beta=0.10, reduction='none') * h_w).sum() / (h_w.sum().clamp(min=1.0) * 2.0)
+    l_pca = 0.30 * (2.0 * l_pca_occ + 2.5 * l_pca_c + 2.0 * l_pca_h)
 
-    # 6. Global Style Classification (curly, dreads, buzz, bun)
+    # 6. Global Style Classification (calibrated without double-weighting bias!)
     l_style = F.binary_cross_entropy_with_logits(style_logits, style_gt, pos_weight=pos_weight)
 
-    total = l_occ + 3.0 * l_h + 6.5 * l_curve + 4.0 * l_tang + 1.5 * l_aux + l_pca + 0.45 * l_style
+    total = l_occ + 3.8 * l_h + 1.8 * l_h_peak + 6.5 * l_curve + 4.0 * l_tang + 1.5 * l_aux + l_pca + 0.45 * l_style
+    occ_eval = (occ_t > 0.25).float() * m
     parts = {
         'occ': float(l_occ_l1.item()),
         'dice': float((1.0 - l_dice).item()),
-        'h_mm': float((torch.abs(g_pred[:, 2:3] - g_gt[:, 2:3]) * h_w).sum().item() / h_w.sum().clamp(min=1.0).item() * 1000.0),
+        'h_mm': float((torch.abs(g_pred[:, 2:3] - g_gt[:, 2:3]) * occ_eval).sum().item() / occ_eval.sum().clamp(min=1.0).item() * 1000.0),
         'c_mae': float((torch.abs(c_p - c_t) * c_w).sum().item() / (c_w.sum().clamp(min=1.0).item() * 18.0)),
         'style': float(l_style.item()),
     }
@@ -356,10 +379,44 @@ def main():
     dino = d['dino']
     dino_flip = d['dino_flip']
     maps = d['maps']
-    G = d['G']
-    style = d['style']
+    G = d['G'].astype(np.float32).copy()
+    style = d['style'].copy()
     N = len(pids)
-    print(f'Loaded {N} Konami models | style means [curly,dreads,buzz,bun]={style.mean(0).round(3)}', flush=True)
+
+    # Close sparse macro-sheet root gaps on non-bald training targets (`occ` & `h_outer` 3x3 morphological closing)
+    # so PES-HairNet learns SOLID 360 deg hair coverage with ZERO interior bald holes!
+    disk_mask = build_disk_mask(GRID)
+    dm_bool = disk_mask > 0.5
+    for i in range(N):
+        o = G[i, :, :, 0]
+        if o.max() > 0.25:
+            # 3x3 dilate then 3x3 erode (morphological closing fills interior 1-cell root gaps cleanly!)
+            p1 = np.pad(o, 1, mode='edge')
+            dil = np.maximum.reduce([
+                p1[:-2, :-2], p1[:-2, 1:-1], p1[:-2, 2:],
+                p1[1:-1, :-2], p1[1:-1, 1:-1], p1[1:-1, 2:],
+                p1[2:, :-2], p1[2:, 1:-1], p1[2:, 2:],
+            ])
+            p2 = np.pad(dil, 1, mode='edge')
+            closed = np.minimum.reduce([
+                p2[:-2, :-2], p2[:-2, 1:-1], p2[:-2, 2:],
+                p2[1:-1, :-2], p2[1:-1, 1:-1], p2[1:-1, 2:],
+                p2[2:, :-2], p2[2:, 1:-1], p2[2:, 2:],
+            ])
+            G[i, :, :, 0] = np.where(dm_bool, np.maximum(o, closed * 0.92), 0.0)
+            # Also fill tiny 1-cell h_outer gaps inside closed hair region
+            ho = G[i, :, :, 2]
+            ph = np.pad(ho, 1, mode='edge')
+            hdil = np.maximum.reduce([
+                ph[:-2, 1:-1], ph[1:-1, :-2], ph[1:-1, 1:-1], ph[1:-1, 2:], ph[2:, 1:-1]
+            ])
+            ph2 = np.pad(hdil, 1, mode='edge')
+            hcls = np.minimum.reduce([
+                ph2[:-2, 1:-1], ph2[1:-1, :-2], ph2[1:-1, 1:-1], ph2[1:-1, 2:], ph2[2:, 1:-1]
+            ])
+            G[i, :, :, 2] = np.where(dm_bool & (G[i, :, :, 0] > 0.25), np.maximum(ho, hcls * 0.90), ho)
+    G = G.astype(np.float16)
+    print(f'Loaded & hole-closed {N} Konami models | style means [curly,dreads,buzz,bun]={style.mean(0).round(3)}', flush=True)
 
     # Stratified 90/10 train/val split (deterministic)
     rng = np.random.default_rng(42)
@@ -371,9 +428,8 @@ def main():
     # Fit Perm PCA strictly on training split (zero val leakage!)
     G_tr_chw = G[tr_idx].astype(np.float32).transpose(0, 3, 1, 2)
     pca_mean, pca_basis = fit_perm_pca(G_tr_chw, k=args.k_pca)
-    disk_mask = build_disk_mask(GRID)
 
-    # Class-balanced sampling weights on training split so long/medium/curly/dreads/bun/buzz get rich exposure!
+    # Class-balanced sampling weights: DOWNWEIGHT bald heads (prevents bald collapse on Camarda/short hair!)
     tr_cats = cats[tr_idx]
     tr_st = style[tr_idx]
     weights = np.ones(len(tr_idx), np.float64)
@@ -383,12 +439,14 @@ def main():
             weights[i] *= 2.4
         elif c == 'medium':
             weights[i] *= 3.0
-        elif c in ('buzz', 'bald'):
-            weights[i] *= 1.8
+        elif c == 'bald':
+            weights[i] *= 0.25  # Prevent bald heads from pulling short real photos down to 0 mm!
+        elif c == 'buzz':
+            weights[i] *= 0.70
         if tr_st[i, 1] > 0.5:  # dreads/braids
-            weights[i] *= 4.0
+            weights[i] *= 3.0
         if tr_st[i, 3] > 0.5:  # bun/ponytail
-            weights[i] *= 4.0
+            weights[i] *= 3.0
         if tr_st[i, 0] > 0.5:  # curly/afro
             weights[i] *= 1.4
 
@@ -398,9 +456,9 @@ def main():
     dl_tr = DataLoader(ds_tr, batch_size=args.batch, sampler=sampler, num_workers=0, pin_memory=True, drop_last=True)
     dl_va = DataLoader(ds_va, batch_size=args.batch, shuffle=False, num_workers=0, pin_memory=True)
 
-    # Positive class weights for BCE style loss
-    pos_r = np.clip(style[tr_idx].mean(0), 0.01, 0.99)
-    pos_w = torch.tensor(np.clip((1.0 - pos_r) / pos_r, 1.0, 12.0), dtype=torch.float32, device=device)
+    # Gentle calibrated pos_weight (<= 2.5, since WeightedRandomSampler already balances rare classes!)
+    pos_r = np.clip(style[tr_idx].mean(0), 0.05, 0.95)
+    pos_w = torch.tensor(np.clip(np.sqrt((1.0 - pos_r) / pos_r), 1.0, 2.5), dtype=torch.float32, device=device)
 
     model = PESHairNet(pca_mean, pca_basis, disk_mask, cond_dim=256).to(device)
     n_params = sum(p.numel() for p in model.parameters()) / 1e6

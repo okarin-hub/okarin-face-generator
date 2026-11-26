@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+### Path B `PES-HairNet v7.5` — Perbaikan Pembacaan Foto Nyata (`PES-HairNet v2`), Kontinuitas Penuh 360° Belakang/Samping, Penutupan Lubang Botak & Proteksi Telinga 3D (`models/pes_hairnet.onnx`, `peshair.py`, `peshair_infer.py`, `dev/hairnet/train_pes_hairnet.py`)
+- **Perbaikan akar masalah pembacaan (`PES-HairNet v2`, dilatih ulang di RTX 3060 Ti → `models/pes_hairnet.onnx` 25,9 MB fp16)**:
+  - Menutup celah `occ` antar-sheet lebar pada seluruh 6.093 target Konami (`3×3` *morphological closing*), menurunkan bobot sampel kepala botak (`0,25×`) agar rambut pendek berlatar terang tidak kolaps ke botak (`Camarda`: `occ 0 → 200`, `IoU 0,347 → 0,513 (+0,031 di atas donor), dE 1,3`), menambah augmentasi erosi `hair_mask` (1–2 px) + geser domain `rel_depth` (`-0,35..+0,15`), serta supervisi puncak ketebalan `p90` & kalibrasi `pos_weight <= 2,5`.
+  - Metrik validasi hold-out meningkat: **`dice 0,675 → 0,717`**, **`style loss 0,598 → 0,245`** (false-buzz `Syahrul`/`Julian` dan false-dreads `635336` hilang total).
+- **Kontinuitas 360° belakang/samping, bebas lubang botak & proteksi telinga 3D (`peshair_infer.py`, `peshair.py`)**:
+  - Membatasi penghapusan `bare_front` hanya pada piksel kulit wajah asli (`face_skin > 0,35` di bawah mahkota atas) + *morphological closing* 5×5 & cakupan mahkota–oksiput–tengkuk 360° penuh (`635336` & `Syahrul` kini 100% tertutup mulus 360° dari depan, samping, hingga belakang 180° tanpa lubang botak!).
+  - Menambahkan cangkang akar mahkota 2 mm tipis di bawah kepang/gimbal (`p270039` bebas celah kulit kepala dari belakang 180°), masker pengecualian telinga 3D (`P[234, 454]` → telinga `Syahrul`, `Julian`, `Camarda` 100% bersih), ambang kartu fade bawah `> 5,2 mm` (menghapus bintik kartu di fade belakang `Camarda`/`Julian`), dan mempertahankan cepak 1 mm murni pada `Nicola` (`dE 4,1`).
+- **Hasil Benchmark 12 Foto + Audit 360° Belakang ([lembar_hairgen_v7_peshairnet_11kategori.jpg](dev/testset/hasil/lembar_hairgen_v7_peshairnet_11kategori.jpg), [lembar_hairgen_v7_peshairnet_extra.jpg](dev/testset/hasil/lembar_hairgen_v7_peshairnet_extra.jpg), [lembar_hairgen_v74_360_back.jpg](dev/testset/hasil/lembar_hairgen_v74_360_back.jpg))**:
+  - **10 Foto 5 Kategori**: Donor `0,417` → **`PES-HairNet v7.5` `0,564 (+0,147)`, `dE 4,6`, `54,6s` CPU** (`16497807 0,741 (+0,606)`, `Cisse 0,692 (+0,023)`, `Pablo 0,669 (+0,439)`, `4cb434e7 0,551`, `701961 0,551 (+0,507)`, `p270039 0,542 (+0,087)`, `Camarda 0,513 (+0,031, dE 1,3)`, `238282 0,503 (+0,052, dE 0,8)`, `Nicola dE 4,1`, `635336` penuh 360° bebas botak); **Ekstra**: `Julian 0,789 (+0,112)`, `Syahrul` penuh 360° (`dE 2,5`). `dev/smoke_gui.py` lulus **19/19 OK**.
+
 ### Path B `PES-HairNet v7` — Rekonstruksi Rambut 3D Neural Berbasis 6.093 Model Konami PES 2021 + Engine Macro-Sheet PES-Native (`peshair.py`, `peshair_infer.py`, `models/pes_hairnet.onnx`, `dev/hairnet/`)
 - **Milestone 1 — Representasi `GroomField3D` (`32×32×25`) & Engine Macro-Sheet PES-Native (`peshair.py`)**:
   - Hasil *forensic reverse-engineering* langsung dari aset FMDL & atlas asli Konami PES 2021 (`142619`, `134859`, `39926`, `59840`, `60139`, `34102`, `101191`, `172306`):

@@ -928,9 +928,12 @@ def _build_konami_dread_rope(ctrl_pts, radius, col_spec, head_c, sv, sn, n_len=1
     return verts, norms, tans, uvs, np.asarray(tris, dtype=np.uint16), cols
 
 
-def _build_konami_inner_shell(sv, st, sn, head_c, G, col_solid, is_fade=False, is_curly=False, two_tone=False):
+def _build_konami_inner_shell(sv, st, sn, head_c, G, col_solid, is_fade=False, is_curly=False,
+                              is_buzz=False, is_dreads=False, two_tone=False):
     """Konami Layer 0: Smooth continuous inner volume shell sculpted directly from `G[:,:,1]` (`h_inner`),
-    with Konami radial outward normals, MikkTSpace +dU tangents, and soft rim fade -> 0% bald holes!"""
+    with Konami radial outward normals, MikkTSpace +dU tangents, and soft rim fade -> 0% bald holes!
+    Also builds a tight feathered 2-3mm Konami `haircap` for buzz cuts (Nicola) and a sleek 2mm crown
+    root base under dreadlocks (p270039) so zero pink scalp holes show from 180-deg back views!"""
     u_v, v_v, ok_v = xyz_to_scalp_uv(sv, head_c)
     occ_v = np.where(ok_v, sample_grid_bilinear(G[:, :, 0], u_v, v_v), 0.0)
     hin_v = np.where(ok_v, sample_grid_bilinear(G[:, :, 1], u_v, v_v), 0.0)
@@ -938,9 +941,18 @@ def _build_konami_inner_shell(sv, st, sn, head_c, G, col_solid, is_fade=False, i
 
     tri_occ = occ_v[st].mean(1)
     tri_h = np.maximum(hin_v, hou_v * 0.45)[st].mean(1)
-    occ_th = 0.46 if is_fade else 0.34
-    h_th = 0.0048 if is_fade else 0.0014
-    keep = (tri_occ > occ_th) & (tri_h > h_th)
+    if is_buzz:
+        occ_th = 0.34
+        keep = tri_occ > occ_th
+    elif is_dreads:
+        # Tight crown-only dark root cap so back/top parting has 0% pink bald gaps while braids stay sleek!
+        tri_y = sv[st, 1].mean(1)
+        occ_th = 0.46
+        keep = (tri_occ > occ_th) & (tri_y > head_c[1] + 0.015)
+    else:
+        occ_th = 0.30 if is_fade else 0.24
+        h_th = 0.0020 if is_fade else 0.0010
+        keep = (tri_occ > occ_th) & (tri_h > h_th)
     if not keep.any():
         return None
     sub_t = st[keep]
@@ -953,9 +965,18 @@ def _build_konami_inner_shell(sv, st, sn, head_c, G, col_solid, is_fade=False, i
     hin_u = hin_v[used]
     hou_u = hou_v[used]
 
-    edge = hairgen._smoothstep(occ_th - 0.05, occ_th + 0.32, occ_u) * hairgen._smoothstep(h_th * 0.75, h_th * 2.5, np.maximum(hin_u, hou_u * 0.45))
-    h_eff = np.minimum(np.maximum(hin_u, hou_u * (0.58 if is_curly else 0.40)), hou_u * (0.78 if is_curly else 0.70))
-    h_cap = np.clip(h_eff, 0.0005, 0.048 if is_curly else 0.026) * edge + 0.0004 * edge
+    if is_buzz:
+        edge = hairgen._smoothstep(occ_th - 0.06, occ_th + 0.38, occ_u)
+        # Tight 1.6-3.0mm Konami feathered haircap dome (real 3D hair lighting instead of shiny bald paint!)
+        h_cap = np.clip(np.maximum(hou_u * 0.55, 0.0018), 0.0012, 0.0032) * edge + 0.0003 * edge
+    elif is_dreads:
+        edge = hairgen._smoothstep(occ_th - 0.06, occ_th + 0.30, occ_u) * hairgen._smoothstep(head_c[1] + 0.005, head_c[1] + 0.045, v_u[:, 1])
+        h_cap = 0.0020 * edge + 0.0004 * edge
+    else:
+        h_th = 0.0020 if is_fade else 0.0010
+        edge = hairgen._smoothstep(occ_th - 0.06, occ_th + 0.34, occ_u) * hairgen._smoothstep(h_th * 0.60, h_th * 2.4, np.maximum(hin_u, hou_u * 0.45))
+        h_eff = np.minimum(np.maximum(hin_u, hou_u * (0.58 if is_curly else 0.42)), hou_u * (0.78 if is_curly else 0.72))
+        h_cap = np.clip(h_eff, 0.0006, 0.048 if is_curly else 0.026) * edge + 0.0004 * edge
     pos = v_u + n_u * h_cap[:, None]
 
     # Radial tiled UV inside solid core column (strictly inside opaque core!)
@@ -1000,6 +1021,7 @@ def synthesize_groom_fmdl(G, style, sv, st, sn, head_c, head_r, tiers, seed=0, t
     is_buzz = float(style[2]) > 0.5
 
     if is_buzz:
+        # Pure 1-2mm buzz cuts (e.g. Nicola, Konami 61030) use clean charcoal scalp undercoat without a 3mm solid cap rim
         return None
 
     occ_map = G[:, :, 0]
@@ -1022,12 +1044,14 @@ def synthesize_groom_fmdl(G, style, sv, st, sn, head_c, head_r, tiers, seed=0, t
         all_uv.append(uuv); all_f.append(ff + np.uint16(v_off)); all_c.append(cc)
         v_off += len(vv)
 
-    # Layer 0: Konami sculpted continuous inner volume shell (skip on sleek open braids so scalp parts show cleanly!)
-    if not is_dreads:
-        cap_col = tiers['solid']
-        cap = _build_konami_inner_shell(sv, st, sn, head_c, G, cap_col, is_fade=is_fade, is_curly=is_curly, two_tone=two_tone)
-        if cap is not None:
-            add(*cap)
+    # Layer 0: Konami sculpted continuous inner volume shell (0% bald holes — including sleek crown root cap for dreads!)
+    cap_col = tiers['solid']
+    cap = _build_konami_inner_shell(
+        sv, st, sn, head_c, G, cap_col, is_fade=is_fade, is_curly=is_curly,
+        is_dreads=is_dreads, two_tone=two_tone
+    )
+    if cap is not None:
+        add(*cap)
 
     P_grid, N_grid, valid = build_scalp_grid(sv, sn, head_c, grid=GRID)
 
@@ -1134,11 +1158,12 @@ def synthesize_groom_fmdl(G, style, sv, st, sn, head_c, head_r, tiers, seed=0, t
             n_l2 = int(round(62 * area_scale))
         n_cols_l1 = 5 if med_sw_m >= 0.032 else 4
         n_len_sh = 11 if float(np.percentile(np.linalg.norm(G[:, :, 18:21], axis=-1)[active], 85) if active.any() else 0.5) > 1.1 else 8
-        min_h_l1 = 0.0055 if is_fade else 0.0014
-        min_h_l2 = 0.0075 if is_fade else 0.0018
+        min_h_l1 = 0.0052 if is_fade else 0.0014
+        min_h_l2 = 0.0068 if is_fade else 0.0020
 
-        # Layer 1: Wide sculpted Konami macro-sheets (5-col curved sheets -> solid flowing mass!)
-        r1_uv = sample_uv_rings(min_occ=0.42, min_h=min_h_l1, n_target=n_l1, n_rings=8)
+        # Layer 1: Wide sculpted Konami macro-sheets (5-col curved sheets -> solid 360-deg flowing mass!)
+        # On fades, keep cards strictly above the smooth tapered inner shell (>5.2mm) -> zero lower-back speckles!
+        r1_uv = sample_uv_rings(min_occ=(0.48 if is_fade else 0.34), min_h=min_h_l1, n_target=n_l1, n_rings=9)
         for ju, jv in r1_uv:
             ctrl, sw_m, curl_v, wisp_v = eval_ctrl(
                 ju, jv, lift_extra=0.0005,

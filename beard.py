@@ -204,15 +204,17 @@ def remove(tex_rgba, nrm_rgba, w, skin, strength=1.0, pores=()):
     out[:, :, 3] = np.clip(tex_rgba[:, :, 3] * (1 - w), 0, 255).astype(np.uint8)
     w = w[..., None]
 
+    import texproj
+    xc, yc = texproj.nrm_channels(nrm_rgba)
     n = nrm_rgba.astype(np.float32)
     k = n.shape[0] / rgb.shape[0]  # nrm may be smaller
     flat = cv2.GaussianBlur(n, (0, 0), 4 * k)
-    nrough = cheek_roughness(n[..., :2], [(int(y * k), int(x * k)) for y, x in pores],
+    nrough = cheek_roughness(np.dstack([n[..., xc], n[..., yc]]), [(int(y * k), int(x * k)) for y, x in pores],
                              cv2.resize(darkish, n.shape[1::-1], interpolation=cv2.INTER_AREA), 2.5 * n.shape[0] / 1024)
-    if nrough is not None:  # the pores as bumps: slopes of the same noise in X / Y (B, A are constant)
+    if nrough is not None:  # the pores as bumps: slopes of the same noise in X / Y (other channels stay native)
         hgt = cv2.resize(pore_noise(*rgb.shape[:2], scale), n.shape[1::-1], interpolation=cv2.INTER_AREA)
-        for c, g in enumerate((cv2.Sobel(hgt, cv2.CV_32F, 1, 0), -cv2.Sobel(hgt, cv2.CV_32F, 0, 1))):
-            flat[..., c] += g / (g.std() + 1e-6) * nrough[c]
+        for ci, (c, g) in enumerate(((xc, cv2.Sobel(hgt, cv2.CV_32F, 1, 0)), (yc, -cv2.Sobel(hgt, cv2.CV_32F, 0, 1)))):
+            flat[..., c] += g / (g.std() + 1e-6) * nrough[ci]
     wn = cv2.resize(w[..., 0], n.shape[1::-1], interpolation=cv2.INTER_AREA)[..., None]
     nrm = np.clip(n * (1 - wn) + flat * wn, 0, 255).astype(np.uint8)
     return out, nrm
@@ -534,7 +536,8 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
                     n.shape[1::-1], interpolation=cv2.INTER_AREA)
     act = an > 0.1
     unseen = 1 - cv2.resize(K, n.shape[1::-1])
-    for c, g in enumerate((cv2.Sobel(hg, cv2.CV_32F, 1, 0), -cv2.Sobel(hg, cv2.CV_32F, 0, 1))):
+    xc, yc = texproj.nrm_channels(nrm_rgba)
+    for c, g in ((xc, cv2.Sobel(hg, cv2.CV_32F, 1, 0)), (yc, -cv2.Sobel(hg, cv2.CV_32F, 0, 1))):
         # Measure std ONLY inside the painted beard area (a tiny goatee on 0.5% of the texture made full-image
         # g.std() ~0.01, exploding normal bumps 20x into [0, 255] carved chin wrinkles!).
         scale_g = float(g[act].std()) if int(act.sum()) > 25 else float(g.std())

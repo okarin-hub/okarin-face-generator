@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Poin 4 — Kualitas Tekstur Normal/Pori 3D, Lighting/SRM Wajah, Ekor Alis Pelipis, Jambang, & Live PBR Viewport (`texproj.py`, `beard.py`, `hair.py`, `fit.py`, `viewport.py`)** *(sistem AI Hair tetap terkunci di `dfdac23`)*:
+  - **4A — Photo-Driven Multi-Scale Micro-Normal (`face_nrm.ftex`, `texproj.py`, `beard.py`, `fit.py`)**:
+    - Menambahkan `nrm_channels()` dan `remap_nrm_layout()` yang otomatis mendeteksi tata letak normal Konami **BC5/RG** vs **DXT5nm/AG** (memperbaiki bug lama di `hair.transplant()` & `beard.py` yang merusak normal DXT5nm seperti `camarda 60744` menjadi merah muda!), serta meningkatkan otomatis `face_nrm.ftex` `512px → 1024px`.
+    - Menambahkan `synthesize_face_nrm()` yang melunakkan relief alis/bibir/pori lama milik *base* di area foto lalu menyuntikkan detail multi-skala foto asli (pori pipi & dahi yang diteruskan seragam ke pipi samping/rahang/pelipis, relief helai alis, lipatan vertikal bibir, & kontur halus ekspresi) terkalibrasi ke amplitudo Fox Engine (`Julian hf_std 1,07 → 3,35`, `Pablo 1,56 → 3,47`, `camarda 2,73 → 3,62 (AG murni)`).
+  - **4B — Photo-Synced Specular / Roughness / SSS (`face_srm.ftex`, `texproj.py`, `fit.py`)**:
+    - Menambahkan `synthesize_face_srm()` untuk menyinkronkan peta kilap/kekasaran Fox Engine: menghapus bekas jenggot/alis *base* lama (`camarda`, `Pablo`), menyeimbangkan kilap T-zone dahi/hidung (`238282 FH 151 → 129`), memberi kelembapan alami pada bibir (`Syahrul LIP 48 → 70`, `Julian 104 → 124`, `camarda 74 → 98`), menjaga alis/jenggot/rambut *matte*, dan menyamakan kilap pipi samping/leher tanpa batas belang.
+  - **4C — Bersih Total Ekor Alis Pelipis (`Syahrul`), Perapian Jambang & Bercak Tulang Pipi/Cuping (`Pablo`), & Anti-Halo *Head-Shell* Alis (`hair.py`, `fit.py`)**:
+    - Menambahkan deteksi *connected-component* pulau alis donor di `hair.transplant()` yang menangkap 100% ekor alis panjang donor barat (`59418` di pelipis kanan Syahrul) beserta pembersihan *alpha* & normalnya tanpa menyentuh rambut pelipis.
+    - Menambahkan *taper* jambang diagonal rapi khusus wajah klimis (`not bearded`), mengecualikan piksel rambut RGB gelap tanpa *alpha* (`d_dark`, seperti donor `46237` pada Pablo) dari sampel *inpaint* `push_pull` agar tidak menyebar menjadi bercak gelap di tulang pipi, serta membersihkan sisa pulau rambut jambang *base* (`t_hair > 0,06`) yang terperangkap di celah depan cuping telinga (`base 128106` pada Pablo: `L 33/36 → 126/129`, `alpha 233/214 → 0`) tanpa pernah menyentuh lipatan telinga (`alpha=0`), jenggot penuh (`Julian`), maupun *goatee* (`238282`).
+    - Membersihkan sisa *alpha* alis lama *base* di `fit.py` agar `fox_head_shell` tidak memunculkan garis pucat mengambang di tepi alis (slider warna alis tetap 100% berfungsi).
+  - **4D — Live PBR Normal + Specular/Roughness Shader di 3D Viewport (`viewport.py`)**:
+    - Menambahkan komputasi *tangent* per-vertex (`tangents()`) dan shader GLSL *tangent-space normal mapping* (mendukung RG & DXT5nm AG) + *Blinn-Phong specular/roughness* membaca langsung `face_nrm.ftex` & `face_srm.ftex` secara *real-time* di Tab 03 & Tab 05.
+
 - **Penyempurnaan Kualitas Poin 1–3 (`hairmatch.py`, `hairsculpt.py`, `texproj.py`, `library.py`)**:
   - **Poin 1 — Kunci Warna & Preferensi Donor Rambut Pirang/Terang (`hairmatch.py`, `hairsculpt.py`)**:
     - Memperbaiki pembacaan warna rambut foto di `hairmatch.photo_features()` agar rambut pirang tebal dengan *highlight* terang (`top_area >= 1050`, `p25 >= 34`) tidak lagi terpotong sebagai *stubble* tipis gelap (`simon graves` pulih dari `L=40 → L=97`, `116934015` dari `L=37 → L=74`, sementara *buzz* tipis seperti `nicola`/`camarda` 100% utuh).

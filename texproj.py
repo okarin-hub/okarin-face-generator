@@ -608,6 +608,265 @@ def brow_mask(verts, uvs, P, size=256):
     return eye_mask(verts, uvs, P, size, (shape.BROWS[:10], shape.BROWS[10:]), grow=1)
 
 
+def lip_mask(verts, uvs, P, size=256):
+    """The lips in UV (for lip micro-normal creases & subtle lip moisture in face_srm)."""
+    import beard
+    return eye_mask(verts, uvs, P, size, (beard.LIPS_OUTER,), grow=1)
+
+
+def nrm_channels(nrm_rgba):
+    """Detect Konami PES 2021 normal-map XY channel indices:
+    - (3, 1) for DXT5nm AG-packed bases (R~255 constant, X in Alpha, Y in Green; e.g. 60744)
+    - (0, 1) for standard Konami RG-packed / BC5 bases (X in Red, Y in Green)."""
+    arr = np.asarray(nrm_rgba)
+    if (arr.ndim == 3 and arr.shape[2] >= 4
+            and float(arr[..., 0].mean()) > 245.0
+            and float(arr[..., 0].std()) < 2.0
+            and float(arr[..., 3].std()) > 0.5):
+        return 3, 1
+    return 0, 1
+
+
+def remap_nrm_layout(src_nrm, dst_nrm):
+    """Convert `src_nrm` RGBA into the exact XY channel layout of `dst_nrm` (RG <-> DXT5nm AG)."""
+    sxc, syc = nrm_channels(src_nrm)
+    dxc, dyc = nrm_channels(dst_nrm)
+    if (sxc, syc) == (dxc, dyc):
+        return src_nrm
+    out = np.zeros_like(src_nrm)
+    if dxc == 3:  # target is DXT5nm (R=255, G=Y, B=0, A=X)
+        out[..., 0] = 255
+        out[..., 1] = src_nrm[..., syc]
+        out[..., 2] = 0
+        out[..., 3] = src_nrm[..., sxc]
+    else:         # target is RG-packed (R=X, G=Y, B=0, A=255)
+        out[..., 0] = src_nrm[..., sxc]
+        out[..., 1] = src_nrm[..., syc]
+        out[..., 2] = 0
+        out[..., 3] = 255
+    return out
+
+
+def synthesize_face_nrm(tex_rgba, base_nrm_rgba, cover, bare_skin, verts, uvs, tris, P, ears=None):
+    """Poin 4A: Photo-Driven Multi-Scale Micro-Normal Synthesis for PES 2021 Fox Engine (`face_nrm.ftex`).
+    - Auto-detects BC5/RG vs DXT5nm/AG channel packing and upgrades 512px normal maps to 1024px when
+      `tex_rgba >= 1024` for crisp skin pores, brow strands, and lip creases.
+    - Softly erases mismatched old-base brow/lip/pore high-frequency bumps inside the photo region while
+      keeping macro 3D face shading and ear/neck anatomy 100% intact.
+    - Injects photo-calibrated micro-pores (carried seamlessly across outer side cheeks/jaw/temples too!),
+      crisp eyebrow strand relief, vertical lip creases, and gentle natural facial folds."""
+    sz = max(base_nrm_rgba.shape[0], min(tex_rgba.shape[0], 1024))
+    nrm = cv2.resize(base_nrm_rgba, (sz, sz), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    xc, yc = nrm_channels(base_nrm_rgba)
+    nx, ny = nrm[..., xc].copy(), nrm[..., yc].copy()
+
+    tex_sz = cv2.resize(tex_rgba, (sz, sz), interpolation=cv2.INTER_AREA) if tex_rgba.shape[0] != sz else tex_rgba
+    cov = cv2.resize(cover.astype(np.float32), (sz, sz), interpolation=cv2.INTER_LINEAR)
+    bare = cv2.resize(bare_skin.astype(np.float32), (sz, sz), interpolation=cv2.INTER_LINEAR)
+    lab = cv2.cvtColor(np.clip(tex_sz[..., :3], 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+    L = lab[..., 0]
+
+    # Build anatomical feature masks in UV space
+    brow_m = cv2.resize(brow_mask(verts, uvs, P, size=256), (sz, sz), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+    lip_m = cv2.resize(lip_mask(verts, uvs, P, size=256), (sz, sz), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+    eye_m = cv2.resize(eye_mask(verts, uvs, P, size=256, grow=2), (sz, sz), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+    sc = sz / 1024.0
+    brow_w = cv2.GaussianBlur(cv2.dilate(brow_m, np.ones((int(round(9 * sc)) | 1,) * 2, np.uint8)), (0, 0), max(2.5 * sc, 1.5))
+    lip_w = cv2.GaussianBlur(lip_m, (0, 0), max(2.0 * sc, 1.5))
+    eye_prot = 1.0 - np.clip(cv2.GaussianBlur(eye_m, (0, 0), max(3.0 * sc, 2.0)) * 1.3, 0.0, 1.0)
+    cov_w = smoothstep(0.22, 0.68, cov)
+    bare_w = smoothstep(0.25, 0.68, bare)
+
+    # Calibrate bump amplitude to the base's own Konami cheek normal roughness (clamped safely to [4.5, 8.8])
+    sk_ref = (cov > 0.55) & (bare > 0.60) & (eye_m < 0.1) & (brow_m < 0.1) & (lip_m < 0.1)
+    if int(sk_ref.sum()) > 300:
+        hp_nx = nx - cv2.GaussianBlur(nx, (0, 0), max(2.5 * sc, 1.5))
+        hp_ny = ny - cv2.GaussianBlur(ny, (0, 0), max(2.5 * sc, 1.5))
+        base_std = float(np.clip(0.5 * (hp_nx[sk_ref].std() + hp_ny[sk_ref].std()), 4.5, 8.8))
+    else:
+        base_std = 6.2
+
+    # 1. Softly clear mismatched old-base high-frequency relief (old brows/lips/pores) inside the photo region
+    sig_lo = max(sz / 64.0, 4.0)
+    nx_lo = cv2.GaussianBlur(nx, (0, 0), sig_lo)
+    ny_lo = cv2.GaussianBlur(ny, (0, 0), sig_lo)
+    clear_w = np.clip(np.maximum(0.80 * np.maximum(brow_w, lip_w), 0.52 * bare_w) * cov_w * eye_prot, 0.0, 0.85)
+    nx = nx * (1.0 - clear_w) + nx_lo * clear_w
+    ny = ny * (1.0 - clear_w) + ny_lo * clear_w
+
+    # 2. Multi-scale photo heightfields (pores + medium anatomical detail) from CIELAB L
+    L_s1 = cv2.GaussianBlur(L, (0, 0), max(0.8 * sc, 0.6))
+    L_s2 = cv2.GaussianBlur(L, (0, 0), max(2.3 * sc, 1.4))
+    L_s3 = cv2.GaussianBlur(L, (0, 0), max(5.6 * sc, 3.0))
+    hp_pore = L_s1 - L_s2
+    hp_med = L_s2 - L_s3
+
+    # Reject outlier dark moles/specks in pore band so freckles never become craters
+    if int(sk_ref.sum()) > 300:
+        mad_p = float(np.median(np.abs(hp_pore[sk_ref] - np.median(hp_pore[sk_ref])))) * 1.4826 + 1e-4
+        hp_pore_c = np.clip(hp_pore, -2.5 * mad_p, 2.5 * mad_p)
+    else:
+        hp_pore_c = np.clip(hp_pore, -2.5, 2.5)
+
+    def _grad_norm(hfield, ref_mask, target_std, clip_max):
+        gx = cv2.Sobel(hfield, cv2.CV_32F, 1, 0, ksize=3)
+        gy = -cv2.Sobel(hfield, cv2.CV_32F, 0, 1, ksize=3)
+        if int(ref_mask.sum()) > 100:
+            s_ref = float(0.5 * (gx[ref_mask].std() + gy[ref_mask].std()))
+        else:
+            s_ref = float(0.5 * (gx.std() + gy.std()))
+        gain = target_std / max(s_ref, 1e-3)
+        return np.clip(gx * gain, -clip_max, clip_max), np.clip(gy * gain, -clip_max, clip_max)
+
+    # 2a. Micro-pores (front photo bare skin + carried consistently onto synthesized side cheeks/jaw/temples!)
+    gx_p, gy_p = _grad_norm(hp_pore_c, sk_ref, 0.78 * base_std, 13.0)
+    # Build 3D lateral side-cheek mask (matches synthesize_side_skin bounds: stops cleanly before ears!)
+    side_w = np.zeros((sz, sz), np.float32)
+    try:
+        tri_id, bary = raster.uv_bake(uvs, tris, sz)
+        ys_n, xs_n = np.nonzero(tri_id >= 0)
+        pos_n = (bary[ys_n, xs_n][:, :, None] * verts[tris[tri_id[ys_n, xs_n]]]).sum(1)
+        cx_n = float(np.median(pos_n[:, 0]))
+        if ears is not None:
+            ea = np.asarray(ears, float)
+            ear_y_n, ear_z_n = float(ea[:, 1].mean()), float(ea[:, 2].max())
+        else:
+            ear_y_n = float(np.nanmean(P[[234, 454], 1]))
+            ear_z_n = float(np.nanmax(P[[234, 454], 2]))
+        in_side = (
+            smoothstep(ear_z_n - 0.006, ear_z_n + 0.014, pos_n[:, 2])
+            * smoothstep(ear_y_n - 0.095, ear_y_n - 0.055, pos_n[:, 1])
+            * (1.0 - smoothstep(ear_y_n + 0.042, ear_y_n + 0.072, pos_n[:, 1]))
+            * smoothstep(0.032, 0.055, np.abs(pos_n[:, 0] - cx_n))
+        )
+        side_w[ys_n, xs_n] = in_side
+        skin_free = np.clip(1.0 - hair_weight(tex_sz) * 1.4, 0.0, 1.0)
+        side_w = cv2.GaussianBlur(side_w * (1.0 - cov_w) * skin_free, (0, 0), max(sz / 128.0, 2.5))
+    except Exception:  # noqa: BLE001
+        pass
+
+    pore_w = np.clip(cov_w * bare_w * eye_prot + 0.52 * side_w, 0.0, 1.0)
+    # Slightly soften base's mismatched side-cheek pores before replacing with photo's consistent pores
+    if float((side_w > 0.1).sum()) > 100:
+        side_clr = np.clip(0.45 * side_w, 0.0, 0.45)
+        nx = nx * (1.0 - side_clr) + nx_lo * side_clr
+        ny = ny * (1.0 - side_clr) + ny_lo * side_clr
+    nx += gx_p * pore_w
+    ny += gy_p * pore_w
+
+    # 2b. Medium anatomical detail: crisp eyebrow strand relief, lip vertical creases, & gentle facial folds
+    gx_m, gy_m = _grad_norm(hp_med, sk_ref, 0.36 * base_std, 9.0)
+    nx += gx_m * (cov_w * bare_w * eye_prot)
+    ny += gy_m * (cov_w * bare_w * eye_prot)
+
+    brow_ref = (brow_m > 0.4) & (cov > 0.4)
+    if int(brow_ref.sum()) > 60:
+        gx_b, gy_b = _grad_norm(L_s1 - L_s3, brow_ref, 1.15 * base_std, 17.0)
+        nx += gx_b * (brow_w * cov_w * eye_prot)
+        ny += gy_b * (brow_w * cov_w * eye_prot)
+
+    lip_ref = (lip_m > 0.4) & (cov > 0.4)
+    if int(lip_ref.sum()) > 60:
+        gx_l, gy_l = _grad_norm(L_s1 - L_s3, lip_ref, 1.05 * base_std, 15.0)
+        nx += gx_l * (lip_w * cov_w)
+        ny += gy_l * (lip_w * cov_w)
+
+    nrm[..., xc] = np.clip(nx, 0.0, 255.0)
+    nrm[..., yc] = np.clip(ny, 0.0, 255.0)
+    return np.clip(nrm + 0.5, 0, 255).astype(np.uint8)
+
+
+def synthesize_face_srm(tex_rgba, base_srm_rgba, cover, bare_skin, verts, uvs, tris, P, masks=None):
+    """Poin 4B: Photo-Synced Specular / Roughness / SSS Map (`face_srm.ftex`) for PES 2021 Fox Engine.
+    Fox Engine convention: R = specular intensity, G = roughness (higher = matte), B = subsurface/cavity.
+    - Harmonizes overly chalky/oily base SRM into Konami's natural skin window and eliminates specular
+      seams between the front photo face and side cheeks/jaw/neck.
+    - Aligns matte hair/brows/beards, subtly moist lips, healthy T-zone specular (forehead/nose), and
+      micro-pore roughness variation directly to the photo's anatomy."""
+    sz = base_srm_rgba.shape[0]
+    srm = base_srm_rgba.astype(np.float32).copy()
+    tex_sz = cv2.resize(tex_rgba, (sz, sz), interpolation=cv2.INTER_AREA) if tex_rgba.shape[0] != sz else tex_rgba
+    cov = cv2.resize(cover.astype(np.float32), (sz, sz), interpolation=cv2.INTER_LINEAR)
+    bare = cv2.resize(bare_skin.astype(np.float32), (sz, sz), interpolation=cv2.INTER_LINEAR)
+
+    brow_m = cv2.resize(brow_mask(verts, uvs, P, size=256), (sz, sz), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+    lip_m = cv2.resize(lip_mask(verts, uvs, P, size=256), (sz, sz), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+    eye_m = cv2.resize(eye_mask(verts, uvs, P, size=256, grow=1), (sz, sz), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+    sc = sz / 512.0
+    brow_w = cv2.GaussianBlur(brow_m, (0, 0), max(2.0 * sc, 1.2))
+    lip_w = cv2.GaussianBlur(lip_m, (0, 0), max(2.0 * sc, 1.2))
+    eye_prot = 1.0 - np.clip(cv2.GaussianBlur(eye_m, (0, 0), max(2.0 * sc, 1.2)) * 1.2, 0.0, 1.0)
+    cov_w = smoothstep(0.22, 0.70, cov)
+
+    parts_w = region_weights(tex_sz, masks)
+    hair_w = np.clip(parts_w['scalp'] + parts_w['brow'] + parts_w['beard'], 0.0, 1.0)
+    skin_free = np.clip(1.0 - hair_w * 1.4, 0.0, 1.0)
+
+    # Calibrate healthy Konami skin baseline from clean bare cheeks
+    sk_ref = (cov > 0.55) & (bare > 0.60) & (hair_w < 0.15) & (eye_m < 0.1) & (lip_m < 0.1)
+    if int(sk_ref.sum()) < 200:
+        sk_ref = skin_free > 0.8
+    if int(sk_ref.sum()) < 100:
+        return base_srm_rgba
+    ref_R = float(np.median(srm[..., 0][sk_ref]))
+    ref_G = float(np.median(srm[..., 1][sk_ref]))
+    tgt_R = float(np.clip(ref_R, 82.0, 142.0))
+    tgt_G = float(np.clip(ref_G, 166.0, 198.0))
+
+    R, G = srm[..., 0], srm[..., 1]
+    # 1. Clean stale old-base brow/beard/glossy patches inside photo face & harmonize outer bare skin (0 specular seam!)
+    R_lo = cv2.GaussianBlur(R, (0, 0), max(sz / 32.0, 4.0))
+    G_lo = cv2.GaussianBlur(G, (0, 0), max(sz / 32.0, 4.0))
+    # Inside photo: blend old SRM toward calibrated target while keeping mild macro shading
+    in_w = cov_w * eye_prot
+    R = R * (1.0 - 0.65 * in_w) + tgt_R * (0.65 * in_w)
+    G = G * (1.0 - 0.65 * in_w) + tgt_G * (0.65 * in_w)
+    # Outside photo (side cheeks, jaw, neck): bring broad skin specular/roughness gently to match front face
+    out_w = (1.0 - cov_w) * skin_free * 0.55
+    R = R + np.clip(tgt_R - R_lo, -38.0, 38.0) * out_w
+    G = G + np.clip(tgt_G - G_lo, -38.0, 38.0) * out_w
+
+    # 2. Subtle natural T-zone specular (forehead center + nose bridge/tip) in 3D space
+    try:
+        tri_id, bary = raster.uv_bake(uvs, tris, sz)
+        ys_s, xs_s = np.nonzero(tri_id >= 0)
+        pos_s = (bary[ys_s, xs_s][:, :, None] * verts[tris[tri_id[ys_s, xs_s]]]).sum(1)
+        cx_s = float(np.median(pos_s[:, 0]))
+        nose_tip = P[1] if np.isfinite(P[1]).all() else np.array([cx_s, np.median(pos_s[:, 1]), np.percentile(pos_s[:, 2], 95)])
+        brow_y = float(np.nanmean(P[list(BROWS), 1]))
+        nose_d = np.hypot((pos_s[:, 0] - nose_tip[0]) / 0.018, (pos_s[:, 1] - (nose_tip[1] + 0.012)) / 0.032)
+        fh_d = np.hypot((pos_s[:, 0] - cx_s) / 0.042, (pos_s[:, 1] - (brow_y + 0.028)) / 0.022)
+        tz = np.maximum(np.exp(-0.5 * nose_d * nose_d), 0.75 * np.exp(-0.5 * fh_d * fh_d))
+        tz_map = np.zeros((sz, sz), np.float32)
+        tz_map[ys_s, xs_s] = tz
+        tz_map = cv2.GaussianBlur(tz_map, (0, 0), max(sz / 64.0, 2.5)) * cov_w * skin_free * eye_prot
+        R += 14.0 * tz_map
+        G -= 10.0 * tz_map
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 3. Micro-pore roughness modulation from photo luminance so specular catches skin pores naturally
+    L = cv2.cvtColor(np.clip(tex_sz[..., :3], 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)[..., 0]
+    hp = L - cv2.GaussianBlur(L, (0, 0), max(2.2 * sc, 1.2))
+    hp_n = np.clip(hp / max(float(hp[sk_ref].std()), 0.4), -2.0, 2.0)
+    R += hp_n * (5.5 * skin_free * cov_w * eye_prot)
+    G -= hp_n * (4.5 * skin_free * cov_w * eye_prot)
+
+    # 4. Photo lips: subtly smoother & more reflective than matte cheek skin
+    lip_eff = lip_w * cov_w * (1.0 - hair_w)
+    R += 12.0 * lip_eff
+    G -= 18.0 * lip_eff
+
+    # 5. Photo brows, scalp hair & painted beard: authentically matte (low spec, high roughness)
+    matte_w = np.clip(np.maximum(hair_w, brow_w * cov_w * np.clip((55.0 - L) / 25.0, 0.0, 1.0)), 0.0, 1.0)
+    R = R * (1.0 - 0.62 * matte_w) + 22.0 * (0.62 * matte_w)
+    G = G * (1.0 - 0.68 * matte_w) + 216.0 * (0.68 * matte_w)
+
+    srm[..., 0] = np.clip(R, 4.0, 225.0)
+    srm[..., 1] = np.clip(G, 110.0, 240.0)
+    return np.clip(srm + 0.5, 0, 255).astype(np.uint8)
+
+
 def region_weights(tex_rgba, masks):
     """Painted hair weight per color set {'scalp', 'brow', 'beard'} (their sum: how much a texel is
     hair). masks: load_masks arrays ('eyes' left out; 'brows', 'beardzone' = beard.zone), any size;

@@ -215,27 +215,128 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
     zone, on = hair_zone(target_verts, target_b['uvs'], target_b['tris'], P, size, bearded=bearded)
     d_tex = cv2.resize(donor_b['tex'], (size, size), interpolation=cv2.INTER_AREA)
     d_hair, t_hair = texproj.hair_mask(d_tex), texproj.hair_mask(tex)
-    # Strip ONLY the donor's painted eyebrows from `d_tex` & `d_hair` inside the eyebrow band (preserving 100%
-    # of donor's clean side-temple hairline so base's old temple hair still gets erased with ZERO phantom donor
-    # eyebrow tail grafting onto target's temple like 59418 on Syahrul!).
+    # 4C-1: Strip 100% of the donor's painted eyebrows (including extra-long western outer brow tails like 59418
+    # on Syahrul!) via connected-component island detection seeded by brow_mask — catches the entire brow island
+    # without ever touching the side temple hairline!
     brow_m = cv2.resize(texproj.brow_mask(target_verts, target_b['uvs'], P, size=256), (size, size), interpolation=cv2.INTER_LINEAR)
-    # Stretch horizontally slightly outward to cover wider western donor eyebrow tails without touching side hair
-    kh_b = max(3, int(size // 42)) | 1
-    kv_b = max(3, int(size // 128)) | 1
+    sc = size / 1024.0
+    d_lab = cv2.cvtColor(d_tex[..., :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+    d_sk_l = float(np.median(d_lab[int(size * 0.45):int(size * 0.65), int(size * 0.35):int(size * 0.65), 0]))
+    d_dark = np.clip((d_sk_l - d_lab[..., 0] - 14.0) / 18.0, 0.0, 1.0).astype(np.float32)
+    kh_b = max(3, int(round(24 * sc))) | 1
+    kv_b = max(3, int(round(9 * sc))) | 1
     brow_band = cv2.dilate((brow_m > 40).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kh_b, kv_b))) > 0
     if brow_band.any():
-        d_hair = np.where(brow_band, 0.0, d_hair).astype(np.float32)
-        # Inpaint donor's own eyebrow pixels in d_tex with clean surrounding donor forehead skin so even low-cover
-        # temple blending NEVER copies a dark donor eyebrow streak!
+        # Detect donor dark brow islands connected to brow_m inside the vertical brow band (cannot bridge to scalp!)
+        by_idx = np.nonzero(brow_m > 40)[0]
+        y_lo_b = max(0, int(by_idx.min() - 18 * sc))
+        y_hi_b = min(size, int(by_idx.max() + 18 * sc))
+        cand_b = ((d_hair > 0.08) | ((d_sk_l - d_lab[..., 0]) > 20.0)).astype(np.uint8)
+        cand_b[:y_lo_b, :] = 0
+        cand_b[y_hi_b:, :] = 0
+        seed_b = cv2.dilate((brow_m > 40).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, int(round(17 * sc))) | 1,) * 2)) > 0
+        n_cc, cc_b, st_b, _ = cv2.connectedComponentsWithStats(cand_b, connectivity=8)
+        brow_cc = np.zeros((size, size), np.uint8)
+        max_cc_area = int(0.015 * size * size)
+        for ci in range(1, n_cc):
+            if st_b[ci, cv2.CC_STAT_AREA] < max_cc_area and (cc_b == ci)[seed_b].any():
+                brow_cc[cc_b == ci] = 1
+        if brow_cc.any():
+            k_cc = max(3, int(round(13 * sc))) | 1
+            brow_band |= cv2.dilate(brow_cc, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_cc, k_cc))) > 0
+
+    # 4C-2: Clean sideburn / cheekbone / ear-lobe hair cleanup on clean-shaven faces (not bearded):
+    # trims messy donor sideburns hanging below mid-ear, stray dark ear-lobe dots, AND bushy forward-creeping
+    # donor cheekbone hair (like 46237 on Pablo whose RGB sideburn had alpha=0!) into clean cheek skin.
+    sb_trim = np.zeros((size, size), np.float32)
+    if not bearded:
+        try:
+            import beard as _beard
+            ys_s, xs_s, pos_s = _beard.texel_positions(target_verts, target_b['uvs'], target_b['tris'], size)
+            ear_y_s = float(np.nanmean(P[[EAR_L, EAR_R], 1]))
+            ear_z_s = float(np.nanmin(P[[EAR_L, EAR_R], 2]))
+            eye_s = P[list(EYES_OUT)]
+            eye_y_s = float(np.nanmean(eye_s[:, 1]))
+            brow_y_s = float(np.nanmean(P[list(BROWS), 1]))
+            cx_s = float(np.nanmean(eye_s[:, 0]))
+            eye_half_s = float(np.nanmax(np.abs(eye_s[:, 0] - cx_s)))
+            # Sideburn + upper cheekbone + front ear-lobe region (matches hair_zone's exact back=0.025 boundary
+            # so zero stray donor ear-lobe dots like 46237 at dz=-15.9mm can ever slip through the gap!)
+            in_front_ear = texproj.smoothstep(ear_z_s - 0.025, ear_z_s - 0.012, pos_s[:, 2])
+            lat_face = texproj.smoothstep(eye_half_s + 0.004, eye_half_s + 0.014, np.abs(pos_s[:, 0] - cx_s))
+            # Diagonal barber sideburn bottom: neat mid-ear cut near tragus, rising steeply forward onto the
+            # cheekbone (up to brow level for z > ear_z + 18 mm) so bushy donor cheekbone hair (46237!) never smears!
+            fwd_cheek = np.clip((pos_s[:, 2] - (ear_z_s + 0.006)) / 0.018, 0.0, 1.0)
+            sb_cut_y = (ear_y_s - 0.002) + (brow_y_s - ear_y_s + 0.004) * fwd_cheek
+            below_cut = texproj.smoothstep(sb_cut_y + 0.008, sb_cut_y - 0.005, pos_s[:, 1])
+            below_brow = texproj.smoothstep(brow_y_s + 0.010, brow_y_s - 0.004, pos_s[:, 1])
+            sb_trim[ys_s, xs_s] = (in_front_ear * lat_face * below_cut * below_brow).astype(np.float32)
+            sb_trim = cv2.GaussianBlur(sb_trim, (0, 0), max(2.2, size / 220.0))
+            # Also clear any leftover target-base sideburn hair (`t_hair > 0.06`) stranded in the pre-ear /
+            # ear-lobe gap between `hair_zone` (eye_y - 30 mm) and `beard.zone` when an asymmetric base ear
+            # landmark shifts `beard.zone`'s front boundary forward (e.g. base 128106 on Pablo Oliviera!).
+            # Strictly above the jaw (`y > ear_y - 28 mm`) so goatees/chin stubble stay 100% untouched, and
+            # strictly gated by Konami's own hair alpha (`t_hair`) so ear folds (`alpha=0`) are NEVER touched!
+            above_jaw = texproj.smoothstep(ear_y_s - 0.030, ear_y_s - 0.020, pos_s[:, 1])
+            sb_ear = np.zeros((size, size), np.float32)
+            sb_ear[ys_s, xs_s] = (in_front_ear * lat_face * below_cut * below_brow * above_jaw).astype(np.float32)
+            sb_ear = cv2.GaussianBlur(sb_ear, (0, 0), max(2.0, size / 256.0))
+            t_sb_seed = ((sb_ear > 0.15) & (t_hair > 0.06)).astype(np.uint8)
+            if t_sb_seed.any():
+                from texedit import push_pull as _pp
+                k_tsb = max(5, int(round(17 * sc))) | 1
+                t_sb_dil = cv2.dilate(t_sb_seed, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_tsb, k_tsb))).astype(np.float32)
+                t_sb_m = np.clip(cv2.GaussianBlur(t_sb_dil, (0, 0), max(2.2, size / 220.0)) * sb_ear, 0.0, 1.0)
+                if t_sb_m.max() > 0.08:
+                    sm_t = min(size, 512)
+                    t_lab = cv2.cvtColor(tex[..., :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+                    t_sk_l = float(np.median(t_lab[int(size * 0.45):int(size * 0.65), int(size * 0.35):int(size * 0.65), 0]))
+                    t_dark = np.clip((t_sk_l - t_lab[..., 0] - 14.0) / 18.0, 0.0, 1.0).astype(np.float32)
+                    tt_sm = cv2.resize(tex[..., :3], (sm_t, sm_t), interpolation=cv2.INTER_AREA).astype(np.float32)
+                    tm_sm = cv2.resize(t_sb_m, (sm_t, sm_t), interpolation=cv2.INTER_AREA) > 0.12
+                    th_sm = cv2.resize(t_hair, (sm_t, sm_t), interpolation=cv2.INTER_AREA)
+                    td_sm = cv2.resize(t_dark, (sm_t, sm_t), interpolation=cv2.INTER_AREA)
+                    on_sm = cv2.resize(on.astype(np.float32), (sm_t, sm_t), interpolation=cv2.INTER_AREA) > 0.5
+                    kt_sm = ((~tm_sm) & (th_sm < 0.08) & (td_sm < 0.25) & on_sm).astype(np.float32)
+                    if kt_sm.sum() < 200:
+                        kt_sm = ((~tm_sm) & (th_sm < 0.08)).astype(np.float32)
+                    if kt_sm.sum() > 200:
+                        t_fill = cv2.resize(_pp(tt_sm, kt_sm), (size, size), interpolation=cv2.INTER_LINEAR)
+                        tex = tex.copy()
+                        tex[..., :3] = np.clip(
+                            tex[..., :3].astype(np.float32) * (1.0 - t_sb_m[..., None]) + t_fill * t_sb_m[..., None],
+                            0, 255,
+                        ).astype(np.uint8)
+                        tex[..., 3] = np.clip(tex[..., 3].astype(np.float32) * (1.0 - t_sb_m), 0, 255).astype(np.uint8)
+                        t_hair = np.clip(t_hair * (1.0 - t_sb_m), 0.0, 1.0).astype(np.float32)
+                        n_sz = nrm.shape[0]
+                        t_sb_n = cv2.resize(t_sb_m, (n_sz, n_sz), interpolation=cv2.INTER_AREA)[..., None]
+                        nrm_f = nrm.astype(np.float32)
+                        nrm = np.clip(
+                            nrm_f * (1.0 - t_sb_n) + cv2.GaussianBlur(nrm_f, (0, 0), max(4.0, n_sz / 96.0)) * t_sb_n,
+                            0, 255,
+                        ).astype(np.uint8)
+        except Exception:  # noqa: BLE001
+            sb_trim[:] = 0.0
+
+    inpaint_m = np.maximum(brow_band.astype(np.float32), sb_trim)
+    if (inpaint_m > 0.05).any():
+        d_hair = np.clip(d_hair * (1.0 - inpaint_m), 0.0, 1.0).astype(np.float32)
+        # Inpaint donor's own eyebrow tails & messy lower/cheekbone sideburns with STRICTLY clean donor skin
+        # (exclude BOTH alpha hair `dh_sm` AND RGB-painted dark hair `dd_sm` so donors with alpha=0 sideburns
+        # like 46237 never bleed dark hair colour back into the inpaint!).
         from texedit import push_pull
         sm_sz = min(size, 512)
         dt_sm = cv2.resize(d_tex[..., :3], (sm_sz, sm_sz), interpolation=cv2.INTER_AREA).astype(np.float32)
-        bb_sm = cv2.resize(brow_band.astype(np.float32), (sm_sz, sm_sz), interpolation=cv2.INTER_AREA) > 0.2
+        im_sm = cv2.resize(inpaint_m, (sm_sz, sm_sz), interpolation=cv2.INTER_AREA) > 0.20
         dh_sm = cv2.resize(d_hair, (sm_sz, sm_sz), interpolation=cv2.INTER_AREA)
-        known_sm = ((~bb_sm) & (dh_sm < 0.15)).astype(np.float32)
+        dd_sm = cv2.resize(d_dark, (sm_sz, sm_sz), interpolation=cv2.INTER_AREA)
+        known_sm = ((~im_sm) & (dh_sm < 0.15) & (dd_sm < 0.25)).astype(np.float32)
+        if known_sm.sum() < 200:
+            known_sm = ((~im_sm) & (dh_sm < 0.15)).astype(np.float32)
         if known_sm.sum() > 200:
             fill_sm = cv2.resize(push_pull(dt_sm, known_sm), (size, size), interpolation=cv2.INTER_LINEAR)
-            bm_f = cv2.GaussianBlur(brow_band.astype(np.float32), (0, 0), max(2.0, size / 256.0))[..., None]
+            bm_f = cv2.GaussianBlur(inpaint_m, (0, 0), max(2.0, size / 256.0))[..., None]
             d_tex = d_tex.copy()
             d_tex[..., :3] = np.clip(d_tex[..., :3].astype(np.float32) * (1.0 - bm_f) + fill_sm * bm_f, 0, 255).astype(np.uint8)
             d_tex[..., 3] = np.clip(d_tex[..., 3].astype(np.float32) * (1.0 - bm_f[..., 0]), 0, 255).astype(np.uint8)
@@ -244,6 +345,10 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
         cov_take = np.clip((0.6 - cover) / 0.3, 0, 1)
         if brow_band.any():
             cov_take = np.where(brow_band & (t_hair < 0.15), 0.0, cov_take)
+        # Preserve target's already-clean synthesized cheek/ear-lobe skin inside trimmed sideburn zone
+        # (unless base itself still had old sideburn hair `t_hair >= 0.15` to erase!).
+        if (sb_trim > 0.05).any():
+            cov_take = np.where(t_hair < 0.15, cov_take * (1.0 - sb_trim), cov_take)
         take = np.maximum(take, cov_take)
     take = np.where(on, take, 1.0).astype(np.float32)
     # a wide soft hand-over: the donor's own fade makes the hairline's edge; a narrow one cut it in steps
@@ -258,9 +363,14 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
     tex = np.clip(out, 0, 255).astype(np.uint8)
     d_nrm_raw = (Path(donor_dir) / 'sourceimages' / '#windx11' / 'face_nrm.ftex').read_bytes()
     d_nrm = np.asarray(ftex.to_image(d_nrm_raw).convert('RGBA'))
+    d_nrm = texproj.remap_nrm_layout(d_nrm, nrm)
     n = nrm.shape[0]
     wn = cv2.resize(rgb_w[..., 0], (n, n), interpolation=cv2.INTER_AREA)[..., None]
     d_nrm = cv2.resize(d_nrm, (n, n), interpolation=cv2.INTER_AREA).astype(np.float32)
+    if (inpaint_m > 0.05).any():
+        # Flatten donor's own eyebrow / trimmed sideburn normal bumps before blending onto target!
+        im_n = cv2.resize(inpaint_m, (n, n), interpolation=cv2.INTER_AREA)[..., None]
+        d_nrm = d_nrm * (1.0 - im_n) + cv2.GaussianBlur(d_nrm, (0, 0), max(4.0, n / 96.0)) * im_n
     nrm = np.clip(nrm * (1 - wn) + d_nrm * wn, 0, 255).astype(np.uint8)
     return bytes(hair.data), donor_textures(donor_dir, hair), tex, nrm
 

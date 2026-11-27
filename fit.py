@@ -817,7 +817,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 for ph in fit.get('photos', [])[1:] if isinstance(ph, dict) and 'M' in ph and 'rgb' in ph and not ph.get('mirror')]
     state = {'rgb': rgb, 'rgb_raw': rgb_raw, 'photo': str(photo or ''), 'base_dir': str(base_dir), 'beard_dir': beard_dir,
              'beard_auto': beard_auto, 'tex': tex,
-             'nrm': nrm, 'weight': weight, 'bearded': bearded, 'shadow': shadow, 'base_tex': base_tex, 'P': P,
+             'nrm': nrm, 'weight': weight, 'bare': bare, 'bearded': bearded, 'shadow': shadow, 'base_tex': base_tex, 'P': P,
              'fit': {k: fit[k] for k in ('cache', 'points', 'lm_photo', 'ok', 'P')}, 'sliders': sliders,
              'side_photos': side_phs,
              'tex_opts': {k: v for k, v in (tex_opts or {}).items() if k not in texproj.HAIR}}
@@ -988,6 +988,18 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     # steps read the projection as before
     tex = texproj.base_nostrils(tex, base_tex, texproj.nostril_zone(new_verts, b['uvs'], b['tris'], P + field(P),
                                                                      tex.shape[0]))
+    # Clear stale base-eyebrow alpha on real-alpha bases so `fox_head_shell` never renders floating pale
+    # skin-colored fuzz outlines in the shape of the old base's eyebrows (e.g. Syahrul on 141308).
+    # Tab 03 brow color sliders read color-only opaque weights (`texproj.region_weights`), so unaffected.
+    if texproj.real_alpha(tex[:, :, 3].astype(np.float32) / 255.0) and 'brows' in fit['cache']:
+        bm_a = cv2.resize(fit['cache']['brows'], (tex.shape[1], tex.shape[0]), interpolation=cv2.INTER_LINEAR)
+        kb_a = max(3, int(tex.shape[0] // 80)) | 1
+        bm_a = cv2.GaussianBlur(
+            cv2.dilate((bm_a > 30).astype(np.float32), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kb_a, kb_a))),
+            (0, 0), max(2.0, tex.shape[0] / 256.0),
+        )
+        tex = tex.copy()
+        tex[:, :, 3] = np.clip(tex[:, :, 3].astype(np.float32) * (1.0 - np.clip(bm_a, 0.0, 1.0)), 0, 255).astype(np.uint8)
     Path(out_root).mkdir(parents=True, exist_ok=True)
     Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)  # GUI recolors this live
     Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png', compress_level=1)  # "kulit base" brush
@@ -1034,11 +1046,34 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     else:
         print('face_diff.bin missing or unknown version: eyeballs left as they are')
 
+    # Poin 4A & 4B: Synthesize photo-driven multi-scale micro-normal (`face_nrm.ftex`, pores + brow strands +
+    # lip creases + side-cheek consistency) and photo-synced specular/roughness (`face_srm.ftex`) right after
+    # all face/hair/beard/relight textures are assembled, preserving exact base FTEX channel layouts (BC5/DXT5nm)!
+    bare_m = st.get('bare')
+    if bare_m is None:
+        bare_m = np.clip(weight * (1.0 - texproj.hair_weight(tex)), 0.0, 1.0).astype(np.float32)
+    ears_n = (P + field(np.nan_to_num(P)))[[EAR_L, EAR_R]]
+    try:
+        nrm = texproj.synthesize_face_nrm(tex, nrm, weight, bare_m, new_verts, b['uvs'], b['tris'], P + field(np.nan_to_num(P)), ears=ears_n)
+    except Exception as e:  # noqa: BLE001 (never break build on exotic mesh)
+        print(f'face_nrm micro-detail skipped ({e})')
+    srm_tex_out = {}
+    srm_path = Path(base_dir) / 'sourceimages' / '#windx11' / 'face_srm.ftex'
+    if srm_path.exists():
+        try:
+            srm_raw = srm_path.read_bytes()
+            srm_in = np.asarray(ftex.to_image(srm_raw).convert('RGBA'))
+            srm_out = texproj.synthesize_face_srm(tex, srm_in, weight, bare_m, new_verts, b['uvs'], b['tris'], P + field(np.nan_to_num(P)), masks=fit['cache'])
+            srm_tex_out['face_srm.ftex'] = ftex.write_like(srm_raw, Image.fromarray(srm_out), convert=True)
+        except Exception as e:  # noqa: BLE001
+            print(f'face_srm sync skipped ({e})')
+
     out = build(base_dir, out_root, player_id, edit, fpk_files=fpk_files,
-                # convert: BC7 / BC5 / DXT1 bases are written as DXT5 (their normal maps decode to the
-                # same channel layout as Konami's DXT5 ones: X in R, Y in G)
-                textures=extra_tex | {'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
-                                      'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True)})
+                # convert: BC7 / BC5 / DXT1 bases are written as DXT5 (channel layout preserved per base)
+                textures=extra_tex | srm_tex_out | {
+                    'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
+                    'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True, size=(nrm.shape[1], nrm.shape[0])),
+                })
     # the head's height above the brows, hair included, as the photo's: the skull up there is the base's (Nicola's
     # tall dome came out as base 104265's round, low one). Measured on this build, since the top of a PES head is
     # often the hair model's head shell, and before the hair is fitted to the photo: that fit raised the crown of a

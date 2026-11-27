@@ -46,15 +46,24 @@ void main() { gl_FragColor = wireCol; }
 """
 
 VERT = """
-attribute vec3 pos; attribute vec3 nrm; attribute vec2 uv;
+attribute vec3 pos; attribute vec3 nrm; attribute vec4 tan; attribute vec2 uv;
 uniform mat4 mvp; uniform mat4 mv;
-varying vec3 vn; varying vec2 vuv;
-void main() { gl_Position = mvp * vec4(pos, 1.0); vn = (mv * vec4(nrm, 0.0)).xyz; vuv = uv; }
+varying vec3 vn; varying vec3 vt; varying vec3 vb; varying vec3 vpos; varying vec2 vuv;
+void main() {
+    gl_Position = mvp * vec4(pos, 1.0);
+    vpos = (mv * vec4(pos, 1.0)).xyz;
+    vn = normalize((mv * vec4(nrm, 0.0)).xyz);
+    vt = normalize((mv * vec4(tan.xyz, 0.0)).xyz);
+    vb = cross(vn, vt) * tan.w;
+    vuv = uv;
+}
 """
 FRAG = """
 uniform sampler2D tex; uniform float pass_;   // 0 opaque, 1 hair alpha-test, 2 hair soft edges
-uniform float skinTex;                        // 1 = face_bsm_alp
+uniform float skinTex;                        // 1 = face_bsm_alp (live color adjust active)
 uniform sampler2D hairW;                      // face_bsm_alp hair weight per part: r scalp, g brows, b beard (texproj.region_weights)
+uniform sampler2D nrmTex; uniform float hasNrm; uniform float nrmIsAG;
+uniform sampler2D srmTex; uniform float hasSrm;
 uniform float hairTex;                        // 1 = hair strand texture: recolor everything with h0
 uniform float splitTex;                       // 1 = atlas split by fit.split_atlas: right half takes h4 (3D beard)
 uniform vec4 adj;                             // brightness, contrast, saturation, warmth (texproj.adjust)
@@ -64,7 +73,7 @@ uniform vec3 h0; uniform vec2 h0b; uniform vec3 h1; uniform vec2 h1b;
 uniform vec3 h2; uniform vec2 h2b; uniform vec3 h3; uniform vec2 h3b;
 uniform vec3 h4; uniform vec2 h4b;
 uniform vec4 h0d; uniform vec4 h1d; uniform vec4 h2d; uniform vec4 h3d; uniform vec4 h4d;   // dye rgb 0..1, amount 0..1
-varying vec3 vn; varying vec2 vuv;
+varying vec3 vn; varying vec3 vt; varying vec3 vb; varying vec3 vpos; varying vec2 vuv;
 vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2, vec4 dye) {
     float l0 = dot(clamp(c, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
     c = c + (dye.rgb * pow(clamp(l0 / 0.25, 0.0, 1.6), 0.8) - c) * dye.a;   // dye first, the sliders work on it
@@ -94,8 +103,37 @@ void main() {
     } else if (hairTex > 0.5) {
         c.rgb = (splitTex > 0.5 && vuv.x >= 0.5) ? hairc(c.rgb, h4, h4b, h4d) : hairc(c.rgb, h0, h0b, h0d);
     }
-    float d = abs(dot(normalize(vn), normalize(vec3(0.35, 0.45, 1.0))));
-    vec3 rgb = c.rgb * (0.55 + 0.6 * d);
+    vec3 N = normalize(vn);
+    vec3 L1 = normalize(vec3(0.35, 0.45, 1.0));
+    vec3 rgb;
+    if (hasNrm > 0.5 && pass_ < 0.5) {
+        vec4 nm = texture2D(nrmTex, vuv);
+        vec2 nxy = ((nrmIsAG > 0.5) ? vec2(nm.a, nm.g) : vec2(nm.r, nm.g)) * 2.0 - 1.0;
+        nxy *= 0.85;
+        float nz = sqrt(max(0.0, 1.0 - clamp(dot(nxy, nxy), 0.0, 0.99)));
+        vec3 T = normalize(vt - N * dot(N, vt));
+        vec3 B = normalize(vb);
+        vec3 Np = normalize(T * nxy.x + B * nxy.y + N * nz);
+        vec3 L2 = normalize(vec3(-0.55, 0.25, 0.65));
+        float d1 = clamp((dot(Np, L1) + 0.30) / 1.30, 0.0, 1.0);
+        float d2 = clamp((dot(Np, L2) + 0.20) / 1.20, 0.0, 1.0);
+        float diff = 0.48 + 0.54 * d1 + 0.14 * d2;
+        float specAmt = 0.0;
+        if (hasSrm > 0.5) {
+            vec3 srm = texture2D(srmTex, vuv).rgb;
+            float rough = clamp(srm.g, 0.28, 0.98);
+            float gloss = 1.0 - rough;
+            float shin = exp2(6.5 * gloss + 1.5);
+            vec3 V = normalize(-vpos);
+            vec3 H1 = normalize(L1 + V);
+            float sp1 = pow(max(dot(Np, H1), 0.0), shin);
+            specAmt = sp1 * srm.r * (0.04 + 0.34 * gloss * gloss);
+        }
+        rgb = clamp(c.rgb * diff + vec3(specAmt), 0.0, 1.0);
+    } else {
+        float d = abs(dot(N, L1));
+        rgb = c.rgb * (0.55 + 0.6 * d);
+    }
     if (pass_ < 0.5) { gl_FragColor = vec4(rgb, 1.0); return; }
     if (pass_ < 1.5) { if (c.a < 0.5) discard; gl_FragColor = vec4(rgb, 1.0); return; }
     if (c.a >= 0.5 || c.a < 0.04) discard;
@@ -110,6 +148,30 @@ def normals(v, t):
     for k in range(3):
         np.add.at(n, t[:, k], fn)
     return (n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-20)).astype(np.float32)
+
+
+def tangents(v, uv, t, n):
+    """Per-vertex (N, 4) float32 tangent (tx, ty, tz, handedness) for live tangent-space normal mapping."""
+    v0, v1, v2 = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+    u0, u1, u2 = uv[t[:, 0]], uv[t[:, 1]], uv[t[:, 2]]
+    e1, e2 = v1 - v0, v2 - v0
+    du1, du2 = u1 - u0, u2 - u0
+    det = du1[:, 0] * du2[:, 1] - du2[:, 0] * du1[:, 1]
+    inv = np.where(np.abs(det) > 1e-12, 1.0 / np.where(np.abs(det) > 1e-12, det, 1.0), 0.0)[:, None]
+    ft = (e1 * du2[:, 1:2] - e2 * du1[:, 1:2]) * inv
+    fb = (e2 * du1[:, 0:1] - e1 * du2[:, 0:1]) * inv
+    tan = np.zeros_like(v, dtype=np.float32)
+    bit = np.zeros_like(v, dtype=np.float32)
+    for k in range(3):
+        np.add.at(tan, t[:, k], ft)
+        np.add.at(bit, t[:, k], fb)
+    # Gram-Schmidt orthogonalize against vertex normal & compute handedness
+    tan = tan - n * (n * tan).sum(1, keepdims=True)
+    tl = np.linalg.norm(tan, axis=1, keepdims=True)
+    fallback = np.where(np.abs(n[:, 0:1]) < 0.9, np.array([1.0, 0.0, 0.0], np.float32), np.array([0.0, 1.0, 0.0], np.float32))
+    tan = np.where(tl > 1e-8, tan / np.maximum(tl, 1e-8), fallback)
+    w = np.where((np.cross(n, tan) * bit).sum(1) < 0.0, -1.0, 1.0).astype(np.float32)[:, None]
+    return np.hstack([tan.astype(np.float32), w])
 
 
 def pick(parts, mvp, size, x, y):
@@ -244,6 +306,19 @@ class Viewport(QOpenGLWidget):
         self.base_disp = self.shaper.displacement(self.built_with)
         self.parts = parts
         self._follow_map = None
+        # Load face_nrm & face_srm for live Fox-Engine-style PBR micro-pore & specular preview!
+        import ftex
+        self.nrm_rgba, self.srm_rgba, self.nrm_is_ag = None, None, False
+        si = Path(face_dir) / 'sourceimages' / '#windx11'
+        for attr, fn in (('nrm_rgba', 'face_nrm.ftex'), ('srm_rgba', 'face_srm.ftex')):
+            fp = si / fn
+            if fp.exists():
+                try:
+                    setattr(self, attr, np.asarray(ftex.to_image(fp.read_bytes()).convert('RGBA')))
+                except Exception:  # noqa: BLE001
+                    pass
+        if self.nrm_rgba is not None:
+            self.nrm_is_ag = (texproj.nrm_channels(self.nrm_rgba)[0] == 3)
         skin = np.vstack([p['v'] for p in parts if p['opaque']])
         c = (skin.min(0) + skin.max(0)) / 2
         self.center = QVector3D(float(c[0]), float(skin[:, 1].max() - 0.12), float(c[2]))
@@ -260,6 +335,7 @@ class Viewport(QOpenGLWidget):
         tex_name. No sliders, colors or photo comparison."""
         self.parts = [dict(p, material='fox_skin_mat', opaque=True) for p in parts]
         self._follow_map = None
+        self.nrm_rgba, self.srm_rgba, self.nrm_is_ag = None, None, False
         self.shaper, self.cam, self.photo, self.masks, self.split, self.final_tex = None, None, None, {}, set(), set()
         self.cams = []
         self.center, self.dist, self.yaw, self.pitch = QVector3D(*center), dist, 0.0, 0.0
@@ -507,15 +583,20 @@ class Viewport(QOpenGLWidget):
 
     @staticmethod
     def _interleave(v, p):
-        """Un-indexed (3 vertices per triangle) pos/normal/uv: PySide6's glDrawElements rejects a
+        """Un-indexed (3 vertices per triangle) pos/normal/tangent/uv: PySide6's glDrawElements rejects a
         buffer offset, so everything is drawn with glDrawArrays."""
-        data = np.hstack([v, normals(v, p['t']), p['uv'].astype(np.float32)]).astype(np.float32)
+        n = normals(v, p['t'])
+        uv = p['uv'].astype(np.float32)
+        tan = tangents(v, uv, p['t'], n)
+        data = np.hstack([v, n, tan, uv]).astype(np.float32)
         return data[p['t'].ravel()]
 
     def _upload(self):
         textures = {}
         self.gpu = []
         self.hair_w_tex = None
+        self.nrm_tex = self._make_texture(self.nrm_rgba) if getattr(self, 'nrm_rgba', None) is not None else None
+        self.srm_tex = self._make_texture(self.srm_rgba) if getattr(self, 'srm_rgba', None) is not None else None
         for p in self.parts:
             if self.hair_w_tex is None and p['tex_name'] == 'face_bsm_alp.ftex':
                 self._upload_hair_weight(p['tex'])
@@ -614,6 +695,9 @@ class Viewport(QOpenGLWidget):
         self.prog.setUniformValue('mv', mv)
         self.prog.setUniformValue1i(self.prog.uniformLocation('tex'), 0)
         self.prog.setUniformValue1i(self.prog.uniformLocation('hairW'), 1)
+        self.prog.setUniformValue1i(self.prog.uniformLocation('nrmTex'), 2)
+        self.prog.setUniformValue1i(self.prog.uniformLocation('srmTex'), 3)
+        self.prog.setUniformValue1f(self.prog.uniformLocation('nrmIsAG'), 1.0 if getattr(self, 'nrm_is_ag', False) else 0.0)
         self.prog.setUniformValue(self.prog.uniformLocation('adj'), QVector4D(*self.adj))
         for i, part in ((1, 'scalp'), (2, 'brow'), (3, 'beard'), (4, 'beard3d')):
             self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}'), QVector3D(*self.cols[part][0]))
@@ -631,6 +715,14 @@ class Viewport(QOpenGLWidget):
                 g['tex'].bind(0)
                 if g['skin'] and self.hair_w_tex is not None:
                     self.hair_w_tex.bind(1)
+                use_nrm = g['skin'] and getattr(self, 'nrm_tex', None) is not None
+                use_srm = use_nrm and getattr(self, 'srm_tex', None) is not None
+                if use_nrm:
+                    self.nrm_tex.bind(2)
+                if use_srm:
+                    self.srm_tex.bind(3)
+                self.prog.setUniformValue1f(self.prog.uniformLocation('hasNrm'), 1.0 if use_nrm else 0.0)
+                self.prog.setUniformValue1f(self.prog.uniformLocation('hasSrm'), 1.0 if use_srm else 0.0)
                 recolor_skin = g['skin'] and 'face_bsm_alp.ftex' not in getattr(self, 'final_tex', set())
                 self.prog.setUniformValue1f(self.prog.uniformLocation('skinTex'), 1.0 if recolor_skin else 0.0)
                 recolor = g['hair'] and g['name'] not in getattr(self, 'final_tex', set())
@@ -640,10 +732,11 @@ class Viewport(QOpenGLWidget):
                 self.prog.setUniformValue(self.prog.uniformLocation('h0b'), QVector2D(*self.cols[g['part']][1]))
                 self.prog.setUniformValue(self.prog.uniformLocation('h0d'), QVector4D(*self.cols[g['part']][2]))
                 g['vbo'].bind()
-                for name, off, size in (('pos', 0, 3), ('nrm', 12, 3), ('uv', 24, 2)):
+                for name, off, size in (('pos', 0, 3), ('nrm', 12, 3), ('tan', 24, 4), ('uv', 40, 2)):
                     loc = self.prog.attributeLocation(name)
-                    self.prog.enableAttributeArray(loc)
-                    self.prog.setAttributeBuffer(loc, GL_FLOAT, off, size, 32)
+                    if loc >= 0:
+                        self.prog.enableAttributeArray(loc)
+                        self.prog.setAttributeBuffer(loc, GL_FLOAT, off, size, 48)
                 f.glDrawArrays(GL_TRIANGLES, 0, g['count'])
                 g['vbo'].release()
         f.glDepthMask(True)

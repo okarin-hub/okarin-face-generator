@@ -559,12 +559,13 @@ def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offse
 
 
 def bake(face_dir, raw_png, layer_path=None, tex_opts=None):
-    """Write raw (+ layer, + skin color correction) into <face_dir>/sourceimages face_bsm_alp.ftex."""
+    """Write raw (recolored with texproj.adjust first, then Tab 04 edits on top so painted colors stay
+    exact and 2D Edit Texture matches 3D & Preview 100%) into <face_dir>/sourceimages face_bsm_alp.ftex."""
     import ftex
     import texproj
     raw = np.asarray(Image.open(raw_png).convert('RGBA'))
     masks = texproj.load_masks(Path(raw_png).with_name(Path(raw_png).stem.replace('texraw_', 'fitcache_') + '.npz'))
-    tex = texproj.adjust(composite(raw, load_layer(layer_path)), tex_opts, masks)
+    tex = composite(texproj.adjust(raw, tex_opts, masks), load_layer(layer_path))
     f = Path(face_dir) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
     f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex)))
     return f

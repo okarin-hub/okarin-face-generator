@@ -13,13 +13,16 @@ from PySide6.QtWidgets import QWidget
 import texedit
 
 TOOLS = {'clone': 'Stamp / clone', 'smooth': 'Haluskan', 'color': 'Kuas warna',
-         'base': 'Kulit base (hapus foto)', 'restore': 'Kembalikan (hapus editan)',
-         'tattoo': 'Tempel gambar (tato)', 'beard': 'Janggut (preset)'}
+         'eyedrop': 'Pipet warna', 'base': 'Kulit base (hapus foto)',
+         'restore': 'Kembalikan (hapus editan)', 'tattoo': 'Tempel gambar (tato)',
+         'beard': 'Janggut (preset)', 'pan': 'Geser kanvas', 'zoom': 'Zoom'}
 
 
 class TexCanvas(QWidget):
     edited = Signal()        # a stroke finished (layer changed)
     color_picked = Signal(tuple)
+    tool_shortcut = Signal(str)
+    radius_changed = Signal(int)
 
     def __init__(self):
         super().__init__()
@@ -159,7 +162,7 @@ class TexCanvas(QWidget):
             p.setOpacity(0.6)
             p.drawImage(QPointF(-iw / 2, -ih / 2), self.stamp_q)
             p.restore()
-        elif self.cursor is not None and self.tool != 'beard':
+        elif self.cursor is not None and self.tool not in ('beard', 'eyedrop', 'pan', 'zoom'):
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(230, 60, 156), 1.5))
             p.drawEllipse(self.cursor, self.radius * self.scale, self.radius * self.scale)
@@ -233,10 +236,21 @@ class TexCanvas(QWidget):
             self.src, self.offset = (int(x), int(y)), None  # new source; offset set by next stroke
             self.update()
             return
-        if alt and self.tool == 'color':
+        if (alt and self.tool == 'color') or self.tool == 'eyedrop':
             xi, yi = int(np.clip(x, 0, self.vis.shape[1] - 1)), int(np.clip(y, 0, self.vis.shape[0] - 1))
             self.color = tuple(int(c) for c in self.vis[yi, xi])
             self.color_picked.emit(self.color)
+            return
+        if self.tool == 'pan':
+            self.drag = e.position()
+            return
+        if self.tool == 'zoom':
+            f = (1 / 1.25) if alt else 1.25
+            self.user_view = True
+            c = e.position()
+            self.pan = c - (c - self.pan) * f
+            self.scale *= f
+            self.update()
             return
         if self.tool == 'beard':  # presets are picked in the panel, not painted
             return
@@ -309,8 +323,16 @@ class TexCanvas(QWidget):
         elif e.key() == Qt.Key_Y and e.modifiers() & Qt.ControlModifier:
             self.do_redo()
         elif e.key() == Qt.Key_BracketRight:
-            self.radius = min(self.radius + 2, 200); self.update()
+            self.radius = min(self.radius + 2, 200); self.radius_changed.emit(self.radius); self.update()
         elif e.key() == Qt.Key_BracketLeft:
-            self.radius = max(self.radius - 2, 2); self.update()
+            self.radius = max(self.radius - 2, 2); self.radius_changed.emit(self.radius); self.update()
+        elif not (e.modifiers() & (Qt.ControlModifier | Qt.AltModifier)):
+            sc = {Qt.Key_S: 'clone', Qt.Key_R: 'smooth', Qt.Key_B: 'color', Qt.Key_I: 'eyedrop',
+                  Qt.Key_E: 'base', Qt.Key_H: 'restore', Qt.Key_T: 'tattoo', Qt.Key_G: 'beard',
+                  Qt.Key_Space: 'pan', Qt.Key_Z: 'zoom'}.get(e.key())
+            if sc:
+                self.tool_shortcut.emit(sc)
+                return
+            super().keyPressEvent(e)
         else:
             super().keyPressEvent(e)

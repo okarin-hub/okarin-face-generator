@@ -20,10 +20,15 @@ UPPER_LIDS = [159, 158, 160, 157, 161, 386, 385, 387, 384, 388]
 LOWER_LIDS = [145, 144, 153, 154, 163, 374, 373, 380, 381, 390]
 EYE_OUTER = [33, 246, 7, 263, 466, 249]
 NOSE_BRIDGE_TOP = [168, 6, 197]
+NOSE_BRIDGE_MID = [197, 195, 5]
 NOSE_BRIDGE = [168, 6, 197, 195, 5, 4, 1]
 NOSE_BRIDGE_SIDES = [193, 417, 122, 351, 196, 419, 174, 399]
 NOSE_WINGS = [48, 64, 98, 102, 129, 219, 278, 294, 327, 331, 358, 439]
 NOSE_TIP = [1, 2, 4, 5, 19, 94, 97, 326]
+NOSE_TIP_END = [1, 4, 2, 19, 94]
+NOSE_TIP_SIDES = [44, 274, 45, 275, 220, 440, 115, 344]
+UNDER_EYE = [111, 117, 118, 119, 120, 121, 340, 346, 347, 348, 349, 350]
+JAW_SHARP = [172, 136, 58, 150, 397, 365, 288, 379]
 CHEEKBONES = [116, 117, 111, 143, 345, 346, 340, 372]
 CHEEKS = [50, 101, 118, 117, 123, 147, 187, 205, 280, 330, 347, 346, 352, 376, 411, 425]
 FACE_SIDES = [234, 93, 132, 58, 127, 162, 454, 323, 361, 288, 356, 389]
@@ -97,6 +102,41 @@ def _eye_size(P, mm):
     return o
 
 
+def _eye_canthal_tilt(P, mm):
+    """Rotate each eye cleanly around its center (positive = hunter/upturned outer corners, negative = downturned)."""
+    o = np.zeros((468, 3))
+    for eye in (EYE_R, EYE_L):
+        c = np.nanmean(P[eye], 0)
+        half = max(float(np.nanmax(P[eye, 0]) - np.nanmin(P[eye, 0])) * 0.5, 0.010)
+        ang = (mm / 1000.0) / half
+        sgn = 1.0 if float(c[0] - _cx(P)) >= 0 else -1.0  # outward side goes UP for +mm on both eyes
+        dx = P[eye, 0] - c[0]
+        dy = P[eye, 1] - c[1]
+        o[eye, 1] = sgn * dx * ang
+        o[eye, 0] = -sgn * dy * ang * 0.4
+    return o
+
+
+def _nose_tip_tilt(P, mm):
+    """Tilt nose tip cleanly up/down (+mm = upturned tip, -mm = droopy tip)."""
+    o = _shift(NOSE_TIP_END, mm, 1)
+    o[NOSE_TIP_END, 2] += mm / 4000.0  # slight natural tip lift arc
+    return o
+
+
+def _jaw_sharp(P, mm):
+    """Define/square the mandibular jaw corners (+mm = sharper/squarer jawline, -mm = softer/rounder)."""
+    o = _outward(P, JAW_SHARP, mm)
+    o[JAW_ANGLE, 1] -= mm / 3500.0
+    o[JAW_ANGLE, 2] += mm / 4000.0
+    return o
+
+
+def _brow_tilt(P, mm):
+    """Rotate eyebrows symmetrically (outer up, inner slightly down for +mm)."""
+    return _shift(BROW_OUTER, mm, 1) + _shift(BROW_INNER, -0.45 * mm, 1)
+
+
 def _chin_mass(axis, sign=1):
     """Whole chin: every landmark below the lower lip, full weight within 2.5 cm of the chin tip
     and fading out by 5.5 cm (toward the jaw angles), so its sides move with the middle (the
@@ -120,79 +160,117 @@ def _axis(idx, kind, scale=1.0):
     return lambda P, v: _shift(idx, v * scale, 1 if kind == H else 2)
 
 
-# key: (group, label, landmark offsets fn(P, mm) -> (468, 3) metres); GUI shows them in this order
+# key: (group, label, landmark offsets fn(P, mm) -> (468, 3) metres); curated non-redundant set for GUI
 SLIDERS = {
+    # Dahi
     'forehead_width':    ('Dahi', 'Lebar dahi', _axis(FOREHEAD_SIDES, W)),
     'forehead_forward':  ('Dahi', 'Dahi maju/mundur', _axis(FOREHEAD, D)),
     'forehead_height':   ('Dahi', 'Tinggi dahi', _axis(FOREHEAD_TOP, H)),
-    'forehead_slope':    ('Dahi', 'Dahi atas maju/mundur (kemiringan)', _axis(FOREHEAD_TOP, D)),
+    'forehead_slope':    ('Dahi', 'Kemiringan dahi atas', _axis(FOREHEAD_TOP, D)),
+    # Alis (5 clean sliders)
     'brow_height':       ('Alis', 'Tinggi alis', _axis(BROWS, H)),
-    'brow_forward':      ('Alis', 'Alis maju/mundur (tulang alis)', _axis(BROWS, D)),
-    'brow_tilt':         ('Alis', 'Ujung luar alis naik/turun', _axis(BROW_OUTER, H)),
-    'brow_inner':        ('Alis', 'Ujung dalam alis naik/turun', _axis(BROW_INNER, H)),
-    'brow_arch':         ('Alis', 'Lengkung (puncak) alis', _axis(BROW_ARCH, H)),
+    'brow_forward':      ('Alis', 'Tulang alis maju/mundur', _axis(BROWS, D)),
+    'brow_tilt':         ('Alis', 'Kemiringan alis (luar/dalam)', _brow_tilt),
+    'brow_arch':         ('Alis', 'Lengkungan (puncak) alis', _axis(BROW_ARCH, H)),
     'brow_distance':     ('Alis', 'Jarak antar alis', _axis(BROW_INNER, W)),
-    'eye_distance':      ('Mata', 'Jarak mata', _axis(EYE_R + EYE_L, W)),
-    'eye_height':        ('Mata', 'Tinggi mata', _axis(EYE_R + EYE_L, H)),
-    'eye_depth':         ('Mata', 'Mata maju/mundur', _axis(EYE_R + EYE_L, D)),
-    'eye_size':          ('Mata', 'Besar mata', _eye_size),
-    'eye_open':          ('Mata', 'Bukaan mata (kelopak)',
+    # Mata (9 clean sliders: merged redundant inner/outer widths, added Canthal Tilt & Under-Eye Bag!)
+    'eye_size':          ('Mata', 'Ukuran mata', _eye_size),
+    'eye_distance':      ('Mata', 'Jarak antar mata', _axis(EYE_R + EYE_L, W)),
+    'eye_height':        ('Mata', 'Tinggi posisi mata', _axis(EYE_R + EYE_L, H)),
+    'eye_depth':         ('Mata', 'Kedalaman mata (cekung/maju)', _axis(EYE_R + EYE_L, D)),
+    'eye_open':          ('Mata', 'Bukaan kelopak mata',
                           lambda P, v: _shift(UPPER_LIDS, v / 2, 1) + _shift(LOWER_LIDS, -v / 2, 1)),
-    'eye_tilt':          ('Mata', 'Sudut luar mata naik/turun', _axis(EYE_OUTER, H)),
+    'eye_canthal_tilt':  ('Mata', 'Kemiringan mata (Canthal Tilt)', _eye_canthal_tilt),
     'upper_lid':         ('Mata', 'Kelopak atas naik/turun', _axis(UPPER_LIDS, H)),
     'lower_lid':         ('Mata', 'Kelopak bawah naik/turun', _axis(LOWER_LIDS, H)),
-    'eye_inner_height':  ('Mata', 'Sudut dalam mata naik/turun', _axis(EYE_INNER, H)),
-    'eye_inner_width':   ('Mata', 'Sudut dalam mata ke luar/tengah', _axis(EYE_INNER, W)),
-    'eye_outer_width':   ('Mata', 'Sudut luar mata melebar', _axis(EYE_OUTER, W)),
+    'eye_bag':           ('Mata', 'Kantung mata / bawah mata', _axis(UNDER_EYE, D)),
+    # Hidung (10 clean sliders: added Bridge Hump, Tip Tilt & Tip Bulbousness!)
+    'nose_height':       ('Hidung', 'Mancung hidung', _axis(NOSE_BRIDGE, D)),
+    'nose_length':       ('Hidung', 'Panjang hidung', lambda P, v: _shift(NOSE_TIP, -v, 1)),
     'nose_width':        ('Hidung', 'Lebar cuping hidung', _axis(NOSE_WINGS, W)),
     'nose_bridge_width': ('Hidung', 'Lebar batang hidung', _axis(NOSE_BRIDGE_SIDES, W)),
-    'nose_height':       ('Hidung', 'Mancung hidung', _axis(NOSE_BRIDGE, D)),
     'nose_bridge':       ('Hidung', 'Pangkal hidung maju/mundur', _axis(NOSE_BRIDGE_TOP, D)),
+    'nose_hump':         ('Hidung', 'Punuk / lengkungan batang hidung', _axis(NOSE_BRIDGE_MID, D)),
     'nose_tip_forward':  ('Hidung', 'Ujung hidung maju/mundur', _axis(NOSE_TIP, D)),
-    'nose_length':       ('Hidung', 'Panjang hidung (ujung turun)', lambda P, v: _shift(NOSE_TIP, -v, 1)),
+    'nose_tip_tilt':     ('Hidung', 'Ujung hidung naik/turun (Tilt)', _nose_tip_tilt),
+    'nose_tip_width':    ('Hidung', 'Besar / bulat ujung hidung', _axis(NOSE_TIP_SIDES, W)),
     'nostril_height':    ('Hidung', 'Cuping hidung naik/turun', _axis(NOSE_WINGS, H)),
+    # Pipi (6 clean sliders)
     'cheekbone_width':   ('Pipi', 'Lebar tulang pipi', _axis(CHEEKBONES, W)),
     'cheekbone_height':  ('Pipi', 'Tulang pipi naik/turun', _axis(CHEEKBONES, H)),
-    'cheekbone_forward': ('Pipi', 'Tulang pipi maju', _axis(CHEEKBONES, D)),
+    'cheekbone_forward': ('Pipi', 'Tulang pipi maju/mundur', _axis(CHEEKBONES, D)),
     'cheeks':            ('Pipi', 'Pipi tembam (ke samping)', _axis(CHEEKS, W)),
     'cheek_forward':     ('Pipi', 'Pipi tebal ke depan', _axis(CHEEKS, D)),
-    'cheek_height':      ('Pipi', 'Pipi naik/turun', _axis(CHEEKS, H)),
     'cheek_hollow':      ('Pipi', 'Cekungan bawah tulang pipi', lambda P, v: _shift(CHEEK_HOLLOW, -v, 2)),
+    # Mulut (8 clean sliders: pruned 4 redundant lip height/seam duplicates!)
     'mouth_width':       ('Mulut', 'Lebar mulut', _axis(MOUTH_SIDES, W)),
     'mouth_height':      ('Mulut', 'Posisi mulut naik/turun', _axis(LIPS, H)),
     'mouth_forward':     ('Mulut', 'Mulut maju/mundur', _axis(LIPS, D)),
-    'mouth_corners':     ('Mulut', 'Sudut bibir naik/turun', _axis(MOUTH_CORNERS, H)),
-    'upper_lip':         ('Mulut', 'Tebal bibir atas', _axis(UPPER_LIP_TOP, H)),
-    'lower_lip':         ('Mulut', 'Tebal bibir bawah', lambda P, v: _shift(LOWER_LIP_BOTTOM, -v, 1)),
-    'upper_lip_height':  ('Mulut', 'Bibir atas naik/turun', _axis(UPPER_LIP, H)),
-    'lower_lip_height':  ('Mulut', 'Bibir bawah naik/turun', _axis(LOWER_LIP, H)),
-    'upper_lip_forward': ('Mulut', 'Bibir atas maju/mundur', _axis(UPPER_LIP, D)),
-    'lower_lip_forward': ('Mulut', 'Bibir bawah maju/mundur', _axis(LOWER_LIP, D)),
-    'lip_peaks':         ('Mulut', 'Puncak bibir atas (cupid\'s bow)', _axis(LIP_PEAKS, H)),
-    'lip_seam':          ('Mulut', 'Garis pertemuan bibir naik/turun', _axis(LIP_SEAM, H)),
-    'face_width':        ('Rahang & dagu', 'Lebar wajah', lambda P, v: np.zeros((468, 3))),        # head_field
+    'upper_lip':         ('Mulut', 'Ketebalan bibir atas', _axis(UPPER_LIP_TOP, H)),
+    'lower_lip':         ('Mulut', 'Ketebalan bibir bawah', lambda P, v: _shift(LOWER_LIP_BOTTOM, -v, 1)),
+    'mouth_corners':     ('Mulut', 'Sudut bibir / senyum', _axis(MOUTH_CORNERS, H)),
+    'upper_lip_forward': ('Mulut', 'Bibir atas maju/mundur (Overbite)', _axis(UPPER_LIP, D)),
+    'lip_peaks':         ('Mulut', 'Puncak bibir atas (Cupid\'s Bow)', _axis(LIP_PEAKS, H)),
+    # Rahang & dagu (consolidated chin_forward/chin_length to whole smooth chin + added Jawline Sharpness!)
+    'face_width':        ('Rahang & dagu', 'Lebar wajah', lambda P, v: np.zeros((468, 3))),          # head_field
     'jaw_width':         ('Rahang & dagu', 'Lebar rahang', _axis(JAW, W)),
+    'jaw_sharp':         ('Rahang & dagu', 'Ketajaman / kotak rahang', _jaw_sharp),
     'jaw_angle_height':  ('Rahang & dagu', 'Sudut rahang naik/turun', _axis(JAW_ANGLE, H)),
     'jaw_angle_width':   ('Rahang & dagu', 'Lebar sudut rahang', lambda P, v: np.zeros((468, 3))),  # head_field
     'jaw_line_height':   ('Rahang & dagu', 'Garis rahang bawah naik/turun', _axis(JAW, H)),
     'jaw_forward':       ('Rahang & dagu', 'Rahang maju/mundur', _axis(JAW, D)),
     'chin_width':        ('Rahang & dagu', 'Lebar dagu', _axis(CHIN_SIDES, W)),
-    'chin_length':       ('Rahang & dagu', 'Panjang dagu', lambda P, v: _shift(CHIN_PTS, -v, 1)),
-    'chin_forward':      ('Rahang & dagu', 'Dagu maju/mundur', _axis(CHIN_PTS, D)),
-    'chin_mass_forward': ('Rahang & dagu', 'Seluruh dagu maju/mundur', _chin_mass(2)),
-    'chin_mass_length':  ('Rahang & dagu', 'Seluruh dagu naik/turun', _chin_mass(1)),
+    'chin_length':       ('Rahang & dagu', 'Panjang dagu', _chin_mass(1, -1)),
+    'chin_forward':      ('Rahang & dagu', 'Dagu maju/mundur', _chin_mass(2)),
+}
+# Legacy slider keys kept for 100% backwards compatibility with old saved projects (not shown in GUI)
+LEGACY_SLIDERS = {
+    'brow_inner':        ('Alis', _axis(BROW_INNER, H)),
+    'eye_tilt':          ('Mata', _axis(EYE_OUTER, H)),
+    'eye_inner_height':  ('Mata', _axis(EYE_INNER, H)),
+    'eye_inner_width':   ('Mata', _axis(EYE_INNER, W)),
+    'eye_outer_width':   ('Mata', _axis(EYE_OUTER, W)),
+    'cheek_height':      ('Pipi', _axis(CHEEKS, H)),
+    'upper_lip_height':  ('Mulut', _axis(UPPER_LIP, H)),
+    'lower_lip_height':  ('Mulut', _axis(LOWER_LIP, H)),
+    'lower_lip_forward': ('Mulut', _axis(LOWER_LIP, D)),
+    'lip_seam':          ('Mulut', _axis(LIP_SEAM, H)),
+    'chin_mass_forward': ('Rahang & dagu', _chin_mass(2)),
+    'chin_mass_length':  ('Rahang & dagu', _chin_mass(1)),
 }
 # direct-field sliders (no landmarks there), see head_field
-HEAD = {'head_height': ('Kepala & telinga', 'Tinggi kepala atas'),
-        'head_width': ('Kepala & telinga', 'Lebar kepala atas'),
-        'ear_out': ('Kepala & telinga', 'Telinga keluar/masuk'),
-        'neck_size': ('Leher', 'Besar / kecil leher')}
+HEAD = {
+    'head_height':     ('Kepala & telinga', 'Tinggi kepala atas'),
+    'head_width':      ('Kepala & telinga', 'Lebar kepala atas'),
+    'hairline_height': ('Dahi', 'Tinggi garis jidat / dahi'),
+    'ear_out':         ('Kepala & telinga', 'Telinga melebar / rapat'),
+    'ear_size':        ('Kepala & telinga', 'Ukuran telinga'),
+    'ear_height':      ('Kepala & telinga', 'Tinggi posisi telinga'),
+    'ear_lobe':        ('Kepala & telinga', 'Ukuran cuping telinga'),
+    'under_chin':      ('Rahang & dagu', 'Bawah dagu (Double Chin)'),
+    'neck_size':       ('Leher', 'Besar / kecil leher'),
+    'neck_width':      ('Leher', 'Tebal / lebar leher'),
+}
+# Curated Essential sliders (default clean view for non-sculptors; toggle 'Semua' for full precision)
+ESSENTIAL = {
+    'forehead_width', 'forehead_height', 'hairline_height',
+    'brow_height', 'brow_tilt', 'brow_arch',
+    'eye_size', 'eye_distance', 'eye_open', 'eye_canthal_tilt', 'eye_bag',
+    'nose_height', 'nose_length', 'nose_width', 'nose_hump', 'nose_tip_tilt', 'nose_tip_width',
+    'cheekbone_width', 'cheeks', 'cheek_hollow',
+    'mouth_width', 'mouth_height', 'upper_lip', 'lower_lip', 'mouth_corners',
+    'face_width', 'jaw_width', 'jaw_sharp', 'chin_width', 'chin_length', 'chin_forward', 'under_chin',
+    'head_height', 'head_width', 'ear_out', 'ear_size', 'ear_height', 'neck_size', 'neck_width',
+}
 RANGE_MM = 10
 # small features need a small range: +-10 mm opens the mouth or shuts the eyes
 LIMIT_MM = {'upper_lip_height': 4, 'lower_lip_height': 4, 'upper_lip_forward': 5, 'lower_lip_forward': 5,
             'lip_peaks': 3, 'lip_seam': 3, 'upper_lid': 3, 'lower_lid': 3, 'eye_inner_height': 4,
-            'eye_inner_width': 4, 'eye_outer_width': 6, 'brow_inner': 6, 'brow_arch': 6, 'brow_distance': 8,
-            'nostril_height': 4, 'cheek_hollow': 8, 'jaw_line_height': 8, 'neck_size': 20,
+            'eye_inner_width': 4, 'eye_outer_width': 6, 'eye_canthal_tilt': 5, 'eye_bag': 5,
+            'brow_inner': 6, 'brow_arch': 6, 'brow_distance': 8, 'nose_hump': 6, 'nose_tip_tilt': 6,
+            'nose_tip_width': 6, 'nostril_height': 4, 'cheek_hollow': 8, 'jaw_line_height': 8,
+            'jaw_sharp': 10, 'under_chin': 12, 'ear_size': 10, 'ear_height': 10, 'ear_lobe': 8,
+            'hairline_height': 14, 'neck_size': 20, 'neck_width': 16,
             'head_height': 20}   # Nicola's tall dome on a round base: +14 mm
 
 
@@ -206,17 +284,21 @@ def limit(key):
 # ridge sank alone, the sides stayed; face_width moved the face 2.5 mm of 10). 0 = exactly its own points (eyelids,
 # lip lines, eye size: their neighbours must stay or the eyes / mouth open). By group, then per slider.
 SPREAD_GROUP_MM = {'Dahi': 24, 'Alis': 10, 'Mata': 6, 'Hidung': 16, 'Pipi': 24, 'Mulut': 6, 'Rahang & dagu': 26}
-SPREAD_MM = {'eye_size': 0, 'eye_open': 0, 'upper_lid': 0, 'lower_lid': 0, 'eye_tilt': 0, 'eye_inner_height': 0,
-             'eye_inner_width': 0, 'eye_outer_width': 0, 'upper_lip': 0, 'lower_lip': 0, 'upper_lip_height': 0,
-             'lower_lip_height': 0, 'upper_lip_forward': 0, 'lower_lip_forward': 0, 'lip_peaks': 0, 'lip_seam': 0,
-             'mouth_corners': 4, 'nostril_height': 6, 'chin_mass_forward': 0, 'chin_mass_length': 0, 'brow_arch': 6}
+SPREAD_MM = {'eye_size': 0, 'eye_open': 0, 'upper_lid': 0, 'lower_lid': 0, 'eye_tilt': 0, 'eye_canthal_tilt': 0,
+             'eye_bag': 8, 'eye_inner_height': 0, 'eye_inner_width': 0, 'eye_outer_width': 0,
+             'nose_hump': 10, 'nose_tip_tilt': 8, 'nose_tip_width': 8, 'jaw_sharp': 18,
+             'upper_lip': 0, 'lower_lip': 0, 'upper_lip_height': 0, 'lower_lip_height': 0,
+             'upper_lip_forward': 0, 'lower_lip_forward': 0, 'lip_peaks': 0, 'lip_seam': 0,
+             'mouth_corners': 4, 'nostril_height': 6, 'chin_forward': 0, 'chin_length': 0,
+             'chin_mass_forward': 0, 'chin_mass_length': 0, 'brow_arch': 6}
 # never dragged along by another feature's slider (the eyes or mouth would open / close)
 GUARDED = {'Mata': set(EYE_R + EYE_L), 'Mulut': set(LIPS)}
 
 
 def spread(key):
     """Carry-over radius (m) of a slider (SPREAD_MM, else its group's)."""
-    return SPREAD_MM.get(key, SPREAD_GROUP_MM.get(SLIDERS[key][0], 0)) / 1000
+    grp = SLIDERS[key][0] if key in SLIDERS else (LEGACY_SLIDERS[key][0] if key in LEGACY_SLIDERS else '')
+    return SPREAD_MM.get(key, SPREAD_GROUP_MM.get(grp, 0)) / 1000
 
 
 def _spread(P, o, key):
@@ -231,7 +313,7 @@ def _spread(P, o, key):
     near = d.argmin(1)
     w = 1 - _smooth(r / 2, r, d[np.arange(len(P)), near])
     w[moved] = 0
-    group = SLIDERS[key][0]
+    group = SLIDERS[key][0] if key in SLIDERS else LEGACY_SLIDERS[key][0]
     for g, idx in GUARDED.items():
         if g != group:
             w[list(idx)] = 0
@@ -245,8 +327,11 @@ def landmark_offsets(P, sliders):
     P0 = np.nan_to_num(P)
     out = np.zeros((468, 3))
     for k, v in (sliders or {}).items():
-        if k in SLIDERS and v:
-            out += _spread(P0, np.nan_to_num(SLIDERS[k][2](P, float(np.clip(v, -limit(k), limit(k))))), k)
+        if not v:
+            continue
+        fn = SLIDERS[k][2] if k in SLIDERS else (LEGACY_SLIDERS[k][1] if k in LEGACY_SLIDERS else None)
+        if fn is not None:
+            out += _spread(P0, np.nan_to_num(fn(P, float(np.clip(v, -limit(k), limit(k))))), k)
     return out
 
 
@@ -293,14 +378,20 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
     must not move), full from 3.5 cm."""
     get = lambda k: float(np.clip((sliders or {}).get(k, 0), -limit(k), limit(k))) / 1000  # noqa: E731
     h, w, ear = get('head_height'), get('head_width'), get('ear_out')
+    ear_sz, ear_hi, ear_lb = get('ear_size'), get('ear_height'), get('ear_lobe')
+    hl_h, uch = get('hairline_height'), get('under_chin')
     fw, jw = get('face_width'), get('jaw_angle_width')
     nk = get('neck_size') if neck is not None else 0
+    nkw = get('neck_width') if neck is not None else 0
     if ear_shift is not None and not np.any(ear_shift):
         ear_shift = None
-    if not (h or w or ear or fw or jw or nk or ear_shift is not None):
+    if not (h or w or ear or ear_sz or ear_hi or ear_lb or hl_h or uch or fw or jw or nk or nkw or ear_shift is not None):
         return None
     brow_y = np.nanmean(P[BROWS, 1]) + 0.01
     cx, half = _ears(P)
+    ear_cy = float(np.nanmean(P[[EAR_L, EAR_R], 1])) if np.isfinite(P[[EAR_L, EAR_R], 1]).any() else brow_y - 0.025
+    ear_cz = float(np.nanmean(P[[EAR_L, EAR_R], 2])) if np.isfinite(P[[EAR_L, EAR_R], 2]).any() else 0.0
+    chin_p = P[CHIN] if np.isfinite(P[CHIN]).all() else np.array([cx, brow_y - 0.12, ear_cz + 0.08])
 
     def f(pts):
         x = pts[:, 0] - cx
@@ -308,6 +399,11 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
         d = np.zeros_like(pts)
         d[:, 1] = h * t
         d[:, 0] = x / half * (w / 2) * t
+        if hl_h:  # shift upper forehead hairline band smoothly up/down without moving brows or crown top!
+            f_band = (_smooth(brow_y, brow_y + 0.028, pts[:, 1])
+                      * (1.0 - _smooth(top_y - 0.030, top_y - 0.002, pts[:, 1]))
+                      * _smooth(ear_cz - 0.01, ear_cz + 0.04, pts[:, 2]))
+            d[:, 1] += hl_h * f_band
         if fw or jw:  # the sides of the face out / in (their landmarks sit next to the pins behind the ears, so
             # as landmark sliders they moved 3 of 5 mm on a thin strip): full in front of the ears, fading behind
             # them and toward the middle (eyes, nose, mouth stay); face_width from the brows to the jaw angles,
@@ -318,12 +414,31 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
             band_f = _smooth(angle_y - 0.02, angle_y, pts[:, 1]) * (1 - _smooth(brow_y, brow_y + 0.02, pts[:, 1]))
             band_j = 1 - _smooth(0.015, 0.035, np.abs(pts[:, 1] - angle_y))
             d[:, 0] += np.sign(x) * side * (fw / 2 * band_f + jw / 2 * band_j)
-        if ear or ear_shift is not None:
+        if ear or ear_sz or ear_hi or ear_lb or ear_shift is not None:
             ew, side = ear_weight(P, pts)
             d[:, 0] += side * ear * ew
+            if ear_hi:
+                d[:, 1] += ear_hi * ew
+            if ear_sz:
+                # Scale ear radially from tragus root on each side
+                root_x = cx + side * half
+                rel_e = np.stack([pts[:, 0] - root_x, pts[:, 1] - ear_cy, pts[:, 2] - ear_cz], 1)
+                d += rel_e * ((ear_sz / 0.032) * ew)[:, None]
+            if ear_lb:
+                # Lower ear lobe below tragus
+                lobe_w = ew * (1.0 - _smooth(ear_cy - 0.012, ear_cy + 0.004, pts[:, 1]))
+                d[:, 1] -= ear_lb * lobe_w
+                d[:, 0] += side * 0.35 * ear_lb * lobe_w
             if ear_shift is not None:
                 d += ew[:, None] * np.where(side[:, None] > 0, ear_shift[1], ear_shift[0])
-        if nk:  # neck_size = change of the neck's diameter
+        if uch:  # under-chin / double-chin fullness between chin tip and throat (never touches lower lip or collar!)
+            uc_x = 1.0 - _smooth(0.025, 0.068, np.abs(x))
+            uc_y = (1.0 - _smooth(chin_p[1] - 0.012, chin_p[1] + 0.005, pts[:, 1])) * _smooth(chin_p[1] - 0.055, chin_p[1] - 0.028, pts[:, 1])
+            uc_z = _smooth(ear_cz + 0.005, chin_p[2] - 0.015, pts[:, 2]) * (1.0 - _smooth(chin_p[2] - 0.004, chin_p[2] + 0.010, pts[:, 2]))
+            uw = uc_x * uc_y * uc_z
+            d[:, 1] -= uch * uw
+            d[:, 2] += 0.45 * uch * uw
+        if nk or nkw:  # neck_size = radial diameter; neck_width = lateral width only
             (ax, az), ring = neck
             dist = np.sqrt(((pts[:, None] - ring[None]) ** 2).sum(-1).min(1))
             # landmarks that missed the mesh are NaN: dropped (as zeros the jaw line dipped to y 0 under the chin;
@@ -338,8 +453,11 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None):
             t *= 1 - _smooth(half - 0.01, half + 0.005, np.abs(pts[:, 0] - cx)) * _smooth(angle_y - 0.015, angle_y, pts[:, 1])
             rel = np.stack([pts[:, 0] - ax, pts[:, 2] - az], 1)
             rel /= np.maximum(np.linalg.norm(rel, axis=1, keepdims=True), 1e-6)
-            d[:, 0] += rel[:, 0] * nk / 2 * t
-            d[:, 2] += rel[:, 1] * nk / 2 * t
+            if nk:
+                d[:, 0] += rel[:, 0] * nk / 2 * t
+                d[:, 2] += rel[:, 1] * nk / 2 * t
+            if nkw:
+                d[:, 0] += rel[:, 0] * nkw / 2 * t
         return d
     return f
 

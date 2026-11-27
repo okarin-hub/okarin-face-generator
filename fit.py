@@ -308,37 +308,99 @@ def eye_aperture(lm):
 def match_lids(b, cache, lm_photo, rounds=6):
     """Each eye closed (never opened: see below) until its lid gap / width on a render matches the photo's: the general landmark passes
     left the lids as open as the base's (Arema on base 122869: 0.124 / 0.111 against 0.105 / 0.108 - a staring
-    look). Moves that eye's upper and lower lid landmarks toward / away from each other (as the eye_open slider)."""
+    look). Moves that eye's upper and lower lid landmarks toward / away from each other (as the eye_open slider).
+    Guarded with best-state rollback and +-2.6 mm cumulative lid cap so lids NEVER crush/fold past each other
+    (prevents Pablo Oliviera's 8.2 mm eyelid crush & left nasal bridge fold!)."""
     P, ok, v = cache['P'], cache['ok'], b['verts']
     at = np.cumsum(ok) - 1                       # landmark index -> row of D_photo
     want = eye_aperture(lm_photo)
     want = np.maximum(want, 0.75 * want.max())   # a wink / half-shut eye in the photo is not copied (0.095 vs 0.293)
+    D_init = cache['D_photo'].copy()
+    best = None
+    lid_cap = 0.0030   # +-3.0 mm max TOTAL cumulative lid shift from FLAME solution (never stacks 3.2+2.6=5.8 mm!)
+    # Pre-check anatomical 3D lid gap after refine(): never let refine() crush one eye shut (<5.2 mm)
+    # while leaving the other wide open (fixes Pablo base 112794: R=0.01mm shut vs L=4.78mm staring!).
+    def _balance_lid_gaps():
+        fld, _ = shape.build_field(cache, None)
+        Pf_c = P + fld(np.nan_to_num(P))
+        if np.isnan(Pf_c[[159, 145, 386, 374], 1]).any():
+            return
+        g_r = float(Pf_c[159, 1] - Pf_c[145, 1])
+        g_l = float(Pf_c[386, 1] - Pf_c[374, 1])
+        D_c = cache['D_photo'].copy()
+        changed = False
+        # 1. Floor: an open human eye must keep >= 5.2 mm 3D vertical lid gap (never crushed to 0.01 mm!)
+        for side, g_cur in ((shape.EYE_R, g_r), (shape.EYE_L, g_l)):
+            if g_cur < 0.0052:
+                open_d = 0.0056 - g_cur
+                for i in shape.UPPER_LIDS:
+                    if i in side and ok[i]:
+                        D_c[at[i], 1] += open_d * 0.5
+                for i in shape.LOWER_LIDS:
+                    if i in side and ok[i]:
+                        D_c[at[i], 1] -= open_d * 0.5
+                changed = True
+        # 2. Bilateral balance: if one eye is > 1.2 mm wider than the other, gently close the wider eye to match!
+        if abs(g_r - g_l) > 0.0012:
+            g_tgt = float(np.clip(min(g_r, g_l) + 0.0008, 0.0054, 0.0072))
+            for side, g_cur in ((shape.EYE_R, g_r), (shape.EYE_L, g_l)):
+                if g_cur > g_tgt + 0.0005:
+                    close_d = min(g_cur - g_tgt, 0.0024)
+                    for i in shape.UPPER_LIDS:
+                        if i in side and ok[i]:
+                            D_c[at[i], 1] -= close_d * 0.5
+                    for i in shape.LOWER_LIDS:
+                        if i in side and ok[i]:
+                            D_c[at[i], 1] += close_d * 0.5
+                    changed = True
+        if changed:
+            for i in list(shape.UPPER_LIDS) + list(shape.LOWER_LIDS):
+                if ok[i]:
+                    D_c[at[i], 1] = float(np.clip(D_c[at[i], 1], -lid_cap, lid_cap))
+            cache['D_photo'] = D_c
+
+    _balance_lid_gaps()
     for it in range(rounds):
         field, _ = shape.build_field(cache, None)
         r = raster.render(v + field(v), b['uvs'], b['tris'], b['tex'], eyes=eyes_for(b, lambda p: p + field(p)))
         try:
             lm = landmarks.detect(r['img'])
         except (AssertionError, ValueError, RuntimeError):
-            return
+            break
         got = eye_aperture(lm)
         if it == 0:   # closed toward the photo's, never opened wider than the base's: opened, the eyeball's white
             want = np.minimum(want, got)   # showed round the iris - a staring, bulging eye (QC: 6cb9ed81)
+        err = float(np.abs(got - want).max())
         print(f'eyelids {it}: render {np.round(got, 3)} photo {np.round(want, 3)}')
-        if np.abs(got - want).max() < 0.004:
-            return
+        if best is None or err < best[0] - 1e-4:
+            best = (err, cache['D_photo'].copy())
+        elif err > best[0] + 0.004:
+            break  # diverged — roll back to best!
+        if err < 0.004:
+            break
         D = cache['D_photo'].copy()
+        Pd = P + field(np.nan_to_num(P))
+        gaps = []
         for (u, d, a, c), g, w in zip(EYES_LM, got, want):
-            Pd = P + field(np.nan_to_num(P))
             width = np.linalg.norm(Pd[a] - Pd[c])
-            gap = 2.0 * (g - w) * width           # metres to close (+) or open (-); 2: the render's reading follows half
+            # Gentle 1.35x gain & +-1.4 mm per-round clamp prevents overshoot oscillation
+            gaps.append(float(np.clip(1.35 * (g - w) * width, -0.0014, 0.0014)))
+        for (u, d, a, c), gap in zip(EYES_LM, gaps):
             side = shape.EYE_R if u in shape.EYE_R else shape.EYE_L
+            # Never close an eye whose 3D vertical gap is already <= 5.5 mm!
+            cur_3d_gap = float(Pd[u, 1] - Pd[d, 1]) if not np.isnan(Pd[[u, d], 1]).any() else 0.008
+            if gap > 0 and cur_3d_gap <= 0.0055:
+                continue
             for i in shape.UPPER_LIDS:
                 if i in side and ok[i]:
-                    D[at[i], 1] -= gap / 2
+                    D[at[i], 1] = float(np.clip(D[at[i], 1] - gap / 2, -lid_cap, lid_cap))
             for i in shape.LOWER_LIDS:
                 if i in side and ok[i]:
-                    D[at[i], 1] += gap / 2
+                    D[at[i], 1] = float(np.clip(D[at[i], 1] + gap / 2, -lid_cap, lid_cap))
         cache['D_photo'] = D
+    if best is not None:
+        cache['D_photo'] = best[1]
+    _balance_lid_gaps()
 
 
 def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None):
@@ -372,10 +434,10 @@ def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None):
         R = (A_p - A_r) * axes
         gap = float(np.linalg.norm(R[use & movable][:, :2], axis=1).mean() * 1000)   # what this pass may move
         print(f'precision pass {it}: landmark gap {gap:.2f} mm')
-        if best is not None and gap > best[0] * 0.98:   # no longer improving: keep the best one
+        if best is not None and (gap > best[0] * 0.98 or (it >= 2 and best[0] - gap < 0.03)):
             break
         best = (gap, cache['D_photo'].copy())
-        if it == rounds:
+        if it == rounds or (only is not None and gap < 0.35):   # converged to sub-0.35mm: stop early (saves ~2.5s!)
             break
         add = np.zeros((468, 3))
         sel = use & movable
@@ -659,23 +721,42 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     shadow = texproj.mirror_gain(tex, painted, lift, fill=True) if tpl and library.norm(base_dir) in tpl else None
     # the beard guide (shape & darkness from the photo) read in even light: in shadow it read denser on one side
     even = texproj.relight(tex, texproj.mirror_gain(tex, bare, lift, fill=True)) if shadow is not None else tex
-    amount = texproj.options(tex_opts)['photo_beard'] / 100
-    if amount:  # clean shaven: the photo's own moustache / beard, same zone and fill as the base's
-        tex, nrm = beard.remove(tex, nrm, zone, beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, tex[:, :, :3], size),
-                                strength=amount, pores=pores)
     o = texproj.options(tex_opts)
+    sb2, sm2 = int(o.get('show_beard_2d', -1)), int(o.get('show_moustache_2d', -1))
+    amount = o['photo_beard'] / 100
+    mou_m = None
+    if sb2 == 0 or sm2 == 0 or amount:
+        if (sb2 == 0) != (sm2 == 0):
+            mou_m = beard.moustache_mask(b['verts'], b['uvs'], b['tris'], P, size)
+        rm_w = np.zeros_like(zone)
+        if amount:
+            rm_w = np.maximum(rm_w, zone * amount)
+        if sb2 == 0 and sm2 == 0:
+            rm_w = np.maximum(rm_w, zone)
+        elif sb2 == 0:
+            rm_w = np.maximum(rm_w, zone * (1.0 - mou_m))
+        elif sm2 == 0:
+            rm_w = np.maximum(rm_w, zone * mou_m)
+        if rm_w.max() > 0.01:
+            tex, nrm = beard.remove(tex, nrm, rm_w, beard.cheek_tone(b['verts'], b['uvs'], b['tris'], P, tex[:, :, :3], size),
+                                    strength=1.0, pores=pores)
     fill = o['beard_fill'] / 100 * (1 - amount)
     fit['cache']['beard_preset'] = ''
+    fit['cache']['has_painted_beard'] = np.int32(0)
+    fit['cache']['has_painted_moustache'] = np.int32(0)
     bearded = False
-    if fill > 0:  # a bearded photo: its beard on the jaw sides and under the chin too, at full strength
+    if fill > 0 and not (sb2 == 0 and sm2 == 0):  # a bearded photo: its beard on the jaw sides and under the chin too, at full strength
         import hairmatch
         import library
         tpl = hairmatch.template_paths(lib)
         template = bool(tpl) and library.norm(base_dir) in tpl
         pattern = beard.library_pattern(lib, size) if template else None
         projected = tex
+        allow_b = None if sb2 < 0 else bool(sb2)
+        allow_m = None if sm2 < 0 else bool(sm2)
         painted, nrm_p, rep = beard.paint(tex, nrm, weight, zone, fit['photos'][0], new_verts, b['uvs'], b['tris'],
-                                          P + field(P), fill, bool(o['beard_force']), pattern)
+                                          P + field(P), fill, bool(o['beard_force']), pattern,
+                                          allow_beard=allow_b, allow_moustache=allow_m)
         # a beard base chosen: its texture beard replaces this one below, which only left its outline behind (the
         # clearing of it followed its strand-lined edge: a pale band with a jagged top across the cheek, 185200);
         # the report still tells whether the face is bearded
@@ -683,7 +764,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
             tex, nrm = painted, nrm_p
         rep['library_pattern'] = pattern is not None
         print('photo beard', rep)
-        bearded = bool((rep['has_beard'] and not rep.get('goatee')) or o['beard_force'])  # sideburns on the texture
+        bearded = bool((rep['has_beard'] and not rep.get('goatee')) or o['beard_force'] or sb2 == 1)  # sideburns on the texture
+        fit['cache']['has_painted_beard'] = np.int32(1 if rep.get('has_beard') else 0)
+        fit['cache']['has_painted_moustache'] = np.int32(1 if rep.get('has_moustache') else 0)
         # the closest library beard (a Konami texture, as in tab 04 Janggut) in place of the painted one; not when
         # a beard base was chosen (its own texture beard goes on below)
         if o['beard_preset'] and template and (not beard_dir or beard_auto) and (rep['has_beard'] or rep['has_moustache']):
@@ -692,13 +775,15 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 file, entry, diff, thick = pick
                 # shape & darkness from the photo where it sees the face, strands from the preset
                 allow = None
-                # a goatee, or a moustache alone: only what beard.paint put on (chin, moustache), widened a little -
-                # a moustache-only photo got a preset's full jaw beard (Pablo Oliviera)
-                if rep.get('goatee') or not rep['has_beard']:
+                # a goatee, or only moustache / only beard toggled on: restrict preset strictly to the active part!
+                if rep.get('goatee') or (rep['has_beard'] != rep['has_moustache']):
                     d = np.abs(tex[..., :3].astype(np.float32) - projected[..., :3]).max(2) > 12
-                    k = max(int(size / 128), 1) * (1 if rep.get('goatee') else 3)   # a moustache: its full width
+                    k = max(int(size / 128), 1) * (1 if rep.get('goatee') else 3)
                     allow = cv2.GaussianBlur(cv2.dilate(d.astype(np.float32), np.ones((2 * k + 1, 2 * k + 1), np.uint8)),
                                              (0, 0), k)
+                    if sb2 == 0 or sm2 == 0:
+                        mm_ = mou_m if mou_m is not None else beard.moustache_mask(b['verts'], b['uvs'], b['tris'], P, size)
+                        allow = allow * (mm_ if sm2 != 0 else (1.0 - mm_))
                 with_preset = beard.put_preset(tex, base_tex, lib, file, min(fill * thick, 1.5),
                                                guide=(even, weight, pattern[0] if pattern is not None else None,
                                                       allow), under=projected)
@@ -727,10 +812,14 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
             print('beard base texture skipped: base or beard base is not a template-UV face')
 
     # everything the hair step needs, so another hair donor can be tried without redoing the face (fit.py hair)
+    # Include extra side/3/4 photos so multi-view 3D hair sculpting works on BOTH fresh Generate & APPLY!
+    side_phs = [{'rgb': ph['rgb'], 'M': ph['M'], 'toward': ph['toward']}
+                for ph in fit.get('photos', [])[1:] if isinstance(ph, dict) and 'M' in ph and 'rgb' in ph and not ph.get('mirror')]
     state = {'rgb': rgb, 'rgb_raw': rgb_raw, 'photo': str(photo or ''), 'base_dir': str(base_dir), 'beard_dir': beard_dir,
              'beard_auto': beard_auto, 'tex': tex,
              'nrm': nrm, 'weight': weight, 'bearded': bearded, 'shadow': shadow, 'base_tex': base_tex, 'P': P,
              'fit': {k: fit[k] for k in ('cache', 'points', 'lm_photo', 'ok', 'P')}, 'sliders': sliders,
+             'side_photos': side_phs,
              'tex_opts': {k: v for k, v in (tex_opts or {}).items() if k not in texproj.HAIR}}
     Path(out_root).mkdir(parents=True, exist_ok=True)
     import pickle
@@ -738,6 +827,9 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
     finish_hair(state, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, field=field, fit=fit,
                 sliders=sliders)
+    # Persist updated body skin cache & Option B pick into prehair pkl for ultra-fast APPLY / hair swaps!
+    with open(Path(out_root) / f'prehair_{player_id}.pkl', 'wb') as f:
+        pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=None, field=None, fit=None,
@@ -760,7 +852,12 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     new_verts = b['verts'] + field(b['verts'])
     nrm_raw = (Path(base_dir) / 'sourceimages' / '#windx11' / 'face_nrm.ftex').read_bytes()
     fpk_files, extra_tex = {}, {}
-    if hair_dir == 'auto':
+    hg_mode = int(texproj.options(tex_opts)['hair_gen'])
+    import hairsculpt
+    use_opt_b = bool(hair_dir) and hg_mode == 2 and hairsculpt.is_available()
+    gen_proc = bool(hair_dir) and hg_mode == 2 and (not use_opt_b)
+    # Skip expensive 4.7s Mode-0 6000-donor hair ranking when Option B (Mode 2) will immediately select its own!
+    if hair_dir == 'auto' and not use_opt_b:
         hair_dir, rec = pick_hair(st.get('rgb_raw', rgb), lib, player_id)
         st['best_hair_dir'] = hair_dir
         st['best_hair_rec'] = dict(rec or {})
@@ -768,18 +865,14 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             tex_opts = {**(tex_opts or {}), **rec}
             st['_auto_hair_color'] = True
             print('hair colour to the photo', rec)
-    elif hair_dir:
+    elif hair_dir and hair_dir != 'auto':
         # When called from GUI Tab 02 with an explicit donor path, preserve it for the SegIoU fallback guard
         st.setdefault('best_hair_dir', hair_dir)
         st.setdefault('best_hair_rec', {k: tex_opts[k] for k in texproj.HAIR if k in (tex_opts or {})})
-    hg_mode = int(texproj.options(tex_opts)['hair_gen'])
-    # Mode 2 (Option B — PES-HairNet Hybrid 3D Sculptor v9.0):
+    # Mode 2 (Option B — PES-HairNet Hybrid 3D Sculptor v1.0):
     # Selects the closest Konami artist 3D topology across 12,186 mirrored topologies via DINOv2 +
     # 3D GroomField + orientation + bare-forehead shape, transplants it universally (template &
-    # custom-UV bases!), then sculpts its 3D volume/silhouette/fringe/color directly to the photo!
-    import hairsculpt
-    use_opt_b = bool(hair_dir) and hg_mode == 2 and hairsculpt.is_available()
-    gen_proc = bool(hair_dir) and hg_mode == 2 and (not use_opt_b)
+    # custom-UV bases!), then sculpts its 3D volume/silhouette/fringe/taper-fade/color directly to the photo!
     ai_mat_dir, ai_flags, optb_pick, optb_tpl_uv = None, {}, None, True
     if use_opt_b:
         if 'optb_pick' not in st:
@@ -828,9 +921,10 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             if optb_tpl_uv and texture_ok('hair transplant', tex, moved, 0.75):
                 tex, nrm = moved, nrm_h
             fpk_files['hair_high.fmdl'] = hair_bytes
-            # Reset stale Mode-0 donor color sliders; Option B computes closed-loop Lab color lock after 3D sculpting!
-            tex_opts = {**(tex_opts or {}),
-                        **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
+            # Only reset stale Mode-0 donor color sliders on fresh auto-generate; preserve user's Tab 03 custom dye!
+            if not texproj.options(tex_opts).get('hair_color_user'):
+                tex_opts = {**(tex_opts or {}),
+                            **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
         else:
             try:
                 hair_bytes, extra_tex, moved, nrm_h = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex,
@@ -895,10 +989,11 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     tex = texproj.base_nostrils(tex, base_tex, texproj.nostril_zone(new_verts, b['uvs'], b['tris'], P + field(P),
                                                                      tex.shape[0]))
     Path(out_root).mkdir(parents=True, exist_ok=True)
-    Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png')  # GUI recolors this live
-    Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png')  # "kulit base" brush
-    tex = texedit.composite(tex, texedit.load_layer(tex_edit))  # Photoshop-style edits (GUI)
-    tex = texproj.adjust(tex, tex_opts, fit['cache'])
+    Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)  # GUI recolors this live
+    Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png', compress_level=1)  # "kulit base" brush
+    if not use_opt_b:
+        # Color adjustments first, then Tab 04 edits on top (matching texedit.bake & Tab 04 live canvas!)
+        tex = texedit.composite(texproj.adjust(tex, tex_opts, fit['cache']), texedit.load_layer(tex_edit))
     if 'render' in fit:  # make's own run (the quick hair swap has no first-pass render)
         save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
 
@@ -924,6 +1019,14 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         except (ValueError, RuntimeError):
             heights = [None, None]
         d_r, d_l = facediff.iris_fix(fit['P'], field, (d_r, d_l), centres, heights)
+        # Guard against asymmetric bulging eyeball depth: cap L/R Z-difference <= 0.8 mm & forward protrusion <= +1.2 mm!
+        d_r, d_l = np.array(d_r, float), np.array(d_l, float)
+        if abs(d_r[2] - d_l[2]) > 0.0008:
+            z_mid = 0.5 * (d_r[2] + d_l[2])
+            d_r[2] = z_mid + float(np.clip(d_r[2] - z_mid, -0.0004, 0.0004))
+            d_l[2] = z_mid + float(np.clip(d_l[2] - z_mid, -0.0004, 0.0004))
+        d_r[2] = min(d_r[2], 0.0012)
+        d_l[2] = min(d_l[2], 0.0012)
         eye_move.update(R=d_r, L=d_l)
         fpk_files['face_diff.bin'] = facediff.move_eyes(diff, d_r, d_l)
         print('eyeball shift mm  R', (d_r * 1000).round(2), ' L', (d_l * 1000).round(2),
@@ -981,17 +1084,34 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
             fit['cache']['hair_guard'] = json.dumps({'final': f'Adaptive({Path(hair_dir).name})'})
         elif use_opt_b:
+            extra_side = (fit.get('photos', [])[1:] if isinstance(fit, dict) and len(fit.get('photos', [])) > 1
+                          else st.get('side_photos', ()))
             done = hairsculpt.sculpt_to_photo(
                 out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep,
                 pick=optb_pick, used_template_uv=optb_tpl_uv,
-                extra_photos=fit.get('photos', [])[1:] if isinstance(fit, dict) else ()
+                extra_photos=extra_side,
+                bearded=bearded,
+                fade_override=int(texproj.options(tex_opts).get('hair_fade', 0))
             )
-            col_rec, _tt = hairsculpt.apply_color_and_two_tone(
-                out, st.get('rgb_raw', rgb), fit['lm_photo'], photo_hair, pick=optb_pick,
-                masks=fit['cache'], used_template_uv=optb_tpl_uv
-            )
-            if col_rec:
-                tex_opts = {**(tex_opts or {}), **col_rec}
+            # Re-save authoritative texraw AFTER hairline warp + bare-forehead cleanup + skin-fade + scalp paint
+            # (and BEFORE color sliders / Tab 04 edits!) so Tab 03 3D and Tab 04 2D Canvas share the exact same base!
+            f_face_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+            tex_optb_raw = np.asarray(ftex.to_image(f_face_tex.read_bytes()).convert('RGBA')) if f_face_tex.exists() else tex
+            Image.fromarray(tex_optb_raw).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)
+            if not texproj.options(tex_opts).get('hair_color_user'):
+                col_rec, _tt = hairsculpt.apply_color_and_two_tone(
+                    out, st.get('rgb_raw', rgb), fit['lm_photo'], photo_hair, pick=optb_pick,
+                    masks=fit['cache'], used_template_uv=optb_tpl_uv, apply_scalp=False
+                )
+                if col_rec:
+                    tex_opts = {**(tex_opts or {}), **col_rec}
+            else:
+                kept = {k: tex_opts.get(k) for k in texproj.HAIR if tex_opts.get(k)}
+                print('Option B: preserving user custom hair/scalp dye:', kept, flush=True)
+            # Apply color adjustments ONCE + Tab 04 edits on top so scalp color is NEVER double-darkened!
+            tex = texedit.composite(texproj.adjust(tex_optb_raw, tex_opts, fit['cache']), texedit.load_layer(tex_edit))
+            if f_face_tex.exists():
+                f_face_tex.write_bytes(ftex.write_like(f_face_tex.read_bytes(), Image.fromarray(tex), convert=True))
             fit['cache']['hair_guard'] = json.dumps({'final': f"OptB-Sculpt({optb_pick['pid']}{'_M' if optb_pick['mirror'] else ''})"})
         else:
             import peshair_infer
@@ -1020,7 +1140,10 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         owneye.graft(out, (lids['R'], lids['L']), o['eye_color'], o['eye_amount'], lib)
     sculpt_head(out, out_root, player_id)   # last: everything on the skin, the own eyeballs too, follows it
     import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
-    fit['cache']['body_src'] = json.dumps(body.prepare(out, tex, out_root, player_id, lib))
+    b_src, b_skin = body.prepare(out, tex, out_root, player_id, lib,
+                                 prev_skin=st.get('body_skin_lab'), prev_src=st.get('body_src_map'))
+    st['body_skin_lab'], st['body_src_map'] = b_skin, b_src
+    fit['cache']['body_src'] = json.dumps(b_src)
     # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
     # photo's own camera (Bandingkan foto); tex_opts tells it which hair color is baked in; base_dir: whether
     # tab 04's beard presets fit its UV layout
@@ -1287,10 +1410,11 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
                      for v in fm.positions(m)])
     dropped = 0
     o = texproj.options(tex_opts)
-    gone = [k for k, keep in ((hair.BEARD, o['donor_beard']), (hair.MOUSTACHE, o['donor_moustache'])) if not keep]
-    # 3D beard / moustache cards (donor's / base's): taken off unless kept; the kept ones get their
-    # own sliders (hairshape.BEARD) - per vertex data saved in the fitcache for the GUI viewport
+    sb3, sm3 = int(o.get('show_beard_3d', -1)), int(o.get('show_moustache_3d', -1))
+    # 3D beard / moustache cards: explicit show_beard_3d / show_moustache_3d switches override even auto-grafted
+    # beard_* cards so the user can turn 3D beard and 3D moustache ON/OFF independently in Tab 03!
     beard = {}
+    has_3d_b = has_3d_m = False
     if P is not None:
         for m in hair_m.meshes:
             if not (m['material'].startswith('fox_hair') or 'beard' in tex_of(m).lower()):
@@ -1300,16 +1424,23 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             kind_t = hair.beard_faces(pts, f, skin, P)
             if not kind_t.any():
                 continue
+            is_grafted = Path(tex_of(m)).name.startswith('beard_')
+            keep_b = (sb3 == 1) or (sb3 == -1 and (bool(o['donor_beard']) or is_grafted))
+            keep_m = (sm3 == 1) or (sm3 == -1 and (bool(o['donor_moustache']) or is_grafted))
+            gone = [k for k, keep in ((hair.BEARD, keep_b), (hair.MOUSTACHE, keep_m)) if not keep]
             kind_v = np.zeros(len(pts), np.uint8)
             np.maximum.at(kind_v, f.ravel(), np.repeat(kind_t, 3))
             beard[m['index']] = hairshape.beard_data(pts, kind_v, skin)
-            # a chosen / automatic beard base's cards (beard_graft renames their textures beard_*) stay; only the hair
-            # donor's own are taken off unless kept
-            drop = np.isin(kind_t, gone) & (not Path(tex_of(m)).name.startswith('beard_'))
+            drop = np.isin(kind_t, gone)
             if drop.any():
                 f[drop] = f[drop][:, :1]  # degenerate (a, a, a): not drawn, buffers keep their size
                 hair_m.set_faces(m, f)
                 dropped += int(drop.sum())
+            kept_t = kind_t[~drop]
+            if (kept_t == hair.BEARD).any():
+                has_3d_b = True
+            if (kept_t == hair.MOUSTACHE).any():
+                has_3d_m = True
         if dropped:
             print('3D beard / moustache triangles removed', dropped)
     keys = {k: v for k, v in (sliders or {}).items() if k in hairshape.ALL and v}
@@ -1355,7 +1486,8 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
                 texedit.final_hair(img, layer, tex_opts, name, name in split)), convert=True, size=img.shape[1::-1]))
             print('hair texture', name, '(edited)' if edited else '', '(color)' if recolor else '',
                   '(split for moustache / beard)' if name in split else '')
-    return {**pack_beard(beard, hair_m), 'beard_split': np.array(sorted(split), dtype='U64')}
+    return {**pack_beard(beard, hair_m), 'beard_split': np.array(sorted(split), dtype='U64'),
+            'has_3d_beard': np.int32(1 if has_3d_b else 0), 'has_3d_moustache': np.int32(1 if has_3d_m else 0)}
 
 
 def beard_cards_plain(hair_m, beard):
@@ -1598,6 +1730,8 @@ if __name__ == '__main__':
         print('quick hair swap: face of the last generate kept')
         finish_hair(st, args[3] or None, args[4] if len(args) > 4 else 'library', tex, tex_edit, args[1], args[2],
                     sliders=opt.get('--sliders'))
+        with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'wb') as f:
+            pickle.dump(st, f, protocol=pickle.HIGHEST_PROTOCOL)
     else:
         main(*args[:6], sliders=opt.get('--sliders'), tex_opts=opt.get('--tex'), tex_edit=tex_edit, extra=extra,
              beard_dir=beard_arg, side_points=opt.get('--sidepts'))

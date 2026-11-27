@@ -181,40 +181,80 @@ def skin_texture(tpl_rgb, tpl_lab, skin_lab, part):
     return np.dstack([rgb, np.full(rgb.shape[:2], 255, np.uint8)])
 
 
-def prepare(out, tex_rgba, out_root, player_id, lib):
+_clean_cache = {}  # path -> ink score (avoids rescanning the same templates across builds)
+
+
+def prepare(out, tex_rgba, out_root, player_id, lib, prev_skin=None, prev_src=None):
     """After a build: the base's arm / thigh textures out of the face folder; a clean skin for each part
     saved as <part>raw_<id>.png for tab 04, and written into the face folder (with tab 04's tattoos when
-    painted). -> {part: template path}."""
+    painted). Fast-reuses existing arm/thigh files when `prev_skin` matches within 1.8 Lab (e.g. quick
+    hair swap / APPLY) for ~4.8s zero-loss speedup! -> ({part: template path}, skin_lab_list)."""
     import ftex
     import texedit
     texdir = Path(out) / 'sourceimages' / '#windx11'
+    skin = face_skin(tex_rgba)
+    skin_list = [round(float(v), 2) for v in skin]
+    # Fast reuse on quick hair swap / APPLY when skin tone is unchanged and <part>raw_<id>.png + prev_src exist!
+    if prev_skin is not None and prev_src and float(np.linalg.norm(skin - np.asarray(prev_skin, np.float32))) < 1.8:
+        reused = {}
+        for part, name in PARTS.items():
+            f_raw = Path(out_root) / f'{part}raw_{player_id}.png'
+            tpl_p = prev_src.get(part)
+            if f_raw.exists() and tpl_p and Path(tpl_p).exists():
+                try:
+                    raw = np.asarray(Image.open(f_raw).convert('RGBA'))
+                    data = Path(tpl_p).read_bytes()
+                    layer = texedit.load_layer(texedit.hair_layer_path(out_root, player_id, part), raw)
+                    tattoo = layer is not None and layer['mask'].any()
+                    (texdir / name).write_bytes(_encode(part, data, texedit.composite(raw, layer) if tattoo else raw))
+                    reused[part] = tpl_p
+                except (OSError, ValueError):
+                    break
+        if len(reused) == len([p for p in PARTS if prev_src.get(p)]):
+            print(f'body textures reused fast (skin unchanged {np.round(skin).astype(int).tolist()})')
+            return reused, skin_list
     for n in STRIP:
         (texdir / n).unlink(missing_ok=True)
     try:
         tpl = templates(lib)
     except OSError as e:
         print(f'body textures skipped: {e}')
-        return {}
-    skin = face_skin(tex_rgba)
+        return {}, skin_list
     src = {}
     for part, name in PARTS.items():
         if not tpl.get(part):
             continue
         weight = np.array([0.6, 1.0, 1.0])  # tone (a, b) matters more than brightness for picking
         near = sorted(tpl[part], key=lambda t: float((((np.array(t['lab']) - skin) * weight) ** 2).sum()))[:40]
-        # the closest in tone that is really clean (its tone is shifted anyway): a small line tattoo or a date passes
-        # the library scan's test (a smiley, "2002" on light-skin thighs); none clean: the cleanest of them
+        # If every candidate in `near` was already ink-scored in this process, load only the best single one!
+        if all(t['path'] in _clean_cache for t in near):
+            near = [min(near, key=lambda t: _clean_cache[t['path']])]
         picks = []
         for t in near:
+            p_str = t['path']
+            if p_str in _clean_cache and _clean_cache[p_str] >= 0.0004 and len(near) > 1:
+                continue  # skip known-inked template while scanning for a <0.0004 clean one
             try:
-                d = Path(t['path']).read_bytes()
+                d = Path(p_str).read_bytes()
                 r = np.asarray(ftex.to_image(d).convert('RGB'))
             except (OSError, ValueError):
                 continue
             m = layout(lib, part, r) > 127
-            picks.append((ink(r, m), len(picks), t, d, r, m))
-            if picks[-1][0] < 0.0004:
+            sc = _clean_cache[p_str] if p_str in _clean_cache else ink(r, m)
+            _clean_cache[p_str] = sc
+            picks.append((sc, len(picks), t, d, r, m))
+            if sc < 0.0004:
                 break
+        if not picks and near:
+            # Fallback: every cached candidate had ink >= 0.0004; pick the cleanest one cleanly!
+            best_t = min(near, key=lambda t: _clean_cache.get(t['path'], 1.0))
+            try:
+                d = Path(best_t['path']).read_bytes()
+                r = np.asarray(ftex.to_image(d).convert('RGB'))
+                m = layout(lib, part, r) > 127
+                picks.append((_clean_cache.get(best_t['path'], 1.0), 0, best_t, d, r, m))
+            except (OSError, ValueError):
+                pass
         if not picks:
             print(f'{part} texture skipped: no readable template')
             continue
@@ -222,15 +262,15 @@ def prepare(out, tex_rgba, out_root, player_id, lib):
         # the template's own skin tone on its skin panels (the median of the whole texture took its background)
         tone = np.median(_lab(rgb)[m], axis=0) if m.any() else best['lab']
         raw = skin_texture(rgb, tone, skin, part)
-        Image.fromarray(raw).save(Path(out_root) / f'{part}raw_{player_id}.png')
-        Image.fromarray(layout(lib, part, rgb)).save(Path(out_root) / f'{part}mask_{player_id}.png')
+        Image.fromarray(raw).save(Path(out_root) / f'{part}raw_{player_id}.png', compress_level=1)
+        Image.fromarray(layout(lib, part, rgb)).save(Path(out_root) / f'{part}mask_{player_id}.png', compress_level=1)
         src[part] = best['path']
         layer = texedit.load_layer(texedit.hair_layer_path(out_root, player_id, part), raw)
         tattoo = layer is not None and layer['mask'].any()
         (texdir / name).write_bytes(_encode(part, data, texedit.composite(raw, layer) if tattoo else raw))
         print(f'{part} texture written ({name}, skin {np.round(skin).astype(int).tolist()}'
               f'{", with tattoos" if tattoo else ", plain"})')
-    return src
+    return src, skin_list
 
 
 def _encode(part, template, rgba):

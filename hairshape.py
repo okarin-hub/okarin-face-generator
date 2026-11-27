@@ -38,6 +38,13 @@ BEARD = {
     'beard_forward':    ('Kumis & jenggot maju/mundur', -10, 10),
 }
 ALL = {**SLIDERS, **BEARD}
+# Curated non-redundant GUI sliders (older keys remain in SLIDERS / ALL for hairfit.py and saved projects)
+GUI_SLIDERS = {k: SLIDERS[k] for k in (
+    'hair_volume', 'hair_top', 'hair_sides', 'hair_fringe', 'hair_back_len', 'hair_side_len',
+    'hair_y', 'hair_z', 'hair_x', 'hair_scale', 'hair_part', 'hair_sweep', 'hair_back', 'hair_messy',
+)}
+ESSENTIAL_HAIR = {'hair_volume', 'hair_top', 'hair_sides', 'hair_fringe', 'hair_back_len',
+                  'hair_side_len', 'hair_y', 'hair_z'}
 
 
 def skin_hair(material, tex):

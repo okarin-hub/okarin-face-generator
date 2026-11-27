@@ -26,10 +26,24 @@ import portrait
 import shape
 import texproj
 
-GL_TRIANGLES, GL_FLOAT = 0x0004, 0x1406
+GL_LINES, GL_TRIANGLES, GL_FLOAT = 0x0001, 0x0004, 0x1406
 GL_DEPTH_TEST, GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0B71, 0x0BE2, 0x0302, 0x0303
 GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
 GL_TEXTURE0 = 0x84C0
+
+WIRE_VERT = """
+attribute vec3 pos;
+uniform mat4 mvp;
+void main() {
+    vec4 p = mvp * vec4(pos, 1.0);
+    p.z -= 0.0008 * p.w;  // tiny camera-space bias prevents z-fighting over the solid surface
+    gl_Position = p;
+}
+"""
+WIRE_FRAG = """
+uniform vec4 wireCol;
+void main() { gl_FragColor = wireCol; }
+"""
 
 VERT = """
 attribute vec3 pos; attribute vec3 nrm; attribute vec2 uv;
@@ -138,6 +152,7 @@ class Viewport(QOpenGLWidget):
     picked = Signal(str, float, float)  # a click (no drag) on the model: texture name, u, v (tattoo placing)
     sculpted = Signal()                  # a sculpt stroke finished (offsets changed)
     hovered = Signal(str, float, float)  # with hover_pick on: the point under the resting cursor ('' = none)
+    radius_step = Signal(int)            # [ / ] keyboard brush resize delta
     def __init__(self):
         super().__init__()
         self.setMinimumSize(420, 420)
@@ -161,11 +176,27 @@ class Viewport(QOpenGLWidget):
         self._hover_timer.timeout.connect(self._hover_now)
         self._hover_pos = None
         self.setMouseTracking(True)
-        self.brush = None  # sculpt brush {'radius': px, 'strength': 0..1, 'mode', 'mirror', 'target', 'points'}
+        self.brush = None  # sculpt brush {'radius', 'strength', 'mode', 'mirror', 'target', 'points', 'front_only', 'wireframe'}
+        self.show_wireframe = False  # Blender-style mesh wireframe overlay toggle (works in Orbit & Sculpt!)
         self.setFocusPolicy(Qt.ClickFocus)  # Ctrl+Z after a stroke
         self.sculpt, self.sculpt_built, self.sculpt_undo, self.sculpt_redo = {}, {}, [], []
         self._follow_map = None   # head sculpt: per non-skin part, its points' nearest skin point (_follow)
         self._sliders, self._cursor, self._grab = {}, None, None
+
+    def set_wireframe(self, on):
+        """Toggle Blender-style wireframe mesh overlay (GL_LINES) in 3D view."""
+        self.show_wireframe = bool(on)
+        self.update()
+
+    def set_camera_view(self, preset):
+        """Snap 3D viewport camera to standard Blender ortho-style viewing angles."""
+        presets = {'front': (0.0, 0.0), 'three_quarter': (-32.0, 4.0), 'left': (90.0, 0.0),
+                   'right': (-90.0, 0.0), 'back': (180.0, 0.0)}
+        if preset in presets:
+            self.yaw, self.pitch = presets[preset]
+            self.roll = self.pan_x = self.pan_y = 0.0
+            self.dist = getattr(self, 'home_dist', 0.62)
+            self.update()
 
     # ---- scene ------------------------------------------------------------------------
     def load(self, face_dir, cache_path, texraw=None, hairraw_prefix=None):
@@ -269,9 +300,11 @@ class Viewport(QOpenGLWidget):
     def can_compare(self):
         return self.cam is not None and self.photo is not None and not self.photo.isNull()
 
-    def set_skin_texture(self, rgba):
-        """Replace face_bsm_alp on the GPU (texture editor strokes)."""
+    def set_skin_texture(self, rgba, final=False):
+        """Replace face_bsm_alp on the GPU (texture editor strokes).
+        final=True: skin/scalp color adjustments already applied (so shader does not double-apply)."""
         self.new_skin = np.ascontiguousarray(rgba)
+        self.final_tex = getattr(self, 'final_tex', set()) - {'face_bsm_alp.ftex'} | ({'face_bsm_alp.ftex'} if final else set())
         if self.isValid() and self.gpu:
             self.makeCurrent()
             self._upload_skin()
@@ -280,9 +313,9 @@ class Viewport(QOpenGLWidget):
 
     def set_texture(self, tex_name, rgba, final=False):
         """Replace one texture on the GPU by its ftex name (texture editor: face or hair strands).
-        final: hair colors already applied (texedit.final_hair): the shader leaves it as it is."""
+        final: colors already applied (texproj.adjust / texedit.final_hair): the shader leaves it as it is."""
         if tex_name == 'face_bsm_alp.ftex':
-            return self.set_skin_texture(rgba)
+            return self.set_skin_texture(rgba, final=final)
         self.new_tex[tex_name] = np.ascontiguousarray(rgba)
         self.final_tex = getattr(self, 'final_tex', set()) - {tex_name} | ({tex_name} if final else set())
         if self.isValid() and self.gpu:
@@ -446,6 +479,11 @@ class Viewport(QOpenGLWidget):
         g['vbo'].bind()
         g['vbo'].write(0, self._interleave(v, p).tobytes(), g['size'])
         g['vbo'].release()
+        if 'wire_vbo' in g and 'edges' in p:
+            wdata = np.ascontiguousarray(v[p['edges']], dtype=np.float32).tobytes()
+            g['wire_vbo'].bind()
+            g['wire_vbo'].write(0, wdata, g['wire_size'])
+            g['wire_vbo'].release()
 
     def set_sliders(self, sliders):
         """Face sliders (shape.py, relative to the build) and hair sliders (hairshape.py)."""
@@ -487,7 +525,15 @@ class Viewport(QOpenGLWidget):
             data = self._interleave(p['v'].astype(np.float32), p).tobytes()
             vbo = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
             vbo.create(); vbo.setUsagePattern(QOpenGLBuffer.DynamicDraw); vbo.bind(); vbo.allocate(data, len(data)); vbo.release()
+            # Precompute triangle edge indices once per mesh for fast Blender-style GL_LINES wireframe overlay
+            t_idx = p['t']
+            edges = np.stack([t_idx[:, 0], t_idx[:, 1], t_idx[:, 1], t_idx[:, 2], t_idx[:, 2], t_idx[:, 0]], axis=1).ravel()
+            p['edges'] = edges
+            wdata = np.ascontiguousarray(p['v'].astype(np.float32)[edges], dtype=np.float32).tobytes()
+            wvbo = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+            wvbo.create(); wvbo.setUsagePattern(QOpenGLBuffer.DynamicDraw); wvbo.bind(); wvbo.allocate(wdata, len(wdata)); wvbo.release()
             self.gpu.append({'vbo': vbo, 'size': len(data), 'count': p['t'].size,
+                             'wire_vbo': wvbo, 'wire_size': len(wdata), 'wire_count': int(edges.size),
                              'tex': textures[key], 'opaque': p['opaque'],
                              'skin': p['tex_name'] == 'face_bsm_alp.ftex',
                              'hair': hairshape.is_hair(p['material'], p['tex_name']) and p['tex_name'] != 'face_bsm_alp.ftex',
@@ -504,7 +550,11 @@ class Viewport(QOpenGLWidget):
         self.prog.addShaderFromSourceCode(QOpenGLShader.Vertex, VERT)
         self.prog.addShaderFromSourceCode(QOpenGLShader.Fragment, FRAG)
         self.prog.link()
-        self.f.glClearColor(0.27, 0.28, 0.31, 1.0)
+        self.wire_prog = QOpenGLShaderProgram(self)
+        self.wire_prog.addShaderFromSourceCode(QOpenGLShader.Vertex, WIRE_VERT)
+        self.wire_prog.addShaderFromSourceCode(QOpenGLShader.Fragment, WIRE_FRAG)
+        self.wire_prog.link()
+        self.f.glClearColor(0.18, 0.20, 0.24, 1.0)
         if self.pending:
             self._upload()
             self.pending = None
@@ -581,7 +631,8 @@ class Viewport(QOpenGLWidget):
                 g['tex'].bind(0)
                 if g['skin'] and self.hair_w_tex is not None:
                     self.hair_w_tex.bind(1)
-                self.prog.setUniformValue1f(self.prog.uniformLocation('skinTex'), 1.0 if g['skin'] else 0.0)
+                recolor_skin = g['skin'] and 'face_bsm_alp.ftex' not in getattr(self, 'final_tex', set())
+                self.prog.setUniformValue1f(self.prog.uniformLocation('skinTex'), 1.0 if recolor_skin else 0.0)
                 recolor = g['hair'] and g['name'] not in getattr(self, 'final_tex', set())
                 self.prog.setUniformValue1f(self.prog.uniformLocation('hairTex'), 1.0 if recolor else 0.0)
                 self.prog.setUniformValue1f(self.prog.uniformLocation('splitTex'), 1.0 if g['split'] else 0.0)
@@ -598,6 +649,34 @@ class Viewport(QOpenGLWidget):
         f.glDepthMask(True)
         f.glDisable(GL_BLEND)
         self.prog.release()
+        # Blender-style wireframe mesh overlay pass (GL_LINES, depth-tested against solid surface!)
+        wire_active = bool(self.show_wireframe or (self.brush and self.brush.get('wireframe', False)))
+        if wire_active and not compare and getattr(self, 'wire_prog', None) is not None:
+            f.glEnable(GL_BLEND)
+            f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+            f.glDepthMask(False)
+            self.wire_prog.bind()
+            self.wire_prog.setUniformValue('mvp', mvp)
+            pos_loc = self.wire_prog.attributeLocation('pos')
+            col_loc = self.wire_prog.uniformLocation('wireCol')
+            for part, g in zip(self.parts, self.gpu):
+                if 'wire_vbo' not in g or not g['wire_count']:
+                    continue
+                if self.brush is not None:
+                    elig = self._eligible(part)
+                    if elig is None:
+                        continue
+                # Highlight skin wireframe in crisp Blender cyan-blue, hair/beard wireframe in subtle violet-blue
+                wcol = QVector4D(0.32, 0.72, 1.0, 0.36) if g['skin'] else QVector4D(0.68, 0.58, 1.0, 0.26)
+                self.wire_prog.setUniformValue(col_loc, wcol)
+                g['wire_vbo'].bind()
+                self.wire_prog.enableAttributeArray(pos_loc)
+                self.wire_prog.setAttributeBuffer(pos_loc, GL_FLOAT, 0, 3, 12)
+                f.glDrawArrays(GL_LINES, 0, g['wire_count'])
+                g['wire_vbo'].release()
+            self.wire_prog.release()
+            f.glDepthMask(True)
+            f.glDisable(GL_BLEND)
         # hair_w_tex.bind(1) leaves texture unit 1 active: QPainter then put the photo there but sampled unit 0
         # (the face texture), so the side-by-side view showed the UV texture in place of the photo
         f.glActiveTexture(GL_TEXTURE0)
@@ -612,19 +691,31 @@ class Viewport(QOpenGLWidget):
             from PySide6.QtCore import QPointF
             from PySide6.QtGui import QColor, QPainter, QPen
             p = QPainter(self)
+            front_only = self.brush.get('front_only', True)
             if self.brush.get('points', True) and self._mvp is not None:
                 pts = []
+                view_dir = self._mv[2, :3] if self._mv is not None else None
+                hc = np.array([self.center.x(), self.center.y(), self.center.z()], np.float64)
                 for part in self.parts:
                     allowed = self._eligible(part)
                     if allowed is None:
                         continue
-                    sx, sy, _, ok = self._project(np.asarray(part['cur'], np.float64))
-                    sel = np.nonzero(ok & allowed)[0]
-                    pts.append(np.stack([sx[sel], sy[sel]], 1))
+                    v_arr = np.asarray(part['cur'], np.float64)
+                    sx, sy, _, ok = self._project(v_arr)
+                    m_ok = ok & allowed
+                    if front_only and view_dir is not None:
+                        if self.is_skin(part):
+                            m_ok &= (normals(v_arr.astype(np.float32), part['t']) @ self._mv[:3, :3].T)[:, 2] > 0.14
+                        else:
+                            rel = v_arr - hc[None]
+                            m_ok &= ((rel / (np.linalg.norm(rel, axis=1, keepdims=True) + 1e-6)) @ view_dir) > 0.0
+                    sel = np.nonzero(m_ok)[0]
+                    if len(sel):
+                        pts.append(np.stack([sx[sel], sy[sel]], 1))
                 if pts:
                     pts = np.vstack(pts)
                     pts = pts[::max(1, len(pts) // 12000)]   # enough to show where they are
-                    p.setPen(QPen(QColor(120, 200, 255, 110), 2))
+                    p.setPen(QPen(QColor(120, 200, 255, 115), 2))
                     p.drawPoints([QPointF(float(x), float(y)) for x, y in pts])
                 if self._cursor is not None:
                     g = self._brush_weights(self._cursor.x(), self._cursor.y())
@@ -636,7 +727,8 @@ class Viewport(QOpenGLWidget):
                             p.drawPoints([QPointF(float(x), float(y)) for x, y in zip(sx, sy)])
             if self._cursor is not None:
                 p.setRenderHint(QPainter.Antialiasing)
-                p.setPen(QPen(QColor(230, 60, 156), 1.5))
+                ring_col = QColor(56, 189, 248) if front_only else QColor(251, 146, 60)
+                p.setPen(QPen(ring_col, 1.6))
                 r = self.brush['radius']
                 p.drawEllipse(self._cursor, r, r)
             p.end()
@@ -675,12 +767,16 @@ class Viewport(QOpenGLWidget):
         return sx, sy, c[:, 3], ok
 
     def _brush_weights(self, x, y):
-        """[(part index, vertex indices, weights)] under the brush at widget (x, y), front layer only, the
-        metres per pixel at that depth, and with mirror on the matching points on the other side of the head
-        ('mirror', same shape); None when nothing is under it."""
+        """[(part index, vertex indices, weights)] under the brush at widget (x, y).
+        When `front_only` is True (default), blocks 180-deg opposite-side & back-facing vertices on ALL
+        targets (skin via view-space normal + radial hemisphere, hair/beard via 3D front hemisphere + tight
+        18 mm depth window). When `front_only` is False, allows sculpting straight through opposite sides."""
         if getattr(self, '_mvp', None) is None:
             return None
         w_, h_ = self.width(), self.height()
+        front_only = self.brush.get('front_only', True)
+        view_dir = self._mv[2, :3] if getattr(self, '_mv', None) is not None else np.array([0.0, 0.0, 1.0])
+        hc = np.array([self.center.x(), self.center.y(), self.center.z()], np.float64)
         r, hits, nearest = self.brush['radius'], [], None
         for i, p in enumerate(self.parts):
             allowed = self._eligible(p)
@@ -689,8 +785,16 @@ class Viewport(QOpenGLWidget):
             v = np.asarray(p['cur'], np.float64)
             c = np.hstack([v, np.ones((len(v), 1))]) @ self._mvp.T
             ok = (c[:, 3] > 1e-6) & allowed
-            if self.is_skin(p):  # skin: what faces the camera, not the far side of the nose / cheek
-                ok &= (normals(v.astype(np.float32), p['t']) @ self._mv[:3, :3].T)[:, 2] > 0.05
+            if front_only:
+                rel = v - hc[None]
+                rad_facing = (rel / (np.linalg.norm(rel, axis=1, keepdims=True) + 1e-6)) @ view_dir
+                if self.is_skin(p):
+                    # Skin: strictly front-facing normals + front hemisphere (never grabs 180° opposite side!)
+                    ok &= (normals(v.astype(np.float32), p['t']) @ self._mv[:3, :3].T)[:, 2] > 0.16
+                    ok &= rad_facing > -0.15
+                else:
+                    # Hair & 3D beard cards are double-sided: hemisphere lock blocks back-of-head 180° points!
+                    ok &= rad_facing > 0.02
             sx = (c[:, 0] / np.where(ok, c[:, 3], 1) + 1) / 2 * w_
             sy = (1 - c[:, 1] / np.where(ok, c[:, 3], 1)) / 2 * h_
             d = np.hypot(sx - x, sy - y)
@@ -702,8 +806,9 @@ class Viewport(QOpenGLWidget):
         if not hits:
             return None
         out = []
+        depth_band = 0.018 if front_only else 10.0  # 18 mm tight front shell vs full 180° through-sculpt
         for i, sel, d, depth in hits:
-            front = depth < nearest + 0.03
+            front = depth < nearest + depth_band
             if front.any():
                 t = d[front] / r
                 out.append((i, sel[front], (self.brush['strength'] * (1 - t * t) ** 2).astype(np.float32)))
@@ -785,6 +890,12 @@ class Viewport(QOpenGLWidget):
             return
         if e.key() == Qt.Key_Y and e.modifiers() & Qt.ControlModifier:
             self.redo_sculpt()
+            return
+        if self.brush and e.key() == Qt.Key_BracketLeft:
+            self.radius_step.emit(-10)
+            return
+        if self.brush and e.key() == Qt.Key_BracketRight:
+            self.radius_step.emit(10)
             return
         super().keyPressEvent(e)
 

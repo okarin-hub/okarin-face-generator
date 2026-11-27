@@ -300,9 +300,10 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
     pb_geo, upper_side_q, _lower_neck_q = _detect_pulled_back_from_photo(rgb, lm, photo_hair)
     is_buzz_q = (float(st_pred[2]) > 0.72 and top_area < 0.22) or (top_area < 0.085 and side_lo_q < 0.02)
     is_dreads_q = (not is_buzz_q) and ((float(st_pred[1]) > 0.45 and pc > 0.52) or (pc > 0.72 and side_lo_q > 0.07))
-    # Pulled-back hair ALWAYS has sleek tight upper sides (< 0.24) and low top crown (< 0.32) — never fluffy afro!
-    is_pulled_q = (not is_buzz_q) and (not is_dreads_q) and (upper_side_q < 0.24) and (top_area < 0.32) and (
-        pb_geo or (float(st_pred[3]) > 0.38 and side_lo_q < 0.14)
+    # Pulled-back hair ALWAYS has sleek tight upper sides (< 0.24), low top crown (< 0.32), open forehead
+    # (fh_cov_q < 0.22, never heavy forward bangs like tight-cropped 227081!), and actual hair behind the neck!
+    is_pulled_q = (not is_buzz_q) and (not is_dreads_q) and (upper_side_q < 0.24) and (top_area < 0.32) and (fh_cov_q < 0.22) and (
+        pb_geo or (float(st_pred[3]) > 0.38 and side_lo_q < 0.14 and (_lower_neck_q > 0.025 or side_lo_q > 0.015))
     )
     is_long_q = (not is_buzz_q) and (not is_pulled_q) and (side_lo_q > 0.12)
     is_curly_q = (not is_buzz_q) and (not is_pulled_q) and (not is_dreads_q) and (
@@ -396,6 +397,10 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         st_pen += np.where(st_db[:, 3] > 0.5, 0.16, 0.0)
         st_pen += np.where((side_lo_db < 0.10) & (hang_db > 0.85), 0.10, 0.0)
         st_pen += np.where(side_lo_db > 0.18, -0.22, 0.0)
+        # Penalize sparse receded high-forehead / undercut donors (e.g. 142116) when photo has full framing hair (e.g. 4cb434e7 -> 181568)!
+        if fh_cov_q > 0.08 or cs_q > 0.24:
+            st_pen += np.where((fh_cov_db < 0.115) & (bank['crown_span'] < 0.28), -0.075, 0.0)
+            st_pen += np.where((occ_area_db >= 0.49) & (fh_cov_db >= 0.125), 0.045, 0.0)
     elif is_long_q:
         # Reward real shoulder/chin-length Konami hair; reject short crops!
         st_pen += np.where((hang_db > 1.05) | (side_lo_db > 0.14), 0.18, -0.22)
@@ -407,6 +412,14 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         st_pen += np.where(st_db[:, 0] > 0.5, 0.10, 0.0)
     elif not is_dreads_q:
         st_pen += np.where(st_db[:, 0] > 0.5, -0.14, 0.0)
+
+    # Detect photo barber skin-fade / taper-fade height above ears (strictly disabled on long/pulled/buzz/dreads!)
+    _, face_skin_ph = peshair._segment_hair_and_face(rgb)
+    fade_info = _detect_photo_skin_fade(
+        rgb, lm, photo_hair, face_skin_ph,
+        pick_hint={'is_buzz': is_buzz_q, 'is_long': is_long_q, 'is_pulled': is_pulled_q,
+                   'is_dreads': is_dreads_q, 'is_curly': is_curly_q, 'side_lo': side_lo_q}
+    )
 
     # v9.5 Crown Volume & Fade-Contrast Gate (fixes Julian flat-top & Syahrul buzz-mismatch!)
     if is_spiky_fade_q:
@@ -422,8 +435,18 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         st_pen += np.where(top_h_db < 0.011, -0.18, 0.0)
         if fh_cov_q < 0.16:
             st_pen += np.where(fh_cov_db > 0.20, -0.14, 0.0)
+    if fade_info['level'] == 'high' and not is_curly_q:
+        # Strongly prefer TRUE NATIVE Konami fade donors (lo_s <= 2.2 mm: e.g. 161910, 147442, 143286, 59657!)
+        # with authentic Konami fade texture & zero bushy side cards, and penalize thick-sided non-fade donors
+        # (> 4.2 mm like 15329) so we don't have to butcher bushy sides into a synthetic fade!
+        st_pen += np.where(lo_s_db <= 0.0022, 0.095, np.where(lo_s_db <= 0.0036, 0.025, 0.0))
+        st_pen += np.where(lo_s_db > 0.0042, -0.075, 0.0)
+    elif fade_info['level'] == 'mid' and not is_curly_q:
+        st_pen += np.where(lo_s_db <= 0.0032, 0.048, 0.0)
+        st_pen += np.where(lo_s_db > 0.0075, -0.055, 0.0)
 
-    # Combined multi-modal v9.5 score: balanced DINO + 64x64 top-peak contour + forehead hairline + 3D volume match!
+    # Combined multi-modal v9.5-proven score (keeps 16497807->127744, p270039->168571, cisse->113999,
+    # Julian->15329, Syahrul->59418, Pablo->46237, 701961->164474!) + targeted style refinements only!
     if bank.get('has_v95_profiles'):
         sim_top0 = np.clip(1.0 - np.abs(bank['top_prof'] - tp_q[None]).mean(axis=1) * 3.5, 0.0, 1.0)
         sim_top1 = np.clip(1.0 - np.abs(bank['top_prof_flip'] - tp_q[None]).mean(axis=1) * 3.5, 0.0, 1.0)
@@ -431,10 +454,21 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         sim_bot1 = np.clip(1.0 - np.abs(bank['bot_prof_flip'] - bp_q[None]).mean(axis=1) * 3.2, 0.0, 1.0)
         sim_vol = np.clip(1.0 - np.abs(top_h_db - pred_top_q) * 42.0 - np.abs(lo_s_db - pred_los_q) * 32.0, 0.0, 1.0)
         sim_fh_open = np.clip(1.0 - np.abs(fh_cov_db - fh_cov_q) * 3.0, 0.0, 1.0)
+        # Targeted crown-span & hairline bonuses ONLY on pulled-back (4cb434e7->181568) & buzz (camarda hairline)
+        extra0 = np.zeros(N, np.float32)
+        extra1 = np.zeros(N, np.float32)
+        if is_pulled_q:
+            sim_cspan = np.clip(1.0 - np.abs(bank['crown_span'] - cs_q) * 2.5, 0.0, 1.0)
+            extra0 = 0.045 * sim_cspan + 0.020 * sim_bot0
+            extra1 = 0.045 * sim_cspan + 0.020 * sim_bot1
+        elif is_buzz_q:
+            # Match buzz forehead hairline fullness vs temple recession (prevents receded buzz on full hairline like camarda!)
+            extra0 = 0.065 * sim_bot0
+            extra1 = 0.065 * sim_bot1
         sc0 = (0.22 * sim_d0 + 0.22 * iou_h0 + 0.14 * iou_f0 + 0.09 * osim0 + 0.11 * sim_g
-               + 0.08 * sim_top0 + 0.05 * sim_bot0 + 0.06 * sim_vol + 0.03 * sim_fh_open + st_pen)
+               + 0.08 * sim_top0 + 0.05 * sim_bot0 + 0.06 * sim_vol + 0.03 * sim_fh_open + extra0 + st_pen)
         sc1 = (0.22 * sim_d1 + 0.22 * iou_h1 + 0.14 * iou_f1 + 0.09 * osim1 + 0.11 * sim_g
-               + 0.08 * sim_top1 + 0.05 * sim_bot1 + 0.06 * sim_vol + 0.03 * sim_fh_open + st_pen - 0.015)
+               + 0.08 * sim_top1 + 0.05 * sim_bot1 + 0.06 * sim_vol + 0.03 * sim_fh_open + extra1 + st_pen - 0.015)
     else:
         sc0 = 0.32 * sim_d0 + 0.26 * iou_h0 + 0.18 * iou_f0 + 0.10 * osim0 + 0.14 * sim_g + st_pen
         sc1 = 0.32 * sim_d1 + 0.26 * iou_h1 + 0.18 * iou_f1 + 0.10 * osim1 + 0.14 * sim_g + st_pen - 0.015
@@ -488,6 +522,8 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         'pc': pc,
         'fh_cov': fh_cov_q,
         'side_lo': side_lo_q,
+        'fade': fade_info,
+        'donor_lo_side': float(lo_s_db[chosen]),
     }
 
 
@@ -812,9 +848,162 @@ def transplant_universal(donor_dir, target_base_dir, target_verts, target_b, P, 
     return merged, etex, tex, nrm, False
 
 
-def _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P):
-    """Ensure painted donor headbands (e.g. 34102) or low donor scalp paint NEVER overwrite
-    clear bare forehead skin visible in the user's photo!"""
+def _extract_photo_hairline_32(rgb, lm, photo_hair, face_skin_ph):
+    """High-resolution 32-column forehead hairline contour `y_photo(col)` across temple-to-temple,
+    combining semantic hair/face segmentation with full-res skin-vs-hair Lab luminance transition!"""
+    h_p, w_p = photo_hair.shape
+    xl_o, xr_o = sorted([float(lm[70, 0]), float(lm[300, 0])])
+    span = max(xr_o - xl_o, 20.0)
+    xl_t = max(0.0, xl_o - 0.16 * span)
+    xr_t = min(float(w_p - 1), xr_o + 0.16 * span)
+    brow_y = float(0.5 * (lm[105, 1] + lm[334, 1]))
+    y_bot = max(0, int(round(brow_y - 0.06 * span)))
+    y_top = max(0, int(round(brow_y - 1.15 * span)))
+    if y_bot - y_top < 12:
+        return None
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    # Reference clean forehead skin luminance right above brows
+    f_band = face_skin_ph[max(y_top, y_bot - int(0.24 * span)):y_bot, int(xl_o):int(xr_o)]
+    l_band = lab[max(y_top, y_bot - int(0.24 * span)):y_bot, int(xl_o):int(xr_o), 0]
+    skin_px = l_band[f_band > 0.55]
+    ref_L = float(np.median(skin_px)) if len(skin_px) >= 40 else None
+
+    n_col = 32
+    edges = np.linspace(xl_t, xr_t, n_col + 1)
+    y_hl = np.full(n_col, np.nan, np.float32)
+    for c in range(n_col):
+        x0, x1 = max(0, int(edges[c])), min(w_p, int(edges[c + 1]) + 1)
+        if x1 <= x0:
+            continue
+        col_h = photo_hair[y_top:y_bot, x0:x1].mean(axis=1)
+        col_f = face_skin_ph[y_top:y_bot, x0:x1].mean(axis=1)
+        # Scan upward from bottom (just above brows) until hair overtakes skin
+        is_h = (col_h > 0.42) & (col_h >= col_f * 0.85)
+        ys_h = np.nonzero(is_h)[0]
+        if not len(ys_h):
+            continue
+        y_seg = int(ys_h[-1])
+        # Refine within +-7% of forehead height using full-res Lab luminance edge (eliminates 256px mask blur!)
+        if ref_L is not None:
+            rad = max(3, int(round(0.07 * span)))
+            lo_r, hi_r = max(1, y_seg - rad), min(len(col_h) - 1, y_seg + rad)
+            col_L = lab[y_top + lo_r:y_top + hi_r + 1, x0:x1, 0].mean(axis=1)
+            # Only refine if hair is distinctly darker than forehead skin (works for black/brown/dark-blonde)
+            if float(col_L[:max(1, len(col_L) // 3)].mean()) < ref_L - 16.0:
+                dark = col_L < (ref_L - 15.0)
+                idx_d = np.nonzero(dark)[0]
+                if len(idx_d):
+                    y_seg = lo_r + int(idx_d[-1])
+        y_hl[c] = float(y_top + y_seg)
+    ok = np.isfinite(y_hl)
+    if int(ok.sum()) < 10:
+        return None
+    # Smoothly interpolate missing edges and apply gentle 1D blur preserving real temple corners!
+    xs_i = np.arange(n_col, dtype=np.float32)
+    y_hl = np.interp(xs_i, xs_i[ok], y_hl[ok]).astype(np.float32)
+    y_hl = cv2.GaussianBlur(y_hl[None], (1, 5), 1.0)[0]
+    return edges, y_hl, brow_y, span
+
+
+def _warp_forehead_hairline(rgba, verts, uvs, tris, pos, nrm, ys, xs, uv_sz, photo_hair, face_skin_ph, rgb, lm, M, toward, P):
+    """Photo-Guided 32-Column Scalp Hairline Contour Warp on `face_bsm_alp.ftex` (preserves 100% of
+    Konami's authentic feathered baby-hairs & skin pores while shifting forehead hairline height & temple
+    corners to hug the user's real photo hairline!)."""
+    hl = _extract_photo_hairline_32(rgb, lm, photo_hair, face_skin_ph)
+    if hl is None:
+        return rgba
+    edges, y_ph_col, brow_py, span_px = hl
+    n_col = len(y_ph_col)
+    s_px = float(np.sqrt(abs(np.linalg.det(M[:, :2]))))
+    if s_px < 20.0:
+        return rgba
+
+    brow_3d = float(np.nanmean(P[[105, 334], 1]))
+    top_3d = float(verts[:, 1].max())
+    ear_z = float(np.nanmin(P[[234, 454], 2]))
+    pix = np.hstack([pos, np.ones((len(pos), 1))]) @ M.T
+    facing = (nrm @ toward) > 0.25
+    in_fh = facing & (pos[:, 1] > brow_3d + 0.008) & (pos[:, 1] < top_3d - 0.008) & (pos[:, 2] > ear_z + 0.012)
+    if int(in_fh.sum()) < 120:
+        return rgba
+
+    # Measure current donor scalp hairline height across the same 32 columns in photo pixels!
+    rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
+    cur_hm = texproj.hair_mask(rgba_sm)
+    fh_idx = np.nonzero(in_fh)[0]
+    py_f = pix[fh_idx, 1]
+    px_f = pix[fh_idx, 0]
+    hm_f = cur_hm[ys[fh_idx], xs[fh_idx]]
+    uv_y_f = ys[fh_idx].astype(np.float32)
+
+    y_cur_col = np.full(n_col, np.nan, np.float32)
+    # Estimate local d(uv_y) / d(screen_y) slope on forehead (sign + scale of UV Y vs photo Y)
+    good_sl = (py_f < brow_py - 0.05 * span_px) & (py_f > brow_py - 1.1 * span_px)
+    if int(good_sl.sum()) < 40:
+        return rgba
+    cov_xy = float(np.cov(py_f[good_sl], uv_y_f[good_sl])[0, 1])
+    var_x = float(np.var(py_f[good_sl])) + 1e-6
+    duv_dpy = cov_xy / var_x
+    if abs(duv_dpy) < 0.05 or abs(duv_dpy) > 8.0:
+        return rgba
+
+    for c in range(n_col):
+        in_c = (px_f >= edges[c]) & (px_f < edges[c + 1]) & (py_f < brow_py - 0.05 * span_px)
+        h_c = in_c & (hm_f > 0.42)
+        if int(h_c.sum()) >= 3:
+            # Lowest hairline point (largest screen Y) in this column
+            y_cur_col[c] = float(np.percentile(py_f[h_c], 92))
+    ok_c = np.isfinite(y_cur_col)
+    if int(ok_c.sum()) < 8:
+        return rgba
+    xs_i = np.arange(n_col, dtype=np.float32)
+    y_cur_col = np.interp(xs_i, xs_i[ok_c], y_cur_col[ok_c]).astype(np.float32)
+    y_cur_col = cv2.GaussianBlur(y_cur_col[None], (1, 5), 1.0)[0]
+
+    # Required screen-Y shift (+ = move hairline DOWN toward brows, - = move hairline UP toward crown)
+    # Clamped safely to +-14 mm in 3D so skin/hair textures never distort!
+    max_px = 0.014 * s_px
+    dy_col = np.clip(y_ph_col - y_cur_col, -max_px, max_px)
+    if float(np.abs(dy_col).max()) < 0.002 * s_px:
+        return rgba  # Already within 2 mm — leave authentic Konami texture untouched!
+
+    # Build smooth UV-space vertical displacement map (in full-res pixels)
+    size = rgba.shape[0]
+    scale_uv = float(size) / float(uv_sz)
+    col_t = (pix[fh_idx, 0] - edges[0]) / max(edges[-1] - edges[0], 1.0)
+    in_x_w = np.clip(1.0 - np.abs(col_t - 0.5) * 2.0, 0.0, 1.0)
+    in_x_w = hairgen._smoothstep(0.0, 0.14, in_x_w)
+    col_f = np.clip(col_t * (n_col - 1), 0.0, n_col - 1.001)
+    c0 = col_f.astype(int)
+    cf = col_f - c0
+    dy_pt = dy_col[c0] * (1.0 - cf) + dy_col[np.minimum(c0 + 1, n_col - 1)] * cf
+    # Fade smoothly to 0 near brows (+11..+24mm above brows) and near crown top so brows & crown stay locked!
+    y_w = (hairgen._smoothstep(brow_3d + 0.011, brow_3d + 0.025, pos[fh_idx, 1])
+           * hairgen._smoothstep(top_3d - 0.004, top_3d - 0.032, pos[fh_idx, 1])
+           * hairgen._smoothstep(ear_z + 0.014, ear_z + 0.034, pos[fh_idx, 2]))
+    shift_uv_sm = dy_pt * duv_dpy * in_x_w * y_w
+
+    disp_sm = np.zeros((uv_sz, uv_sz), np.float32)
+    mask_sm = np.zeros((uv_sz, uv_sz), np.float32)
+    disp_sm[ys[fh_idx], xs[fh_idx]] = shift_uv_sm
+    mask_sm[ys[fh_idx], xs[fh_idx]] = (in_x_w * y_w)
+    sig_u = max(uv_sz / 96.0, 3.0)
+    disp_sm = cv2.GaussianBlur(disp_sm, (0, 0), sig_u)
+    mask_sm = cv2.GaussianBlur(mask_sm, (0, 0), sig_u)
+
+    disp_full = cv2.resize(disp_sm, (size, size), interpolation=cv2.INTER_LINEAR) * scale_uv
+    mask_full = np.clip(cv2.resize(mask_sm, (size, size), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
+    gy, gx = np.mgrid[0:size, 0:size].astype(np.float32)
+    # Inverse warp: to move hairline by +disp_full in UV Y, sample source at (gy - disp_full)!
+    map_y = np.clip(gy - disp_full, 0.0, float(size - 1))
+    warped = cv2.remap(rgba, gx, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    out = rgba.astype(np.float32) * (1.0 - mask_full[..., None]) + warped.astype(np.float32) * mask_full[..., None]
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+
+
+def _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P, lm=None):
+    """Align donor scalp hairline contour to the user's photo hairline (32-col warp) AND ensure
+    painted donor headbands or excess low scalp paint NEVER overwrite bare forehead skin!"""
     f_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
     if not f_tex.exists() or rgb is None:
         return
@@ -847,6 +1036,15 @@ def _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P):
     top_y = float(verts[:, 1].max())
     ear_z = float(np.nanmin(P[[234, 454], 2]))
 
+    # Step 1: High-res 32-column photo-guided forehead hairline contour warp (preserves feathered scalp hairs!)
+    changed = False
+    if lm is not None:
+        warped = _warp_forehead_hairline(rgba, verts, uvs, tris, pos, nrm, ys, xs, uv_sz,
+                                         photo_hair, face_skin_ph, rgb, lm, M, toward, P)
+        if warped is not rgba:
+            rgba = warped
+            changed = True
+
     pix = np.hstack([pos, np.ones((len(pos), 1))]) @ M.T
     h_p, w_p = photo_hair.shape
     px = np.clip(pix[:, 0].round().astype(int), 0, w_p - 1)
@@ -855,37 +1053,35 @@ def _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P):
     facing = (nrm @ toward) > 0.28
     ph_h = photo_hair[py, px]
     ph_f = face_skin_ph[py, px]
-    # Clear bare forehead in photo: stay inside central forehead (<= 82% brow span) so low-res 256px
-    # segmentation never nibbles jagged corner notches off clean Konami temple hairlines (Syahrul 59418)!
+    # Clear bare forehead in photo: stay inside central forehead (<= 85% brow span) so low-res 256px
+    # segmentation never nibbles jagged corner notches off clean Konami temple hairlines!
     cx_fh = float(0.5 * (P[105, 0] + P[334, 0]))
     fh_half = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
     bare_fh = (in_b & facing & (ph_f > 0.55) & (ph_h < 0.12)
                & (np.abs(pos[:, 0] - cx_fh) < 0.85 * fh_half)
                & (pos[:, 1] > brow_y + 0.008) & (pos[:, 1] < top_y - 0.025) & (pos[:, 2] > ear_z + 0.02))
-    if int(bare_fh.sum()) < 30:
-        return
-    # Check if current face_bsm_alp has dark hair/headband painted in this bare forehead area
-    rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
-    cur_h = texproj.hair_mask(rgba_sm)
-    fh_mask = np.zeros((uv_sz, uv_sz), np.float32)
-    fh_mask[ys[bare_fh], xs[bare_fh]] = 1.0
-    stain = (fh_mask > 0.5) & ((cur_h > 0.35) | (rgba_sm[..., :3].mean(2) < 75.0))
-    if int(stain.sum()) < 25:
-        return
-    # Fill stained forehead cleanly from clean cheek/lower-forehead skin via push_pull!
-    on_f = np.zeros((uv_sz, uv_sz), bool)
-    on_f[ys, xs] = True
-    clean_s = on_f & (cur_h < 0.12) & (~stain) & (rgba_sm[..., :3].mean(2) > 85.0)
-    if int(clean_s.sum()) < 100:
-        return
-    fill_sm = push_pull(rgba_sm[..., :3].astype(np.float32), clean_s.astype(np.float32))
-    fill_rgb = cv2.resize(fill_sm, (size, size), interpolation=cv2.INTER_LINEAR)
-    w_erase = cv2.GaussianBlur(stain.astype(np.float32), (0, 0), max(uv_sz / 160.0, 2.0))
-    w_erase = cv2.resize(w_erase, (size, size), interpolation=cv2.INTER_LINEAR)
-    out_r = rgba.astype(np.float32)
-    out_r[..., :3] = out_r[..., :3] * (1.0 - w_erase[..., None]) + fill_rgb * w_erase[..., None]
-    out_r[..., 3] = out_r[..., 3] * (1.0 - w_erase)
-    f_tex.write_bytes(ftex.write_like(raw_ft, Image.fromarray(np.clip(out_r, 0, 255).astype(np.uint8)), convert=True))
+    if int(bare_fh.sum()) >= 30:
+        rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
+        cur_h = texproj.hair_mask(rgba_sm)
+        fh_mask = np.zeros((uv_sz, uv_sz), np.float32)
+        fh_mask[ys[bare_fh], xs[bare_fh]] = 1.0
+        stain = (fh_mask > 0.5) & ((cur_h > 0.35) | (rgba_sm[..., :3].mean(2) < 75.0))
+        if int(stain.sum()) >= 25:
+            on_f = np.zeros((uv_sz, uv_sz), bool)
+            on_f[ys, xs] = True
+            clean_s = on_f & (cur_h < 0.12) & (~stain) & (rgba_sm[..., :3].mean(2) > 85.0)
+            if int(clean_s.sum()) >= 100:
+                fill_sm = push_pull(rgba_sm[..., :3].astype(np.float32), clean_s.astype(np.float32))
+                fill_rgb = cv2.resize(fill_sm, (size, size), interpolation=cv2.INTER_LINEAR)
+                w_erase = cv2.GaussianBlur(stain.astype(np.float32), (0, 0), max(uv_sz / 160.0, 2.0))
+                w_erase = cv2.resize(w_erase, (size, size), interpolation=cv2.INTER_LINEAR)
+                out_r = rgba.astype(np.float32)
+                out_r[..., :3] = out_r[..., :3] * (1.0 - w_erase[..., None]) + fill_rgb * w_erase[..., None]
+                out_r[..., 3] = out_r[..., 3] * (1.0 - w_erase)
+                rgba = np.clip(out_r, 0, 255).astype(np.uint8)
+                changed = True
+    if changed:
+        f_tex.write_bytes(ftex.write_like(raw_ft, Image.fromarray(rgba), convert=True))
 
 
 def _polar_radius_180(mask_bool, cx, cy):
@@ -908,7 +1104,378 @@ def _polar_radius_180(mask_bool, cx, cy):
     return r_out, has
 
 
-def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template_uv=True, extra_photos=()):
+def _detect_photo_skin_fade(rgb, lm, photo_hair, face_skin_ph, pick_hint=None, extra_photos=(), P=None, override=0):
+    """Detect authentic barber taper-fade / skin-fade height & strength from the frontal photo
+    (and optional 3/4 or 90-deg side photos).
+    `override`: 0 = Auto (from photo), 1 = Off, 2 = Low Taper, 3 = Mid Taper, 4 = High Taper Fade.
+    Strictly guarded against long, pulled-back, buzz, dreads, and wide-curly cuts in Auto mode."""
+    none_res = {'level': 'none', 'strength': 0.0, 'bot_off': 0.0, 'top_off': 0.0, 'score': 0.0}
+    ov = int(override or 0)
+    if ov == 1:
+        return {**none_res, 'manual': True}
+    if ov == 2:
+        return {'level': 'low', 'strength': 0.65, 'bot_off': 0.000, 'top_off': 0.022, 'score': 1.0, 'manual': True}
+    if ov == 3:
+        return {'level': 'mid', 'strength': 0.82, 'bot_off': 0.008, 'top_off': 0.038, 'score': 1.0, 'manual': True}
+    if ov == 4:
+        return {'level': 'high', 'strength': 0.90, 'bot_off': 0.010, 'top_off': 0.056, 'score': 1.0, 'manual': True}
+    if rgb is None or lm is None or photo_hair is None:
+        return none_res
+    ph = pick_hint or {}
+    if ph.get('is_buzz') or ph.get('is_long') or ph.get('is_pulled') or ph.get('is_dreads'):
+        return none_res
+    if float(ph.get('side_lo', 0.0)) > 0.05:
+        return none_res
+
+    h, w = rgb.shape[:2]
+    hm = cv2.resize(photo_hair.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) if photo_hair.shape[:2] != (h, w) else photo_hair.astype(np.float32)
+    fm = cv2.resize(face_skin_ph.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) if face_skin_ph.shape[:2] != (h, w) else face_skin_ph.astype(np.float32)
+
+    xl, xr = sorted([float(lm[234, 0]), float(lm[454, 0])])
+    fw = max(xr - xl, 36.0)
+    ear_y = float(0.5 * (lm[234, 1] + lm[454, 1]))
+    eye_y = float(0.5 * (lm[33, 1] + lm[263, 1]))
+    brow_y = float(0.5 * (lm[105, 1] + lm[334, 1]))
+    chin_y = float(lm[152, 1])
+    fh = max(chin_y - brow_y, 36.0)
+
+    # Confirm top crown actually has real dense hair (never fade bald heads!)
+    y_top0 = max(0, int(brow_y - 0.72 * fh))
+    y_top1 = max(y_top0 + 4, int(brow_y - 0.14 * fh))
+    x_top0 = max(0, int(xl + 0.18 * fw))
+    x_top1 = min(w, int(xr - 0.18 * fw))
+    top_crown = hm[y_top0:y_top1, x_top0:x_top1]
+    if top_crown.size < 40 or float((top_crown > 0.45).mean()) < 0.22:
+        return none_res
+
+    # Reference cheek skin luminance vs top crown hair luminance
+    luma = (0.299 * rgb[..., 0].astype(np.float32) + 0.587 * rgb[..., 1].astype(np.float32)
+            + 0.114 * rgb[..., 2].astype(np.float32))
+    cheek_m = (fm > 0.65) & (hm < 0.08)
+    cheek_m[:max(0, int(eye_y)), :] = False
+    cheek_m[min(h, int(chin_y - 0.28 * fh)):, :] = False
+    hair_m = (hm > 0.65)
+    hair_m[max(0, int(brow_y)):, :] = False
+    cheek_L = float(np.median(luma[cheek_m])) if int(cheek_m.sum()) > 50 else 155.0
+    hair_L = float(np.median(luma[hair_m])) if int(hair_m.sum()) > 50 else 35.0
+    contrast = max(cheek_L - hair_L, 25.0)
+
+    # Measure lateral temple/above-ear strips on LEFT & RIGHT sides of the head
+    # Outer strip (just beside/outside the temple contour: detects thick side hair bulk)
+    # Inner temple strip (just inside temple contour above ears: detects clean shaved bare skin!)
+    def _strip_stats(y0, y1):
+        y0i, y1i = max(0, int(round(y0))), min(h, int(round(y1)))
+        if y1i - y0i < 3:
+            return 0.0, 0.0, 0.0
+        # Left & right strips hugging the temple/above-ear boundary
+        lx0, lx1 = max(0, int(xl - 0.08 * fw)), min(w, int(xl + 0.09 * fw))
+        rx0, rx1 = max(0, int(xr - 0.09 * fw)), min(w, int(xr + 0.08 * fw))
+        strips_h = [hm[y0i:y1i, lx0:lx1], hm[y0i:y1i, rx0:rx1]]
+        strips_f = [fm[y0i:y1i, lx0:lx1], fm[y0i:y1i, rx0:rx1]]
+        strips_l = [luma[y0i:y1i, lx0:lx1], luma[y0i:y1i, rx0:rx1]]
+        h_vals = np.concatenate([s.ravel() for s in strips_h if s.size])
+        f_vals = np.concatenate([s.ravel() for s in strips_f if s.size])
+        l_vals = np.concatenate([s.ravel() for s in strips_l if s.size])
+        if not len(h_vals):
+            return 0.0, 0.0, 0.0
+        # Dark dense hair fraction in strip
+        dark_h = float(((h_vals > 0.42) & (l_vals < hair_L + 0.45 * contrast)).mean())
+        # Clean bright bare skin / pale shaved fade fraction in strip
+        bare_s = float(((f_vals > 0.35) & (h_vals < 0.30) & (l_vals > hair_L + 0.42 * contrast)).mean())
+        # Hair width sticking out laterally past ear edge (outer-only check)
+        olx0, olx1 = max(0, int(xl - 0.14 * fw)), max(1, int(xl - 0.01 * fw))
+        orx0, orx1 = min(w - 1, int(xr + 0.01 * fw)), min(w, int(xr + 0.14 * fw))
+        oh = np.concatenate([hm[y0i:y1i, olx0:olx1].ravel(), hm[y0i:y1i, orx0:orx1].ravel()])
+        outer_h = float((oh > 0.45).mean()) if len(oh) else 0.0
+        return dark_h, bare_s, outer_h
+
+    # Lower zone: directly above ear tragus up to outer eye corner
+    dh_lo, bs_lo, oh_lo = _strip_stats(eye_y, ear_y + 0.02 * fh)
+    # Mid zone: from outer eye corner up to slightly above brow ridge
+    dh_mid, bs_mid, oh_mid = _strip_stats(brow_y - 0.12 * fh, eye_y)
+    # Upper zone: temple ridge above brow (confirms top hair kicks in here!)
+    dh_hi, _bs_hi, _oh_hi = _strip_stats(brow_y - 0.46 * fh, brow_y - 0.12 * fh)
+
+    # Extra 90-deg / 3/4 side photo refinement: directly reads side fade transition height in 3D metres!
+    side_fade_score = 0.0
+    side_bot_off, side_top_off = None, None
+    if extra_photos and P is not None:
+        ear_3d = float(np.nanmean(P[[234, 454], 1]))
+        brow_3d = float(np.nanmean(P[[105, 334], 1]))
+        cx_3d = float(0.5 * (P[234, 0] + P[454, 0]))
+        ear_z3 = float(np.nanmin(P[[234, 454], 2]))
+        half_w = max(float(0.5 * abs(P[234, 0] - P[454, 0])), 0.068)
+        for ep in extra_photos:
+            if not isinstance(ep, dict) or ('M' not in ep) or ('rgb' not in ep):
+                continue
+            rgb_e = ep['rgb']
+            M_e = np.asarray(ep['M'], dtype=np.float64)
+            tw_e = np.asarray(ep.get('toward', [1.0, 0.0, 0.0]), dtype=np.float64)
+            if abs(float(tw_e[0])) < 0.55:
+                continue  # need a real 3/4 or 90-deg side view
+            he, we = rgb_e.shape[:2]
+            eh_m, ef_m = peshair._segment_hair_and_face(rgb_e)
+            eluma = (0.299 * rgb_e[..., 0].astype(np.float32) + 0.587 * rgb_e[..., 1].astype(np.float32)
+                     + 0.114 * rgb_e[..., 2].astype(np.float32))
+            side_x = cx_3d + (half_w if tw_e[0] > 0 else -half_w)
+            # Sample 10 vertical levels from ear_3d up to brow_3d + 0.055 along 5 Z positions behind temple
+            ys_3d = np.linspace(ear_3d - 0.005, brow_3d + 0.055, 10)
+            zs_3d = np.linspace(ear_z3 - 0.055, ear_z3 + 0.015, 5)
+            h_prof = []
+            for yv in ys_3d:
+                pts_q = np.array([[side_x, yv, zv, 1.0] for zv in zs_3d], dtype=np.float64)
+                px_e = pts_q @ M_e.T
+                ok = (px_e[:, 0] >= 2) & (px_e[:, 0] < we - 2) & (px_e[:, 1] >= 2) & (px_e[:, 1] < he - 2)
+                if not ok.any():
+                    h_prof.append(np.nan)
+                    continue
+                xi = px_e[ok, 0].round().astype(int)
+                yi = px_e[ok, 1].round().astype(int)
+                # Dark dense hair score in side view (low when skin-faded!)
+                is_dense = (eh_m[yi, xi] > 0.50) & (eluma[yi, xi] < hair_L + 0.45 * contrast)
+                h_prof.append(float(is_dense.mean()))
+            hp = np.asarray(h_prof, np.float32)
+            if np.isfinite(hp).sum() >= 6 and float(np.nanmax(hp[-3:])) >= 0.50:
+                low_dense = float(np.nanmean(hp[:4]))
+                if low_dense < 0.45:
+                    # Find highest shaved level where dense hair < 0.35
+                    bare_idx = np.nonzero(np.isfinite(hp) & (hp < 0.38))[0]
+                    if len(bare_idx):
+                        y_fade_top = float(ys_3d[min(int(bare_idx[-1]) + 2, len(ys_3d) - 1)])
+                        y_fade_bot = float(ys_3d[int(bare_idx[-1])])
+                        side_fade_score = float(np.clip(1.0 - low_dense * 1.6, 0.35, 1.0))
+                        side_bot_off = float(np.clip(y_fade_bot - ear_3d, -0.004, 0.026))
+                        side_top_off = float(np.clip(y_fade_top - brow_3d, 0.006, 0.042))
+                        break
+
+    # Frontal skin-fade score combining clean bare temple skin + absence of bulky lower-side hair!
+    # High skin-fade (Julian): very low outer bulk (oh_lo < 0.14), low dark hair in lower/mid temple, clean bare skin!
+    lo_clean = np.clip(1.0 - dh_lo * 2.2, 0.0, 1.0) * np.clip(1.0 - oh_lo * 3.0, 0.0, 1.0)
+    mid_clean = np.clip(1.0 - dh_mid * 1.8, 0.0, 1.0) * np.clip(1.0 - oh_mid * 2.4, 0.0, 1.0)
+    skin_boost = np.clip((bs_lo + 0.8 * bs_mid) * 1.8, 0.0, 1.0)
+    frontal_score = float(0.45 * lo_clean + 0.30 * mid_clean + 0.25 * skin_boost)
+    # Reject if outer lower sides are visibly bulky (full scissor cut or curly halo!)
+    if oh_lo > 0.28 or (ph.get('is_curly') and oh_mid > 0.25):
+        frontal_score *= 0.25
+    score = max(frontal_score, side_fade_score)
+
+    if side_fade_score >= 0.45 and side_bot_off is not None:
+        lvl = 'high' if side_bot_off >= 0.014 else ('mid' if side_bot_off >= 0.004 else 'low')
+        return {'level': lvl, 'strength': float(np.clip(0.55 + 0.38 * side_fade_score, 0.55, 0.92)),
+                'bot_off': side_bot_off, 'top_off': side_top_off, 'score': round(score, 3),
+                'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
+
+    if score >= 0.60 and dh_lo < 0.16 and oh_lo < 0.14 and (bs_lo >= 0.10 or dh_mid < 0.30):
+        # Smooth High Barber Taper-Fade (e.g. Julian: wide silky #0 -> #0.5 -> #1 -> #2 -> #3 ramp!)
+        return {'level': 'high', 'strength': 0.90, 'bot_off': 0.008, 'top_off': 0.052, 'score': round(score, 3),
+                'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
+    if score >= 0.48 and dh_lo < 0.32 and oh_lo < 0.20:
+        # Smooth Mid Barber Taper-Fade (e.g. Syahrul!)
+        return {'level': 'mid', 'strength': 0.84, 'bot_off': 0.006, 'top_off': 0.032, 'score': round(score, 3),
+                'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
+    if score >= 0.36 and dh_lo < 0.40 and oh_lo < 0.24 and (dh_hi > dh_lo + 0.06):
+        # Subtle Low Taper-Fade around ears & nape (e.g. Ronaldo / 302214028!)
+        return {'level': 'low', 'strength': 0.65, 'bot_off': -0.004, 'top_off': 0.018, 'score': round(score, 3),
+                'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
+    return {**none_res, 'score': round(score, 3), 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
+
+
+def _fade_bounds_3d(pts, P, fade_info):
+    """Evaluate authentic curved Konami-style barber drop-fade heights (y_bot, y_top) for 3D points `pts`.
+    Matches real Konami artist anatomy (161910, 59657, 143286): sharp clean side fade above the ear,
+    curving smoothly ~44 mm lower behind the ear down to earlobe/nape level with a wide silky 45-65 mm taper!"""
+    ear_y = float(np.nanmean(P[[234, 454], 1]))
+    brow_y = float(np.nanmean(P[[105, 334], 1]))
+    ear_z = float(np.nanmin(P[[234, 454], 2]))
+    cx = float(0.5 * (P[234, 0] + P[454, 0]))
+    fh_half = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
+    # Natural Konami barber drop-fade: stays crisp directly above the ear (`z >= ear_z - 12 mm`),
+    # then curves smoothly 44 mm lower strictly BEHIND the ear down to the nape/earlobe level!
+    back_t = hairgen._smoothstep(ear_z - 0.012, ear_z - 0.105, pts[:, 2])
+    back_drop = 0.044 * back_t
+    y_bot = ear_y + float(fade_info.get('bot_off', 0.006)) - back_drop
+    # Wide silky Konami taper band (>= 42 mm vertical) so hair blends seamlessly down into neck skin
+    y_top = np.maximum(y_bot + 0.042, brow_y + float(fade_info.get('top_off', 0.024)) - 0.68 * back_drop)
+    # Protect front forehead hairline so skin-fade NEVER nibbles the front hairline!
+    in_front_fh = (hairgen._smoothstep(ear_z + 0.022, ear_z + 0.044, pts[:, 2])
+                   * (1.0 - hairgen._smoothstep(0.84 * fh_half, 1.08 * fh_half, np.abs(pts[:, 0] - cx))))
+    return y_bot, y_top, in_front_fh, ear_y, ear_z
+
+
+def _apply_photo_skin_fade(out, face_m, hair_m, P, fade_info, bearded=False):
+    """Synthesize a photorealistic Konami-style barber skin-fade / taper-fade gradient onto `face_bsm_alp.ftex`
+    across ALL `fox_skin_mat` meshes of BOTH `face_high.fmdl` AND `hair_high.fmdl` (critical: Konami puts
+    the entire side/back skull & nape skin mesh inside `hair_high.fmdl`!) with realistic curved occiput drop,
+    0.3 mm buzz-clipper micro-stubble shadow, clean sideburn taper when bearded, and 100% forehead protection."""
+    if not fade_info or fade_info.get('level', 'none') == 'none' or float(fade_info.get('strength', 0.0)) < 0.15:
+        return False
+    f_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+    if not f_tex.exists():
+        return False
+    raw_ft = f_tex.read_bytes()
+    rgba = np.asarray(ftex.to_image(raw_ft).convert('RGBA')).copy()
+    size = rgba.shape[0]
+    uv_sz = min(size, 512)
+    import raster
+    from texedit import push_pull
+
+    # Combine EVERY fox_skin_mat mesh from BOTH face_high.fmdl AND hair_high.fmdl (side temples + back skull!)
+    v_parts, uv_parts, t_parts = [], [], []
+    v_off = 0
+    for fmdl_obj in (face_m, hair_m):
+        if fmdl_obj is None:
+            continue
+        for m in fmdl_obj.meshes:
+            if not m['material'].startswith('fox_skin_mat') or not m.get('uv'):
+                continue
+            tex_nm = Path(m['textures'].get('Base_Tex_SRGB', 'face_bsm_alp')).stem.lower()
+            if 'face_bsm' not in tex_nm and 'skin' not in tex_nm:
+                continue
+            vp = np.array(fmdl_obj.positions(m), dtype=np.float64)
+            uvp = np.array(fmdl_obj.uvs(m), dtype=np.float64)
+            tp = np.array(fmdl_obj.faces(m), dtype=np.int64)
+            if len(vp) and len(tp):
+                v_parts.append(vp)
+                uv_parts.append(uvp)
+                t_parts.append(tp + v_off)
+                v_off += len(vp)
+    if not v_parts:
+        return False
+    verts = np.vstack(v_parts)
+    uvs = np.vstack(uv_parts)
+    tris = np.vstack(t_parts)
+    ti, ba = raster.uv_bake(uvs, tris, uv_sz)
+    ys, xs = np.nonzero(ti >= 0)
+    if not len(ys):
+        return False
+    pos = (ba[ys, xs, :, None] * verts[tris[ti[ys, xs]]]).sum(1)
+
+    y_bot, y_top, in_front_fh, ear_y, ear_z = _fade_bounds_3d(pos, P, fade_info)
+    strength = float(fade_info['strength'])
+    # Authentic barber taper curve:
+    # Keep normalized vertical position `u_vert` reaching a TRUE 1.0 at `y <= y_bot` (zero-guard bare skin)
+    # while `strength` shapes how quickly the mid-stubble tapers! That guarantees `taper_rgb == fill_rgb`
+    # and `trans_band == 0` right at the donor's lower nape hairline -> ZERO curved nape color step!
+    t_h = np.clip((y_top - pos[:, 1]) / np.maximum(y_top - y_bot, 0.022), 0.0, 1.0)
+    gamma = float(np.clip(2.05 - 0.72 * strength, 1.15, 1.85))
+    u_vert = np.clip(t_h ** gamma, 0.0, 1.0)
+    # STRICT spatial scalp-fade boundary: ONLY above-ear temples (y > ear_y + 4 mm) OR behind-ear back nape
+    # (z < ear_z - 5 mm, y > ear_y - 95 mm for natural lower drop-fade!). NEVER touches front cheeks, jawline, or ears!
+    in_back_nape = (hairgen._smoothstep(ear_z + 0.004, ear_z - 0.012, pos[:, 2])
+                    * hairgen._smoothstep(ear_y - 0.100, ear_y - 0.068, pos[:, 1]))
+    in_temple_hi = (hairgen._smoothstep(ear_y - 0.002, ear_y + 0.012, pos[:, 1])
+                    * hairgen._smoothstep(ear_z + 0.045, ear_z + 0.012, pos[:, 2]))
+    in_zone = (1.0 - in_front_fh) * np.maximum(in_back_nape, in_temple_hi)
+    # If player has a beard, smoothly protect cheek/jaw beard & taper the sideburn cleanly at ear-top!
+    if bearded:
+        in_beard = (hairgen._smoothstep(ear_z - 0.014, ear_z + 0.008, pos[:, 2])
+                    * hairgen._smoothstep(ear_y + 0.016, ear_y - 0.006, pos[:, 1]))
+        in_zone = in_zone * (1.0 - in_beard)
+    w_fade_pt = u_vert * in_zone
+
+    # Restrict strictly to texels that currently have painted scalp/side/nape hair!
+    rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
+    cur_h = texproj.hair_mask(rgba_sm)
+    luma_sm = (0.299 * rgba_sm[..., 0].astype(np.float32) + 0.587 * rgba_sm[..., 1].astype(np.float32)
+               + 0.114 * rgba_sm[..., 2].astype(np.float32))
+    on_f = np.zeros((uv_sz, uv_sz), bool)
+    on_f[ys, xs] = True
+    w_map_sm = np.zeros((uv_sz, uv_sz), np.float32)
+    w_map_sm[ys, xs] = w_fade_pt
+
+    # Trusted clean skin texels from the BACK/SIDE neck & nape (skin-tone-agnostic floor: works equally well
+    # on very dark skin like 238282 [luma ~55] and fair skin [luma ~190] without picking only bright glints!)
+    y_map_sm = np.zeros((uv_sz, uv_sz), np.float32)
+    z_map_sm = np.zeros((uv_sz, uv_sz), np.float32)
+    y_map_sm[ys, xs] = pos[:, 1]
+    z_map_sm[ys, xs] = pos[:, 2]
+    k_cl = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    k_dl = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    bare_all = on_f & (cur_h < 0.05) & (y_map_sm < float(np.nanmean(P[[105, 334], 1])) + 0.020)
+    bare_nape = bare_all & (z_map_sm < ear_z + 0.015)
+    bare_cand = bare_nape if int(bare_nape.sum()) > 180 else bare_all
+    l_floor = max(24.0, float(np.percentile(luma_sm[bare_cand], 15)) * 0.78) if int(bare_cand.sum()) > 100 else 28.0
+    clean_skin = bare_cand & (luma_sm > l_floor)
+    # Erode clean_skin away from any hair_mask > 0.05 so anti-aliased hairline edge never contaminates skin fill!
+    hair_guard = cv2.dilate((cur_h > 0.05).astype(np.uint8), k_dl) > 0
+    if int((clean_skin & (~hair_guard)).sum()) > 140:
+        clean_skin = clean_skin & (~hair_guard)
+    if int(clean_skin.sum()) < 120:
+        clean_skin = on_f & (cur_h < 0.14) & (luma_sm > 24.0)
+    if int(clean_skin.sum()) < 80:
+        return False
+
+    # Hair presence map: strictly anchored on Konami's real painted scalp hair (`cur_h`) + dark root pixels
+    # ONLY within a 15px halo around `cur_h > 0.18` (so bare dark skin on cheeks/neck is NEVER mistaken for hair!)
+    med_skin_l = float(np.median(luma_sm[clean_skin]))
+    dark_hair_sm = np.clip((med_skin_l * 0.85 - luma_sm) / max(med_skin_l * 0.30, 12.0), 0.0, 1.0)
+    near_real_hair = cv2.dilate((cur_h > 0.18).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))) > 0
+    hair_raw_sm = np.maximum(cur_h, dark_hair_sm * near_real_hair.astype(np.float32) * hairgen._smoothstep(0.06, 0.25, w_map_sm))
+    hair_present = np.maximum(hair_raw_sm, cv2.morphologyEx(hair_raw_sm, cv2.MORPH_CLOSE, k_cl))
+    hair_present = np.maximum(hair_present, cv2.dilate(hair_present, k_dl))
+    fade_eff_sm = w_map_sm * np.clip(hair_present * 1.55, 0.0, 1.0)
+    if float((fade_eff_sm > 0.15).sum()) < 40:
+        return False
+
+    # Estimate donor's dark root hair color on upper scalp (for silky uniform #0 -> #1 -> #2 -> #3 taper ramp!)
+    upper_hair = on_f & (cur_h > 0.55) & (y_map_sm > float(np.nanmean(P[[105, 334], 1])) + 0.015)
+    if int(upper_hair.sum()) > 80:
+        hair_root_col = np.percentile(rgba_sm[upper_hair, :3].astype(np.float32), 25, axis=0)
+    else:
+        hair_root_col = np.array([28.0, 24.0, 22.0], np.float32)
+
+    # Smooth feather in UV space + homogeneous barber clipper taper ramp (eliminates mottled spots & nape step!)
+    fade_eff_sm = cv2.GaussianBlur(fade_eff_sm, (0, 0), max(uv_sz / 128.0, 2.5))
+    fill_rgba_sm = push_pull(rgba_sm.astype(np.float32), clean_skin.astype(np.float32))
+    fill_rgb = cv2.resize(fill_rgba_sm[..., :3], (size, size), interpolation=cv2.INTER_LINEAR)
+    fill_a = cv2.resize(fill_rgba_sm[..., 3], (size, size), interpolation=cv2.INTER_LINEAR)
+    w_full = np.clip(cv2.resize(fade_eff_sm, (size, size), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
+    w_raw = np.clip(cv2.resize(cv2.GaussianBlur(w_map_sm, (0, 0), max(uv_sz / 128.0, 2.2)),
+                               (size, size), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
+    hp_full = np.clip(cv2.resize(cv2.GaussianBlur(hair_present, (0, 0), max(uv_sz / 160.0, 1.8)),
+                                 (size, size), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
+
+    # Silky homogeneous barber gradient:
+    # - At w_raw = 1.0 (bare lower nape & ear border): trans_band = 0 -> 100.0% EXACT match to `fill_rgb` & `fill_a`!
+    # - In mid transition (0 < w_raw < 1): smooth cool charcoal clipper stubble with fine natural grain
+    # - At w_raw = 0.0 (upper crown): smoothly releases into donor dark scalp roots!
+    rng = np.random.default_rng(42)
+    grain = cv2.GaussianBlur(rng.normal(0.0, 1.0, (size // 2, size // 2)).astype(np.float32), (0, 0), 0.75)
+    grain = cv2.resize(grain, (size, size), interpolation=cv2.INTER_LINEAR)
+    trans_band = np.clip(4.0 * w_raw * (1.0 - w_raw), 0.0, 1.0) * (hp_full > 0.06)
+    taper_rgb = (fill_rgb * w_raw[..., None] + hair_root_col[None, None] * (1.0 - w_raw[..., None])
+                 - fill_rgb * (0.10 * trans_band[..., None]) + grain[..., None] * (5.0 * trans_band[..., None]))
+    taper_rgb[..., 0] *= (1.0 - 0.030 * trans_band)
+    taper_rgb[..., 2] *= (1.0 + 0.022 * trans_band)
+
+    blend_m = np.clip(np.maximum(w_full, trans_band * hp_full * 0.92), 0.0, 1.0)
+    out_r = rgba.astype(np.float32)
+    out_r[..., :3] = out_r[..., :3] * (1.0 - blend_m[..., None]) + taper_rgb * blend_m[..., None]
+    # Also match bare-skin alpha on shaved nape so downstream `texproj.adjust` (`scalp_bright`/`scalp_dye`)
+    # NEVER re-darkens the shaved lower nape!
+    out_r[..., 3] = out_r[..., 3] * (1.0 - w_full) + fill_a * w_full
+    rgba_out = np.clip(out_r + 0.5, 0, 255).astype(np.uint8)
+    f_tex.write_bytes(ftex.write_like(raw_ft, Image.fromarray(rgba_out), convert=True))
+    # Softly relax embossed donor hair-bumps on face_nrm.ftex inside zero-guard shaved fade zone!
+    f_nrm = Path(out) / 'sourceimages' / '#windx11' / 'face_nrm.ftex'
+    if f_nrm.exists():
+        try:
+            raw_nrm = f_nrm.read_bytes()
+            nrm_arr = np.asarray(ftex.to_image(raw_nrm).convert('RGBA')).astype(np.float32)
+            nsz = nrm_arr.shape[0]
+            wn = np.clip(cv2.resize(fade_eff_sm, (nsz, nsz), interpolation=cv2.INTER_LINEAR), 0.0, 1.0) * 0.72
+            nrm_sm = cv2.GaussianBlur(nrm_arr, (0, 0), max(nsz / 64.0, 4.0))
+            nrm_out = np.clip(nrm_arr * (1.0 - wn[..., None]) + nrm_sm * wn[..., None] + 0.5, 0, 255).astype(np.uint8)
+            f_nrm.write_bytes(ftex.write_like(raw_nrm, Image.fromarray(nrm_out), convert=True))
+        except Exception:
+            pass
+    print(f"Option B barber skin-fade applied: level={fade_info['level']} strength={strength:.2f} "
+          f"uv_texels={int((fade_eff_sm > 0.2).sum())} (score={fade_info.get('score', 0)}, "
+          f"dh_lo={fade_info.get('dh_lo', 0)}, oh_lo={fade_info.get('oh_lo', 0)})", flush=True)
+    return True
+
+
+def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template_uv=True, extra_photos=(), bearded=False, fade_override=0):
     """Stage 3 — True 3D Volumetric Polar-RBF Cage Sculptor directly on Real Konami FMDL Topology!
     Iteratively aligns the real Konami hair mesh's 3D volume, top height, afro halo, hanging length,
     and forehead fringe to the user's photo while preserving 100% of Konami's edge-to-edge card
@@ -947,7 +1514,26 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
         )
         hairgen._paint_scalp_undercoat(out, face_m, sv, hair_w_est, T_est, ph_sc, rgb, M, toward, P, meta_sc)
     else:
-        _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P)
+        _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P, lm=fit['lm_photo'])
+
+    # Refine & apply photo-driven barber taper-fade / skin-fade (or user's Tab 03 Fade override!)
+    # When Option B already selected a TRUE NATIVE Konami fade donor (`donor_lo_side <= 2.4 mm`, e.g. 161910,
+    # 143286, 59657, 147442) under auto-fade (`fade_override == 0`), preserve Konami's artist-painted fade &
+    # smooth nape intact — applying only a subtle clean low-nape polish instead of erasing/over-trimming!
+    _, face_skin_ph = peshair._segment_hair_and_face(rgb) if rgb is not None else (None, None)
+    fade_info = _detect_photo_skin_fade(
+        rgb, fit['lm_photo'], photo_hair, face_skin_ph,
+        pick_hint=pick, extra_photos=extra_photos, P=P, override=fade_override
+    )
+    is_native_fade = (fade_override == 0) and (pick is not None) and (float(pick.get('donor_lo_side', 1.0)) <= 0.0024)
+    if fade_info.get('level', 'none') != 'none':
+        if is_native_fade:
+            print(f"Option B: donor {pick.get('pid')} is ALREADY a native Konami fade (lo_side={pick.get('donor_lo_side', 0)*1000:.1f}mm) "
+                  f"— preserving authentic Konami fade & nape!", flush=True)
+            # Keep Konami's authentic painted fade texture & 3D hair cards untouched; only trim stray cards below nape!
+            fade_info = dict(fade_info, level='low', strength=0.35, bot_off=-0.008, top_off=0.015, native_preserved=True)
+        else:
+            _apply_photo_skin_fade(out, face_m, hair_m, P, fade_info, bearded=bearded)
 
     if pick and pick.get('is_buzz'):
         return 1  # Buzz cut needs no 3D card cage stretching
@@ -1003,12 +1589,15 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
     bi_sk = np.clip(((np.arctan2(sk_px[:, 1] - cy, sk_px[:, 0] - cx) + np.pi) / (2.0 * np.pi) * 180.0).astype(int), 0, 179)
     np.maximum.at(r_sk, bi_sk, np.hypot(sk_px[:, 0] - cx, sk_px[:, 1] - cy))
 
-    # Forehead fringe target across 16 horizontal columns between brows
+    # Forehead fringe target across 32 horizontal columns spanning outer brow / temple corners!
     lm_ph = fit['lm_photo']
-    xl_b, xr_b = sorted([float(lm_ph[105, 0]), float(lm_ph[334, 0])])
+    xl_o, xr_o = sorted([float(lm_ph[70, 0]), float(lm_ph[300, 0])])
+    b_span = max(xr_o - xl_o, 20.0)
+    xl_b = max(0.0, xl_o - 0.12 * b_span)
+    xr_b = min(float(photo_hair.shape[1] - 1), xr_o + 0.12 * b_span)
     brow_py = float(0.5 * (lm_ph[105, 1] + lm_ph[334, 1]))
-    top_py = max(0, int(brow_py - 1.25 * (xr_b - xl_b)))
-    n_fcol = 16
+    top_py = max(0, int(brow_py - 1.25 * b_span))
+    n_fcol = 32
     f_edges = np.linspace(xl_b, xr_b, n_fcol + 1)
 
     def measure_fringe_cols(mask_b):
@@ -1098,15 +1687,15 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
                 back_w = back_w * (1.0 - 0.65 * low_temple)
             disp = dir_move * (step_v * tw * back_w)[:, None]
 
-            # Add smooth forehead fringe adjustment (front brow zone only!)
-            if int(ok_f.sum()) >= 4:
-                in_fh_3d = (hairgen._smoothstep(head_c[2] + 0.025, head_c[2] + 0.065, v[:, 2])
+            # Add smooth forehead fringe & front hairline root alignment (32 columns incl. temple corners!)
+            if int(ok_f.sum()) >= 6:
+                in_fh_3d = (hairgen._smoothstep(head_c[2] + 0.025, head_c[2] + 0.062, v[:, 2])
                             * hairgen._smoothstep(brow_y - 0.025, brow_y + 0.015, v[:, 1])
-                            * hairgen._smoothstep(top_y - 0.005, top_y - 0.045, v[:, 1])
-                            * hairgen._smoothstep(0.20, 0.55, tw))
+                            * hairgen._smoothstep(top_y - 0.005, top_y - 0.042, v[:, 1])
+                            * hairgen._smoothstep(0.05, 0.35, tw))
                 col_i = np.clip(((pix[:, 0] - xl_b) / max(xr_b - xl_b, 1.0) * n_fcol).astype(int), 0, n_fcol - 1)
                 in_x = (pix[:, 0] >= xl_b - 10) & (pix[:, 0] <= xr_b + 10)
-                dy_fr = np.where(in_x, -df_m[col_i] * in_fh_3d, 0.0)
+                dy_fr = np.where(in_x, np.clip(-df_m[col_i] * in_fh_3d, -0.009, 0.009), 0.0)
                 disp[:, 1] += dy_fr
 
             cand = v + disp
@@ -1182,32 +1771,157 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
             for pi in card_indices:
                 moved_v[pi] = orig_v[pi] + (moved_v[pi] - orig_v[pi]) * damp
 
-    # Skin clearance guard (never let sculpted hair cards sink inside face/forehead/ear skin!)
+    # --- 3D Barber Taper-Fade Gentle Volume Tapering (runs BEFORE Skin Clearance Guard so NO triangle EVER sinks!) ---
+    fade_collapsed = 0
+    if fade_info.get('level', 'none') in ('mid', 'high'):
+        f_str = float(fade_info['strength'])
+        for pi in card_indices:
+            v = moved_v[pi]
+            bm = beard_m_map[pi]
+            y_bot_v, y_top_v, in_fh_v, ear_y_v, ear_z_v = _fade_bounds_3d(v, P, fade_info)
+            protect_v = bm | (in_fh_v > 0.30)
+            if bearded:
+                in_b_v = (hairgen._smoothstep(ear_z_v - 0.014, ear_z_v + 0.008, v[:, 2])
+                          * hairgen._smoothstep(ear_y_v + 0.014, ear_y_v - 0.006, v[:, 1]))
+                protect_v |= (in_b_v > 0.25)
+            # Gentle radial volume taper: slim thick sticking-out side/nape clumps down to a safe >= 3.0 mm
+            # floor above the curved skull (strictly above chord sagitta ~1.5 mm so ZERO triangles sink into skin!).
+            # We NEVER squash/snap vertices vertically onto the skull — clean whole-card culling handles the fade line!
+            t_tuck = np.clip((y_top_v + 0.012 - v[:, 1]) / np.maximum(y_top_v + 0.012 - y_bot_v, 0.025), 0.0, 1.0)
+            t_tuck = (t_tuck ** 1.35) * (1.0 - in_fh_v) * f_str * 0.72
+            t_tuck[protect_v] = 0.0
+            if (t_tuck > 0.04).any():
+                q = hairgen._nearest(v, sv)
+                sd = ((v - sv[q]) * sn[q]).sum(1)
+                sd0 = ((orig_v[pi] - sv[q]) * sn[q]).sum(1)
+                # Never tuck closer than max(3.2 mm, original donor clearance) so chords stay 100% outside curved skull!
+                safe_floor = np.minimum(sd0, 0.0032)
+                excess = np.maximum(sd - safe_floor, 0.0)
+                v = v - sn[q] * (excess * t_tuck)[:, None]
+            moved_v[pi] = v
+
+    # --- FINAL 3D Skin Clearance Guard (strictly RELATIVE to original Konami donor clearance!) ---
+    # Lifts ONLY vertices/triangles that our sculpting/tapering actually pushed deeper than Konami's artist
+    # placed them (prevents Julian's chord clipping WITHOUT popping intentionally tucked Konami fade roots
+    # like Syahrul 59418's 190 lower-nape triangles outward into spiky bristles!).
     for pi in card_indices:
         v = moved_v[pi]
         bm = beard_m_map[pi]
         q = hairgen._nearest(v, sv)
         sd = ((v - sv[q]) * sn[q]).sum(1)
         sd0 = ((orig_v[pi] - sv[q]) * sn[q]).sum(1)
-        need_push = (~bm) & (sd < np.minimum(sd0, 0.0010))
+        is_back_side = v[:, 2] < float(np.nanmin(P[[234, 454], 2])) + 0.025
+        # Only protect vertices that originally cleared the skull (sd0 >= 0.6 mm); keep tucked roots tucked!
+        min_req = np.where(is_back_side, np.minimum(sd0, 0.0022), np.minimum(sd0, 0.0012))
+        need_push = (~bm) & (sd0 >= 0.0006) & (sd < min_req)
         if need_push.any():
-            target_d = np.minimum(sd0[need_push], 0.0012)
-            v[need_push] = v[need_push] + sn[q[need_push]] * np.maximum(target_d - sd[need_push], 0.0)[:, None]
-            moved_v[pi] = v
+            v[need_push] = v[need_push] + sn[q[need_push]] * np.maximum(min_req[need_push] - sd[need_push], 0.0)[:, None]
+        # Relative triangle-centroid chord guard: lifts ONLY triangles whose original centroid cleared the
+        # curved skull (sdc0 >= 0.5 mm) yet got pushed below min(sdc0, 1.2 mm) during sculpting/tapering!
+        f_p = parts[pi]['t']
+        if len(f_p):
+            tri_bm = bm[f_p].any(1)
+            tc0 = orig_v[pi][f_p].mean(1)
+            qc0 = hairgen._nearest(tc0, sv)
+            sdc0 = ((tc0 - sv[qc0]) * sn[qc0]).sum(1)
+            tri_req = np.minimum(sdc0, 0.0012)
+            tri_ok = (~tri_bm) & (sdc0 >= 0.0005)
+            for _gpass in range(2):
+                tc = v[f_p].mean(1)
+                qc = hairgen._nearest(tc, sv)
+                sdc = ((tc - sv[qc]) * sn[qc]).sum(1)
+                sunk = tri_ok & (sdc < tri_req - 0.0001)
+                if not sunk.any():
+                    break
+                push_amt = np.zeros(len(v), np.float64)
+                push_dir = np.zeros_like(v)
+                need_d = np.clip(tri_req[sunk] + 0.0003 - sdc[sunk], 0.0, 0.010)
+                s_tris = f_p[sunk]
+                s_nrm = sn[qc[sunk]]
+                for k_v in range(3):
+                    vi = s_tris[:, k_v]
+                    upd = need_d > push_amt[vi]
+                    if upd.any():
+                        push_amt[vi[upd]] = need_d[upd]
+                        push_dir[vi[upd]] = s_nrm[upd]
+                mask_p = push_amt > 1e-6
+                v[mask_p] = v[mask_p] + push_dir[mask_p] * push_amt[mask_p, None]
+        moved_v[pi] = v
 
     # Write sculpted vertex positions back into hair_high.fmdl (preserving 100% of Konami normals, tangents, UVs!)
     total_tris = 0
+    f_lvl = fade_info.get('level', 'none')
     for m in hair_m.meshes:
         pi = mesh_to_part.get(m['index'])
         if pi is not None:
-            hair_m.set_positions(m, [tuple(p) for p in moved_v[pi]])
+            v = moved_v[pi]
+            hair_m.set_positions(m, [tuple(p) for p in v])
+            # Cleanly drop ONLY entire side/nape cards submerged inside or dangling down into the shaved fade zone
+            # Evaluate on FINAL sculpted vertex positions `v` (not pre-sculpt `orig_v`!) so cards stretched down
+            # over the ear during 3D sculpting (e.g. Julian's 4 stray 8-12 tri ear whiskers!) are caught 100%!
+            if f_lvl in ('low', 'mid', 'high'):
+                f_m = np.array(hair_m.faces(m), dtype=np.int64)
+                if len(f_m):
+                    bm = beard_m_map[pi]
+                    y_bot_v, y_top_v, in_fh_v, ear_y_v, ear_z_v = _fade_bounds_3d(v, P, fade_info)
+                    cids = hair.card_ids(f_m, len(v))
+                    drop = np.zeros(len(f_m), dtype=bool)
+                    is_hi = (f_lvl == 'high')
+                    is_lo = (f_lvl == 'low')
+                    for cid in np.unique(cids):
+                        mc = (cids == cid)
+                        vi = np.unique(f_m[mc])
+                        if bm[vi].any() or float(in_fh_v[vi].mean()) > 0.25:
+                            continue
+                        if bearded and float(v[vi, 2].mean()) > ear_z_v - 0.010 and float(v[vi, 1].mean()) < ear_y_v + 0.012:
+                            continue
+                        rel_y = v[vi, 1] - y_bot_v[vi]
+                        rel_75 = float(np.percentile(rel_y, 75))
+                        rel_50 = float(np.percentile(rel_y, 50))
+                        rel_05 = float(np.percentile(rel_y, 5))
+                        span_y = float(np.mean(y_top_v[vi] - y_bot_v[vi]))
+                        if is_lo:
+                            # Low fade: drop ONLY isolated lower-nape cards sitting below y_bot (fixes 302214028!)
+                            if rel_75 < span_y * 0.22 or rel_50 < 0.002:
+                                drop |= mc
+                        else:
+                            thresh_hi = span_y * (0.56 if is_hi else 0.34)
+                            # Drop cards submerged in fade OR dangling down over/behind ear into bare zero-guard skin!
+                            over_ear = float(v[vi, 2].mean()) > ear_z_v - 0.040
+                            dng_lim = (0.011 if over_ear else 0.006) if is_hi else -0.004
+                            if (rel_75 < thresh_hi
+                                    or (is_hi and rel_05 < dng_lim and rel_75 < span_y * 1.12)
+                                    or ((not is_hi) and rel_05 < dng_lim and rel_75 < span_y * 0.78)):
+                                drop |= mc
+                    if drop.any():
+                        f_m[drop] = f_m[drop][:, :1]
+                        hair_m.set_faces(m, f_m)
+                        fade_collapsed += int(drop.sum())
             total_tris += len(hair_m.faces(m))
+        elif f_lvl in ('low', 'mid', 'high') and m['material'].startswith('fox_head_shell'):
+            # Also trim lower-side/nape fuzz shell faces inside the bare zero-guard skin-fade zone!
+            v_sh = np.array(hair_m.positions(m), dtype=np.float64)
+            f_sh = np.array(hair_m.faces(m), dtype=np.int64)
+            if len(v_sh) and len(f_sh):
+                y_bot_s, _y_top_s, in_fh_s, ear_y_s, ear_z_s = _fade_bounds_3d(v_sh, P, fade_info)
+                tc = v_sh[f_sh].mean(1)
+                yb_t = y_bot_s[f_sh].mean(1)
+                fh_t = in_fh_s[f_sh].mean(1)
+                margin_s = 0.008 if f_lvl == 'high' else (0.002 if f_lvl == 'mid' else 0.0)
+                drop_s = (tc[:, 1] < yb_t + margin_s) & (fh_t < 0.25)
+                if bearded:
+                    drop_s &= ~((tc[:, 2] > ear_z_s - 0.012) & (tc[:, 1] < ear_y_s + 0.012))
+                if drop_s.any():
+                    f_sh[drop_s] = f_sh[drop_s][:, :1]
+                    hair_m.set_faces(m, f_sh)
+                    fade_collapsed += int(drop_s.sum())
     fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
-    print(f'Option B 3D Cage Sculptor: sculpted {total_tris} Konami tris (side_views={n_side_sculpt})', flush=True)
+    print(f'Option B 3D Cage Sculptor: sculpted {total_tris} Konami tris '
+          f'(side_views={n_side_sculpt}, fade={fade_info.get("level", "none")}, fade_trim={fade_collapsed})', flush=True)
     return max(total_tris, 1)
 
 
-def apply_color_and_two_tone(out, rgb, lm, photo_hair, pick=None, masks=None, used_template_uv=True):
+def apply_color_and_two_tone(out, rgb, lm, photo_hair, pick=None, masks=None, used_template_uv=True, apply_scalp=True):
     """Stage 4 — Two-Tone Ombre Texture Baking (701961!) OR Closed-Loop Perceptual Lab Color Lock
     (covering BOTH hair cards AND buzz/non-template scalp paint!). Returns `(tex_opts_override, two_tone_baked)`."""
     two_tone = (pick or {}).get('two_tone')
@@ -1268,18 +1982,32 @@ def apply_color_and_two_tone(out, rgb, lm, photo_hair, pick=None, masks=None, us
             # multiplicative hair_bright=-60 alone stops at brown! Use direct dark dye + desat so it locks pitch-black!
             dL_dark = float(cur_lab[0] - ph_lab[0])
             ph_chroma = float(np.hypot(ph_lab[1] - 128.0, ph_lab[2] - 128.0))
-            if (not is_buzz) and (float(ph_lab[0]) < 24.0) and (ph_chroma < 7.0) and (dL_dark > 16.0):
+            if (not is_buzz) and (float(ph_lab[0]) < 26.0) and (ph_chroma < 7.5) and (dL_dark > 10.0):
                 want_rgb = np.clip(hairmatch._lab_to_rgb(np.clip([max(float(ph_lab[0]), 6.0), 128.0, 128.0], 0, 255)), 0.04, 0.14)
                 dark_hex = (int(round(want_rgb[0] * 255)) << 16) | (int(round(want_rgb[1] * 255)) << 8) | int(round(want_rgb[2] * 255))
                 rec = {
                     'hair_dye': dark_hex,
-                    'hair_dye_amount': 96 if dL_dark > 30.0 else 88,
-                    'hair_bright': -45 if dL_dark > 35.0 else -25,
+                    'hair_dye_amount': 96 if dL_dark > 30.0 else (88 if dL_dark > 16.0 else 76),
+                    'hair_bright': -45 if dL_dark > 35.0 else (-25 if dL_dark > 16.0 else -18),
                     'hair_sat': -50,
                     'scalp_dye': dark_hex,
-                    'scalp_dye_amount': 75 if dL_dark > 30.0 else 55,
-                    'scalp_bright': -35 if dL_dark > 30.0 else -20,
+                    'scalp_dye_amount': 75 if dL_dark > 30.0 else (55 if dL_dark > 16.0 else 45),
+                    'scalp_bright': -35 if dL_dark > 30.0 else (-20 if dL_dark > 16.0 else -14),
                     'scalp_sat': -45,
+                }
+            elif (not is_buzz) and (not rec) and (float(ph_lab[0]) >= 34.0) and (ph_chroma >= 7.5) and (float(ph_lab[0] - cur_lab[0]) >= 8.0):
+                # Dark donor -> warm light-brown / dirty-blonde photo hair (e.g. Simon Graves ph_lab=[40,134,137]
+                # on native dark fade donor 101762 [28,130,131] where hairmatch DARK_L=45 skipped recolor_to!)
+                dL_up = float(ph_lab[0] - cur_lab[0])
+                want_rgb = np.clip(hairmatch._lab_to_rgb(np.clip(ph_lab, 0, 255)) * 1.15, 0.08, 0.88)
+                warm_hex = (int(round(want_rgb[0] * 255)) << 16) | (int(round(want_rgb[1] * 255)) << 8) | int(round(want_rgb[2] * 255))
+                rec = {
+                    'hair_dye': warm_hex,
+                    'hair_dye_amount': int(np.clip(55 + dL_up * 2.0, 60, 88)),
+                    'hair_bright': int(np.clip(dL_up * 1.5, 12, 32)),
+                    'scalp_dye': warm_hex,
+                    'scalp_dye_amount': int(np.clip(40 + dL_up * 1.5, 45, 70)),
+                    'scalp_bright': int(np.clip(dL_up * 1.1, 8, 22)),
                 }
             # For buzz cuts (pure scalp paint), allow wider scalp_bright so dark charcoal buzz locks cleanly!
             if is_buzz and 'hair_bright' in rec:
@@ -1301,14 +2029,15 @@ def apply_color_and_two_tone(out, rgb, lm, photo_hair, pick=None, masks=None, us
                     if k.startswith('scalp_'):
                         rec[k] = v
             if rec:
-                # Apply scalp_* adjustments directly to face_bsm_alp.ftex (build() already wrote face_bsm_alp earlier!)
-                scalp_only = {k: v for k, v in rec.items() if k.startswith('scalp_')}
-                f_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
-                if scalp_only and f_tex.exists():
-                    raw_f = f_tex.read_bytes()
-                    f_rgba = np.asarray(ftex.to_image(raw_f).convert('RGBA'))
-                    adj_f = texproj.adjust(f_rgba, scalp_only, masks=masks)
-                    f_tex.write_bytes(ftex.write_like(raw_f, Image.fromarray(adj_f), convert=True))
+                # Apply scalp_* adjustments directly to face_bsm_alp.ftex only when caller didn't defer to single-pass adjust
+                if apply_scalp:
+                    scalp_only = {k: v for k, v in rec.items() if k.startswith('scalp_')}
+                    f_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+                    if scalp_only and f_tex.exists():
+                        raw_f = f_tex.read_bytes()
+                        f_rgba = np.asarray(ftex.to_image(raw_f).convert('RGBA'))
+                        adj_f = texproj.adjust(f_rgba, scalp_only, masks=masks)
+                        f_tex.write_bytes(ftex.write_like(raw_f, Image.fromarray(adj_f), convert=True))
                 print('Option B closed-loop hair colour lock:', rec, flush=True)
                 return rec, False
     except Exception:

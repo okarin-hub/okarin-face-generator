@@ -2285,18 +2285,9 @@ def canonical_square_affine(lm, size=MAP_SIZE):
 
 
 def _segment_hair_and_face(rgb):
-    """Run MediaPipe selfie_multiclass_256x256 ONCE and return `(hair_prob, face_skin_prob)`."""
+    """Return `(hair_prob, face_skin_prob)` via `hairmatch.segment` (cached across all 6 classes per image!)."""
     import hairmatch
-    import mediapipe as mp
-    from mediapipe.tasks.python import BaseOptions, vision
-    if hairmatch._seg is None:
-        hairmatch._seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
-            base_options=BaseOptions(model_asset_path=str(hairmatch.MODEL)), output_confidence_masks=True))
-    res = hairmatch._seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb[:, :, :3])))
-    h, w = rgb.shape[:2]
-    hair_m = res.confidence_masks[hairmatch.HAIR_CLASS].numpy_view().reshape(h, w).astype(np.float32)
-    face_m = res.confidence_masks[3].numpy_view().reshape(h, w).astype(np.float32)
-    return hair_m, face_m
+    return hairmatch.segment(rgb, hairmatch.HAIR_CLASS), hairmatch.segment(rgb, 3)
 
 
 def _structure_tensor_maps(gray_u8, hair_m):

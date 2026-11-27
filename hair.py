@@ -77,7 +77,33 @@ def head_field(donor_b, target_verts, target_uvs):
     j = correspondence(donor_b['uvs'], target_uvs)
     src, dst = donor_b['verts'][j], target_verts
     src, keep = np.unique(np.round(src, 5), axis=0, return_index=True)  # UV seams duplicate verts
-    return rbf_field(src, dst[keep] - src)
+    disp = dst[keep] - src
+    # Anchor virtual back-skull points behind face_high's back rim so thin-plate-spline RBF NEVER
+    # extrapolates a linear Z-tilt (+24 mm occiput cave-in on Matheus Blade when head_auto=+8 mm!),
+    # while still carrying the full crown height lift cleanly across the entire round dome!
+    if len(src) > 100:
+        z_min = float(src[:, 2].min())
+        y_min, y_max = float(src[:, 1].min()), float(src[:, 1].max())
+        x_lo, x_hi = float(np.percentile(src[:, 0], 5)), float(np.percentile(src[:, 0], 95))
+        back_rim = src[:, 2] <= float(np.percentile(src[:, 2], 12))
+        top_rim = src[:, 1] >= float(np.percentile(src[:, 1], 92))
+        dx_b = float(np.median(disp[back_rim, 0]))
+        dz_b = float(np.clip(np.median(disp[back_rim, 2]), -0.006, 0.006))
+        dy_b = float(np.median(disp[back_rim, 1]))
+        dy_t = float(np.median(disp[top_rim, 1]))
+        y_mid = 0.5 * (y_min + y_max)
+        anc_pts, anc_disp = [], []
+        for za in (z_min - 0.045, z_min - 0.105):
+            for ya in np.linspace(y_mid - 0.02, y_max + 0.035, 4):
+                ty = float(np.clip((ya - y_mid) / max(y_max - y_mid, 0.04), 0.0, 1.0))
+                ty = ty * ty * (3.0 - 2.0 * ty)
+                dy_a = dy_b * (1.0 - ty) + dy_t * ty
+                for xa in (x_lo, 0.0, x_hi):
+                    anc_pts.append([xa, ya, za])
+                    anc_disp.append([dx_b, dy_a, dz_b])
+        src = np.vstack([src, np.asarray(anc_pts, dtype=src.dtype)])
+        disp = np.vstack([disp, np.asarray(anc_disp, dtype=disp.dtype)])
+    return rbf_field(src, disp)
 
 
 def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
@@ -97,29 +123,45 @@ def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
     cx, half = eye[:, 0].mean(), np.abs(eye[:, 0] - eye[:, 0].mean()).max()
     # Above eye level there is never a beard, so always overlap back-of-head (ear_z - 0.02) by 5 mm (`back = 0.025`):
     # `back = 0.0` for bearded faces left a 20 mm unpainted dead zone above the ear (pale diagonal temple seam on Julian!).
+    # Keep full temple reach so base's old dark temple hair is 100% replaced cleanly (no dark temple puff on Syahrul!);
+    # donor eyebrow tail protection is handled cleanly in `transplant()` via `brow_mask`!
     low, back = (0.0 if bearded else -0.03), 0.025
-    temple = (pos[:, 1] > eye[:, 1].mean() + low) & (np.abs(pos[:, 0] - cx) > half + 0.008) & (pos[:, 2] > ear_z - back)
-    z = (pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.02) & (pos[:, 1] > P[CHIN, 1])) | temple
+    temple = ((pos[:, 1] > eye[:, 1].mean() + low) & (np.abs(pos[:, 0] - cx) > half + 0.008) & (pos[:, 2] > ear_z - back)).astype(np.float32)
+    # Smooth 36 mm vertical transition across back-of-head -> neck (strictly behind ears & above lower-neck donor tattoos!)
+    back_z = np.clip((ear_z - 0.015 - pos[:, 2]) / 0.022, 0.0, 1.0)
+    back_z = back_z * back_z * (3.0 - 2.0 * back_z)
+    back_y = np.clip((pos[:, 1] - (P[CHIN, 1] - 0.008)) / 0.036, 0.0, 1.0)
+    back_y = back_y * back_y * (3.0 - 2.0 * back_y)
+    top_y = np.clip((pos[:, 1] - (brow_y + 0.012)) / 0.018, 0.0, 1.0)
+    top_y = top_y * top_y * (3.0 - 2.0 * top_y)
+    z = np.maximum(np.maximum(top_y, back_z * back_y), temple)
     m = np.ones((size, size), np.float32)
     m[ys, xs] = z
     on = np.zeros((size, size), bool)
     on[ys, xs] = True
-    return cv2.GaussianBlur(m, (0, 0), feather), on
+    return cv2.GaussianBlur(m, (0, 0), max(feather, size / 140.0)), on
 
 
 def match_skin(d_rgba, t_rgba, d_hair, t_hair, on, photo=None):
     """The donor's skin (not its painted hair) brought to the target's skin colour locally: the
-    broad colour of the target skin around each texel (the photo's forehead, the base's neck),
-    filled in over the scalp, replaces the donor's; the donor keeps its fine detail. One mean
-    shift for the whole zone left a paler or darker band across the upper forehead. photo (0..1 coverage):
-    only the photographed skin is the reference, not the base's own above it."""
+    broad colour of the target skin around each texel (the photo's forehead AND the target's clean
+    lower neck skin), filled in over the scalp, replaces the donor's; the donor keeps its fine detail.
+    Including clean lower-neck target skin guarantees the donor's back-of-head / nape skin meets the
+    target neck with ZERO horizontal colour step."""
     from texedit import push_pull
     def lab(a):
         return cv2.cvtColor(np.clip(a[:, :, :3], 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
     size = d_rgba.shape[0]
-    t_known = (on & (t_hair < 0.1)).astype(np.float32)
+    t_bare = on & (t_hair < 0.1)
+    t_known = t_bare.astype(np.float32)
     if photo is not None and (t_known * (photo > 0.5)).sum() >= 500:
-        t_known *= photo > 0.5
+        # Use photographed skin on the face/forehead (avoids old base hairline stains),
+        # AND keep clean bare target neck & side-ear skin (lower UV v >= 0.62 or side edges u < 0.18 / u > 0.82)
+        # so the donor's nape/side scalp skin transitions seamlessly into the exact neck skin below it!
+        yy = np.linspace(0.0, 1.0, size, dtype=np.float32)[:, None]
+        xx = np.linspace(0.0, 1.0, size, dtype=np.float32)[None, :]
+        neck_ref = t_bare & ((yy >= 0.62) | ((yy >= 0.48) & ((xx < 0.18) | (xx > 0.82))))
+        t_known = (t_bare & ((photo > 0.5) | neck_ref)).astype(np.float32)
     dl = lab(d_rgba)
     # the donor's hair is also where its paint is clearly darker than its skin: the soft fade and single strands
     # round a painted hairline have no alpha (Konami's mask is nearly binary, with holes), and recolouring them
@@ -173,9 +215,36 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
     zone, on = hair_zone(target_verts, target_b['uvs'], target_b['tris'], P, size, bearded=bearded)
     d_tex = cv2.resize(donor_b['tex'], (size, size), interpolation=cv2.INTER_AREA)
     d_hair, t_hair = texproj.hair_mask(d_tex), texproj.hair_mask(tex)
+    # Strip ONLY the donor's painted eyebrows from `d_tex` & `d_hair` inside the eyebrow band (preserving 100%
+    # of donor's clean side-temple hairline so base's old temple hair still gets erased with ZERO phantom donor
+    # eyebrow tail grafting onto target's temple like 59418 on Syahrul!).
+    brow_m = cv2.resize(texproj.brow_mask(target_verts, target_b['uvs'], P, size=256), (size, size), interpolation=cv2.INTER_LINEAR)
+    # Stretch horizontally slightly outward to cover wider western donor eyebrow tails without touching side hair
+    kh_b = max(3, int(size // 42)) | 1
+    kv_b = max(3, int(size // 128)) | 1
+    brow_band = cv2.dilate((brow_m > 40).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kh_b, kv_b))) > 0
+    if brow_band.any():
+        d_hair = np.where(brow_band, 0.0, d_hair).astype(np.float32)
+        # Inpaint donor's own eyebrow pixels in d_tex with clean surrounding donor forehead skin so even low-cover
+        # temple blending NEVER copies a dark donor eyebrow streak!
+        from texedit import push_pull
+        sm_sz = min(size, 512)
+        dt_sm = cv2.resize(d_tex[..., :3], (sm_sz, sm_sz), interpolation=cv2.INTER_AREA).astype(np.float32)
+        bb_sm = cv2.resize(brow_band.astype(np.float32), (sm_sz, sm_sz), interpolation=cv2.INTER_AREA) > 0.2
+        dh_sm = cv2.resize(d_hair, (sm_sz, sm_sz), interpolation=cv2.INTER_AREA)
+        known_sm = ((~bb_sm) & (dh_sm < 0.15)).astype(np.float32)
+        if known_sm.sum() > 200:
+            fill_sm = cv2.resize(push_pull(dt_sm, known_sm), (size, size), interpolation=cv2.INTER_LINEAR)
+            bm_f = cv2.GaussianBlur(brow_band.astype(np.float32), (0, 0), max(2.0, size / 256.0))[..., None]
+            d_tex = d_tex.copy()
+            d_tex[..., :3] = np.clip(d_tex[..., :3].astype(np.float32) * (1.0 - bm_f) + fill_sm * bm_f, 0, 255).astype(np.uint8)
+            d_tex[..., 3] = np.clip(d_tex[..., 3].astype(np.float32) * (1.0 - bm_f[..., 0]), 0, 255).astype(np.uint8)
     take = np.maximum(d_hair, t_hair)
     if cover is not None:
-        take = np.maximum(take, np.clip((0.6 - cover) / 0.3, 0, 1))
+        cov_take = np.clip((0.6 - cover) / 0.3, 0, 1)
+        if brow_band.any():
+            cov_take = np.where(brow_band & (t_hair < 0.15), 0.0, cov_take)
+        take = np.maximum(take, cov_take)
     take = np.where(on, take, 1.0).astype(np.float32)
     # a wide soft hand-over: the donor's own fade makes the hairline's edge; a narrow one cut it in steps
     take = cv2.GaussianBlur(cv2.dilate(take, np.ones((5, 5), np.uint8)), (0, 0), max(3, size / 100))

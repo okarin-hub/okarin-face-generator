@@ -57,6 +57,26 @@ def zone(verts, uvs, tris, P, size, feather=6.0):
     return m * (1 - cv2.dilate(lip_keep, np.ones((5, 5), np.uint8)))
 
 
+def moustache_mask(verts, uvs, tris, P, size, feather=4.0):
+    """0..1 UV mask covering strictly the upper-lip moustache area (between nose base and mouth line, never chin)."""
+    ys, xs, pos = texel_positions(verts, uvs, tris, size)
+    x, y, z = pos.T
+    cx = float((P[MOUTH_CORNERS[0], 0] + P[MOUTH_CORNERS[1], 0]) / 2)
+    half = max(float(abs(P[MOUTH_CORNERS[0], 0] - P[MOUTH_CORNERS[1], 0]) / 2), 0.022)
+    y_hi = float(P[NOSE_BOTTOM, 1]) + 0.002
+    y_lo = float(P[UPPER_LIP, 1]) - 0.001
+    z_min = float(min(P[MOUTH_CORNERS[0], 2], P[MOUTH_CORNERS[1], 2])) - 0.012
+    in_m = (np.abs(x - cx) < 1.24 * half) & (y <= y_hi) & (y >= y_lo) & (z > z_min)
+    m = np.zeros((size, size), np.float32)
+    m[ys, xs] = in_m.astype(np.float32)
+    m = np.clip(cv2.GaussianBlur(m, (0, 0), feather), 0.0, 1.0)
+    # Hard-zero strictly below mouth seam so moustache-only never leaves chin stubble!
+    below = np.zeros((size, size), bool)
+    below[ys, xs] = y < float(P[LOWER_LIP, 1]) + 0.002
+    m[below] = 0.0
+    return m
+
+
 def cheek_tone(verts, uvs, tris, P, tex_rgb, size):
     ys, xs, pos = texel_positions(verts, uvs, tris, size)
     near = np.zeros(len(pos), bool)
@@ -317,7 +337,8 @@ def strands(size, density, scale, width=0.5, length=1.6):
     return np.clip((u - t) / 0.25 + 0.5, 0, 1) * (density > 0.01)
 
 
-def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount=1.0, force=False, pattern=None):
+def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount=1.0, force=False, pattern=None,
+          allow_beard=None, allow_moustache=None):
     """The photo's moustache / beard on the whole beard zone of the face texture (the photo only reaches
     the front: the jaw sides and under the chin were the base's clean skin, and the projected beard came
     out faint). Where the photo sees the face, its own beard pattern darkens the skin; elsewhere the
@@ -329,14 +350,16 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
     mouth corner up to the sideburn.
     pattern = library_pattern() (same UV layout only): the inside of the beard varies like a Konami beard.
     The alpha (hair mask; head shells draw their fuzz from it) is set over the beard as on Konami's faces.
+    allow_beard / allow_moustache: None = auto from photo, True = force on, False = force off.
     -> (bsm RGBA, nrm RGBA, report dict)."""
     import texproj
     hair, stats, tone, mou_photo, lower = photo_beard(photo['rgb'], photo['lm'])
-    beard_on = force or max(stats['chin'], stats['jaw']) > BEARD_MIN
-    moustache_on = force or stats['moustache'] > MOUSTACHE_MIN
+    beard_on = (bool(allow_beard) if allow_beard is not None else (force or max(stats['chin'], stats['jaw']) > BEARD_MIN))
+    moustache_on = (bool(allow_moustache) if allow_moustache is not None else (force or stats['moustache'] > MOUSTACHE_MIN))
+    force_eff = bool(force or (allow_beard is True) or (allow_moustache is True))
     # a goatee: the chin bearded, the jaw clearly less and below a real beard's (a shaved jaw still scores ~0.25
     # from its shadow and skin texture); then the beard stays on the chin and sideburns are the head hair's
-    goatee = beard_on and not force and is_goatee(stats)
+    goatee = beard_on and not force_eff and is_goatee(stats)
     if goatee:
         stats = {**stats, 'sideburn_r': 0.0, 'sideburn_l': 0.0}
     report = {**{k: round(v, 3) for k, v in stats.items() if not k.startswith('sideburn')},
@@ -467,7 +490,7 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
             band[ys, xs] = across * up * front
             band = cv2.GaussianBlur(band, (0, 0), 2 * scale)
             dens = np.maximum(dens, band * float(np.clip(score / 0.6, 0.35, 0.85)))
-    if force:  # no beard read from the photo: a usual beard's outline (the library beard's, else the zone's)
+    if force_eff:  # no beard read from the photo (or explicitly forced): a usual beard's outline
         dens = np.maximum(dens, 0.6 * (pattern[1] if pattern is not None else cut) * part)
     # a beard is solid inside: its outline from the density (smoothed, thresholded), single strands where
     # it thins out at the edge; following the density's own ups and downs left blotches (a small photo)

@@ -405,6 +405,76 @@ def english():
 check('English translation pass', english)
 
 
+def v100_overhaul_checks():
+    import json
+    import numpy as np
+    import shape
+    from version import VERSION
+    assert VERSION == '1.0.0', VERSION
+    # 1. Collapsible left navigation sidebar
+    win._toggle_sidebar(False, save=False)
+    assert win.sidebar.isHidden() and win.side_toggle_btn.text() == '☰'
+    win._toggle_sidebar(True, save=False)
+    assert not win.sidebar.isHidden() and win.side_toggle_btn.text() == '◧'
+    # 2. Blender Sculpt 180-deg Front Faces Only lock + Wireframe overlay + Camera presets
+    assert win.sculpt_front_only.isChecked(), 'front_only must default ON to block 180-deg accidental grabs'
+    win.sculpt_wireframe.setChecked(True)
+    assert win.view.show_wireframe
+    win.sculpt_btn.setChecked(True)
+    assert win.view.brush['front_only'] is True and win.view.brush['wireframe'] is True
+    win.sculpt_front_only.setChecked(False)
+    assert win.view.brush['front_only'] is False
+    win.sculpt_front_only.setChecked(True)
+    win.sculpt_wireframe.setChecked(False)
+    win.sculpt_btn.setChecked(False)
+    win.view.set_camera_view('left')
+    assert win.view.yaw == 90.0
+    win.view.set_camera_view('front')
+    # 3. Overhauled shape sliders (new anatomical sliders + legacy project aliases)
+    for k in ('nose_hump', 'nose_tip_tilt', 'nose_tip_width', 'eye_canthal_tilt', 'eye_bag',
+              'ear_size', 'ear_height', 'ear_lobe', 'jaw_sharp', 'under_chin', 'neck_width', 'hairline_height'):
+        assert k in win.sliders, f'missing new slider {k}'
+    P_mock = np.zeros((468, 3), dtype=np.float64)
+    P_mock[:, 0] = np.linspace(-0.07, 0.07, 468)
+    P_mock[:, 1] = np.linspace(1.50, 1.72, 468)
+    P_mock[:, 2] = 0.08
+    P_mock[shape.EAR_L], P_mock[shape.EAR_R] = [-0.075, 1.61, 0.01], [0.075, 1.61, 0.01]
+    off_new = shape.landmark_offsets(P_mock, {'nose_hump': 4.0, 'eye_canthal_tilt': 3.0, 'jaw_sharp': 5.0})
+    off_leg = shape.landmark_offsets(P_mock, {'chin_mass_forward': 4.0, 'eye_tilt': 2.0, 'lip_seam': 1.0})
+    assert np.isfinite(off_new).all() and np.abs(off_new).max() > 0
+    assert np.isfinite(off_leg).all() and np.abs(off_leg).max() > 0
+    # 4. Hair color + Beard 2D/3D auto-sync from fitcache (Point 1a + Point 6!)
+    np.savez(tmp / 'fitcache_99999.npz', sliders=json.dumps({}),
+             tex_opts=json.dumps({'hair_dye': 0x161618, 'hair_dye_amount': 96, 'hair_bright': -42, 'hair_sat': -50}),
+             has_painted_beard=np.int32(1), has_painted_moustache=np.int32(1),
+             has_3d_beard=np.int32(1), has_3d_moustache=np.int32(0))
+    try:
+        win._sync_from_fitcache('99999')
+        assert win.tex['hair_dye'].value() == 0x161618 and win.tex['hair_dye_amount'].value() == 96
+        assert win.tex['hair_bright'].value() == -42
+        assert win.beard_switches['show_beard_2d'].isChecked() is True
+        assert win.beard_switches['show_moustache_2d'].isChecked() is True
+        assert win.beard_switches['show_beard_3d'].isChecked() is True
+        assert win.beard_switches['show_moustache_3d'].isChecked() is False
+        # Still auto (-1) until user clicks, then explicit 0 when turned OFF
+        assert win.tex_values()['show_beard_2d'] == -1
+        win.beard_switches['show_beard_2d'].setValue(0)
+        assert win.tex_values()['show_beard_2d'] == 0
+        # 5. Custom hair dye flag (Bug #2): editing dye marks hair_color_user=1, reset clears it to 0
+        assert win.tex_values()['hair_color_user'] == 0
+        win.tex['hair_dye'].setValue(0xc29b58)
+        win.tex['hair_dye_amount'].setValue(92)
+        assert win.tex_values()['hair_color_user'] == 1, 'hair dye edit must set hair_color_user=1'
+        win._reset_hair_controls()
+        assert win.tex_values()['hair_color_user'] == 0 and win.tex_values()['hair_dye_amount'] == 0
+    finally:
+        for k in ('hair_dye', 'hair_dye_amount', 'hair_bright', 'hair_sat', 'hair_color_user',
+                  'show_beard_2d', 'show_moustache_2d', 'show_beard_3d', 'show_moustache_3d'):
+            win.tex[k].setValue(gui.texproj.DEFAULTS[k])
+        (tmp / 'fitcache_99999.npz').unlink(missing_ok=True)
+check('v1.0.0 overhaul: collapsible sidebar, Blender sculpt 180/wireframe, sliders, hair/beard sync', v100_overhaul_checks)
+
+
 def error_report():
     before = win.log.toPlainText()
     try:

@@ -10,7 +10,7 @@ import re
 import sys
 from pathlib import Path
 from PySide6.QtCore import QProcess, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QIntValidator, QKeySequence, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QIntValidator, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider,
@@ -27,7 +27,24 @@ FROZEN = getattr(sys, 'frozen', False)
 BEARD_AUTO_ROLE = 0x0102  # on the beard list: a pick of the ranking (beard3d), its 3D cards only (fit.py auto:<dir>)
 RECOLOR_ROLE = 0x0101  # Qt.UserRole + 1 on the hair list: that donor's colour slider values (hairmatch.recolor_to)
 APP = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
+BUNDLE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 WORKER = APP / 'OkarinFaceGeneratorWorker.exe'
+
+
+def _asset(rel):
+    for root in (BUNDLE, APP):
+        p = root / rel
+        if p.is_file():
+            return p
+    return BUNDLE / rel
+
+
+def _app_icon():
+    for rel in ('packaging/app_icon.ico', 'packaging/app_logo.png'):
+        p = _asset(rel)
+        if p.is_file():
+            return QIcon(str(p))
+    return QIcon()
 SETTINGS = APP / 'gui_settings.json'
 WORK = APP / 'work'
 PROJECTS = APP / 'proyek'   # saved faces: work files of one ID + its photos + the GUI state (Simpan / Buka proyek)
@@ -439,6 +456,9 @@ class Main(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f'Okarin Face Generator {VERSION} — foto ke face PES 2021')
+        ico = _app_icon()
+        if not ico.isNull():
+            self.setWindowIcon(ico)
         self.resize(1340, 840)
         self.s = load_settings()
         self.photo, self.extra_photos = None, []
@@ -512,9 +532,16 @@ class Main(QMainWindow):
 
         brand = QHBoxLayout()
         brand.setContentsMargins(4, 0, 4, 8)
-        badge = QLabel('O', objectName='brandBadge')
-        badge.setFixedSize(26, 26)
-        badge.setAlignment(Qt.AlignCenter)
+        logo_p = _asset('packaging/app_logo.png')
+        if logo_p.is_file():
+            badge = QLabel()
+            badge.setFixedSize(28, 28)
+            badge.setAlignment(Qt.AlignCenter)
+            badge.setPixmap(QPixmap(str(logo_p)).scaled(28, 28, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            badge = QLabel('O', objectName='brandBadge')
+            badge.setFixedSize(26, 26)
+            badge.setAlignment(Qt.AlignCenter)
         title = QLabel('OKARIN', objectName='brandName')
         ver = QLabel(f'v{VERSION}', objectName='verPill')
         brand.addWidget(badge)
@@ -661,7 +688,7 @@ class Main(QMainWindow):
             '5. Preview & Pasang: cek 3 sudut + lengan/paha, lalu klik EXPORT.'))
         a_about = QAction('Tentang Okarin', self)
         a_about.triggered.connect(lambda: QMessageBox.information(self, 'Tentang Okarin',
-            f'Okarin Face Generator {VERSION}\nFoto → Face PES 2021 (offline CPU, FLAME 2023 + Depth Anything V2).'))
+            f'Okarin Face Generator {VERSION}\nFoto → Face PES 2021 (offline CPU, FLAME 2023 + Depth Anything V2 + AI Hair Hybrid 3D).'))
         m_help.addAction(a_guide)
         m_help.addAction(a_about)
 
@@ -3960,7 +3987,16 @@ def install_error_report(win=None):
 
 def main():
     WORK.mkdir(exist_ok=True)
+    if sys.platform == 'win32':
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Okarin.FaceGenerator.1')
+        except Exception:  # noqa: BLE001
+            pass
     app = QApplication(sys.argv)
+    ico = _app_icon()
+    if not ico.isNull():
+        app.setWindowIcon(ico)
     s = load_settings()
     app.setStyleSheet(build_style(s.get('theme', 'cobalt')))
     lang.install(s.get('lang', 'id'))

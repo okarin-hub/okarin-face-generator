@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+*(Belum ada perubahan baru pasca-rilis `v1.0.0`.)*
+
+## `v1.0.0` (2026-11-28) — Rilis Utama (Studio Editor, AI Hair Hybrid 3D, Pori PBR 1024px, & Tekstur Multi-Sudut 2–4 Sudut)
+
+- **Logo Resmi, Audit Pra-Rilis, & Pengemasan Rilis `v1.0.0` (`gui.py`, `packaging/facebuilder.spec`, `packaging/app_icon.ico`, `packaging/app_logo.png`, `packaging/README_RELEASE.md`, `packaging/THIRD_PARTY_NOTICES.txt`)**:
+  - Memasang logo resmi heksagon merah-hitam Okarin sebagai ikon berkas `.exe` (`OkarinFaceGenerator.exe` & `OkarinFaceGeneratorWorker.exe`), ikon jendela/taskbar Windows (`SetCurrentProcessExplicitAppUserModelID`), serta lencana *brand* di *sidebar* kiri GUI.
+  - Melengkapi daftar modul eksplisit di `packaging/facebuilder.spec` (`body`, `mouth`, `silhouette`, `cpk`, `picker`, `tex_editor`, `viewport`, `lang`, `version`, `render` + aset `packaging/app_logo.png` & `app_icon.ico`) agar nol galat *lazy-import* pada build PyInstaller *offline*.
+  - Memperbarui panduan pengguna `packaging/README_RELEASE.md` dan `packaging/THIRD_PARTY_NOTICES.txt` secara menyeluruh untuk rilis resmi `v1.0.0`.
 - **Penyempurnaan Tekstur Multi-Sudut `2–4 Sudut` (`Depan + Samping 90° Kiri/Kanan + Belakang 180°`) dengan Nol Perubahan pada 1 Foto Depan (`silhouette.py`, `texproj.py`, `fit.py`, `beard3d.py`, `hair.py`, `viewport.py`)** *(AI Hair tetap terkunci di `dfdac23` & jalur 1 foto depan teruji `max_diff = 0/255` identik *bit-for-bit* pada `face_bsm_alp`, `face_nrm`, dan `face_srm`)*:
   - **Pemotongan Sel *Contact Sheet* Proporsional 4:3 & Anti-Halusinasi Foto Belakang (`silhouette.split_sheet`, `silhouette.classify`)**: mendeteksi garis pemisah horizontal/vertikal pada lembar foto 2×2 / multi-sudut sambil menjaga lebar sel penuh (`±4 px` pada latar studio lebar agar rasio potret alami `4:3` utuh dan pemilihan donor rambut `Matheus Blade` kembali ke *native Konami taper-fade* `128685`, bukan lurus/kepang `144737`), serta menambahkan syarat `face_share >= MIN_FACE_SKIN` agar MediaPipe tidak pernah mendeteksi wajah palsu pada foto belakang rambut keriting (`Pablo Oliviera #4`).
   - **Kamera Profil 90° *Multi-Anchor* Anti Salah-Kunci Bibir (`silhouette.profile_camera`)**: mencari jangkar ujung hidung utama di pita anatomis hidung (`24–56%` tinggi wajah) beserta pembanding pita tengah dan memilih skor kontur Huber terendah — memperbaiki kamera profil kiri `Betinho` yang sebelumnya terkunci 60 px terlalu rendah pada bibir bawah (menghapus 100% bercak jenggot nyasar di pipi kiri) sehingga **10/10 kamera 90°** terkunci presisi.
@@ -41,7 +49,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
     - Menambahkan `eye_metrics()` (di-cache di `library/eye_metrics.json` khusus 15 kandidat teratas) yang mengukur bukaan mata aktual (`eye_ap`) dan rasio sklera putih terbuka (`sclera/ipd²`) dari render berbola mata asli.
     - Memberi penalti terukur (batas `0,0038`) khusus pada *base* melotot dengan sklera putih sangat terbuka dibandingkan foto (`b_ap - photo_ap > 0,035` dan `sclera/ipd² > 3,05%`) → **`Pablo Oliviera`** otomatis melepas *base* melotot **`112794`** (`sclera/ipd² 3,43%`) dan memilih **`128106`** (`0,46%`, mata tenang alami `eyeAp 0,367 → 0,339`, `IoU 0,801 → 0,813`), sementara 7/7 kontrol (`Julian 101455`, `Syahrul 141308`, `Walisson 129508`, `238282 132270`, `camarda 60744`, `simon 124055`, `86745912 159067`) **100% tetap terkunci tanpa regresi**.
 
-## `v1.0.0` — Overhaul Studio Editor (Blender Sculpt + Photoshop Texture Studio), Audit Slider Anatomi, Sakelar Jenggot 2D/3D, & Sinkronisasi Rambut/Hairline
+### Overhaul Studio Editor (Blender Sculpt + Photoshop Texture Studio), Audit Slider Anatomi, Sakelar Jenggot 2D/3D, & Sinkronisasi Rambut/Hairline
 
 - **Versi Rilis Resmi `1.0.0` (`version.py`, `gui.py`, `lang.py`)**:
   - Naik dari `0.2.0-beta` ke **`1.0.0`** dengan perombakan menyeluruh seluruh panel Editor internal (Tab 01–05) mengikuti gaya studio **Design 1** + **Menu Navigasi Kiri Bisa Disembunyikan (`◧ / ☰`, pintasan `Ctrl+\`)** agar kanvas 3D & editor tekstur lebih lega.
@@ -94,9 +102,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
       - **Pemulihan Bobot Retrieval `v9.5` & Kunci Hitam (`hairsculpt.py`)**: mengembalikan bobot global `sc0` tepat identik dengan `v9.5` (`git ea1afa6`), mempertahankan bonus terarah `is_pulled` (`4cb434e7 → 181568`) dan `is_buzz` (**`camarda → 138296`, `IoU 0,401 → 0,499`**), serta menurunkan ambang kunci hitam `dL_dark > 10` agar rambut gelap tidak tampak kusam.
     - **Verifikasi Regresi**: seluruh **12 pemain target** terverifikasi visual 360° (BEFORE vs AFTER); `python lang.py` **`ok`**, `dev/smoke_gui.py` **`20/20 OK`**, audit English/fitur **`7/7 OK`** (`0` teks belum diterjemahkan).
 
-## Belum dirilis
-
-### `v9.6` — Perbaikan Cacat Mesh & Tekstur Wajah (Telinga, Hidung, Dagu, Belang Oranye), Engine Profil Samping 90° Kiri/Kanan (Huber + Schur-Complement), & Polesan Rambut (`flame.py`, `models/flame/mp_embed.npz`, `dev/flame_embed.py`, `fit.py`, `shape.py`, `beard.py`, `texproj.py`, `silhouette.py`, `hair.py`, `hairsculpt.py`, `gui.py`, `lang.py`)
+### `v9.6` (Pra-Rilis `v1.0.0`) — Perbaikan Cacat Mesh & Tekstur Wajah (Telinga, Hidung, Dagu, Belang Oranye), Engine Profil Samping 90° Kiri/Kanan (Huber + Schur-Complement), & Polesan Rambut (`flame.py`, `models/flame/mp_embed.npz`, `dev/flame_embed.py`, `fit.py`, `shape.py`, `beard.py`, `texproj.py`, `silhouette.py`, `hair.py`, `hairsculpt.py`, `gui.py`, `lang.py`)
 - **Perbaikan Cacat Mesh Wajah (`flame.py`, `dev/flame_embed.py`, `models/flame/mp_embed.npz`, `fit.py`, `shape.py`)**:
   - **Proteksi Total Tulang Rawan Telinga (0% Cuping Telinga Terlipat/Hancur)**:
     - Akar masalah: pin belakang kepala `fit.py` (`ear_z - 10 mm`) sebelumnya memotong tepat di tengah cuping telinga sementara titik rapat `X_dense` (`flame.transfer`) menarik separuh depan telinga sejauh `7,5–15,8 mm`, membalik `5–6` segitiga telinga (`min_ndot = -0,983`) di setiap wajah.

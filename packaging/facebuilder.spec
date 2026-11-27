@@ -11,20 +11,27 @@ mp_datas, mp_bins, mp_hidden = collect_all('mediapipe')
 # reading is off and the ranking works as before
 ort_datas, ort_bins, ort_hidden = collect_all('onnxruntime')
 # modules started by name through `OkarinFaceGeneratorWorker.exe --run <script>.py` (runpy), so the
-# import scan can't see them
+# import scan can't see them (includes all lazy-imported modules so zero ModuleNotFoundError in frozen exe)
 PIPELINE = ['fit', 'portrait', 'export', 'library', 'hairmatch', 'texedit', 'make_test', 'base', 'raster',
-            'landmarks', 'shape', 'hairshape', 'texproj', 'beard', 'hair', 'hairfit', 'donorstyle', 'owneye', 'hairgen', 'hairsculpt', 'peshair', 'peshair_infer', 'depthface', 'flame', 'sidepoints', 'beard3d', 'facediff', 'fmdl', 'fpk', 'ftex']
+            'landmarks', 'shape', 'hairshape', 'texproj', 'beard', 'hair', 'hairfit', 'donorstyle', 'owneye',
+            'hairgen', 'hairsculpt', 'peshair', 'peshair_infer', 'depthface', 'flame', 'sidepoints', 'silhouette',
+            'beard3d', 'body', 'mouth', 'cpk', 'facediff', 'fmdl', 'fpk', 'ftex', 'render', 'lang', 'version']
+ICON = os.path.join(ROOT, 'packaging', 'app_icon.ico')
+LOGO_DATAS = [
+    (os.path.join(ROOT, 'packaging', 'app_logo.png'), 'packaging'),
+    (os.path.join(ROOT, 'packaging', 'app_icon.ico'), 'packaging'),
+]
 
 a = Analysis(
     [os.path.join(ROOT, 'facebuilder.py')],
     pathex=[ROOT],
     binaries=mp_bins + ort_bins,
-    datas=mp_datas + ort_datas + [(os.path.join(ROOT, 'models'), 'models')],
-    hiddenimports=mp_hidden + ort_hidden + PIPELINE + ['gui', 'batch', 'roster'],
+    datas=mp_datas + ort_datas + [(os.path.join(ROOT, 'models'), 'models')] + LOGO_DATAS,
+    hiddenimports=mp_hidden + ort_hidden + PIPELINE + ['gui', 'batch', 'roster', 'picker', 'tex_editor', 'viewport'],
     excludes=['tkinter', 'IPython', 'pytest'],  # matplotlib stays: beard.py uses matplotlib.path
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-gui = EXE(pyz, a.scripts, [], exclude_binaries=True, name='OkarinFaceGenerator', console=False, upx=False)
-worker = EXE(pyz, a.scripts, [], exclude_binaries=True, name='OkarinFaceGeneratorWorker', console=True, upx=False)
+gui = EXE(pyz, a.scripts, [], exclude_binaries=True, name='OkarinFaceGenerator', console=False, upx=False, icon=ICON)
+worker = EXE(pyz, a.scripts, [], exclude_binaries=True, name='OkarinFaceGeneratorWorker', console=True, upx=False, icon=ICON)
 coll = COLLECT(gui, worker, a.binaries, a.datas, upx=False, name='OkarinFaceGenerator')

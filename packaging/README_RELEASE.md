@@ -1,27 +1,25 @@
-# Okarin Face Generator 0.2.0-beta — foto → face PES 2021
+# Okarin Face Generator 1.0.0 — foto → face PES 2021
 
-Membuat face pemain PES 2021 dari foto: memilih base yang paling mirip, membentuk wajah mengikuti foto
-(depan, ¾ dan samping), menempelkan tekstur foto, memindah rambut, lalu memasangnya ke game lewat Sider.
+Membuat face pemain PES 2021 dari foto secara **offline**: memilih base yang paling mirip, membentuk wajah 3D mengikuti foto (1 foto depan maupun multi-sudut 2–4 foto), memproyeksikan tekstur resolusi tinggi dengan pori/normal 3D dan pencahayaan PBR, membentuk rambut dengan **AI Hair Hybrid 3D + Barber Skin-Fade**, hingga memasangnya ke game lewat Sider.
 
-> **Public beta**: masih bisa ada bug. Face lama selalu dicadangkan (`<ID>.bak`) dan bisa dikembalikan dengan
-> tombol **Kembalikan backup**.
-> Aplikasi berjalan **offline** di komputer Anda; foto tidak dikirim ke mana pun.
-> *English: see the short section at the bottom; the app itself can be switched to English in tab 07.*
+> **Rilis Utama `v1.0.0`**: berjalan **100% offline** di CPU komputer Anda (foto tidak dikirim ke mana pun).
+> Face lama di game selalu dicadangkan (`<ID>.bak`) dan dapat dikembalikan kapan saja lewat tombol **Kembalikan backup**.
+> *English: see the short guide at the bottom; the app UI can be switched to English anytime in tab 07.*
 
 ---
 
 ## 1. Persiapan awal (sekali saja)
 
 **Yang dibutuhkan**
-- Windows 10/11 64-bit, kartu grafis yang mendukung OpenGL 2.1 (hampir semua).
+- Windows 10/11 64-bit, kartu grafis yang mendukung OpenGL 2.1 (hampir semua PC/laptop).
 - PES 2021 dengan **Sider** dan folder **livecpk** berisi face (mis. patch yang memakai
   `...\SiderAddons\livecpk\faces\Asset\model\character\face\real\<ID>\`).
-  Face-face inilah yang dipakai sebagai **base** (dasar bentuk kepala, telinga, leher) dan **donor rambut**.
-- Ruang disk ±2 GB (aplikasi ±1 GB + library + hasil). Tidak perlu install Python.
+  Face-face inilah yang dipakai sebagai **base** (dasar bentuk kepala, telinga, leher) dan **donor rambut/jenggot**.
+- Ruang disk ±2 GB (aplikasi + library + hasil). Tidak perlu install Python.
 
 **Langkah**
 1. Ekstrak ZIP ke folder yang bisa ditulisi, mis. `D:\Tools\OkarinFaceGenerator\` (jangan di `Program Files`).
-2. Jalankan **`OkarinFaceGenerator.exe`**. (`OkarinFaceGeneratorWorker.exe` dipakai otomatis oleh aplikasi,
+2. Jalankan **`OkarinFaceGenerator.exe`**. (`OkarinFaceGeneratorWorker.exe` dipakai otomatis di latar belakang,
    tidak perlu dibuka.)
 3. Buka tab **07 PENGATURAN**:
    - **Bahasa / Language**: Indonesia atau English.
@@ -34,30 +32,25 @@ Membuat face pemain PES 2021 dari foto: memilih base yang paling mirip, membentu
 
 ---
 
-## 2. Cara pakai
+## 2. Cara pakai (Studio Editor Tab 01–07)
+
+Menu navigasi kiri bisa disembunyikan/ditampilkan kapan saja (`◧ / ☰` atau pintasan **`Ctrl+\`**) agar kanvas 3D & editor tekstur lebih lega.
 
 | Tab | Yang dilakukan |
 |---|---|
-| **01 FOTO** | Tarik foto wajah ke kotak (jpg/png/webp). Boleh beberapa foto sekaligus, atau **satu gambar lembar** berisi beberapa sudut (dipotong otomatis per kepala). Tiap foto diberi label: depan / ¾ kiri / ¾ kanan / samping / belakang. Foto yang paling lurus otomatis jadi foto utama ★. Isi **Nama pemain** dan **Face ID / Player ID** (pemain di PES yang wajahnya diganti). **Buka proyek…** membuka face yang pernah disimpan untuk diedit lagi; **Simpan proyek** menyimpannya (folder `proyek\`). |
-| **02 GENERATE** | **⚡ BUAT FACE OTOMATIS**: memilih base & rambut termirip lalu membuat face. **NEXT** = coba base berikutnya. **Pilih manual…** = cari base / rambut sendiri (mode List / Grid). Pratinjau base & rambut terpilih tampil berdampingan. Face berformat BC7 (sering face patch terbaik) bisa jadi base dan donor rambut. Base bermesh kepala khusus tidak bisa diberi rambut donor (ditandai). |
-| **03 BENTUK & TEKSTUR** | 62 slider bentuk wajah, kepala & leher (mis. bibir atas/bawah, kelopak, alis, cekungan pipi, rahang, seluruh dagu, besar/kecil leher), opsi tekstur & warna kulit (termasuk hapus kumis & jenggot foto, tutup mulut & netralkan senyum, warna mata / iris dengan pratinjau, opsi **Bola mata sendiri** untuk iris berwarna penuh di game), 17 slider bentuk rambut (termasuk geser rambut kiri-kanan / naik-turun / maju-mundur agar pas dengan garis rambut), kumis & jenggot 3D (pakai/buang + 5 slider bentuk) dan warna terpisah untuk rambut 3D, rambut cat di kulit kepala, alis, kumis & jenggot — langsung terlihat di 3D. **TERAPKAN** untuk membuat file final. Mode *Bandingkan* menumpuk foto di atas model. |
-| **04 EDIT TEKSTUR** | **Tato**: alat *Tempel gambar* — klik di tekstur atau langsung di model 3D (bayangan tato tampil sebelum klik); membungkus leher / lengan / kaki, bisa melingkar penuh; lebar/tinggi + kunci proporsi; latar gambar dibuang otomatis. Tekstur: wajah, rambut, **lengan** (`arm_bsm`) dan **kaki** (`thigh_bsm`, perlu dukungan patch: tampil di Football Life 2027, belum di Garuda PES 2026). Rapikan tekstur wajah **atau tekstur rambut**: stamp/clone (Alt+klik sumber), haluskan, kuas warna, kulit base, kembalikan. Ctrl+Z / Ctrl+Y. **SIMPAN EDITAN**. Satu titik tekstur rambut dipakai banyak helai sekaligus, jadi cat berlaku untuk semua helai dengan pola itu; bila kumis/jenggot 3D dipakai, separuh kanan atlas adalah salinan khususnya. Warna yang dicat tetap, tidak ikut slider warna rambut. |
-| **05 PREVIEW** | Tampak depan / ¾ / samping, plus tangan & kaki. Pilih **miniface**: render sistem atau potongan foto asli (latar dihapus). |
-| **06 PASANG KE GAME** | **EXPORT** ke folder hasil (+ ZIP). Centang *Install langsung ke game* untuk memasang ke Sider; face lama disimpan sebagai `<ID>.bak`. **Kembalikan backup** untuk membatalkan. Tiap export otomatis disimpan sebagai proyek (`proyek\<Nama> (<ID>)`), jadi face yang ternyata masih salah di game bisa dibuka lagi lewat tab 01 → **Buka proyek…**. |
-| **07 PENGATURAN** | Bahasa, folder library, sumber base, **Folder Data game** + *Ambil model lengan & paha* (dari game atau folder livecpk patch berisi `common_package.fpk`; model hanya dibaca, tidak ikut rilis). |
+| **01 FOTO & PROFIL** | Tarik foto wajah ke kotak (`jpg`/`png`/`webp`). Mendukung **1 foto depan** maupun **multi-sudut 2–4 foto** (depan + samping 90° kanan/kiri + belakang 180°), atau **satu lembar *contact sheet* 2×2** (dipotong otomatis dengan proporsi 4:3 bersih). Foto paling lurus otomatis jadi foto utama ★. Isi **Nama pemain** dan **Face ID / Player ID**. Mendukung **Simpan / Buka proyek** (`proyek\`) serta **Generate Batch** untuk banyak pemain sekaligus. |
+| **02 GENERATE** | Pilih mode rambut: **Donor Library**, **AI Adaptif**, atau **AI Hybrid 3D ★** (default — memilih topologi Konami terbaik lintas 12.186 variasi, menyelaraskan *hairline*, membentuk volume & *barber skin-fade* otomatis). Klik **⚡ BUAT FACE OTOMATIS**, atau coba kandidat berikutnya lewat **NEXT** / strip kandidat cepat / **Pilih manual…**. |
+| **03 BENTUK & TEKSTUR** | **Live PBR 3D Viewport** (normal map pori 1024px + specular/roughness *real-time*), **3D Sculpt ala Blender** (*Grab / Draw / Smooth / Inflate* dengan kunci **Front Faces Only 180°** + overlay **Wireframe** + tombol kamera cepat & pintasan `[ ]`), 62 slider anatomi dengan pencarian & filter **Esensial / Semua**, kartu **Kumis & Jenggot** (4 sakelar independen 2D/3D + tombol **Cukur Bersih Semua**), kontrol warna/fade rambut (*swatch* cepat + `Fade samping: Otomatis/Mati/Low/Mid/High`), serta mode **Bandingkan foto**. Klik **TERAPKAN** untuk menyimpan perubahan ke file final. |
+| **04 EDIT TEKSTUR** | Editor tekstur gaya **Photoshop** untuk wajah, rambut, lengan (`arm_bsm`), dan paha (`thigh_bsm`): 10 alat (*Stamp `S`*, *Haluskan `R`*, *Kuas `B`*, *Pipet `I`*, *Kulit Base `E`*, *Kembalikan `H`*, *Tato `T`*, *Janggut `G`*, *Pan*, *Zoom*), galeri preset janggut, serta **Tato** klik langsung di 2D atau 3D (otomatis hapus latar & membungkus leher/lengan/kaki). `Ctrl+Z` / `Ctrl+Y`, lalu **SIMPAN EDITAN**. |
+| **05 PREVIEW 3D** | Turnaround tampak depan / ¾ / samping plus lengan & paha. Pilih **Miniface**: render 3D sistem atau potongan foto asli (latar dihapus otomatis). |
+| **06 PASANG KE GAME** | **EXPORT** ke folder `HASIL\` (+ ZIP). Centang *Install langsung ke game* untuk memasang ke Sider; face lama dicadangkan sebagai `<ID>.bak` dan bisa dibatalkan lewat **Kembalikan backup**. Setiap export otomatis tersimpan sebagai proyek (`proyek\<Nama> (<ID>)`). |
+| **07 PENGATURAN** | Bahasa (Indonesia / English), tema warna studio (5 tema), folder library, sumber base, dan **Folder Data game** + *Ambil model lengan & paha* (dibaca lokal dari game/patch, tidak ikut distribusi rilis). |
 
-Setelah install, jalankan game lewat Sider seperti biasa dan buka pemain dengan ID tersebut.
+**Kontrol Preview 3D**: klik kiri + seret = putar, klik tengah + seret = putar bebas, klik kanan + seret = geser, roda = zoom, klik ganda = reset kamera.
 
-**Preview 3D**: klik kiri + seret = putar, klik tengah (scroll) + seret = putar bebas, klik kanan + seret = geser,
-roda = zoom, klik ganda = reset. Dengan alat *Tempel gambar*, klik kiri tanpa seret = tempel tato.
-
-**Tips foto**
-- Foto depan: wajah lurus ke kamera, netral (mulut tertutup), cahaya rata, wajah minimal ±400 px, tanpa
-  kacamata/topi.
-- Tambahan dari **sesi foto yang sama** (zoom & cahaya mirip), latar polos paling bagus:
-  ¾ kiri/kanan (±30–60°) dan samping 90° kiri/kanan. Garis luar wajahnya dipakai untuk pipi, rahang dan
-  profil jidat–dagu; foto ¾ dan samping juga mengisi tekstur sisi wajah. Foto belakang kepala diabaikan.
-- Rambut menentukan kemiripan: bila rambut otomatis kurang pas, pilih donor sendiri lewat **Pilih manual…**.
+**Tips foto terbaik**
+- **1 Foto Depan**: wajah menghadap lurus, ekspresi netral (mulut tertutup), pencahayaan merata, resolusi wajah ≥ 400 px, tanpa kacamata/topi.
+- **Multi-Sudut (2–4 Foto)**: minimal 2 foto (**Depan + 1 Samping 90° kiri/kanan**), maksimal 4 foto (**Depan + R90 + L90 + Belakang 180°**) dari sesi foto & pencahayaan yang sama (lembar 2×2 studio otomatis terbelah rapi). Foto samping mengisi bentuk profil rahang–hidung–dagu sekaligus tekstur pipi & pori samping; foto belakang 180° mengisi tekstur kulit tengkuk bawah polos.
 
 ---
 
@@ -65,70 +58,40 @@ roda = zoom, klik ganda = reset. Dengan alat *Tempel gambar*, klik kiri tanpa se
 
 | Lokasi (di samping exe) | Isi |
 |---|---|
-| `library\` | indeks base & rambut (dibuat oleh "Bangun library"), thumbnail |
+| `library\` | indeks base, rambut, & jenggot 3D (dibuat oleh "Bangun library"), thumbnail |
 | `work\` | face yang sedang dikerjakan per ID (+ `work\photos\` potongan lembar foto) |
+| `proyek\` | proyek tersimpan per pemain (dapat dibuka lagi di tab 01) |
 | `HASIL\` | hasil export (struktur cpk + ZIP + preview) |
-| `gui_settings.json` | pengaturan (berisi path lengkap ke folder ini) |
+| `gui_settings.json` | pengaturan lokal (berisi path lengkap folder ini) |
 
-**Update dari versi lama**: ekstrak versi baru ke folder baru, lalu salin **`library\`, `work\` dan `proyek\` saja**
-dari versi lama. **Jangan salin `gui_settings.json`** — isinya menunjuk ke folder versi lama, sehingga versi
-baru diam-diam tetap memakai library dan folder hasil milik versi lama. Atur ulang tab 06/07 (sekali saja).
-- Library dari **0.1.7-beta**: bisa dipakai; klik **Bangun / perbarui library** sekali untuk indeks baru 0.2.0-beta
-  (warna rambut donor, rambut donor seperti foto ±1 jam, jenggot 3D ±10 menit). Bisa dihentikan dan dilanjutkan.
-- Library dari **0.0.5-beta** – **0.1.6-beta**: bisa dipakai; klik **Bangun / perbarui library** sekali (siluet rambut
-  tanpa janggut 3D, kategori panjang & keriting donor yang baru, preset jenggot). Bisa dihentikan dan dilanjutkan. Dari 0.1.0-beta: bila kaki di tab 04
-  berlabel *Both legs (mirrored)*, klik sekali **Ambil model lengan & paha** di tab 07.
-- Library dari **0.0.4-beta**: klik **Bangun / perbarui library** sekali; indeks rambut dibangun ulang (bisa
-  dihentikan dan dilanjutkan).
-- Library dari **0.0.3-beta** atau **0.0.1-beta**: klik **Bangun / perbarui library** sekali. Face BC7 diperiksa
-  ulang sebagai base dan indeks rambut dibangun ulang (bisa dihentikan dan dilanjutkan).
-- Library dari **0.0.2-beta**: sebaiknya **dibuat ulang** (pilihan base bisa berbeda dari seharusnya).
-- Face yang sudah ada di `work\` perlu di-**Generate** ulang agar perbaikan tekstur versi ini terpakai.
+**Update dari versi lama (`0.2.0-beta` atau lebih lama)**:
+- Ekstrak `v1.0.0` ke folder baru, lalu salin **`library\`, `work\` dan `proyek\` saja** dari versi lama.
+- **Jangan salin `gui_settings.json`** — atur ulang tab 06/07 sekali saja agar path mengarah ke folder `v1.0.0`.
+- Jika `library\` berasal dari versi `0.2.0-beta`, langsung bisa dipakai; klik **Bangun / perbarui library** sekali jika Anda menambah folder face baru atau upgrade dari `0.1.x-beta`.
 
 ---
 
 ## 4. Masalah umum & batasan
 
-- **"Library base masih kosong"** → lakukan langkah 3 di Persiapan awal.
-- **Proses gagal** → detail ada di log bagian bawah jendela. Coba **NEXT** (base lain) atau foto lain.
-- **Wajah tidak terdeteksi** → foto kurang jelas / terlalu miring / terlalu kecil.
-- **Face di game rusak / ingin kembali** → tab 06 → **Kembalikan backup** (ID yang sama).
-- **Antivirus memblokir exe** → exe dibuat dengan PyInstaller dan belum ditandatangani; izinkan foldernya.
-- Bentuk dibangun dengan menekuk base: bagian tanpa "pegangan" dari foto (tengkorak, telinga, rongga mata)
-  tetap milik base. Gunakan slider di tab 03 untuk penyesuaian akhir.
-- Foto samping diasumsikan dari sesi yang sama dengan foto depan (skala mirip).
-- Foto tersenyum dinetralkan di mulut; pipi yang terangkat dan kerut mata saat tersenyum tetap terbawa. Foto netral
-  tetap paling bagus.
-- Warna mata ditulis ke tekstur bola mata di folder face; tanpa **Bola mata sendiri** game tetap mewarnai tengah iris
-  dari data pemain. Dengan **Bola mata sendiri** iris berwarna penuh, tetapi mata menatap lurus (tidak ikut melirik),
-  sama seperti face patch yang punya mata sendiri.
-- Satu foto berisi dua orang berdampingan ikut dipotong jadi dua; periksa daftar foto setelah menambah foto.
-- Rambut terang (pirang platina / abu-abu) di tekstur wajah hanya dikenali bila base menyimpan mask rambut di
-  alpha teksturnya (hampir semua base); di ±2% base tanpa mask itu, hanya rambut yang lebih gelap dari kulit.
-- Kumis dan jenggot dagu dari foto ikut secara bawaan (wajah orangnya sendiri); hilangkan dengan slider
-  **Hapus kumis & jenggot foto (%)** di tab 03, atau **Kulit base** di tab 04.
+- **"Library base masih kosong"** → lakukan langkah 3 di Persiapan awal (tab 07).
+- **Proses gagal** → buka panel log di pojok kanan bawah (`▲ Tampilkan Log`) atau cek `work\gui_errors.log`. Coba **NEXT** (base lain) atau foto lain.
+- **Antivirus memblokir exe** → exe dikemas dengan PyInstaller tanpa sertifikat berbayar; tambahkan folder aplikasi ke pengecualian antivirus.
+- **Warna mata / Bola mata sendiri**: tanpa *Bola mata sendiri*, game tetap mewarnai tengah iris sesuai data pemain; dengan *Bola mata sendiri*, iris berwarna penuh sesuai pilihan tetapi arah tatapan lurus seperti face patch custom eye.
+- **Face di game ingin dikembalikan** → tab 06 → **Kembalikan backup** pada ID yang sama.
 
 ---
 
 ## Terima kasih
 
-- **plople_** — riset & ekstensi komunitas (kategori donor rambut/jenggot, transfer tekstur jenggot dari base
-  jenggot, backup ZIP saat pasang ke game, isi otomatis nama/ID pemain) yang menjadi bahan perbaikan aplikasi ini.
+- **plople_** — riset & ekstensi komunitas (kategori donor rambut/jenggot, transfer tekstur jenggot, backup ZIP saat pasang ke game, isi otomatis nama/ID pemain) yang menginspirasi berbagai peningkatan pada aplikasi ini.
 
-## English (short)
+## English (Quick Guide)
 
-1. Unzip to a writable folder and run **OkarinFaceGenerator.exe** (no Python needed; works offline).
-2. Tab **07 SETTINGS**: choose English, **Base sources → Add folder…** (your Sider `livecpk\faces`), then
-   **Build / update library** (about 20–25 minutes for ~12,000 faces on a 6-core CPU; resumable).
-3. Tab **06**: set the **Sider cpk folder**.
-4. Tab **01**: drop a front photo (plus ¾ / 90° side photos, or one contact sheet), set name + player ID →
-   tab **02**: **CREATE FACE AUTOMATICALLY** → tweak in **03/04** → **06 EXPORT** (optionally install; the old
-   face is kept as `<ID>.bak`, **Restore backup** undoes it).
-5. Updating: copy only `library\` and `work\` from the old version, **not** `gui_settings.json` (it points to
-   the old folder), then click **Build / update library** once (the hair index is rebuilt).
-   Rebuild a library made by 0.0.2-beta.
-
-Thanks to **plople_** for the community research and extension that informed several improvements.
+1. Unzip to a writable folder and run **OkarinFaceGenerator.exe** (no Python needed; runs 100% offline on CPU).
+2. Tab **07 SETTINGS**: switch language to English, **Base sources → Add folder…** (your Sider `livecpk\faces`), then **Build / update library** (~20–25 min for ~12,000 faces on a 6-core CPU; resumable).
+3. Tab **06 INSTALL**: set your **Sider cpk folder**.
+4. Tab **01 PHOTO**: drop 1 front photo (or 2–4 multi-angle photos: Front + 90° sides + 180° back, or a single 2×2 contact sheet), fill player name + ID → tab **02 GENERATE** (with **AI Hybrid 3D ★** hair) → refine in **03 SHAPE & TEXTURE** (live PBR viewport, Blender-style 3D sculpt with 180° lock, 62 sliders, 4-switch beard card) and **04 EDIT TEXTURE** (Photoshop-style UV & tattoo studio) → **06 EXPORT** (backups kept as `<ID>.bak`, **Restore backup** undoes anytime).
+5. Updating from beta: copy only `library\`, `work\`, and `proyek\` — **do not** copy `gui_settings.json`.
 
 Unofficial fan tool, not affiliated with KONAMI. Third-party licenses: `THIRD_PARTY_NOTICES.txt` and `licenses\`.
-Changes per version: `CHANGELOG.md`.
+Full release history: `CHANGELOG.md`.

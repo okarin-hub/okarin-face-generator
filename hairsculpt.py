@@ -233,6 +233,28 @@ def _has_separate_headband_mesh(donor_dir):
     return False
 
 
+_DONOR_LAB_CACHE = {}
+
+
+def _bank_visible_labs(lib, pids, lib_map):
+    """Cached (N, 3) float32 OpenCV Lab visible hair colors for all bank PIDs from hair_color.jsonl."""
+    key = (str(Path(lib).resolve()), len(pids))
+    arr = _DONOR_LAB_CACHE.get(key)
+    if arr is not None:
+        return arr
+    import library
+    vcols = hairmatch._visible_colors(lib)
+    arr = np.zeros((len(pids), 3), np.float32)
+    for i, p in enumerate(pids):
+        path = lib_map.get(str(p))
+        if path:
+            c = vcols.get(library.norm(path))
+            if c is not None and len(c) == 3:
+                arr[i] = c
+    _DONOR_LAB_CACHE[key] = arr
+    return arr
+
+
 def _donor_is_shell_heavy(donor_dir):
     """True when a donor relies mostly on a UV-dependent `fox_head_shell` (< 2200 fox_hair tris
     and shell tris >= fox_hair tris), which would lose volume on a non-template custom-UV base."""
@@ -444,6 +466,30 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
     elif fade_info['level'] == 'mid' and not is_curly_q:
         st_pen += np.where(lo_s_db <= 0.0032, 0.048, 0.0)
         st_pen += np.where(lo_s_db > 0.0075, -0.055, 0.0)
+
+    # Poin 1 (v1.0.1): Light / Blonde / Platinum Donor Preference — when photo hair is genuinely light
+    # (L >= 52 in OpenCV Lab after specular-safe photo_features), prefer naturally light/blonde Konami donors
+    # (from cached hair_color.jsonl) over pitch-black donors so golden/platinum hair keeps authentic bright
+    # strand shading without muddy brightening dye. Zero effect on dark/black hair (ph_L < 52)!
+    if not is_buzz_q:
+        try:
+            ph_lab_q = hairmatch.photo_features(rgb, lm)[2]
+            if ph_lab_q is not None and float(ph_lab_q[0]) >= 52.0:
+                ph_L = float(ph_lab_q[0])
+                d_labs = _bank_visible_labs(lib, pids, lib_map)
+                d_L = d_labs[:, 0]
+                has_col = d_L > 0.5
+                if ph_L >= 115.0:  # platinum / bleached blonde (e.g. 86745912 L=168)
+                    st_pen += np.where(has_col & (d_L >= 115.0), 0.075,
+                                       np.where(has_col & (d_L >= 85.0), 0.050, 0.0))
+                    st_pen += np.where(has_col & (d_L < 45.0), -0.055, 0.0)
+                else:  # golden / dirty blonde / light brown (e.g. simon graves L=97, 116934015 L=74)
+                    lo_ok = max(55.0, ph_L - 22.0)
+                    st_pen += np.where(has_col & (d_L >= lo_ok), 0.048, 0.0)
+                    st_pen += np.where(has_col & (np.abs(d_L - ph_L) <= 28.0), 0.015, 0.0)
+                    st_pen += np.where(has_col & (d_L < 35.0), -0.040, 0.0)
+        except Exception:  # noqa: BLE001 (optional refinement)
+            pass
 
     # Combined multi-modal v9.5-proven score (keeps 16497807->127744, p270039->168571, cisse->113999,
     # Julian->15329, Syahrul->59418, Pablo->46237, 701961->164474!) + targeted style refinements only!

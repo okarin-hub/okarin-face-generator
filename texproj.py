@@ -696,19 +696,32 @@ def seam_correct(photo, base, cover, valid, alpha=None):
     if alpha is not None:  # the base's hair mask: light (blond / grey) painted hair counts too
         hair = np.maximum(hair, hair_weight(np.dstack([base8, alpha])))
     # base texels that are plain skin: not hair-ish and not in shadow (hairline, brows, ears)
-    L = cv2.cvtColor(base8, cv2.COLOR_RGB2LAB)[:, :, 0].astype(np.float32)
-    plain = (hair < 0.05) & (L > np.median(L[band.astype(bool)]) - 12) if band.any() else hair < 0.05
-    ring = (band.astype(bool) & (cover > 0.08) & valid & plain).astype(np.float32)
+    lab_b = cv2.cvtColor(np.clip(base, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+    lab_p = cv2.cvtColor(np.clip(photo, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+    L_b = lab_b[:, :, 0]
+    plain = (hair < 0.05) & (L_b > np.median(L_b[band.astype(bool)]) - 8.0) if band.any() else hair < 0.05
+    # Sample ONLY well-covered interior-side seam pixels (cover > 0.38) whose photo colour is plausible skin
+    # (never grazing white/blue/black studio background rims at cover=0.08..0.35 which injected huge -G/-B
+    # RGB offsets = neon orange cheek blotches on white-background photos like camarda!).
+    d_raw = lab_b - lab_p
+    skin_like = (np.abs(d_raw[..., 0]) < 24.0) & (np.abs(d_raw[..., 1]) < 14.0) & (np.abs(d_raw[..., 2]) < 14.0)
+    ring = (band.astype(bool) & (cover > 0.38) & valid & plain & skin_like).astype(np.float32)
+    if ring.sum() < 50:
+        ring = (band.astype(bool) & (cover > 0.25) & valid & plain).astype(np.float32)
     if ring.sum() < 50:
         return photo
-    # local, not global: the offset is the seam's colour difference spread smoothly inward and
-    # fading to 0, so the middle of the face (eyes, brows) keeps the photo's own colour without edge bands
+    # Compute smooth seam offset in CIELAB (not raw RGB) and clamp chromatic shifts tightly (+-6 Lab)
+    # so boundary lighting correction matches seam brightness cleanly without ever injecting colour casts!
     sig = size / 32
     den = cv2.GaussianBlur(ring, (0, 0), sig)
-    off = cv2.GaussianBlur((base - photo) * ring[..., None], (0, 0), sig) / np.maximum(den, 1e-4)[..., None]
-    off = np.clip(off, -32, 32)  # a seam fix, not a recolour
+    off = cv2.GaussianBlur(d_raw * ring[..., None], (0, 0), sig) / np.maximum(den, 1e-4)[..., None]
+    off[..., 0] = np.clip(off[..., 0], -16.0, 16.0)
+    off[..., 1] = np.clip(off[..., 1], -6.0, 6.0)
+    off[..., 2] = np.clip(off[..., 2], -6.0, 6.0)
     reach = np.clip(den / 0.12, 0, 1) ** 1.3
-    return photo + off * reach[..., None]
+    out_lab = lab_p + off * reach[..., None]
+    out_lab[..., 0] = np.clip(out_lab[..., 0], 0.0, 100.0)
+    return np.clip(cv2.cvtColor(out_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0, 0.0, 255.0)
 
 
 def lift_around(photo, base, base_rgba, cover, valid):
@@ -976,6 +989,64 @@ def neutralize_shadow_cast(blended, base, cover, bare_skin, pos, nrm, ys, xs):
     return np.clip(cv2.cvtColor(out_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
 
 
+def dampen_studio_cast(blended, cover, bare_skin, nrm, ys, xs):
+    """Poin 2 (v1.0.1): Damp localized extreme orange/amber studio lighting reflections on bare cheeks &
+    forehead (e.g. camarda's orange studio bounce: b=36..38, a=31..32 vs clean forehead b=24.7, a=23.7)
+    while leaving clean skin, natural rosy pink blush (high a, low b like simon), lips, eyes, brows,
+    nostrils, and beards 100% untouched. Operates solely on Lab (a, b) so skin pores stay crisp."""
+    size = blended.shape[0]
+    sk_map = (cover > 0.55) & (bare_skin > 0.65)
+    if int(sk_map.sum()) < 400:
+        return blended
+    lab_p = cv2.cvtColor(np.clip(blended, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+    L_sk = lab_p[..., 0][sk_map]
+    C_sk = np.hypot(lab_p[..., 1][sk_map], lab_p[..., 2][sk_map])
+    # Anchor clean bare-skin reference on well-lit, non-spiked skin (<= 65th pct chroma) so two orange
+    # cheeks never pull the skin reference upward!
+    clean = (
+        sk_map
+        & (lab_p[..., 0] >= np.percentile(L_sk, 25))
+        & (lab_p[..., 0] <= np.percentile(L_sk, 92))
+        & (np.hypot(lab_p[..., 1], lab_p[..., 2]) <= np.percentile(C_sk, 65))
+    )
+    if int(clean.sum()) < 150:
+        clean = sk_map
+    ref_L, ref_a, ref_b = np.median(lab_p[clean], axis=0)
+
+    # Deadzone safely clears normal warm skin (Julian/Syahrul/Pablo b<=26) and rosy pink cheeks (simon b<=20)
+    b_lim = max(float(ref_b) + 2.4, 24.8)
+    a_lim = max(float(ref_a) + 2.8, 26.8)
+    ex_b = np.maximum(lab_p[..., 2] - b_lim, 0.0)
+    # Only damp high `a` when paired with warm/orange `b` spike (protects natural pink blush with low `b`!)
+    warm_gate = smoothstep(1.8, 4.8, lab_p[..., 2] - float(ref_b))
+    ex_a = np.maximum(lab_p[..., 1] - a_lim, 0.0) * warm_gate
+    if float(ex_b.max()) < 0.8 and float(ex_a.max()) < 0.8:
+        return blended
+
+    # Gate strictly to bare lit upward/forward-facing face skin (never touches lips, eyes, brows, nostrils, beards)
+    cov_w = np.clip((cover - 0.30) / 0.35, 0.0, 1.0)
+    bare_w = np.clip((bare_skin - 0.35) / 0.40, 0.0, 1.0)
+    up_map = np.zeros((size, size), np.float32)
+    up_map[ys, xs] = smoothstep(-0.30, -0.05, nrm[:, 1]).astype(np.float32)
+    lit_w = np.clip((lab_p[..., 0] - (float(ref_L) - 14.0)) / 6.0, 0.0, 1.0)
+    sig = max(size / 160.0, 2.0)
+    gate = cv2.GaussianBlur((cov_w * bare_w * up_map * lit_w).astype(np.float32), (0, 0), sig)
+
+    # Smooth the excess delta slightly so micro-scale skin texture & pores stay 100% sharp
+    sig_d = max(size / 192.0, 1.8)
+    da = cv2.GaussianBlur((ex_a * gate).astype(np.float32), (0, 0), sig_d)
+    db = cv2.GaussianBlur((ex_b * gate).astype(np.float32), (0, 0), sig_d)
+    # Gently lift matching dark-orange dip ONLY where orange excess is active (smooths burnt cheek patches!)
+    dip_L = np.maximum(float(ref_L) - 1.5 - lab_p[..., 0], 0.0) * smoothstep(0.8, 3.5, ex_b)
+    dL = cv2.GaussianBlur((dip_L * gate).astype(np.float32), (0, 0), sig_d)
+
+    out_lab = lab_p.copy()
+    out_lab[..., 0] = np.clip(out_lab[..., 0] + dL * 0.42, 0.0, 100.0)
+    out_lab[..., 1] -= da * 0.85
+    out_lab[..., 2] -= db * 0.88
+    return np.clip(cv2.cvtColor(out_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
+
+
 def multiband(a, b, mask, levels=5):
     """Laplacian-pyramid blend of a over b (HxWx3 float) with mask (HxW, 1 = a): broad colour
     mixes over a wide band, fine detail switches over a narrow one (no ghosted base features)."""
@@ -1161,6 +1232,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
         outer = smoothstep(0.0, 0.25, cv2.GaussianBlur((cover > 0.02).astype(np.float32), (0, 0), max(size / 48.0, 4.0)))
         mb = base + (mb - base) * outer[..., None]
         plain = plain + (mb - plain) * amt
+    plain = dampen_studio_cast(plain, cover, bare_skin, nrm, ys, xs)
     out = base_tex_rgba.copy()
     out[:, :, :3] = np.clip(plain, 0, 255).astype(np.uint8)
     return out, cover, bare_skin

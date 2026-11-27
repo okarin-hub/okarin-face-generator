@@ -108,7 +108,10 @@ def photo_features(rgb, lm):
         # luminance spread and sample the darkest 30% of pixels (actual hair follicles, like beard3d.recolor).
         top_area = int((mask[:BROW_Y] > 0.5).sum())
         p25, p75 = float(np.percentile(lab[:, 0], 25)), float(np.percentile(lab[:, 0], 75))
-        if top_area < 1050 or (p75 - p25 > 28.0 and p25 < 72.0 and p75 > 92.0):
+        # Guard thick blonde/light-brown hair with sunlit highlights (e.g. simon graves p25=58/p50=97/p75=136,
+        # 116934015 p25=49/p50=74/p75=103): only sample the darkest 30% on thick hair when p25 is genuinely
+        # dark stubble (<34) mixed with bright bare scalp (p75>95), never on golden/dirty blonde highlights!
+        if top_area < 1050 or (p75 - p25 > 36.0 and p25 < 34.0 and p75 > 95.0):
             pct = 15 if top_area < 1050 else 30
             cut = float(np.percentile(lab[:, 0], pct))
             dark = lab[lab[:, 0] <= cut]

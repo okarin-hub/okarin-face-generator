@@ -4,6 +4,19 @@ Semua pekerjaan dicatat di sini, terbaru di atas. Setiap rilis punya folder send
 `released\OkarinFaceGenerator-v<versi>\`; folder pengembangan (kode, `.venv`, `work\`, `library\`) tidak ikut berubah.
 Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah ke nomor versi saat rilis.
 
+## Belum dirilis
+
+- **Penyempurnaan Kualitas Poin 1–3 (`hairmatch.py`, `hairsculpt.py`, `texproj.py`, `library.py`)**:
+  - **Poin 1 — Kunci Warna & Preferensi Donor Rambut Pirang/Terang (`hairmatch.py`, `hairsculpt.py`)**:
+    - Memperbaiki pembacaan warna rambut foto di `hairmatch.photo_features()` agar rambut pirang tebal dengan *highlight* terang (`top_area >= 1050`, `p25 >= 34`) tidak lagi terpotong sebagai *stubble* tipis gelap (`simon graves` pulih dari `L=40 → L=97`, `116934015` dari `L=37 → L=74`, sementara *buzz* tipis seperti `nicola`/`camarda` 100% utuh).
+    - Menambahkan `_bank_visible_labs()` (menggunakan cache `hair_color.jsonl` 8.694 donor) di `hairsculpt.pick_best_topology()` untuk memprioritaskan donor berambut pirang/terang alami saat `ph_L >= 52` → **`simon graves`** otomatis berpindah dari donor gelap `101762` ke donor *native Konami fade* pirang emas **`75891`** (**`ΔE 28,6 → 2,7`**, `IoU 0,759 → 0,781`), sementara seluruh pemain berambut gelap/hitam (`ph_L < 52`) 100% tidak terpengaruh.
+  - **Poin 2 — Anti-Bercak Oranye Pipi & *Studio Color-Cast Limiter* (`texproj.py`)**:
+    - Memindahkan perhitungan *offset* batas `seam_correct()` dari ruang RGB mentah (`cover > 0,08` yang sempat menyerap latar putih studio lalu menyuntikkan `-G/-B` = oranye neon ke tulang pipi) ke ruang **CIELAB** dengan ambang kulit bersih `cover > 0,38`, filter *skin-like*, dan batas kromatik ketat `±6 Lab`.
+    - Menambahkan `dampen_studio_cast()` tepat sesudah *multiband blend* di `texproj.project()` untuk meredam pantulan oranye/amber lokal berlebih pada kulit pipi/dahi polos tanpa menyentuh rona pipi merah muda alami (`simon`), bibir, mata, alis, lubang hidung, atau jenggot → **`camarda`** turun **`-61%` piksel oranye (`18.657 → 7.278`, `Lchk_b 36,2 → 31,0`)** dengan pori tetap tajam.
+  - **Poin 3 — Peringkat *Base* Sadar Bukaan Mata & *Glaring Sclera* (`library.py`)**:
+    - Menambahkan `eye_metrics()` (di-cache di `library/eye_metrics.json` khusus 15 kandidat teratas) yang mengukur bukaan mata aktual (`eye_ap`) dan rasio sklera putih terbuka (`sclera/ipd²`) dari render berbola mata asli.
+    - Memberi penalti terukur (batas `0,0038`) khusus pada *base* melotot dengan sklera putih sangat terbuka dibandingkan foto (`b_ap - photo_ap > 0,035` dan `sclera/ipd² > 3,05%`) → **`Pablo Oliviera`** otomatis melepas *base* melotot **`112794`** (`sclera/ipd² 3,43%`) dan memilih **`128106`** (`0,46%`, mata tenang alami `eyeAp 0,367 → 0,339`, `IoU 0,801 → 0,813`), sementara 7/7 kontrol (`Julian 101455`, `Syahrul 141308`, `Walisson 129508`, `238282 132270`, `camarda 60744`, `simon 124055`, `86745912 159067`) **100% tetap terkunci tanpa regresi**.
+
 ## `v1.0.0` — Overhaul Studio Editor (Blender Sculpt + Photoshop Texture Studio), Audit Slider Anatomi, Sakelar Jenggot 2D/3D, & Sinkronisasi Rambut/Hairline
 
 - **Versi Rilis Resmi `1.0.0` (`version.py`, `gui.py`, `lang.py`)**:

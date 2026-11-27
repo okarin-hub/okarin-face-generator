@@ -251,6 +251,61 @@ def skin_distance(base_lab, photo_lab):
 HORN_MM = 5.5
 HORN_FILE = 'forehead_horn.json'
 HORN_PENALTY = 0.15  # x the median shape error: a flagged base drops behind near-equal ones, a far better one stays
+EYE_METRICS_FILE = 'eye_metrics.json'
+_R_EYE_LOOP = (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
+_L_EYE_LOOP = (362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398)
+
+
+def _lm_eye_ap(lm):
+    """Mean eye aperture (eye_h / eye_w) across right and left eyes from 468 MediaPipe landmarks."""
+    rw = np.linalg.norm(lm[133, :2] - lm[33, :2]) + 1e-6
+    rh = np.linalg.norm(lm[159, :2] - lm[145, :2])
+    lw = np.linalg.norm(lm[263, :2] - lm[362, :2]) + 1e-6
+    lh = np.linalg.norm(lm[386, :2] - lm[374, :2])
+    return float(0.5 * (rh / rw + lh / lw))
+
+
+def eye_metrics(face_dir):
+    """Rendered [eye_ap, sclera_frac, sclera_ipd2_pct] with real eyeballs (unlike empty-socket index.jsonl
+    renders) so glaring bug-eyed bases with massive exposed white sclera around a small iris (e.g. 112794:
+    sclera_frac=0.280, sclera/ipd^2=3.69%) are cleanly separated from calm natural eyes (e.g. 128106:
+    0.058 / 0.58%, 132270: 0.217 / 3.19%). Returns [0.0, 0.0, 0.0] on failure."""
+    import landmarks
+    import portrait
+    try:
+        rgb = portrait.as_photo(str(face_dir), size=224)
+        lm = landmarks.detect(rgb)
+        ap = _lm_eye_ap(lm)
+        hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+        ipd = float(np.linalg.norm(lm[[33, 133], :2].mean(0) - lm[[263, 362], :2].mean(0))) + 1e-6
+        m = np.zeros(rgb.shape[:2], np.uint8)
+        for loop in (_R_EYE_LOOP, _L_EYE_LOOP):
+            cv2.fillPoly(m, [np.round(lm[list(loop), :2]).astype(np.int32)], 1)
+        eye_px = int(m.sum())
+        if eye_px < 10:
+            return [round(ap, 4), 0.0, 0.0]
+        scl = (m > 0) & (hsv[..., 2] > 140) & (hsv[..., 1] < 70)
+        scl_frac = float(scl.sum()) / eye_px
+        scl_ipd2 = float(scl.sum()) / (ipd * ipd) * 100.0
+        return [round(ap, 4), round(scl_frac, 4), round(scl_ipd2, 3)]
+    except Exception:  # noqa: BLE001
+        return [0.0, 0.0, 0.0]
+
+
+def _eye_metrics(lib, paths):
+    """{norm path: [ap, scl_frac, scl_ipd2]} for front-runner paths, cached in <lib>/eye_metrics.json."""
+    f = Path(lib) / EYE_METRICS_FILE
+    try:
+        cache = json.loads(f.read_text()) if f.exists() else {}
+    except ValueError:
+        cache = {}
+    new = {norm(p): eye_metrics(p) for p in paths if norm(p) not in cache}
+    if new:
+        cache.update(new)
+        tmp = f.with_suffix('.tmp')
+        tmp.write_text(json.dumps(cache))
+        tmp.replace(f)
+    return {norm(p): cache[norm(p)] for p in paths}
 
 
 def forehead_horn(face_dir):
@@ -361,11 +416,32 @@ def rank(lib, photo_rgb, top=10, skin_weight=0.25, exclude=(), template_only=Fal
     totals = shapes + 0.12 * rat_errs + skin_pen + beard_pen
     order = np.argsort(totals)
     worst = float(np.median(shapes)) if len(shapes) else 1.0  # median shape error -> score 50
-    # forehead horns, measured for the front runners only (cached): a flagged base drops back a little
+    # forehead horns & rendered eye-aperture / bug-eyed sclera check, measured for front runners only (cached):
+    # penalizes staring bases with massive exposed white sclera around the iris (e.g. 112794: sclera_frac=0.280,
+    # sclera/ipd^2=3.69% -> drops cleanly behind calm 128106: 0.058 / 0.58%) while preserving natural large-eyed
+    # bases (e.g. 238282's 132270: 0.217) and strong bony matches (e.g. Julian's 101455).
     head_idx = order[:max(3 * top, 30)]
     horns = _horns(lib, [recs[i]['path'] for i in head_idx])
+    eye_idx = head_idx[:max(2 * top, 15)]
+    eye_m = _eye_metrics(lib, [recs[i]['path'] for i in eye_idx])
+    photo_ap = _lm_eye_ap(lm)
+
+    def _eye_pen(path):
+        m = eye_m.get(norm(path))
+        if not m or m[0] <= 0.05:
+            return 0.0
+        b_ap, _scl_frac, scl_ipd2 = m
+        # Penalize ONLY staring bases that are BOTH much wider than the photo (+0.035) AND show glaring
+        # white sclera (sclera/ipd^2 > 3.05%), capped at 0.0038 so far-better bony matches never get overruled!
+        stare_gate = min(1.0, max(0.0, (scl_ipd2 - 3.05) / 0.25))
+        stare_pen = min(0.095 * max(0.0, b_ap - photo_ap - 0.035) * stare_gate, 0.0038)
+        squint_pen = 0.015 * max(0.0, photo_ap - b_ap - 0.045)
+        return stare_pen + squint_pen
+
     head = sorted(
-        ((float(totals[i]) + HORN_PENALTY * worst * (horns[norm(recs[i]['path'])] > HORN_MM),
+        ((float(totals[i])
+          + HORN_PENALTY * worst * (horns[norm(recs[i]['path'])] > HORN_MM)
+          + _eye_pen(recs[i]['path']),
           float(shapes[i]), float(skins[i]), recs[i]) for i in head_idx),
         key=lambda t: t[0],
     )

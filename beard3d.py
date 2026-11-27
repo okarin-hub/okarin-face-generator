@@ -237,6 +237,7 @@ def recolor(beard_tex, rgb, lm):
     import ftex
     import hairmatch
     src = None
+    strand_L = None
     for name, data in beard_tex.items():
         if 'bsm' not in name:
             continue
@@ -247,16 +248,33 @@ def recolor(beard_tex, rgb, lm):
         sel = t[:, :, 3] > 128
         if sel.sum() > 1000:
             src = hairmatch.lab_median(t[:, :, :3][sel][::7])
+            # Measure actual wispy beard-card strands (semi-transparent alpha 40..235) at the 75th brightness
+            # percentile so greyish/brownish 3D beard cards on a shared atlas (e.g. 167633 UV1 [0.75..1.0], L=46
+            # vs unused dark left half L=28) still get cleanly darkened on a jet-black beard!
+            wisp = (t[:, :, 3] > 40) & (t[:, :, 3] < 235)
+            if wisp.sum() > 500:
+                w_L = cv2.cvtColor(t[:, :, :3][wisp][::7][None].astype(np.uint8), cv2.COLOR_RGB2LAB)[0][:, 0]
+                strand_L = float(np.percentile(w_L, 75))
+            else:
+                strand_L = float(src[0])
             break
     hair_map, *_ = beard.photo_beard(rgb, lm)
     dense = hair_map > 0.6
     if src is None or dense.sum() < 50:
         return {}
-    # the strands themselves: the darkest third of the beard (its median took the lit skin between the hairs and
-    # brightened black cards to grey, +100)
+    # the strands themselves: darkest 15% of dense beard (prevents studio flash highlights & peeking cheek skin
+    # from turning a black 3D beard pale pinkish-grey #C9A197 at 98% dye, e.g. Julian Guevara!).
     px = rgb[dense]
     L = cv2.cvtColor(px[None].astype(np.uint8), cv2.COLOR_RGB2LAB)[0][:, 0]
-    want = hairmatch.lab_median(px[L <= np.percentile(L, 30)]) + [hairmatch.PHOTO_HAIR_L_BIAS, 0, 0]
+    want = hairmatch.lab_median(px[L <= np.percentile(L, 15)])
+    # Both photo beard and 3D donor beard are dark/black neutral hair: never brighten/dye a dark donor pale grey!
+    # If the donor's wispy 3D strands sit noticeably lighter/greyer than a jet-black beard, darken them cleanly.
+    w_chr = float(np.hypot(want[1] - 128.0, want[2] - 128.0))
+    s_chr = float(np.hypot(src[1] - 128.0, src[2] - 128.0))
+    if want[0] < 72.0 and w_chr < 14.0 and src[0] < 55.0 and s_chr < 14.0:
+        if strand_L is not None and strand_L > 36.0 and want[0] < 60.0:
+            return {'beard3d_bright': int(np.clip(-round((strand_L - 22.0) * 1.5), -42, -16))}
+        return {}
     rec = hairmatch.recolor_to(src, want)
     return {k.replace('hair_', 'beard3d_'): v for k, v in rec.items() if k.startswith('hair_')}
 

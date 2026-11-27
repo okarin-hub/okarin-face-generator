@@ -27,7 +27,7 @@ import shape
 import texproj
 
 GL_LINES, GL_TRIANGLES, GL_FLOAT = 0x0001, 0x0004, 0x1406
-GL_DEPTH_TEST, GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0B71, 0x0BE2, 0x0302, 0x0303
+GL_ONE, GL_DEPTH_TEST, GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 1, 0x0B71, 0x0BE2, 0x0302, 0x0303
 GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
 GL_TEXTURE0 = 0x84C0
 
@@ -106,7 +106,7 @@ void main() {
     vec3 N = normalize(vn);
     vec3 L1 = normalize(vec3(0.35, 0.45, 1.0));
     vec3 rgb;
-    if (hasNrm > 0.5 && pass_ < 0.5) {
+    if (hasNrm > 0.5) {
         vec4 nm = texture2D(nrmTex, vuv);
         vec2 nxy = ((nrmIsAG > 0.5) ? vec2(nm.a, nm.g) : vec2(nm.r, nm.g)) * 2.0 - 1.0;
         nxy *= 0.85;
@@ -706,7 +706,9 @@ class Viewport(QOpenGLWidget):
         for pass_ in (0, 1, 2):
             if pass_ == 2:
                 f.glEnable(GL_BLEND)
-                f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+                # Keep opaque framebuffer alpha at 1.0 (Porter-Duff over): plain glBlendFunc reduced dst_a to
+                # a^2+(1-a)<1.0 so Qt's premultiplied compositor brightened semi-transparent head-shell fringes 1.33x!
+                f.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
                 f.glDepthMask(False)
             self.prog.setUniformValue1f(self.prog.uniformLocation('pass_'), float(pass_))
             for g in self.gpu:
@@ -746,7 +748,7 @@ class Viewport(QOpenGLWidget):
         wire_active = bool(self.show_wireframe or (self.brush and self.brush.get('wireframe', False)))
         if wire_active and not compare and getattr(self, 'wire_prog', None) is not None:
             f.glEnable(GL_BLEND)
-            f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+            f.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
             f.glDepthMask(False)
             self.wire_prog.bind()
             self.wire_prog.setUniformValue('mvp', mvp)

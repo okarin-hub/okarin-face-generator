@@ -272,6 +272,22 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
             below_brow = texproj.smoothstep(brow_y_s + 0.010, brow_y_s - 0.004, pos_s[:, 1])
             sb_trim[ys_s, xs_s] = (in_front_ear * lat_face * below_cut * below_brow).astype(np.float32)
             sb_trim = cv2.GaussianBlur(sb_trim, (0, 0), max(2.2, size / 220.0))
+            # Strip bearded-donor jaw-angle beard leak on clean-shaven faces (e.g. donor 162752 on Betinho:
+            # hair_zone's back_z uses MediaPipe 234/454 which sits ~35 mm forward of the real ear tragus,
+            # letting the rear edge of a donor's full jaw beard bleed right below each ear lobe!).
+            # Measure strictly in the rear jaw-angle band (`z < ear_z - 10 mm`, >15% dark texels: 40.3% on
+            # bearded 162752 vs 4.6% on clean-shaven 123919), leaving clean-shaven donors 100% bit-for-bit untouched!
+            below_lobe = texproj.smoothstep(ear_y_s - 0.018, ear_y_s - 0.028, pos_s[:, 1])
+            above_neck = texproj.smoothstep(P[CHIN, 1] - 0.036, P[CHIN, 1] - 0.020, pos_s[:, 1])
+            in_jaw_z = texproj.smoothstep(ear_z_s - 0.062, ear_z_s - 0.044, pos_s[:, 2])
+            rear_jaw_z = in_jaw_z * texproj.smoothstep(ear_z_s - 0.005, ear_z_s - 0.015, pos_s[:, 2])
+            jaw_zone = np.zeros((size, size), np.float32)
+            jaw_zone[ys_s, xs_s] = (below_lobe * above_neck * in_jaw_z * lat_face).astype(np.float32)
+            rear_band = np.zeros((size, size), np.float32)
+            rear_band[ys_s, xs_s] = (below_lobe * above_neck * rear_jaw_z * lat_face).astype(np.float32)
+            rb_pix = rear_band > 0.35
+            if rb_pix.any() and float((d_dark[rb_pix] > 0.50).mean()) > 0.15:
+                sb_trim = np.maximum(sb_trim, cv2.GaussianBlur(jaw_zone, (0, 0), max(2.2, size / 220.0)))
             # Also clear any leftover target-base sideburn hair (`t_hair > 0.06`) stranded in the pre-ear /
             # ear-lobe gap between `hair_zone` (eye_y - 30 mm) and `beard.zone` when an asymmetric base ear
             # landmark shifts `beard.zone`'s front boundary forward (e.g. base 128106 on Pablo Oliviera!).

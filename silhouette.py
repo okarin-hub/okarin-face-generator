@@ -61,7 +61,8 @@ def classify(rgb):
         eye_w_l = float(np.linalg.norm(lm[263, :2] - lm[362, :2]))
         eye_sym = min(eye_w_r, eye_w_l) / max(eye_w_r, eye_w_l, 1e-6)
         span = abs(lm[454, 0] - lm[234, 0]) / max(eye_dist, 1e-6)
-        if 0.05 < t < 0.95 and span > 1.28 and (eye_dist / face_h) > 0.38 and eye_sym > 0.28:
+        if (0.05 < t < 0.95 and span > 1.28 and (eye_dist / face_h) > 0.38 and eye_sym > 0.28
+                and face_share(rgb, lm) >= MIN_FACE_SKIN):
             return ('front' if 0.35 < t < 0.65 else 'turned'), lm, (-1 if t < 0.5 else 1)
     except ValueError:
         pass
@@ -145,7 +146,8 @@ def frontal(lm):
 def split_sheet(rgb):
     """A contact sheet (several shots of one person in one image) -> one crop per head, in reading
     order; a normal photo -> [rgb]. Heads = connected hair + face-skin regions of the segmentation.
-    shortcut: a photo with two people side by side is split too; fine for face photos of one player."""
+    Clamps each crop strictly inside its own grid cell (detecting white/black/solid divider bars and
+    midpoint gaps between rows & columns) so adjacent panels' borders or heads never bleed in."""
     import cv2
     import hairmatch
     head = ((hairmatch.segment(rgb, HAIR) + hairmatch.segment(rgb, FACE_SKIN)) > 0.5).astype(np.uint8)
@@ -154,14 +156,105 @@ def split_sheet(rgb):
     if len(boxes) < 2:
         return [rgb]
     h_img, w_img = head.shape
-    rows = sorted(boxes, key=lambda b: (b[1] + b[3] / 2))
-    line_h = np.median([b[3] for b in boxes])
-    order = sorted(rows, key=lambda b: (round((b[1] + b[3] / 2) / line_h), b[0]))  # rows, then left to right
+    line_h = float(np.median([b[3] for b in boxes]))
+    # Group boxes into reading-order rows (cluster vertical centers within 0.55 * line_h)
+    by_y = sorted(boxes, key=lambda b: b[1] + 0.5 * b[3])
+    row_groups = []
+    for b in by_y:
+        cy = b[1] + 0.5 * b[3]
+        if not row_groups or abs(cy - np.mean([q[1] + 0.5 * q[3] for q in row_groups[-1]])) > 0.55 * line_h:
+            row_groups.append([b])
+        else:
+            row_groups[-1].append(b)
+    for rg in row_groups:
+        rg.sort(key=lambda b: b[0])
+
+    # Detect crisp horizontal divider bars between adjacent rows (or safe vertical cell bounds)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    row_bounds = [0]
+    row_has_bar = False
+    for r_i in range(len(row_groups) - 1):
+        # Upper row's head bottom to lower row's head top
+        ya = max(int(b[1] + b[3]) for b in row_groups[r_i])
+        yb = min(int(b[1]) for b in row_groups[r_i + 1])
+        if yb > ya + 6:
+            # Prefer a uniform solid divider line (white/black/gray stripe across >=80% width)
+            strip_std = gray[ya:yb, :].std(axis=1)
+            j_min = int(np.argmin(strip_std))
+            if float(strip_std[j_min]) < 12.0:
+                row_has_bar = True
+                lo_b = hi_b = j_min
+                while lo_b > 0 and strip_std[lo_b - 1] < 16.0:
+                    lo_b -= 1
+                while hi_b + 1 < len(strip_std) and strip_std[hi_b + 1] < 16.0:
+                    hi_b += 1
+                a_b, b_b = ya + lo_b, ya + hi_b + 1
+                if (b_b - a_b) > 20:
+                    # Wide uniform studio background gap: snap to equal-grid line if inside gap, else midpoint!
+                    gy = int(round((r_i + 1) * h_img / len(row_groups)))
+                    cut = gy if a_b <= gy <= b_b else (a_b + b_b) // 2
+                    a_b, b_b = cut - 4, cut + 4
+                row_bounds.append((a_b, b_b))
+            else:
+                cut = max(ya + 4, yb - max(6, int(0.06 * line_h)))
+                row_bounds.append((cut, cut))
+        else:
+            mid = (ya + yb) // 2
+            row_bounds.append((mid, mid))
+    row_bounds.append(h_img)
+
     crops = []
-    for x, y, w, h in order:
-        x0, x1 = max(0, int(x - 0.35 * w)), min(w_img, int(x + 1.35 * w))
-        y0, y1 = max(0, int(y - 0.15 * h)), min(h_img, int(y + 1.9 * h))   # head + neck and shoulders
-        crops.append(np.ascontiguousarray(rgb[y0:y1, x0:x1]))
+    for r_i, rg in enumerate(row_groups):
+        cy0 = 0 if r_i == 0 else row_bounds[r_i][1] + 3
+        cy1 = h_img if r_i == len(row_groups) - 1 else row_bounds[r_i + 1][0] - 3
+        if cy1 <= cy0 + 32:
+            cy0, cy1 = 0, h_img
+        # Horizontal cell bounds between columns in this row
+        col_bounds = [0]
+        col_has_bar = False
+        for c_i in range(len(rg) - 1):
+            xa = int(rg[c_i][0] + rg[c_i][2])
+            xb = int(rg[c_i + 1][0])
+            if xb > xa + 6:
+                c_std = gray[cy0:cy1, xa:xb].std(axis=0)
+                k_min = int(np.argmin(c_std))
+                if float(c_std[k_min]) < 12.0:
+                    col_has_bar = True
+                    lo_c = hi_c = k_min
+                    while lo_c > 0 and c_std[lo_c - 1] < 16.0:
+                        lo_c -= 1
+                    while hi_c + 1 < len(c_std) and c_std[hi_c + 1] < 16.0:
+                        hi_c += 1
+                    a_c, b_c = xa + lo_c, xa + hi_c + 1
+                    if (b_c - a_c) > 20:
+                        gx = int(round((c_i + 1) * w_img / len(rg)))
+                        cut = gx if a_c <= gx <= b_c else (a_c + b_c) // 2
+                        a_c, b_c = cut - 4, cut + 4
+                    col_bounds.append((a_c, b_c))
+                else:
+                    mid = (xa + xb) // 2
+                    col_bounds.append((mid, mid))
+            else:
+                mid = (xa + xb) // 2
+                col_bounds.append((mid, mid))
+        col_bounds.append(w_img)
+
+        is_grid_sheet = col_has_bar or row_has_bar
+        for c_i, (x, y, w, h) in enumerate(rg):
+            cx0 = 0 if c_i == 0 else col_bounds[c_i][1] + 3
+            cx1 = w_img if c_i == len(rg) - 1 else col_bounds[c_i + 1][0] - 3
+            if cx1 <= cx0 + 32:
+                cx0, cx1 = 0, w_img
+            if is_grid_sheet:
+                # Explicit bordered contact sheet (e.g. 2x2 4-angle studio sheet): keep the full clean cell
+                # (preserving natural 4:3 portrait aspect ratio & shoulders so hair/face classifiers see normal framing!)
+                x0, x1, y0, y1 = cx0, cx1, cy0, cy1
+            else:
+                x0 = max(cx0, int(x - 0.65 * w))
+                x1 = min(cx1, int(x + 1.65 * w))
+                y0 = max(cy0, int(y - 0.18 * h))
+                y1 = min(cy1, int(y + 1.9 * h))
+            crops.append(np.ascontiguousarray(rgb[y0:y1, x0:x1]))
     return crops
 
 
@@ -289,12 +382,22 @@ def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=N
         return None
     slope = np.gradient(xp)
     inv_n = 1.0 / np.hypot(1.0, np.where(np.isfinite(slope), slope, 0.0))
-    # Coarse nose-tip anchor strictly inside middle 18%..76% of face band (never forehead, chin, or chest!)
-    mid_lo, mid_hi = int(0.18 * len(rows)), max(int(0.76 * len(rows)), int(0.18 * len(rows)) + 5)
-    xp_mid = xp.copy()
-    xp_mid[:mid_lo] = np.nan
-    xp_mid[mid_hi:] = np.nan
-    pr = int(np.nanargmin(-side * xp_mid)) if np.isfinite(xp_mid).any() else int(np.nanargmin(-side * xp))
+    # Candidate nose-tip anchors: primary strictly inside the anatomical nose band [24%..56%] of forehead-to-chin
+    # (prevents full/protruding lower lips at ~70% from hijacking the anchor like Betinho Left 90°!), plus fallback
+    # global mid-band peak [18%..74%] if distinct (>10 px away), letting full-contour Huber cost select the winner!
+    pr_cands = []
+    for f_lo, f_hi in ((0.24, 0.56), (0.18, 0.74)):
+        lo_i = int(f_lo * len(rows))
+        hi_i = max(int(f_hi * len(rows)), lo_i + 5)
+        xp_sub = xp.copy()
+        xp_sub[:lo_i] = np.nan
+        xp_sub[hi_i:] = np.nan
+        if np.isfinite(xp_sub).any():
+            cand = int(np.nanargmin(-side * xp_sub))
+            if all(abs(cand - c) >= 10 for c in pr_cands):
+                pr_cands.append(cand)
+    if not pr_cands:
+        pr_cands = [int(np.nanargmin(-side * xp))]
     face_h_px = max(float(rows[valid_p][-1] - rows[valid_p][0]), 40.0)
 
     # Restrict projected model vertices to the FRONT face (in front of ears/occiput) so ears don't confuse profile
@@ -309,7 +412,7 @@ def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=N
     delta_h = max(2.2, 0.015 * face_h_px)                            # Huber threshold (px)
     min_ov = max(24, int(0.45 * n_valid_p))
 
-    def score_grid(deg_list, k_list, dy_list):
+    def score_grid(deg_list, k_list, dy_list, pr_anchor):
         best = None
         for deg in deg_list:
             t = np.radians(deg)
@@ -322,8 +425,8 @@ def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=N
             dv = vv - nv
             for k in k_list:
                 s = float(s_front * k)
-                px0 = du * s + xp[pr]
-                py0 = dv * s + rows[pr]
+                px0 = du * s + xp[pr_anchor]
+                py0 = dv * s + rows[pr_anchor]
                 # Pre-sort by protrusion once per (deg, k)
                 order = np.argsort(-side * px0)
                 px_ord = px0[order]
@@ -376,7 +479,7 @@ def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=N
                     prior_pen = 0.08 * face_h_px * ((k - 1.0) ** 2) + 0.00035 * (deg ** 2)
                     sc = float(huber.mean()) * ov_pen + prior_pen
                     if best is None or sc < best[0]:
-                        best = (sc, float(deg), float(k), float(dx), float(dy), float(nu), float(nv))
+                        best = (sc, float(deg), float(k), float(dx), float(dy), float(nu), float(nv), int(pr_anchor))
         return best
 
     if init is not None:
@@ -384,27 +487,92 @@ def profile_camera(deformed, side, nose_idx, rgb, s_front, person, skin, tilts=N
         dy_span = max(4.0, 0.03 * face_h_px)
         best = score_grid(np.arange(deg0 - 3.0, deg0 + 3.1, 0.5),
                           np.arange(max(0.75, k0 - 0.05), min(1.30, k0 + 0.051), 0.01),
-                          np.linspace(-dy_span, dy_span, 7))
+                          np.linspace(-dy_span, dy_span, 7), pr_cands[0])
     else:
         t_grid = tilts if tilts is not None else np.arange(-20.0, 20.5, 2.0)
         k_grid = scales if scales is not None else np.arange(0.84, 1.22, 0.04)
         dy_span = max(8.0, 0.06 * face_h_px)
-        coarse = score_grid(t_grid, k_grid, np.linspace(-dy_span, dy_span, 5))
+        coarse = None
+        for pr_a in pr_cands:
+            c_try = score_grid(t_grid, k_grid, np.linspace(-dy_span, dy_span, 5), pr_a)
+            if c_try is not None and (coarse is None or c_try[0] < coarse[0]):
+                coarse = c_try
         if coarse is None:
             return None
-        _, deg0, k0, _, dy0, _, _ = coarse
+        _, deg0, k0, _, dy0, _, _, pr_win = coarse
         best = score_grid(np.arange(deg0 - 2.5, deg0 + 2.6, 0.5),
                           np.arange(max(0.75, k0 - 0.045), min(1.30, k0 + 0.046), 0.01),
-                          np.linspace(dy0 - max(4.0, 0.025 * face_h_px), dy0 + max(4.0, 0.025 * face_h_px), 7))
+                          np.linspace(dy0 - max(4.0, 0.025 * face_h_px), dy0 + max(4.0, 0.025 * face_h_px), 7),
+                          pr_win)
     if best is None or not np.isfinite(best[0]):
         return None
-    _, deg, k, dx, dy, nu, nv = best
+    _, deg, k, dx, dy, nu, nv, pr = best
     s = float(s_front * k)
     t = np.radians(deg)
     R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
     A = s * R @ np.array([[0, 0, side], [0, -1, 0]], float)
     off = np.array([xp[pr] + dx, rows[pr] + dy]) - s * np.array([nu, nv])
     return np.hstack([A, off[:, None]]), deg
+
+
+def back_camera(deformed, rgb, s_front, P):
+    """Orthographic 180-degree rear camera for projecting clean bare back-of-neck skin from a 4th (back) photo.
+    Aligns horizontally to the back-of-neck midline & width (at ear/neck height) and vertically to the ear/neck band.
+    Returns M (2x4) looking along toward=[0, 0, -1], or None if insufficient bare nape skin is visible."""
+    import hairmatch
+    h, w = rgb.shape[:2]
+    person = (1.0 - hairmatch.segment(rgb, BACKGROUND)) > 0.5
+    hair = hairmatch.segment(rgb, HAIR) > 0.5
+    body = hairmatch.segment(rgb, BODY_SKIN) > 0.5
+    face_s = hairmatch.segment(rgb, FACE_SKIN) > 0.5
+    nape_skin = (body | face_s) & ~hair
+    if int(nape_skin.sum()) < 400 or not person.any():
+        return None
+    top_cut = _head_top_cut(person)
+    ys_h, xs_h = np.nonzero(hair[:top_cut] | person[:top_cut])
+    if len(ys_h) < 100:
+        return None
+    y_top = float(ys_h.min())
+    # Measure neck width & horizontal center in the exposed nape band below the hair bottom!
+    hy = np.nonzero(hair[:top_cut])[0]
+    y_hair_bot = float(np.percentile(hy, 92)) if len(hy) > 50 else (y_top + 0.55 * (top_cut - y_top))
+    y_n0 = max(0, int(y_hair_bot - 0.04 * (top_cut - y_top)))
+    y_n1 = min(h, int(min(top_cut + 0.12 * (top_cut - y_top), y_hair_bot + 0.35 * (top_cut - y_top))))
+    ny, nx = np.nonzero(nape_skin[y_n0:y_n1])
+    if len(nx) < 250:
+        return None
+    cx_px = float(np.median(nx))
+    # Estimate head scale from head width in the ear/mid-head band vs 3D head width (ears/skull)!
+    y_e0 = int(y_top + 0.42 * max(y_hair_bot - y_top, 40.0))
+    y_e1 = int(y_top + 0.80 * max(y_hair_bot - y_top, 40.0))
+    ex = np.nonzero(person[max(0, y_e0):min(h, max(y_e0 + 10, y_e1))])[1]
+    if len(ex) < 80:
+        return None
+    head_w_px = float(np.percentile(ex, 97) - np.percentile(ex, 3))
+    head_w_3d = float(np.percentile(deformed[:, 0], 98) - np.percentile(deformed[:, 0], 2))
+    if head_w_3d < 0.10 or head_w_px < 40.0:
+        return None
+    s = float(np.clip(head_w_px / head_w_3d, 0.72 * s_front, 1.38 * s_front))
+    # Anchor vertically using the exposed ear tops/bottoms or head crown!
+    # Rear view looks from -Z toward +Z, so model +X goes to IMAGE LEFT (-u) and +Y goes UP (-v)!
+    cx_3d = float(np.median(deformed[:, 0]))
+    top_3d = float(np.percentile(deformed[:, 1], 99.5))
+    # Estimate crown height in 3D: hair crown sits ~2.5 cm above top of face_high skull mesh
+    y_crown_3d = top_3d + 0.025
+    # Verify vertical anchor using back-of-neck skin center if ears are visible on the sides of the head
+    ear_y_3d = float(np.nanmean(P[[234, 454], 1]))
+    ear_skin = nape_skin[max(0, int(y_top + 0.30 * (top_cut - y_top))):min(h, int(y_hair_bot + 10))]
+    ey_l = np.nonzero(ear_skin[:, :max(1, int(cx_px - 0.30 * head_w_px))])[0]
+    ey_r = np.nonzero(ear_skin[:, min(w - 1, int(cx_px + 0.30 * head_w_px)):])[0]
+    y_off_base = max(0, int(y_top + 0.30 * (top_cut - y_top)))
+    if len(ey_l) > 25 and len(ey_r) > 25:
+        ear_y_px = y_off_base + 0.5 * (float(np.median(ey_l)) + float(np.median(ey_r)))
+        v0 = ear_y_px + s * ear_y_3d
+    else:
+        v0 = y_top + s * y_crown_3d
+    u0 = cx_px + s * cx_3d
+    M = np.array([[-s, 0.0, 0.0, u0], [0.0, -s, 0.0, v0]], dtype=np.float64)
+    return M
 
 
 # what the user clicks on a side photo (any order). The ear is far from the nose: it fixes the head tilt (with eye,

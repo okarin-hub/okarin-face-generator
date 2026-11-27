@@ -170,6 +170,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     lm_base = landmarks.detect(r['img'])
     lms, rgbs, sides = [landmarks.detect(photo_rgb)], [photo_rgb], [0]
     profiles = []  # (rgb, side, clicked points or None): 90-degree views, outline only
+    back_rgbs = []  # 180-degree rear views: bare back-of-neck texture only
     for i, rgb in enumerate(extra_rgbs, 2):
         kind, lm, side = silhouette.classify(rgb)
         if kind in ('front', 'turned'):
@@ -182,7 +183,8 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
             print(f'photo {i}: side view ({"left" if side < 0 else "right"}), outline only'
                   + (f', camera from {len(pts)} clicked points' if pts is not None else ''))
         else:
-            print(f'photo {i}: back of the head, not used for the face shape')
+            back_rgbs.append(rgb)
+            print(f'photo {i}: back of the head (nape skin texture)')
     lm_photo = lms[0]
     P = back_project(r, lm_base, b['verts'], b['tris'])
     ok = ~np.isnan(P[:, 0])
@@ -290,7 +292,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     # every usable photo, with the reshaped mesh points of its visible landmarks (texture cameras)
     photos = [{'rgb': rgb, 'lm': lm, 'vis': v['vis'], 'points': P[v['vis']] + field(P[v['vis']])}
               for rgb, lm, v in zip(rgbs, lms, views) if v['vis'].any()]
-    photos += side_views(b, field, P, ok, lms[0], profiles)
+    photos += side_views(b, field, P, ok, lms[0], profiles, gb=gb, back_rgbs=back_rgbs)
     return {'field': field, 'stats': stats, 'render': r, 'lm_base': lm_base, 'cache': cache,
             'lm_photo': lm_photo, 'ok': ok, 'P': fill_missing(P, lm_base), 'points': P[ok] + field(P[ok]),
             'photos': photos}
@@ -467,10 +469,12 @@ def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None):
         cache['landmark_gap_mm'] = best[0]
 
 
-def side_views(b, field, P, ok, lm_front, profiles):
-    """Side photos as texture sources: their camera found on the final mesh (silhouette.profile_camera);
-    the camera looks along model x, at the cheek the face is turned away from."""
-    if not profiles:
+def side_views(b, field, P, ok, lm_front, profiles, gb=None, back_rgbs=()):
+    """Side & back photos as texture sources: side cameras found on the final mesh (silhouette.profile_camera),
+    anchored to the TRUE 3D ear tragus (flame.base_tragus) instead of mid-cheek MediaPipe 234/454 so 90-deg photos
+    unlock the full rear cheek, jawline & sideburn without ever painting onto the ear cartilage!
+    When a 4th rear (180-deg) photo is present, also adds a clean lower back-of-neck nape view."""
+    if not profiles and not back_rgbs:
         return []
     v = b['verts']
     deformed = v + field(v)
@@ -481,8 +485,33 @@ def side_views(b, field, P, ok, lm_front, profiles):
     nose = np.argsort(np.linalg.norm(v - P[1], axis=1))[:6]
     ears = P[[EAR_L, EAR_R]] + field(np.nan_to_num(P[[EAR_L, EAR_R]]))
     front_z = float(np.nanmin(np.where(np.isnan(P[[EAR_L, EAR_R], 2]), np.nan, ears[:, 2])))
+    # True 3D ear tragus on both sides (22-38 mm further back than mid-cheek MediaPipe 234/454!):
+    tragus_by_side = {}
+    if gb is not None:
+        try:
+            import flame
+            for s in (-1, 1):
+                tr0 = flame.base_tragus(gb, s, v)
+                tragus_by_side[s] = tr0 + field(tr0[None])[0]
+        except Exception:  # noqa: BLE001
+            tragus_by_side = {}
+    if len(tragus_by_side) < 2:
+        # Geometric fallback: frontmost ear-pinna protrusion on the deformed mesh
+        cx_d = float(np.nanmean(ears[:, 0]))
+        ey_d = float(np.nanmean(ears[:, 1]))
+        eh_d = max(float(abs(ears[0, 0] - ears[1, 0]) * 0.5), 0.058)
+        for s in (-1, 1):
+            # side +1 looks from x < 0, side -1 looks from x > 0
+            x_sel = (deformed[:, 0] < cx_d - eh_d) if s > 0 else (deformed[:, 0] > cx_d + eh_d)
+            ev = deformed[x_sel & (deformed[:, 1] > ey_d - 0.03) & (deformed[:, 1] < ey_d + 0.03)]
+            tz_fb = float(np.percentile(ev[:, 2], 92)) if len(ev) > 10 else (front_z - 0.022)
+            tragus_by_side[s] = np.array([cx_d - s * eh_d, ey_d, tz_fb], dtype=np.float64)
     out = []
     Pd = P + field(np.nan_to_num(P))
+    # Symmetric safe tragus Z (frontmost of the two ears so neither side ever clips into the dark ear canal!)
+    tz_sym = max(float(tragus_by_side[-1][2]), float(tragus_by_side[1][2]))
+    ey_sym = 0.5 * (float(tragus_by_side[-1][1]) + float(tragus_by_side[1][1]))
+    eye_h_d = max(float(abs(Pd[33, 0] - Pd[263, 0]) * 0.5), 0.036)
     for rgb, side, pts, ear in profiles:
         person, skin = silhouette.segment(rgb)
         idx = silhouette.side_landmarks(Pd, side)
@@ -490,7 +519,8 @@ def side_views(b, field, P, ok, lm_front, profiles):
         cam = (silhouette.points_camera(X, pts, side) if pts is not None and ok[idx].all() else
                silhouette.profile_camera(deformed, side, nose, rgb, s_front, person, skin, front_z=front_z))
         if cam is not None:
-            out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0], 'front_z': front_z})
+            out.append({'rgb': rgb, 'lm': None, 'M': cam[0], 'toward': [-side, 0.0, 0.0], 'front_z': front_z,
+                        'tragus_z': tz_sym, 'ear_y': ey_sym, 'eye_half': eye_h_d, '_side': side})
     if len({o['toward'][0] for o in out}) == 1:
         # one side only: also mirrored onto the other cheek (a face is near symmetric; the front photo sees that
         # cheek edge-on, stretched). Pixel of point x = M @ (mirror of x about the face's midline x0)
@@ -501,6 +531,12 @@ def side_views(b, field, P, ok, lm_front, profiles):
         Mm[:, 3] += 2 * x0 * o['M'][:, 0]
         Mm[:, 0] *= -1
         out.append(dict(o, M=Mm, toward=[-o['toward'][0], 0.0, 0.0], mirror=True))
+    if back_rgbs:
+        Mb = silhouette.back_camera(deformed, back_rgbs[0], s_front, Pd)
+        if Mb is not None:
+            tz_min = min(float(tragus_by_side[-1][2]), float(tragus_by_side[1][2]))
+            out.append({'rgb': back_rgbs[0], 'lm': None, 'M': Mb, 'toward': [0.0, 0.0, -1.0],
+                        'back': True, 'tragus_z': tz_min, 'ear_y': ey_sym})
     return out
 
 
@@ -676,7 +712,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 side_points=[pts.get(str(Path(p).resolve())) for p in extra])
     # side photos' searched cameras and files, saved with the fit cache: the GUI lays each over the model
     sides = [(ph['M'], ph['toward'], str(Path(extra[k]).resolve())) for ph in fit['photos'] if 'M' in ph
-             and not ph.get('mirror')
+             and not ph.get('mirror') and not ph.get('back')
              for k, r in enumerate(extra_rgbs) if r is ph['rgb'] and k < len(extra)]
     fit['cache'].update(side_M=np.array([m for m, _, _ in sides]).reshape(-1, 2, 4),
                         side_dir=np.array([d for _, d, _ in sides], float).reshape(-1, 3),
@@ -705,8 +741,12 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
 
     feats = [i for i in texproj.FEATURES if fit['ok'][i]]
     ears = fit['P'][[EAR_L, EAR_R]] + field(fit['P'][[EAR_L, EAR_R]])   # fill_missing: both are there
+    side_out = {}
     tex, weight, bare = texproj.project(new_verts, b['uvs'], b['tris'], base_tex, fit['photos'], tex_opts,
-                                        features=fit['P'][feats] + field(fit['P'][feats]), ears=ears)
+                                        features=fit['P'][feats] + field(fit['P'][feats]), ears=ears,
+                                        side_out=side_out)
+    side_cov = side_out.get('side_cover')
+    has_side_tex = side_cov is not None and float(side_cov.max()) > 0.40
     import hairmatch
     import library
     tpl = hairmatch.template_paths(lib)
@@ -752,6 +792,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         template = bool(tpl) and library.norm(base_dir) in tpl
         pattern = beard.library_pattern(lib, size) if template else None
         projected = tex
+        nrm_pre_beard = nrm
         allow_b = None if sb2 < 0 else bool(sb2)
         allow_m = None if sm2 < 0 else bool(sm2)
         painted, nrm_p, rep = beard.paint(tex, nrm, weight, zone, fit['photos'][0], new_verts, b['uvs'], b['tris'],
@@ -792,6 +833,31 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                     fit['cache']['beard_preset'] = file.name
                 print(f'beard preset {file.name} from {Path(entry["source"]).name} (difference {diff:.3f}, '
                       f'thickness {thick:.2f})')
+        # Multi-angle side-photo beard preservation (NEVER runs on single front photo!):
+        # When real 90-deg side photos cover the side cheek/jawline (`side_cov`), preserve their authentic
+        # photographed beard & crisp cheek boundary instead of overwriting them with front-guessed synthetic
+        # preset strokes (eliminates pale beard preset seam on Julian's cheeks while still filling unseen
+        # under-chin/jaw-underside areas seamlessly!).
+        if has_side_tex and (not beard_dir or beard_auto) and (rep['has_beard'] or rep['has_moustache']):
+            keep_s = cv2.GaussianBlur(texproj.smoothstep(0.28, 0.72, side_cov), (0, 0), max(size / 256.0, 2.0))
+            if float((keep_s > 0.1).sum()) > 200:
+                p_lab = cv2.cvtColor(projected[..., :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+                sk_sel = (bare > 0.55) & (weight > 0.50)
+                chk_L = float(np.median(p_lab[..., 0][sk_sel])) if int(sk_sel.sum()) > 200 else 135.0
+                out_sb = tex.astype(np.float32)
+                out_sb[..., :3] = out_sb[..., :3] * (1.0 - keep_s[..., None]) + projected[..., :3].astype(np.float32) * keep_s[..., None]
+                # Measure real beard darkness on the final blended RGB so BOTH the 90-deg cheek AND the inner-cheek
+                # transition keep fox_head_shell alpha ONLY on real dark beard hairs — never floating a pale
+                # skin-colored shell crescent over clean shaved cheeks (e.g. Julian Guevara)!
+                fin_L = cv2.cvtColor(np.clip(out_sb[..., :3] + 0.5, 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
+                real_dark = np.clip((chk_L - fin_L - 28.0) / 28.0, 0.0, 1.0)
+                real_a = np.where(zone > 0.20, real_dark * 235.0 * zone, projected[..., 3].astype(np.float32))
+                out_sb[..., 3] = out_sb[..., 3] * (1.0 - keep_s) + real_a * keep_s
+                cap_a = np.clip(real_dark * 255.0, 0.0, 255.0)
+                out_sb[..., 3] = np.where((zone > 0.15) & (real_dark < 0.99), np.minimum(out_sb[..., 3], cap_a), out_sb[..., 3])
+                tex = np.clip(out_sb + 0.5, 0, 255).astype(np.uint8)
+                n_ks = cv2.resize(keep_s, nrm.shape[1::-1], interpolation=cv2.INTER_AREA)[..., None]
+                nrm = np.clip(nrm.astype(np.float32) * (1.0 - n_ks) + nrm_pre_beard.astype(np.float32) * n_ks + 0.5, 0, 255).astype(np.uint8)
 
     if beard_dir and not beard_auto:  # an explicitly chosen beard base: its painted beard too, not only its 3D cards
         import hairmatch
@@ -814,7 +880,8 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     # everything the hair step needs, so another hair donor can be tried without redoing the face (fit.py hair)
     # Include extra side/3/4 photos so multi-view 3D hair sculpting works on BOTH fresh Generate & APPLY!
     side_phs = [{'rgb': ph['rgb'], 'M': ph['M'], 'toward': ph['toward']}
-                for ph in fit.get('photos', [])[1:] if isinstance(ph, dict) and 'M' in ph and 'rgb' in ph and not ph.get('mirror')]
+                for ph in fit.get('photos', [])[1:] if isinstance(ph, dict) and 'M' in ph and 'rgb' in ph
+                and not ph.get('mirror') and not ph.get('back')]
     state = {'rgb': rgb, 'rgb_raw': rgb_raw, 'photo': str(photo or ''), 'base_dir': str(base_dir), 'beard_dir': beard_dir,
              'beard_auto': beard_auto, 'tex': tex,
              'nrm': nrm, 'weight': weight, 'bare': bare, 'bearded': bearded, 'shadow': shadow, 'base_tex': base_tex, 'P': P,
@@ -1119,12 +1186,13 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
             fit['cache']['hair_guard'] = json.dumps({'final': f'Adaptive({Path(hair_dir).name})'})
         elif use_opt_b:
-            extra_side = (fit.get('photos', [])[1:] if isinstance(fit, dict) and len(fit.get('photos', [])) > 1
-                          else st.get('side_photos', ()))
+            # Always drive locked AI Hair (Option B) strictly from the primary frontal photo (extra_photos=()) so
+            # multi-angle side photos NEVER disturb our locked golden 1-photo fade/sculpt calibration (e.g. prevents
+            # false high-fade nape cuts on curly Betinho & Ronaldo while keeping 1-photo & multi-angle AI Hair 100% identical!).
             done = hairsculpt.sculpt_to_photo(
                 out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep,
                 pick=optb_pick, used_template_uv=optb_tpl_uv,
-                extra_photos=extra_side,
+                extra_photos=(),
                 bearded=bearded,
                 fade_override=int(texproj.options(tex_opts).get('hair_fade', 0))
             )

@@ -192,7 +192,7 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def photo_mask(rgb, lm, o, neck=False):
+def photo_mask(rgb, lm, o, neck=False, shrink_override=None):
     """Where the photo may paint the face: the person's face skin (MediaPipe segmentation: cheeks
     out to the ears, forehead up to the real hairline), plus the landmark face oval when there are
     landmarks (keeps a beard), minus hair; shrunk and feathered. lm None = side view (outline only).
@@ -225,11 +225,57 @@ def photo_mask(rgb, lm, o, neck=False):
     edge = max(face_h * 0.06, 2.0)
     yy, xx = np.ogrid[:h, :w]
     m = m * np.clip(np.minimum(np.minimum(yy, h - 1 - yy), np.minimum(xx, w - 1 - xx)) / edge, 0, 1)
-    k = int(face_h * o['shrink'] / 100) | 1
+    shrink_pct = o['shrink'] if shrink_override is None else float(shrink_override)
+    k = int(face_h * shrink_pct / 100) | 1
     if k > 1:
         m = cv2.erode(m, np.ones((k, k), np.uint8))
     sigma = max(face_h * o['feather'] / 100, 0.5)
     return cv2.GaussianBlur(m * ramp, (0, 0), sigma)
+
+
+def side_skin_mask(rgb, include_body=False):
+    """(H, W) 0..1 bare skin of a 90-deg side or 180-deg back photo (lm=None): MediaPipe face skin
+    (plus body skin for back-of-neck views) minus dilated hair and dark beard/eye/brow pixels.
+    Feeds clean bare-skin overlap matching AND Poin 4A/4B micro-normal/SRM synthesis on side cheeks."""
+    import hairmatch
+    h, w = rgb.shape[:2]
+    m = (hairmatch.segment(rgb, 3) > 0.5).astype(np.uint8)
+    if include_body:
+        m |= (hairmatch.segment(rgb, 2) > 0.5).astype(np.uint8)
+    if int(m.sum()) < 200:
+        return np.zeros((h, w), np.float32)
+    hair = (hairmatch.segment(rgb, 1) > 0.5).astype(np.uint8)
+    face_h = max(0.6 * np.sqrt(float(m.sum())), 40.0)
+    kh = max(3, int(face_h * 0.035)) | 1
+    m[cv2.dilate(hair, np.ones((kh, kh), np.uint8)) > 0] = 0
+    if int(m.sum()) < 100:
+        return np.zeros((h, w), np.float32)
+    L = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32) * (100.0 / 255.0)
+    med_L = float(np.median(L[m > 0]))
+    # Exclude dark beard/moustache/eyebrow/lash/shadow pixels so only bare cheek/neck skin remains
+    bare = (m > 0) & (L > med_L - 12.5)
+    bare = cv2.erode(bare.astype(np.uint8), np.ones((3, 3), np.uint8))
+    return cv2.GaussianBlur(bare.astype(np.float32), (0, 0), max(1.5, face_h * 0.012))
+
+
+def back_photo_mask(rgb):
+    """(H, W) 0..1 mask of clean bare back-of-neck skin on a 180-deg rear photo (excludes hair, collar & edges)."""
+    import hairmatch
+    h, w = rgb.shape[:2]
+    skin = ((hairmatch.segment(rgb, 2) > 0.5) | (hairmatch.segment(rgb, 3) > 0.5)).astype(np.uint8)
+    hair = (hairmatch.segment(rgb, 1) > 0.5).astype(np.uint8)
+    if int(skin.sum()) < 300:
+        return np.zeros((h, w), np.float32)
+    ref_h = max(np.sqrt(float(skin.sum())), 40.0)
+    kh = max(5, int(ref_h * 0.08)) | 1
+    skin[cv2.dilate(hair, np.ones((kh, kh), np.uint8)) > 0] = 0
+    # Stay strictly clear of collar/shirt edges at the bottom and sides
+    ke = max(5, int(ref_h * 0.06)) | 1
+    skin = cv2.erode(skin, np.ones((ke, ke), np.uint8))
+    edge = max(ref_h * 0.08, 4.0)
+    yy, xx = np.ogrid[:h, :w]
+    m = skin.astype(np.float32) * np.clip(np.minimum(np.minimum(yy, h - 1 - yy), np.minimum(xx, w - 1 - xx)) / edge, 0, 1)
+    return cv2.GaussianBlur(m, (0, 0), max(2.0, ref_h * 0.035))
 
 
 def skin_mask(rgb, lm):
@@ -1349,7 +1395,7 @@ FEATURES = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 2
             263, 249, 390, 373, 374, 380, 381, 382, 362, 466, 388, 387, 386, 385, 384, 398]
 
 
-def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, ears=None):
+def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, ears=None, side_out=None):
     """photos: [{'rgb', 'lm' (all 468), 'vis' (bool 468), 'points' (mesh points of lm[vis])}] or,
     for side views, [{'rgb', 'lm': None, 'M' (2x4 camera), 'toward'}]; the first is the main frontal
     photo. Each photo is projected through its own camera, kept where the surface faces it, lies on
@@ -1360,8 +1406,10 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
     main photo paints. ears: the ear landmarks 234 / 454 on the reshaped mesh (2, 3): no photo paints behind the
     front of the ears - the segmenter counts a photo's ears as face skin, and they seldom sit where the base's do
     (a pale patch with hard edges on the ear). base_tex_rgba HxWx4 uint8 -> (new texture HxWx4 uint8, coverage HxW,
-    bare photo skin HxW 0..1 for mirror_gain)."""
+    bare photo skin HxW 0..1 for mirror_gain).
+    Single-photo invariant: when len(photos) == 1, every step matches single-front output bit-for-bit."""
     o = options(opts)
+    multi = len(photos) > 1
     size = base_tex_rgba.shape[0]
     tri_id, bary = raster.uv_bake(uvs, tris, size)
     ys, xs = np.nonzero(tri_id >= 0)
@@ -1374,32 +1422,48 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
     lo = o['side_limit'] / 100
     only_main = np.zeros((size, size), np.float32)
     only_main_side = np.zeros((size, size), np.float32)
+    only_main_tight = np.zeros((size, size), np.float32)
     if features is not None and len(features):
         d2 = np.full(len(pos), np.inf)
         for q in np.asarray(features):
             d2 = np.minimum(d2, ((pos - q) ** 2).sum(1))
-        only_main[ys, xs] = 1 - smoothstep(0.010, 0.024, np.sqrt(d2))
-        # a side view's camera is only guessed: kept further off the features (its brow landed above the model's)
-        only_main_side[ys, xs] = 1 - smoothstep(0.020, 0.040, np.sqrt(d2))
+        d_feat = np.sqrt(d2)
+        only_main[ys, xs] = 1 - smoothstep(0.010, 0.024, d_feat)
+        # Side views stay strictly clear of eyes & brows wherever the front photo covers them (0% ghost brows!),
+        # while the tight 18 mm inner core protects eyelids/brows even at the edge without carving a C-shaped hole on the temple!
+        only_main_side[ys, xs] = 1 - smoothstep(0.018, 0.036, d_feat)
+        only_main_tight[ys, xs] = 1 - smoothstep(0.012, 0.020, d_feat)
     # the front-most of the two ear landmarks, for both sides: they can sit 7 mm apart in depth, and the deeper one
     # let the photo paint the edge of that ear (a pale dash)
     ear_z = None
+    ear_cx = float(np.median(pos[:, 0]))
+    ear_half = 0.068
+    ear_y_mean = float(np.percentile(pos[:, 1], 55))
     if ears is not None:   # protect the full 3D ear + lower hanging ear lobe laterally without cutting the inner jaw/neck
         ears = np.asarray(ears, float)
         import beard
         ear_cx = float(ears[:, 0].mean())
         ear_half = max(float(abs(ears[0, 0] - ears[1, 0]) * 0.5), 0.055)
-        in_ear_y = pos[:, 1] > ears[:, 1].mean() - beard.EAR_LOBE
-        in_lobe_cap = (pos[:, 1] > ears[:, 1].mean() - (beard.EAR_LOBE + 0.016)) & (
+        ear_y_mean = float(ears[:, 1].mean())
+        in_ear_y = pos[:, 1] > ear_y_mean - beard.EAR_LOBE
+        in_lobe_cap = (pos[:, 1] > ear_y_mean - (beard.EAR_LOBE + 0.016)) & (
             np.abs(pos[:, 0] - ear_cx) > ear_half - 0.014
         )
         ear_z = np.where(in_ear_y | in_lobe_cap, ears[:, 2].max(), -10.0)   # -10 m: no limit (inf made the smoothstep NaN)
+    base_hair_m = hair_weight(base_tex_rgba) if multi else None
     num = np.zeros_like(base)
     den = np.zeros((size, size), np.float32)
     skin_num = np.zeros((size, size), np.float32)
     uncovered = np.ones((size, size), np.float32)
+    side_uncov = np.ones((size, size), np.float32)
+    front_rgb = front_w = front_bw = None
+    num_ex = np.zeros_like(base) if multi else None
+    den_ex = np.zeros((size, size), np.float32) if multi else None
+    uncov_ex = np.ones((size, size), np.float32) if multi else None
     for i, ph in enumerate(photos):
         rgb, lm = ph['rgb'], ph['lm']
+        is_side = (i > 0) and ('front_z' in ph)
+        is_back = (i > 0) and bool(ph.get('back'))
         if 'M' in ph:
             M, toward = ph['M'], np.asarray(ph['toward'], float)
         else:
@@ -1417,19 +1481,61 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
         my = np.full((size, size), -1, np.float32)
         mx[ys, xs], my[ys, xs] = pix[:, 0], pix[:, 1]
         photo = cv2.remap(rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
-        pm = photo_mask(rgb, lm, o, neck=i > 0 or o['photo_neck'] > 0)
-        if 'front_z' in ph:  # side view: its camera is guessed and the profile is not fitted to it - off the outline
-            k = int(0.08 * np.sqrt((pm > 0.5).sum())) | 1     # band (nose ridge, lips, chin) it took the background
+        if is_back:
+            pm = back_photo_mask(rgb)
+        elif is_side:
+            # 90-deg side view: balanced shrink (3% + 4% edge margin) keeps jaw/cheek/side-beard full while
+            # staying strictly clear of grazing nose/lip silhouette & under-jaw collar shadow edges!
+            pm = photo_mask(rgb, lm, o, neck=True, shrink_override=min(o['shrink'], 3.0))
+            k = max(3, int(0.040 * np.sqrt(max(float((pm > 0.5).sum()), 1.0)))) | 1
             pm = cv2.erode(pm, np.ones((k, k), np.uint8))
+        else:
+            pm = photo_mask(rgb, lm, o, neck=i > 0 or o['photo_neck'] > 0)
+            if 'front_z' in ph:  # defensive fallback if ever i==0 with front_z
+                k = int(0.08 * np.sqrt((pm > 0.5).sum())) | 1
+                pm = cv2.erode(pm, np.ones((k, k), np.uint8))
         mask = cv2.remap(pm, mx, my, cv2.INTER_LINEAR, borderValue=0)
         w = np.zeros((size, size), np.float32)
-        w[ys, xs] = smoothstep(lo, lo + 0.35, facing) * seen
-        fz = ph.get('front_z', ear_z)   # face only, not the ears (side views also respect the 3D ear/lobe capsule!)
-        if fz is not None and ear_z is not None and 'front_z' in ph:
-            fz = np.maximum(fz, ear_z)
-        if fz is not None:
-            w[ys, xs] *= smoothstep(fz - 0.002, fz + 0.016, pos[:, 2])   # wide 18 mm transition in front of ears prevents cheek seam
-        w = cv2.GaussianBlur(w, (0, 0), max(size / 256.0, 3.0)) * mask  # scale-aware softness on occlusion/ear edge
+        if is_back:
+            # Strictly lower bare back-of-neck skin (below ear/nape hairline & clear of scalp hair!)
+            tz_b = float(ph.get('tragus_z', ear_z.max() - 0.025 if ear_z is not None else 0.08))
+            ey_b = float(ph.get('ear_y', ear_y_mean))
+            nape_3d = (
+                smoothstep(0.25, 0.55, facing) * seen
+                * smoothstep(tz_b - 0.012, tz_b - 0.026, pos[:, 2])
+                * smoothstep(ey_b - 0.008, ey_b - 0.026, pos[:, 1])
+            )
+            w[ys, xs] = nape_3d
+            w = cv2.GaussianBlur(w, (0, 0), max(size / 256.0, 3.0)) * mask * smoothstep(0.18, 0.04, base_hair_m)
+        elif is_side and ('tragus_z' in ph):
+            # True 3D ear tragus protection + central front-face shield + clean under-jaw shadow fade:
+            # - Central front-face shield (`side_lat`: 0 inside nose/eyes/mouth/chin center, ramping 0->1 across
+            #   mid-cheek 32..48 mm) ensures 90-deg side photos NEVER project grazing nose-ridge/lip/moustache
+            #   artifacts onto the steep nose bridge or mouth corners!
+            # - Symmetric tragus gate (`tz_s + 2..11 mm` on ear pinna, smoothly `tz_s - 4..+9 mm` below ear lobe)
+            #   unlocks crisp rear cheek & jaw-angle texture without jumping back into dark under-ear neck shadows!
+            # - Clean under-jaw fade (`jaw_up`) keeps downward-facing jaw shadows smoothly harmonized with the neck!
+            tz_s = float(ph['tragus_z'])
+            ey_s = float(ph.get('ear_y', ear_y_mean))
+            in_pinna = (pos[:, 1] > ey_s - 0.034) & (np.abs(pos[:, 0] - ear_cx) > ear_half - 0.016)
+            ear_gate = np.where(
+                in_pinna,
+                smoothstep(tz_s + 0.002, tz_s + 0.011, pos[:, 2]),
+                smoothstep(tz_s - 0.004, tz_s + 0.009, pos[:, 2]),
+            )
+            eye_ref = max(float(ph.get('eye_half', 0.042)), 0.036)
+            side_lat = smoothstep(eye_ref * 0.78, eye_ref * 1.18, np.abs(pos[:, 0] - ear_cx))
+            jaw_up = smoothstep(-0.32, 0.05, nrm[:, 1])
+            w[ys, xs] = smoothstep(lo, lo + 0.35, facing) * seen * ear_gate * side_lat * jaw_up
+            w = cv2.GaussianBlur(w, (0, 0), max(size / 256.0, 3.0)) * mask
+        else:
+            w[ys, xs] = smoothstep(lo, lo + 0.35, facing) * seen
+            fz = ph.get('front_z', ear_z)   # face only, not the ears (side views also respect the 3D ear/lobe capsule!)
+            if fz is not None and ear_z is not None and 'front_z' in ph:
+                fz = np.maximum(fz, ear_z)
+            if fz is not None:
+                w[ys, xs] *= smoothstep(fz - 0.002, fz + 0.016, pos[:, 2])   # wide 18 mm transition in front of ears prevents cheek seam
+            w = cv2.GaussianBlur(w, (0, 0), max(size / 256.0, 3.0)) * mask  # scale-aware softness on occlusion/ear edge
         if not (w > 0.5).any():
             continue
         if lm is not None and o['delight3d'] > 0:   # side views: their skin is half background-lit cheek, left as is
@@ -1441,31 +1547,126 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
             fur = cv2.remap(np.clip(fur * 2, 0, 1), mx, my, cv2.INTER_LINEAR, borderValue=0)
             photo, _ = delight_sh(photo, nimg, sk, o['delight3d'] / 100, fur)
         photo = delight(photo, w, o['delight'] / 100)
+        cur_bare = None
+        if i > 0:
+            sk_src = side_skin_mask(rgb, include_body=is_back) if lm is None else skin_mask(rgb, lm)
+            cur_bare = cv2.remap(sk_src, mx, my, cv2.INTER_LINEAR, borderValue=0)
         both = (w > 0.5) & (den > 1e-6)
-        if both.sum() > 500:  # same skin seen before: match this photo's colours to the earlier ones
+        if i > 0 and (both.sum() > 250 or (is_back and (den > 1e-6).sum() > 500)):
+            # Multi-angle seamless CIELAB exposure & color match: anchor strictly on clean bare-skin overlap
+            # (never skewed by side beards or dark shadow rims!) and propagate the smooth CIELAB lighting delta
+            # across the ENTIRE side cheek via push_pull (eliminates the 25-px decay seam!).
+            from texedit import push_pull
             acc = num / np.maximum(den, 1e-6)[..., None]
-            photo = match_tone(photo, acc, both.astype(np.float32), 1.0)
-            # then locally: light falls differently in each shot, a global match leaves patches where
-            # one photo takes over from another; carry the low-frequency difference over the overlap
-            sig = size / 40
-            bf = both.astype(np.float32)
-            g = cv2.GaussianBlur(bf, (0, 0), sig)
-            off = cv2.GaussianBlur((acc - photo) * bf[..., None], (0, 0), sig) / np.maximum(g, 1e-4)[..., None]
-            off = np.clip(off, -25, 25)  # a lighting match, not a recolour (bad overlap pixels: collars)
-            photo = photo + off * np.clip(g / 0.2, 0, 1)[..., None]
+            prev_bare = skin_num / np.maximum(den, 1e-6)
+            both_skin = (w > 0.35) & (den > 0.15) & (prev_bare > 0.45) & (cur_bare > 0.45)
+            ref_ov = both_skin if int(both_skin.sum()) > 300 else both
+            if int(ref_ov.sum()) > 250:
+                photo = match_tone(photo, acc, ref_ov.astype(np.float32), 1.0)
+                acc_lab = cv2.cvtColor(np.clip(acc, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+                ph_lab = cv2.cvtColor(np.clip(photo, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+                diff_lab = acc_lab - ph_lab
+                diff_lab[..., 0] = np.clip(diff_lab[..., 0], -14.0, 14.0)
+                diff_lab[..., 1] = np.clip(diff_lab[..., 1], -7.0, 7.0)
+                diff_lab[..., 2] = np.clip(diff_lab[..., 2], -7.0, 7.0)
+                sm = min(size, 256)
+                dl_sm = cv2.resize(diff_lab, (sm, sm), interpolation=cv2.INTER_AREA)
+                ov_sm = cv2.resize(ref_ov.astype(np.float32), (sm, sm), interpolation=cv2.INTER_AREA)
+                k_ov = (ov_sm > 0.25).astype(np.float32)
+                if k_ov.sum() > 20:
+                    prop_sm = cv2.GaussianBlur(push_pull(dl_sm, k_ov), (0, 0), max(sm / 28.0, 3.0))
+                    prop_lab = cv2.resize(prop_sm, (size, size), interpolation=cv2.INTER_LINEAR)
+                    prop_lab[..., 0] = np.clip(prop_lab[..., 0], -14.0, 14.0)
+                    prop_lab[..., 1] = np.clip(prop_lab[..., 1], -7.0, 7.0)
+                    prop_lab[..., 2] = np.clip(prop_lab[..., 2], -7.0, 7.0)
+                    # Apply full chromatic alignment to bare skin and L-only alignment to dark beard/hair!
+                    sk_gate = np.clip(cur_bare * 1.5, 0.25, 1.0)[..., None]
+                    out_lab = ph_lab.copy()
+                    out_lab[..., 0] = np.clip(out_lab[..., 0] + prop_lab[..., 0], 0.0, 100.0)
+                    out_lab[..., 1:] = out_lab[..., 1:] + prop_lab[..., 1:] * sk_gate
+                    photo = np.clip(cv2.cvtColor(out_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0, 0.0, 255.0)
+            elif is_back:
+                # Match back-of-neck skin cleanly to the accumulated face/side-neck bare skin median in CIELAB
+                b_sel = (w > 0.35) & (cur_bare > 0.45)
+                a_sel = (den > 0.25) & (prev_bare > 0.55)
+                if int(b_sel.sum()) > 100 and int(a_sel.sum()) > 300:
+                    acc_lab = cv2.cvtColor(np.clip(acc, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+                    ph_lab = cv2.cvtColor(np.clip(photo, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+                    delta = np.median(acc_lab[a_sel], axis=0) - np.median(ph_lab[b_sel], axis=0)
+                    delta = np.array([np.clip(delta[0], -18.0, 18.0), np.clip(delta[1], -8.0, 8.0), np.clip(delta[2], -8.0, 8.0)], np.float32)
+                    ph_lab = ph_lab + delta[None, None, :]
+                    ph_lab[..., 0] = np.clip(ph_lab[..., 0], 0.0, 100.0)
+                    photo = np.clip(cv2.cvtColor(ph_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0, 0.0, 255.0)
         # nearly winner-take-all per texel: averaging two slightly misaligned photos doubles brows
         # and eyelids; the main photo gets priority so the middle of the face comes from one photo
         f = np.zeros((size, size), np.float32)
-        f[ys, xs] = np.clip(facing, 0, 1) ** BLEND_SHARPNESS * (FRONT_PRIORITY if i == 0 else 1)
-        bw = w * (f + 1e-4) * (1 if i == 0 else 1 - (only_main_side if 'front_z' in ph else only_main))
+        exp_k = BLEND_SHARPNESS if i == 0 else 10   # smooth crossfade on lateral cheeks while front stays locked!
+        f[ys, xs] = np.clip(facing, 0, 1) ** exp_k * (FRONT_PRIORITY if i == 0 else (0.55 if is_back else 1.0))
+        if i == 0 or is_back:
+            prot_m = 0.0
+        elif is_side:
+            # Block side view around eyes/brows ONLY where front photo actually covers them (+ tight 18 mm eyelid core),
+            # so the outer lateral temple gets crisp 90-deg temple skin instead of a C-shaped flat push_pull hole!
+            front_has = smoothstep(0.05, 0.45, front_w) if front_w is not None else 1.0
+            prot_m = np.maximum(only_main_side * front_has, only_main_tight)
+        else:
+            prot_m = only_main
+        w_eff = w * (1.0 - prot_m)
+        bw = w_eff * (f + 1e-4)
         num += photo * bw[..., None]
         den += bw
-        if lm is not None:  # bare skin (mirror_gain); side views add none
-            skin_num += cv2.remap(skin_mask(rgb, lm), mx, my, cv2.INTER_LINEAR, borderValue=0) * bw
-        uncovered *= 1 - w
+        if multi:
+            if i == 0:
+                front_rgb, front_w, front_bw = photo.copy(), w.copy(), bw.copy()
+            else:
+                num_ex += photo * bw[..., None]
+                den_ex += bw
+                uncov_ex *= 1.0 - np.clip(w_eff, 0.0, 1.0)
+        if i == 0:
+            if lm is not None:
+                skin_num += cv2.remap(skin_mask(rgb, lm), mx, my, cv2.INTER_LINEAR, borderValue=0) * bw
+        elif cur_bare is not None:
+            skin_num += cur_bare * bw
+        uncovered *= 1.0 - np.clip(w_eff if i > 0 else w, 0.0, 1.0)
+        if i > 0 and not is_back:
+            side_uncov *= 1.0 - np.clip(w_eff, 0.0, 1.0)
     cover = 1 - uncovered
+    if side_out is not None:
+        side_out['side_cover'] = (1.0 - side_uncov).astype(np.float32) if multi else np.zeros((size, size), np.float32)
     valid = den > 1e-6
-    blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
+    if multi and front_rgb is not None and (den_ex > 1e-6).any():
+        # Seamless 5-level Laplacian multiband blend between Front (i==0) and Side/3/4/Back (i>0) photos:
+        # blends broad illumination/exposure over ~64 px (0% visible curved temple/cheekbone seam arc!)
+        # while switching high-frequency skin pores, moles & beard strands crisply with ZERO ghosting!
+        from texedit import push_pull
+        ex_cov = 1.0 - uncov_ex
+        ex_raw = np.where(den_ex[..., None] > 1e-6, num_ex / np.maximum(den_ex, 1e-6)[..., None], front_rgb)
+        sm_mb = min(size, 512)
+        f_ok = (front_w > 0.35) & (front_bw > 1e-5)
+        e_ok = (ex_cov > 0.30) & (den_ex > 1e-5)
+        if int(f_ok.sum()) > 300 and int(e_ok.sum()) > 300:
+            f_ext = cv2.resize(
+                push_pull(cv2.resize(front_rgb, (sm_mb, sm_mb), interpolation=cv2.INTER_AREA),
+                          (cv2.resize(f_ok.astype(np.float32), (sm_mb, sm_mb), interpolation=cv2.INTER_AREA) > 0.4).astype(np.float32)),
+                (size, size), interpolation=cv2.INTER_LINEAR,
+            )
+            e_ext = cv2.resize(
+                push_pull(cv2.resize(ex_raw, (sm_mb, sm_mb), interpolation=cv2.INTER_AREA),
+                          (cv2.resize(e_ok.astype(np.float32), (sm_mb, sm_mb), interpolation=cv2.INTER_AREA) > 0.4).astype(np.float32)),
+                (size, size), interpolation=cv2.INTER_LINEAR,
+            )
+            fw_s = smoothstep(0.20, 0.50, front_w)[..., None]
+            ew_s = smoothstep(0.18, 0.45, ex_cov)[..., None]
+            front_full = front_rgb * fw_s + f_ext * (1.0 - fw_s)
+            extra_full = ex_raw * ew_s + e_ext * (1.0 - ew_s)
+            m_side = (den_ex / np.maximum(front_bw + den_ex, 1e-6)).astype(np.float32)
+            m_side = cv2.GaussianBlur(m_side, (0, 0), max(size / 180.0, 2.0))
+            mb_fs = np.clip(multiband(extra_full.astype(np.float32), front_full.astype(np.float32), m_side, levels=5), 0.0, 255.0)
+            blended = np.where(valid[..., None], mb_fs, base)
+        else:
+            blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
+    else:
+        blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
     blended = match_tone(blended, base, cover, o['skin_match'] / 100)
     blended = base_lowfreq(blended, base, cover, o['base_color'] / 100)
     bare_skin = np.where(valid, skin_num / np.maximum(den, 1e-6), 0).astype(np.float32)

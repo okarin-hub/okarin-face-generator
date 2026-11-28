@@ -173,6 +173,10 @@ def rank(lib, rgb, lm, top=10, exclude=()):
     if not (rep['has_beard'] or rep['has_moustache']):
         return []
     hair_map, st, *_ = beard.photo_beard(rgb, lm)
+    # Faint adolescent chin-tip peach fuzz (clean moustache + clean jaw + light chin < 0.34, e.g. Borsani)
+    # should never auto-graft thick 3D Konami beard cards!
+    if rep.get('goatee') and not rep.get('has_moustache') and float(st.get('chin', 0.0)) < 0.34:
+        return []
     A = hairmatch.to_canonical(lm) * K
     w, h = _frame()
     look = cv2.warpAffine(hair_map.astype(np.float32), A, (w, h)) > 0.35

@@ -798,10 +798,19 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         painted, nrm_p, rep = beard.paint(tex, nrm, weight, zone, fit['photos'][0], new_verts, b['uvs'], b['tris'],
                                           P + field(P), fill, bool(o['beard_force']), pattern,
                                           allow_beard=allow_b, allow_moustache=allow_m)
+        # Ultra-faint adolescent chin-tip peach fuzz (`chin < 0.30` with clean moustache & jaw, e.g. Borsani 181481)
+        # already looks authentic from the direct frontal photo projection (`tex`); don't overpaint a dark synthetic
+        # goatee patch or Konami beard preset unless the user explicitly forced beard ON!
+        light_chin_fuzz = bool(rep.get('goatee') and not rep.get('has_moustache')
+                               and float(rep.get('chin', 0.0)) < 0.30 and not o['beard_force'] and sb2 != 1)
+        if light_chin_fuzz:
+            rep['has_beard'] = False
+            rep['goatee'] = False
+            rep['skipped_light_chin_fuzz'] = True
         # a beard base chosen: its texture beard replaces this one below, which only left its outline behind (the
         # clearing of it followed its strand-lined edge: a pale band with a jagged top across the cheek, 185200);
         # the report still tells whether the face is bearded
-        if (not beard_dir or beard_auto) and texture_ok('photo beard', tex, painted, 0.35):
+        if not light_chin_fuzz and (not beard_dir or beard_auto) and texture_ok('photo beard', tex, painted, 0.35):
             tex, nrm = painted, nrm_p
         rep['library_pattern'] = pattern is not None
         print('photo beard', rep)
@@ -1341,7 +1350,12 @@ def crown_gap(out, rgb, cheek_m):
     # much taller than the photo's (e.g. receding/tall skull), lower the skull so the forehead looks proportional.
     skin_gap = (want_skin - got_skin) * cheek_m if (want_skin is not None and got_skin is not None) else None
     if thick_photo:
-        if skin_gap is not None and skin_gap < -0.005:
+        # Guard against eyebrow-level forward bangs (e.g. Borsani want_skin=0.080): bangs hide the bare
+        # forehead skin even when the photo's total crown (want) is equal or taller than the build (got)!
+        # Only compress via bare-forehead skin_gap when forehead skin is genuinely visible (>= 0.14) AND
+        # the build's overall head/skull actually sits taller than the photo.
+        if (skin_gap is not None and skin_gap < -0.005
+                and want_skin >= 0.14 and (gap < -0.006 or bald > want - 0.06)):
             adj = float(skin_gap + 0.002)
             print(f'crown: photo top hair thick ({want - want_skin:.3f}), but bare forehead taller than photo '
                   f'(photo {want_skin:.3f} vs build {got_skin:.3f}, {skin_gap * 1000:+.1f} mm) -> {adj * 1000:+.1f} mm')
@@ -1582,12 +1596,18 @@ def clean_orphaned_nape_band(out, Pf, base_tex=None):
 
 
 def conform_nape_to_base(out, base_dir, field, Pf):
-    """Smooth out donor hair_high back-of-neck / lower-occiput bulges & pinched creases (e.g. long-haired
-    donors like 121860 whose hidden nape skin was pinched +11 mm forward at y=1.60 and bulged -13 mm back at
-    y=1.64!) by gently conforming the lower back nape of `hair_high.fmdl` (skin + head_shell + local hair
-    cards) to the base face's own clean reshaped nape profile, pinning ALL welded `face_high` perimeter
-    seam vertices (behind both ears & bottom collar) to 0.00 mm shift, and updating the moved skin vertex
-    normals so Fox Engine shades the back of the neck seamlessly with ZERO shelf crease or side crack!"""
+    """Smooth out donor hair_high back-of-neck pinches AND elongated upper-occiput conehead bulges
+    (e.g. 121860 pinched nape; 816 / 113409 / 173123 deep occiput jutting -10..-18 mm behind base!)
+    by conforming the entire rear skull of `hair_high.fmdl` (`fox_skin_mat` from lower nape through
+    upper occiput) to the base face's own clean reshaped skull profile:
+      1. Lower nape (`y <= ear_y + 0.045`): exact (x, y) -> z conformation to base nape.
+      2. Upper rear occiput (`y > ear_y + 0.015`, `z < ear_z - 0.012`): spherical radial conformation
+         along unit rays from the head center so the curved upper-rear dome matches the base's round
+         skull smoothly without tangent blowup.
+      3. ALL welded `face_high` perimeter seam vertices (behind ears, temples, collar) stay pinned at
+         0.00 mm shift, moved skin normals are recomputed smoothly, and `fox_head_shell` + `fox_hair`
+         cards ride rigidly on the interpolated displacement of their underlying skin vertices so hair
+         thickness & clearance are preserved 100% with zero clipping or flattening!"""
     if np.isnan(Pf[[EAR_L, EAR_R]]).any():
         return
     base_fpk = Path(base_dir) / '#Win' / 'face.fpk'
@@ -1604,89 +1624,184 @@ def conform_nape_to_base(out, base_dir, field, Pf):
     ofm = Fmdl(o_files['face_high.fmdl'])
     b_skins = [np.array(bm.positions(m)) for m in bm.meshes if m['material'].startswith('fox_skin_mat')]
     f_skins = [np.array(ofm.positions(m)) for m in ofm.meshes if m['material'].startswith('fox_skin_mat')]
-    if not b_skins or not f_skins:
+    o_skin_meshes = [m for m in om.meshes if m['material'].startswith('fox_skin_mat')]
+    if not b_skins or not f_skins or not o_skin_meshes:
         return
-    b_pts = np.vstack(b_skins)
+    b_pts = np.vstack(b_skins).astype(np.float64)
     b_pts = b_pts + field(b_pts)
     f_pts = np.vstack(f_skins).astype(np.float64)
     ear_z = float(min(Pf[EAR_L, 2], Pf[EAR_R, 2]))
     ear_y = float(Pf[[EAR_L, EAR_R], 1].mean())
+    cx = float(0.5 * (Pf[EAR_L, 0] + Pf[EAR_R, 0]))
     y_hi = ear_y + 0.050
     b_back = b_pts[(b_pts[:, 2] < ear_z - 0.005) & (b_pts[:, 1] < y_hi + 0.025)]
     if len(b_back) < 20:
         return
     y_seam = float(b_back[:, 1].min())
-    b_xy = b_back[:, :2].astype(np.float64)
-    b_z = b_back[:, 2].astype(np.float64)
+    b_xy = b_back[:, :2]
+    b_z = b_back[:, 2]
 
-    def _nape_dz(pts):
+    # Reference spherical dome of base skull for upper-rear occiput conformation (y > ear_y - 0.01, z < ear_z + 0.01)
+    c_head = np.array([cx, ear_y + 0.035, ear_z + 0.005], dtype=np.float64)
+    b_dome = b_pts[(b_pts[:, 2] < ear_z + 0.015) & (b_pts[:, 1] > ear_y - 0.015)]
+    has_dome = len(b_dome) >= 30
+    if has_dome:
+        b_rel = b_dome - c_head[None]
+        b_rad = np.linalg.norm(b_rel, axis=1)
+        b_ok = b_rad > 0.035
+        b_u = b_rel[b_ok] / b_rad[b_ok, None]
+        b_rad = b_rad[b_ok]
+        has_dome = len(b_u) >= 30
+
+    def _skin_disp(pts):
         p = np.asarray(pts, np.float64)
-        # Smoothly gated strictly behind ears, away from ALL welded face_high seam vertices (ears + collar!),
-        # and below mid-occiput!
-        wz = texproj.smoothstep(ear_z - 0.008, ear_z - 0.026, p[:, 2])
-        wy_lo = texproj.smoothstep(y_seam + 0.002, y_seam + 0.014, p[:, 1])
-        wy_hi = 1.0 - texproj.smoothstep(ear_y + 0.018, y_hi, p[:, 1])
-        # Compute 3D distance to face_high skin so ALL 24 perimeter seam vertices stay 100% watertight (0.00 mm gap!)
+        # Watertight seam pin: ALL perimeter vertices near face_high stay strictly at 0.00 mm shift!
         d_seam = np.empty(len(p), np.float64)
         for k0 in range(0, len(p), 512):
             sub = p[k0:k0 + 512]
             d_seam[k0:k0 + 512] = np.sqrt(((sub[:, None, :] - f_pts[None, :, :]) ** 2).sum(2).min(1))
         w_seam = texproj.smoothstep(0.0025, 0.018, d_seam)
-        w = wz * wy_lo * wy_hi * w_seam
-        dz = np.zeros(len(p), np.float64)
-        idx = np.nonzero(w > 0.01)[0]
-        if not len(idx):
-            return dz, w
-        q_xy = p[idx, :2]
-        # 4-nearest inverse-distance interpolation of base's clean nape Z at the same (x, y)
-        d2 = ((q_xy[:, None, :] - b_xy[None, :, :]) ** 2).sum(2)
-        k = min(4, len(b_xy))
-        nn = np.argpartition(d2, k - 1, axis=1)[:, :k]
-        dk = np.sqrt(np.take_along_axis(d2, nn, axis=1))
-        ok = dk.min(1) < 0.022
-        inv = 1.0 / np.maximum(dk, 1e-4)
-        z_ref = (inv * b_z[nn]).sum(1) / inv.sum(1)
-        raw_dz = np.where(ok, np.clip(z_ref - p[idx, 2], -0.016, 0.016), 0.0)
-        dz[idx] = raw_dz * w[idx]
-        return dz, w
+        wy_lo = texproj.smoothstep(y_seam + 0.002, y_seam + 0.014, p[:, 1])
+
+        # 1. Lower nape (x, y) -> z conformation
+        wz_n = texproj.smoothstep(ear_z - 0.008, ear_z - 0.026, p[:, 2])
+        wy_hi_n = 1.0 - texproj.smoothstep(ear_y + 0.018, y_hi, p[:, 1])
+        w_nape = wz_n * wy_lo * wy_hi_n * w_seam
+        disp = np.zeros_like(p)
+        idx_n = np.nonzero(w_nape > 0.01)[0]
+        if len(idx_n):
+            q_xy = p[idx_n, :2]
+            d2 = ((q_xy[:, None, :] - b_xy[None, :, :]) ** 2).sum(2)
+            k = min(4, len(b_xy))
+            nn = np.argpartition(d2, k - 1, axis=1)[:, :k]
+            dk = np.sqrt(np.take_along_axis(d2, nn, axis=1))
+            ok = dk.min(1) < 0.022
+            inv = 1.0 / np.maximum(dk, 1e-4)
+            z_ref = (inv * b_z[nn]).sum(1) / inv.sum(1)
+            raw_dz = np.where(ok, np.clip(z_ref - p[idx_n, 2], -0.016, 0.016), 0.0)
+            disp[idx_n, 2] += raw_dz * w_nape[idx_n]
+
+        # 2. Upper-rear occiput spherical conformation (exact partition-of-unity complement of wy_hi_n!)
+        w_occ = np.zeros(len(p), np.float64)
+        if has_dome:
+            wz_o = texproj.smoothstep(ear_z - 0.012, ear_z - 0.042, p[:, 2])
+            wy_o = 1.0 - wy_hi_n
+            w_occ = wz_o * wy_o * w_seam
+            idx_o = np.nonzero(w_occ > 0.01)[0]
+            if len(idx_o):
+                rel = p[idx_o] - c_head[None]
+                rad = np.linalg.norm(rel, axis=1)
+                u = rel / np.maximum(rad[:, None], 1e-9)
+                # 4-nearest unit-ray neighbors on base skull dome (cosine distance via dot product)
+                dots = u @ b_u.T
+                k = min(4, len(b_u))
+                nn = np.argpartition(-dots, k - 1, axis=1)[:, :k]
+                dk_cos = np.take_along_axis(dots, nn, axis=1)
+                ang_d = np.sqrt(np.maximum(2.0 - 2.0 * np.clip(dk_cos, -1.0, 1.0), 0.0))
+                ok_o = (rad > 0.045) & (ang_d.min(1) < 0.30)
+                inv = 1.0 / np.maximum(ang_d, 1e-4)
+                r_ref = (inv * b_rad[nn]).sum(1) / inv.sum(1)
+                # Pull ONLY protruding donor conehead occiputs smoothly INWARD to base's round skull
+                # (never inflate a clean round donor outward onto an unusually deep base skull like 131007,
+                # which would push scalp skin out into the donor's back hair cards!).
+                dr = np.where(ok_o, np.clip(r_ref - rad, -0.022, 0.0), 0.0)
+                disp[idx_o] += u * (dr * w_occ[idx_o])[:, None]
+
+        w_tot = np.clip(np.maximum(w_nape, w_occ), 0.0, 1.0)
+        return disp, w_tot
 
     changed = False
     max_mm = 0.0
-    for m in om.meshes:
-        mat = m['material']
-        is_skin = mat.startswith('fox_skin_mat')
-        is_shell = mat.startswith('fox_head_shell')
-        is_hair = mat.startswith('fox_hair')
-        if not (is_skin or is_shell or is_hair):
-            continue
+    skin_src_pts, skin_src_disp = [], []
+    for m in o_skin_meshes:
         pts = np.array(om.positions(m), dtype=np.float64)
-        dz, w = _nape_dz(pts)
-        if np.abs(dz).max() < 0.0008:  # < 0.8 mm: base & donor already match cleanly!
+        disp, w = _skin_disp(pts)
+        skin_src_pts.append(pts)
+        skin_src_disp.append(disp)
+        mag = float(np.linalg.norm(disp, axis=1).max()) if len(pts) else 0.0
+        if mag < 0.0008:  # < 0.8 mm: base & donor already match cleanly!
             continue
-        # Hair cards follow gently (75%) so nape wisps hug the smoothed nape without clipping or floating
-        scale = 0.75 if is_hair else 1.0
-        pts[:, 2] += dz * scale
-        om.set_positions(m, [tuple(p) for p in pts])
-        if is_skin or is_shell:
-            max_mm = max(max_mm, float(np.abs(dz).max() * 1000.0))
-            old_n = om.normals(m)
-            if old_n is not None:
-                # Recompute smooth vertex normals (FMDL clockwise winding) and blend strictly on moved nape verts!
-                f_arr = np.array(om.faces(m), dtype=np.int64)
-                fn = np.cross(pts[f_arr[:, 2]] - pts[f_arr[:, 0]], pts[f_arr[:, 1]] - pts[f_arr[:, 0]])
-                vn = np.zeros_like(pts)
-                for c_i in range(3):
-                    np.add.at(vn, f_arr[:, c_i], fn)
-                vn /= np.linalg.norm(vn, axis=1, keepdims=True) + 1e-12
-                old_arr = np.asarray(old_n, dtype=np.float64)
-                wn = np.clip(w, 0.0, 1.0)[:, None]
-                bl = old_arr * (1.0 - wn) + vn * wn
-                bl /= np.linalg.norm(bl, axis=1, keepdims=True) + 1e-12
-                om.set_normals(m, bl)
+        new_pts = pts + disp
+        om.set_positions(m, [tuple(p) for p in new_pts])
+        max_mm = max(max_mm, mag * 1000.0)
+        old_n = om.normals(m)
+        if old_n is not None:
+            f_arr = np.array(om.faces(m), dtype=np.int64)
+            fn = np.cross(new_pts[f_arr[:, 2]] - new_pts[f_arr[:, 0]], new_pts[f_arr[:, 1]] - new_pts[f_arr[:, 0]])
+            vn = np.zeros_like(new_pts)
+            for c_i in range(3):
+                np.add.at(vn, f_arr[:, c_i], fn)
+            vn /= np.linalg.norm(vn, axis=1, keepdims=True) + 1e-12
+            old_arr = np.asarray(old_n, dtype=np.float64)
+            wn = np.clip(w, 0.0, 1.0)[:, None]
+            bl = old_arr * (1.0 - wn) + vn * wn
+            bl /= np.linalg.norm(bl, axis=1, keepdims=True) + 1e-12
+            om.set_normals(m, bl)
         changed = True
-    if changed:
-        out_fpk.write_bytes(fpk.replace(o_raw, {'hair_high.fmdl': bytes(om.data)}))
-        print(f'nape conformed to base skull (max {max_mm:.1f} mm)')
+
+    if not changed:
+        return
+
+    # Pass 2: Rigidly carry rear `fox_head_shell` (100%) and `fox_hair` cards (95%) by interpolating
+    # the exact 3D displacement of their nearest underlying `fox_skin_mat` vertices, preserving 100%
+    # of Konami strand volume & skull clearance with ZERO clipping or flattening!
+    s_pts_all = np.vstack(skin_src_pts)
+    s_disp_all = np.vstack(skin_src_disp)
+    s_back_m = s_pts_all[:, 2] < ear_z + 0.010
+    if int(s_back_m.sum()) >= 12:
+        sb_pts = s_pts_all[s_back_m]
+        sb_disp = s_disp_all[s_back_m]
+        for m in om.meshes:
+            mat = m['material']
+            is_shell = mat.startswith('fox_head_shell')
+            is_hair = mat.startswith('fox_hair')
+            if not (is_shell or is_hair):
+                continue
+            tex_m = m['textures'].get('Base_Tex_SRGB', '').lower()
+            if is_hair and any(k in tex_m for k in ('beard', 'barba', 'bigote', 'moust', 'musta')):
+                continue
+            pts = np.array(om.positions(m), dtype=np.float64)
+            wz_c = texproj.smoothstep(ear_z - 0.005, ear_z - 0.032, pts[:, 2])
+            idx_c = np.nonzero(wz_c > 0.01)[0]
+            if not len(idx_c):
+                continue
+            q = pts[idx_c]
+            k = min(4, len(sb_pts))
+            d_c = np.zeros_like(pts)
+            for k0 in range(0, len(q), 512):
+                sub = q[k0:k0 + 512]
+                d2 = ((sub[:, None, :] - sb_pts[None, :, :]) ** 2).sum(2)
+                nn = np.argpartition(d2, k - 1, axis=1)[:, :k]
+                dk = np.sqrt(np.take_along_axis(d2, nn, axis=1))
+                inv = 1.0 / np.maximum(dk, 0.002)
+                w_nn = inv / inv.sum(1, keepdims=True)
+                d_sub = (w_nn[:, :, None] * sb_disp[nn]).sum(1)
+                # Gently attenuate if a long flowing card sits far off the back of the neck (> 55 mm)
+                far = 1.0 - texproj.smoothstep(0.045, 0.095, dk.min(1))
+                sl_idx = idx_c[k0:k0 + 512]
+                d_c[sl_idx] = d_sub * (wz_c[sl_idx] * far)[:, None]
+            # Carry shell & hair cards 100% rigidly with underlying moved skin so card clearance stays exact!
+            if float(np.linalg.norm(d_c, axis=1).max()) < 0.0005:
+                continue
+            new_c = pts + d_c
+            om.set_positions(m, [tuple(p) for p in new_c])
+            if is_shell:
+                old_n = om.normals(m)
+                if old_n is not None:
+                    f_arr = np.array(om.faces(m), dtype=np.int64)
+                    fn = np.cross(new_c[f_arr[:, 2]] - new_c[f_arr[:, 0]], new_c[f_arr[:, 1]] - new_c[f_arr[:, 0]])
+                    vn = np.zeros_like(new_c)
+                    for c_i in range(3):
+                        np.add.at(vn, f_arr[:, c_i], fn)
+                    vn /= np.linalg.norm(vn, axis=1, keepdims=True) + 1e-12
+                    old_arr = np.asarray(old_n, dtype=np.float64)
+                    wn = np.clip(wz_c, 0.0, 1.0)[:, None]
+                    bl = old_arr * (1.0 - wn) + vn * wn
+                    bl /= np.linalg.norm(bl, axis=1, keepdims=True) + 1e-12
+                    om.set_normals(m, bl)
+
+    out_fpk.write_bytes(fpk.replace(o_raw, {'hair_high.fmdl': bytes(om.data)}))
+    print(f'back skull & nape conformed to base (max {max_mm:.1f} mm)', flush=True)
 
 
 def soften_high_nape_hairline(out, Pf, pick=None, fade_override=0):

@@ -155,7 +155,17 @@ def _detect_photo_headband_free(donor_dir):
         row_med = np.median(gray, axis=1)
         row_std = np.std(gray, axis=1)
         dark_band = (row_med < 46.0) & (row_std < 18.0)
-        return float(dark_band.mean()) > 0.22
+        if float(dark_band.mean()) <= 0.22:
+            return False
+        # Distinguish a true painted horizontal headband (dark band flanked by brighter scalp/skin ABOVE
+        # and brighter forehead skin BELOW) from continuous dark painted scalp/bangs hair (e.g. 113409,
+        # 173123 whose scalp above v=0.16 is equally dark or darker!).
+        above_s = im[int(h * 0.08):int(h * 0.16), int(w * 0.36):int(w * 0.64)]
+        below_s = im[int(h * 0.28):int(h * 0.35), int(w * 0.36):int(w * 0.64)]
+        ag = 0.299 * above_s[..., 0] + 0.587 * above_s[..., 1] + 0.114 * above_s[..., 2]
+        bg = 0.299 * below_s[..., 0] + 0.587 * below_s[..., 1] + 0.114 * below_s[..., 2]
+        band_med = float(np.median(row_med[dark_band]))
+        return (float(np.median(ag)) >= band_med + 12.0) and (float(np.median(bg)) >= band_med + 12.0)
     except Exception:
         return False
 

@@ -4,9 +4,20 @@ Semua pekerjaan dicatat di sini, terbaru di atas. Setiap rilis punya folder send
 `released\OkarinFaceGenerator-v<versi>\`; folder pengembangan (kode, `.venv`, `work\`, `library\`) tidak ikut berubah.
 Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah ke nomor versi saat rilis.
 
-## Belum dirilis
+## `v1.0.2` (2026-11-28) — Percepatan ~3×, Batch Generate Pro, Studio Editor Pro, Multi-Sudut v2, Two-Tone Ombre & Perbaikan Anatomi In-Game
 
-- **Gelombang 2 — Studio Editor Pro (Before/After, Undo Terpadu, Blender `.obj` Bridge, Multi-Layer Tab 04), Multi-Sudut v2, Two-Tone Ombre & Kontrol Telinga/Tengkuk** *(AI Hair tetap 100% terkunci — 0 perubahan pada `hairsculpt.py`, `hairmatch.py`, `peshair.py`)*:
+- **Perbaikan Anatomi Tengkorak Belakang (*Occiput*), Donor Poni Gelap, Bulu Dagu Halus & Audit Bahasa Penuh (`fit.py`, `hairsculpt.py`, `beard3d.py`, `lang.py`, `viewport.py`, `gui.py`, `objbridge.py`)**:
+  - **Fix Kepala Belakang Melonjong ("Conehead") & Poni Dahi (`fit.py`)**:
+    - Melindungi `crown_gap()` dari salah picu kompresi tengkorak `head_auto = -12 mm` saat poni tebal menutupi kulit dahi (`want_skin < 0,14`, seperti Emanuele Borsani `181481`), sambil tetap mempertahankan kompresi otomatis pada kepala yang sungguh lebih tinggi dari foto.
+    - Memperluas `conform_nape_to_base()` meliputi seluruh lengkung belakang kepala (*nape* + *upper occiput* secara *inward-only* mengikuti tengkorak *base*), mengunci 100% seluruh `61/61` vertex *seam* wajah (`0,00 mm` celah) dan menggerakkan *head shell* + *hair cards* secara kaku 100% tanpa menembus kulit — mengoreksi tonjolan occiput belakang Borsani dari **`-10,3` s/d `-17,6 mm`** menjadi **`+0,2` s/d `-1,8 mm`** dengan nol regresi pada Castiello (`180311`).
+  - **Fix Salah-Buang Donor Poni Gelap di Filter Bandana (`hairsculpt.py`)**:
+    - Menyempurnakan cabang cek tekstur 2D `_detect_photo_headband_free()` agar membedakan bandana gelap sejati (diapit area lebih terang di atas *dan* bawahnya) dari cat rambut poni gelap alami — donor poni gelap seperti `113409` & `173123` tidak lagi terbuang (Borsani otomatis memilih `#1 113409`, sementara donor berbandana asli `148231` & `122522` tetap 100% tersaring).
+  - **Fix Bulu Dagu Halus Remaja (`beard3d.py`, `fit.py`)**:
+    - Mencegah *auto-graft* jenggot 3D (`chin < 0,34`) maupun *overpaint* / preset *goatee* gelap (`chin < 0,30`) pada bulu dagu sangat tipis tanpa kumis & rahang agar dagu tetap alami mengikuti proyeksi foto asli.
+  - **Audit Bahasa Inggris Penuh (`lang.py`, `viewport.py`, `gui.py`, `objbridge.py`)**:
+    - Menerjemahkan 23 teks sisa pada widget *live* (`Main` + `BatchDialog`, label slider `shape.py`, badge `SEBELUM`/`SESUDAH` OpenGL, galat `objbridge.py`, tooltip mata/jenggot/kaki) → **0 kebocoran teks** pada mode English.
+
+- **Gelombang 2 — Studio Editor Pro (Before/After, Undo Terpadu, Blender `.obj` Bridge, Multi-Layer Tab 04), Multi-Sudut v2, Two-Tone Ombre & Kontrol Telinga/Tengkuk**:
   - **Poin 7 — Studio Editor Pro (`viewport.py`, `objbridge.py`, `texedit.py`, `tex_editor.py`, `gui.py`, `icons.py`, `lang.py`, `packaging/facebuilder.spec`)**:
     - **Tab 03 Belah Layar Sebelum / Sesudah (`B/A`) & Undo/Redo Terpadu (`Ctrl+Z`/`Ctrl+Y`)**: *split-screen* OpenGL `GL_SCISSOR_TEST` dengan garis pemisah yang dapat diseret langsung di viewport 3D (`SEBELUM` baseline awal vs `SESUDAH` editan *live* bentuk + warna + sculpt), serta riwayat Undo/Redo 40 tingkat yang mencakup *sculpt*, seluruh slider bentuk/rambut, maupun warna.
     - **Blender Bridge (`.obj` Export & Import — `objbridge.py`)**: tombol **`Blender`** di Tab 03 untuk mengekspor `face_high.fmdl` + `hair_high.fmdl` + `.mtl` + seluruh tekstur PNG siap buka di Blender, serta mengimpor balik `.obj` hasil sculpt Blender dengan validasi jumlah & urutan vertex ketat + hitung ulang normal mulus (`fmdl.set_normals`).

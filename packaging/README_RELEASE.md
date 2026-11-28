@@ -1,8 +1,8 @@
-# Okarin Face Generator 1.0.1 — foto → face PES 2021
+# Okarin Face Generator 1.0.2 — foto → face PES 2021
 
 Membuat face pemain PES 2021 dari foto secara **offline**: memilih base yang paling mirip, membentuk wajah 3D mengikuti foto (1 foto depan maupun multi-sudut 2–4 foto), memproyeksikan tekstur resolusi tinggi dengan pori/normal 3D dan pencahayaan PBR, membentuk rambut dengan **AI Hair Hybrid 3D + Barber Skin-Fade**, hingga memasangnya ke game lewat Sider.
 
-> **Rilis `v1.0.1`**: berjalan **100% offline** di CPU komputer Anda (foto tidak dikirim ke mana pun). Dilengkapi ikon vector SVG modern (*Tabler Crisp Thin*), pencarian ID opsional dari `Player.bin` patch Anda, perbaikan *Compare: side by side*, serta perbaikan anti-duplikat mata di kelopak atas.
+> **Rilis `v1.0.2`**: berjalan **100% offline** di CPU komputer Anda (foto tidak dikirim ke mana pun). Menghadirkan **percepatan pipeline ~3× lebih cepat** (*persistent worker* + batch paralel 2-worker), **Batch Generate Pro** dengan *Live 3D QC Inspector* & *Pop-out 3D*, **Studio Editor Pro** (*Before/After split-screen*, Undo/Redo 40-langkah terpadu, **Blender `.obj` Export/Import**, **Multi-Layer Photoshop Tab 04**, preset cahaya stadion Fox Engine *Studio/Siang/Malam*, **Two-Tone Ombre**, kontrol telinga/tengkuk, Multi-Sudut v2 opt-in), perbaikan anatomi *in-game* (tengkuk belakang, *occiput* bulat, mata ganda, bulu dagu halus), serta audit terjemahan Bahasa Inggris penuh.
 > Face lama di game selalu dicadangkan (`<ID>.bak`) dan dapat dikembalikan kapan saja lewat tombol **Kembalikan backup**.
 > *English: see the short guide at the bottom; the app UI can be switched to English anytime in tab 07.*
 
@@ -64,9 +64,9 @@ Menu navigasi kiri bisa disembunyikan/ditampilkan kapan saja (`◧ / ☰` atau p
 | `HASIL\` | hasil export (struktur cpk + ZIP + preview) |
 | `gui_settings.json` | pengaturan lokal (berisi path lengkap folder ini) |
 
-**Update dari versi sebelumnya (`v1.0.0` / `0.2.0-beta`)**:
-- Ekstrak `v1.0.1` ke folder baru, lalu salin **`library\`, `work\` dan `proyek\` saja** dari versi lama.
-- **Jangan salin `gui_settings.json`** — atur ulang tab 06/07 sekali saja agar path mengarah ke folder `v1.0.1`.
+**Update dari versi sebelumnya (`v1.0.1` / `v1.0.0` / `0.2.0-beta`)**:
+- Ekstrak `v1.0.2` ke folder baru, lalu salin **`library\`, `work\` dan `proyek\` saja** dari versi lama.
+- **Jangan salin `gui_settings.json`** — atur ulang tab 06/07 sekali saja agar path mengarah ke folder `v1.0.2`.
 - Jika `library\` berasal dari versi `0.2.0-beta`, langsung bisa dipakai; klik **Bangun / perbarui library** sekali jika Anda menambah folder face baru atau upgrade dari `0.1.x-beta`.
 
 ---

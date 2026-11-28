@@ -80,6 +80,14 @@ PATHS = {
     'chevron_down': '<path d="M6 9l6 6l6 -6"/>',
     'chevron_right': '<path d="M9 6l6 6l-6 6"/>',
     'arrow_right': '<path d="M5 12h14"/><path d="M13 18l6 -6"/><path d="M13 6l6 6"/>',
+    'arrow_left': '<path d="M5 12h14"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/>',
+    'maximize': (
+        '<path d="M4 8v-2a2 2 0 0 1 2 -2h2"/>'
+        '<path d="M4 16v2a2 2 0 0 0 2 2h2"/>'
+        '<path d="M16 4h2a2 2 0 0 1 2 2v2"/>'
+        '<path d="M16 20h2a2 2 0 0 0 2 -2v-2"/>'
+    ),
+    'check': '<path d="M5 12l5 5l10 -10"/>',
 
     # ---- Project / File / Action Buttons ----
     'folder_open': (

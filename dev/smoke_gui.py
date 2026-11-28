@@ -246,17 +246,106 @@ check('save project, then open it again (files, photos, choices, sliders)', proj
 
 def batch_and_photo_check():
     import json
+    import shutil
     import batch
+    import numpy as np
     d = batch.BatchDialog(win)
     photo = str(next((ROOT / 'dev' / 'testset').glob('*.jpg')))
     d._row(photo, 'Satu', '99999')
     d._row(photo, 'Dua', '99999')
     asked = []
     QMessageBox.warning = staticmethod(lambda *a, **k: asked.append(a[2]))
-    d.start()                                       # the same ID twice: refused, nothing started
+    d.btn_run.click()                               # real Qt clicked(bool) signal: duplicate ID refused cleanly, no TypeError
     assert d.row is None and asked, asked
     d.table.removeRow(1)
     assert d.photos() == [photo]
+
+    # Batch Pro checks: folder-per-player multi-angle import, AI Hair Hybrid 3D, --beard auto, --extra, --tex, --mini
+    squad = tmp / 'squad_test'
+    p1_dir = squad / 'Betinho'
+    p1_dir.mkdir(parents=True, exist_ok=True)
+    for nm in ('01_front.jpg', '02_right90.jpg', '03_left90.jpg', '04_back180.jpg'):
+        shutil.copyfile(photo, p1_dir / nm)
+    added = d._import_folder(squad)
+    assert added == 1 and d.table.rowCount() == 2, (added, d.table.rowCount())
+    assert len(d.row_photos(1)) == 4 and d.table.item(1, batch.NAME).text() == 'Betinho'
+    d.table.item(1, batch.PID).setText('188001')
+
+    # Check AI Hybrid 3D + side fade + own eyes + --beard auto + --extra + Export ZIP + photo miniface args
+    d.hair_mode_box.setCurrentIndex(d.hair_mode_box.findData(2))
+    d.fade_box.setCurrentIndex(3)
+    d.chk_beard3d.setChecked(True)
+    d.chk_3d_engine.setChecked(True)
+    d.chk_own_eyes.setChecked(True)
+    d.output_mode.setCurrentIndex(d.output_mode.findData(1))   # Export ZIP without Sider install
+    d.mini_mode.setCurrentIndex(1)                             # Original photo miniface
+    d._tex_snapshot = d._batch_tex_opts()
+    assert d._tex_snapshot['hair_gen'] == 2 and d._tex_snapshot['hair_fade'] == 3
+    assert d._tex_snapshot['ai_depth'] == 1 and d._tex_snapshot['face_model'] == 1 and d._tex_snapshot['side_shape'] == 1
+    assert d._tex_snapshot['own_eyes'] == 1
+
+    # Simulate fit.py prep returning 4 split/classified views (front is index 2 -> must become main_photo!)
+    r_photos = d.row_photos(1)
+    d._cur_ctx = {'r': 1, 'pid': '188001', 'name': 'Betinho', 'raw_photos': r_photos}
+    d.queue = []
+    prep_rows = [
+        {'path': r_photos[0], 'source': r_photos[0], 'kind': 'profile', 'side': 1, 'off_front': 0.92, 'warn': []},
+        {'path': r_photos[1], 'source': r_photos[1], 'kind': 'profile', 'side': -1, 'off_front': 0.89, 'warn': []},
+        {'path': r_photos[2], 'source': r_photos[2], 'kind': 'front', 'side': 0, 'off_front': 0.03, 'warn': []},
+        {'path': r_photos[3], 'source': r_photos[3], 'kind': 'back', 'side': 0, 'off_front': None, 'warn': []},
+    ]
+    d._on_prep_done(['PREP_JSON ' + json.dumps(prep_rows)])
+    assert len(d.queue) == 3, [s[0] for s in d.queue]
+    fit_args = d.queue[0][1]
+    assert fit_args[0] == 'fit.py' and fit_args[1] == 'auto' and fit_args[2] == r_photos[2], fit_args
+    assert '--beard' in fit_args and fit_args[fit_args.index('--beard') + 1] == 'auto'
+    assert fit_args.count('--extra') == 3 and '--tex' in fit_args
+    (tmp / 'miniphoto_188001.png').write_bytes(b'png')
+    exp_args = d.queue[2][1]()
+    assert exp_args[0] == 'export.py' and '--install' not in exp_args and '--mini' in exp_args, exp_args
+    (tmp / 'miniphoto_188001.png').unlink(missing_ok=True)
+    # Multi-angle write_project saves all 4 angles and hair_gen=2 into proyek.json
+    gui.PROJECTS = tmp / 'proyek_batch'
+    (tmp / '188001' / '#Win').mkdir(parents=True, exist_ok=True)
+    (tmp / '188001' / '#Win' / 'face.fpk').write_bytes(b'face')
+    real_base = win.base_box.currentData() or ''
+    np.savez(tmp / 'fitcache_188001.npz', base_dir=real_base, hair_dir='', tex_opts=json.dumps(d._tex_snapshot))
+    proj_dir = batch.write_project('188001', 'Betinho', d._row_prepared[1])
+    pjson = json.loads((proj_dir / 'proyek.json').read_text(encoding='utf-8'))
+    assert len(pjson['photos']) == 4 and pjson['tex']['hair_gen'] == 2, pjson
+    # QC Inspector, Approve, Round-Trip Edit & Selective Export button checks
+    it1 = d.table.item(1, batch.PHOTO)
+    it1.setData(batch.DONE_ROLE, True)
+    it1.setData(batch.PROJECT_ROLE, str(proj_dir))
+    d._inspect_row(1, force=True)
+    assert d.btn_qc_ok.isEnabled() and d.btn_qc_3d.isEnabled() and d.btn_qc_tex.isEnabled() and d.btn_popout.isEnabled()
+    d._set_row_approved(1, True)
+    assert it1.data(batch.QC_ROLE) == 'approved' and '(1)' in d.btn_export_qc.text() and d.btn_export_qc.isEnabled()
+    # Simulate studio texture edit auto-sync back into batch row
+    d._set_row_approved(1, False)
+    d.on_studio_edited(it1, proj_dir)
+    assert it1.data(batch.QC_ROLE) == 'edited'
+    # Open project silently straight into Tab 04 (Edit Texture) with Back-to-Batch pill shown
+    shown_b, old_show = [], win._show_preview
+    old_pid, old_name = win.pid.text(), win.name.text()
+    win._show_preview = lambda pid, reload_3d=True: shown_b.append(pid)
+    try:
+        win.open_project(proj_dir, confirm=False, target_tab=3, from_batch=(d, it1))
+        assert win.tabs.currentIndex() == 3 and not win.btn_back_batch.isHidden()
+        assert getattr(win, '_batch_edit_link', None) is not None
+    finally:
+        win._show_preview = old_show
+        win._batch_edit_link = None
+        win.btn_back_batch.hide()
+        win.pid.setText(old_pid)
+        win.name.setText(old_name)
+        win.hair_ai.setValue(0)
+        win.tex['own_eyes'].setValue(0)
+        win.tex['hair_fade'].setValue(0)
+    shutil.rmtree(squad, ignore_errors=True)
+    shutil.rmtree(tmp / '188001', ignore_errors=True)
+    (tmp / 'fitcache_188001.npz').unlink(missing_ok=True)
+    (tmp / 'tex_188001.json').unlink(missing_ok=True)
     d.close()
     # the photo list shows the quality warnings of the main photo (fit.py prep -> PREP_JSON 'warn')
     win.photo_list.clear()
@@ -265,7 +354,7 @@ def batch_and_photo_check():
                                              'off_front': 0.0, 'warn': ['blur', 'light']}]))
     item = win.photo_list.item(0)
     assert '⚠' in item.text() and 'buram' in item.toolTip(), (item.text(), item.toolTip())
-check('batch window (rows, duplicate IDs refused) and photo quality warnings', batch_and_photo_check)
+check('batch Pro (multi-angle 4-side, AI Hair Hybrid 3D, auto beard, Player.bin, export/mini) and photo quality warnings', batch_and_photo_check)
 
 
 def generate_args():

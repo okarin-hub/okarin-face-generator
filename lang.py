@@ -649,6 +649,129 @@ EN = {
     'Redo': 'Redo',
     'List': 'List',
     'Grid': 'Grid',
+    # Batch Generate Pro (multi-angle 2-4 views, contact sheet auto-split, Player.bin, AI Hair Hybrid 3D, Export/Miniface)
+    'Kelola Sudut Foto': 'Manage Photo Angles',
+    'Tambahkan 1 foto depan, 2–4 foto multi-sudut (depan + samping 90° kiri/kanan + belakang 180°), atau 1 lembar contact sheet 2×2. Sudut depan & samping akan dideteksi otomatis saat Generate.':
+        'Add 1 front photo, 2–4 multi-angle photos (front + 90° left/right sides + 180° back), or 1 2×2 contact sheet. Angles are detected automatically during Generate.',
+    'Hapus Foto': 'Remove Photo',
+    'Simpan Sudut': 'Save Angles',
+    '{n} foto terpasang': '{n} photos attached',
+    'Tambah foto sudut': 'Add angle photos',
+    'Minimal harus ada 1 foto untuk setiap pemain.': 'At least 1 photo is required per player.',
+    'Tarik & lepas foto (1 foto depan, lembar 2×2 4-sisi) atau folder pemain (berisi 2–4 sudut per pemain). Isi Nama & ID secara manual, atau cocokkan otomatis dari Player.bin / Excel / CSV. Setiap face tersimpan sebagai proyek lengkap (proyek\\) dan siap dibuka kembali di Tab 01–05.':
+        'Drag & drop photos (single front photo or 2×2 4-side sheet) or player folders (2–4 angles per player). Type Name & ID manually or auto-match from Player.bin / Excel / CSV. Every face is saved as a complete project (proyek\\) ready to reopen in Tabs 01–05.',
+    'Tambah 1 foto depan atau lembar 2×2 per pemain (bisa pilih banyak file sekaligus).':
+        'Add 1 front photo or 2×2 sheet per player (multiple files supported).',
+    'Tambah Folder Pemain…': 'Add Player Folders…',
+    'Pilih folder berisi subfolder per pemain (tiap subfolder berisi 1–4 foto sudut), atau pilih 1 folder pemain yang berisi beberapa sudut foto.':
+        'Pick a squad folder containing one subfolder per player (1–4 angle photos each), or pick a single player folder with multiple angle photos.',
+    'Cocokkan ID…': 'Match IDs…',
+    'Cocokkan Nama & Face ID otomatis dari Player.bin (Tab 07) atau file Excel / CSV / TXT.':
+        'Auto-match Names & Face IDs from Player.bin (Tab 07) or an Excel / CSV / TXT list.',
+    'Cocokkan dari Player.bin (Tab 07)': 'Match from Player.bin (Tab 07)',
+    'Muat file lain (Player.bin / Excel / CSV)…': 'Load another file (Player.bin / Excel / CSV)…',
+    'Hapus Baris': 'Remove Rows',
+    'Mode rambut:': 'Hair mode:',
+    'Fade samping:': 'Side fade:',
+    'Jenggot 3D otomatis': 'Auto 3D beard',
+    'Jika foto berjenggot/berkumis, otomatis pilih & pasang helai jenggot 3D terbaik (sama seperti Tab 02).':
+        'When the photo has facial hair, automatically pick & graft the closest 3D beard strands (same as Tab 02).',
+    'AI Depth + FLAME + Profil 90°': 'AI Depth + FLAME + 90° Profile',
+    'Aktifkan seluruh mesin bentuk 3D (Depth Anything V2, FLAME 2023, dan solver profil 90° Huber).':
+        'Enable the full 3D shape reconstruction suite (Depth Anything V2, FLAME 2023, and 90° Huber side solver).',
+    'Bola mata sendiri': 'Own eyeballs',
+    'Setelah selesai:': 'After finish:',
+    'Simpan Proyek saja (proyek\\)': 'Save Project only (proyek\\)',
+    'Simpan Proyek + Export ZIP (HASIL\\)': 'Save Project + Export ZIP (HASIL\\)',
+    'Simpan Proyek + Export & Install ke Game (Sider)': 'Save Project + Export & Install to Game (Sider)',
+    'Miniface:': 'Miniface:',
+    'Potongan foto asli': 'Original photo crop',
+    'Lewati baris yang sudah Selesai': 'Skip already Finished rows',
+    'Saat klik Generate lagi, baris berstatus Selesai tidak diulang (cocok untuk melanjutkan antrean).':
+        'When running Generate again, already-Finished rows are skipped (ideal for resuming a queue).',
+    'Foto / Folder': 'Photo / Folder',
+    'Sudut': 'Angles',
+    'Siap': 'Ready',
+    'Hentikan': 'Stop',
+    'GENERATE SEMUA': 'GENERATE ALL',
+    'Klik untuk menambah / menghapus sudut foto pemain ini (depan, ¾, 90° kiri/kanan, 180° belakang).':
+        'Click to add or remove photo angles for this player (front, ¾, 90° left/right, 180° back).',
+    'Cari & pilih Face ID pemain ini dari Player.bin': 'Search & pick this player\'s Face ID from Player.bin',
+    '1 foto': '1 photo',
+    '{n} sudut': '{n} angles',
+    '{n} sudut ★': '{n} angles ★',
+    '{n} pemain di antrean.': '{n} players in queue.',
+    '{n} pemain di antrean ({a} ditambahkan dari folder).': '{n} players in queue ({a} added from folder).',
+    'Pilih folder pemain (atau folder berisi subfolder per pemain)': 'Select player folder (or squad folder with player subfolders)',
+    'Tambah Folder Pemain': 'Add Player Folders',
+    'Tidak ada foto baru yang ditemukan di folder tersebut.': 'No new photos found in that folder.',
+    'Tambahkan foto atau folder pemain ke tabel dulu sebelum mencocokkan ID.': 'Add photos or player folders to the table first before matching IDs.',
+    '{n} pemain di daftar, {m} dari {k} baris cocok (nama & ID terisi).': '{n} players in list, {m} of {k} rows matched (name & ID filled).',
+    'Semua baris sudah berstatus Selesai. Hapus centang "Lewati baris yang sudah Selesai" untuk mengulang.':
+        'All rows are already Finished. Uncheck "Skip already Finished rows" to re-run them.',
+    'Dihentikan': 'Stopped',
+    'Membaca sudut foto': 'Reading photo angles',
+    'Membaca sudut foto…': 'Reading photo angles…',
+    'Export ZIP': 'Export ZIP',
+    'Export ZIP…': 'Export ZIP…',
+    # Batch Live 3D QC Inspector, Pop-out 3D, Round-Trip Studio Edit & Selective QC Export
+    'Kembali ke Batch': 'Back to Batch',
+    'Kembali ke jendela Generate Massal (perubahan yang disimpan otomatis tersinkron)':
+        'Return to Batch Generate window (saved edits are auto-synced)',
+    'Tarik & lepas foto (1 foto depan, lembar 2×2 4-sisi) atau folder pemain (berisi 2–4 sudut per pemain). Setelah selesai, klik baris (↑ / ↓) untuk inspeksi 3D di kanan, tekan Spasi untuk Lulus QC, atau klik Edit 3D / Edit Tekstur.':
+        'Drag & drop photos (1 front photo or 2×2 4-side sheet) or player folders (2–4 angles each). Once done, click any row (↑ / ↓) to inspect 3D on the right, press Space to Approve QC, or jump to Edit 3D / Edit Texture.',
+    'Inspeksi 3D': '3D Inspection',
+    'Putar: seret kiri · Geser: klik kanan · Zoom: roda mouse · 2× klik = reset':
+        'Orbit: left-drag · Pan: right-drag · Zoom: mouse wheel · 2× click = reset',
+    'Lulus QC': 'Approve QC',
+    '✔ Lulus QC': '✔ Approved',
+    '✎ Diedit': '✎ Edited',
+    '✔ Ter-export': '✔ Exported',
+    '✔ Terpasang': '✔ Installed',
+    'Edit 3D': 'Edit 3D',
+    'Edit Tekstur': 'Edit Texture',
+    'Edit 3D (Tab 03)': 'Edit 3D (Tab 03)',
+    'Edit Tekstur (Tab 04)': 'Edit Texture (Tab 04)',
+    'Tutup': 'Close',
+    'INSPEKSI 3D & QC': '3D & QC INSPECTOR',
+    'Belum dipilih': 'None selected',
+    'Perbesar 3D': 'Pop-out 3D',
+    'Buka jendela pop-up 3D ukuran besar untuk memutar & membandingkan wajah lebih leluasa.':
+        'Open a large pop-out 3D window to rotate and compare the face comfortably.',
+    'Pilih baris berstatus Selesai untuk memutar hasil 3D secara langsung di sini.\n\n• Seret kiri = putar 360° · Roda = zoom · Klik kanan = geser\n• Panah ↑ / ↓ = pindah pemain cepat\n• Spasi = tandai Lulus QC':
+        'Select any Done row to inspect & orbit the 3D result live here.\n\n• Left-drag = 360° orbit · Wheel = zoom · Right-drag = pan\n• Up / Down arrows = jump between players\n• Space = toggle Approve QC',
+    '3D Live': 'Live 3D',
+    'Turnaround & Miniface': 'Turnaround & Miniface',
+    'Turnaround · Miniface': 'Turnaround · Miniface',
+    'Engine 3D AI': 'AI 3D Engine',
+    'Mata sendiri': 'Own eyeballs',
+    'Wajah membawa bola mata sendiri (warna iris penuh).': 'Face includes own custom eyeballs (full iris color).',
+    'Lewati Selesai': 'Skip Done',
+    'Belum ada preview turnaround.': 'No turnaround preview yet.',
+    'Belum ada preview. Jalankan Generate dulu.': 'No preview yet. Run Generate first.',
+    'Miniface 3D': '3D Miniface',
+    'Miniface Foto': 'Photo Miniface',
+    'Tandai pemain ini Lulus QC & siap untuk Export massal (pintasan: Spasi di tabel).':
+        'Mark this player as Approved QC & ready for batch export (shortcut: Space in table).',
+    'Ulang Baris': 'Re-run Row',
+    'Generate ulang khusus baris pemain ini saja (mengikuti sudut & pengaturan saat ini).':
+        'Re-generate only this player row (using its current angles & batch settings).',
+    'Buka langsung di Tab 03 Bentuk & Tekstur (sculpt, slider, rambut, jenggot). Simpan/TERAPKAN otomatis tersinkron ke Batch.':
+        'Open directly in Tab 03 3D Shape & Texture (sculpt, sliders, hair, beard). APPLY / Save auto-syncs back to Batch.',
+    'Buka langsung di Tab 04 Editor Tekstur UV & Tato (Clone Stamp, Smooth, Tato, Janggut). SIMPAN EDITAN otomatis tersinkron ke Batch.':
+        'Open directly in Tab 04 Texture Studio (Clone Stamp, Smooth, Tattoo, Beard). SAVE EDITS auto-syncs back to Batch.',
+    'Export Lulus QC (0)': 'Export Approved (0)',
+    'Export Lulus QC ({n})': 'Export Approved ({n})',
+    'Export Selesai ({n})': 'Export Done ({n})',
+    'Export / Install massal semua pemain yang sudah ditandai Lulus QC (atau semua yang Selesai).':
+        'Batch export / install all Approved QC players (or all Done players).',
+    'Export ZIP ke HASIL\\': 'Export ZIP to HASIL\\',
+    'Export & Install ke Game (Sider)': 'Export & Install to Game (Sider)',
+    'Export Massal': 'Batch Export',
+    'Belum ada baris ditandai Lulus QC. Export semua {n} pemain yang berstatus Selesai?':
+        'No rows are marked Approved QC yet. Export all {n} Done players?',
+    'Folder proyek belum tersedia untuk baris ini.': 'Project folder is not available for this row yet.',
+    'Buka proyek ini di jendela utama (Tab 03 Bentuk & Tekstur)': 'Open this project in the main window (Tab 03 Shape & Texture)',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

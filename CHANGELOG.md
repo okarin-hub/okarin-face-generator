@@ -6,7 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
-*(Belum ada perubahan)*
+- **Upgrade Penuh *Generate Massal* (`batch.py`, `roster.py`, `gui.py`, `lang.py`, `dev/smoke_gui.py`) — Paritas 100% dengan Studio Utama**:
+  - **Dukungan Multi-Sudut 2–4 Foto & Lembar *Contact Sheet* 2×2 Otomatis**:
+    - Menambahkan tombol **Tambah Folder Pemain…** (1 klik mengimpor folder skuad berisi subfolder per pemain 1–4 sudut, atau 1 folder pemain), editor sudut per baris (**`Sudut`** / `AngleEditorDialog`), serta **Drag & Drop** foto maupun folder langsung ke tabel antrean.
+    - Setiap baris otomatis melewati tahap **`fit.py prep`** untuk membelah lembar 2×2 4-sisi secara otomatis, memilih sudut paling menghadap depan sebagai foto utama, meneruskan sudut lainnya via `--extra`, dan menyimpan seluruh foto sudut ke proyek akhir (`proyek\<Nama> (<ID>)`).
+  - **Pemilihan ID Terintegrasi (`Player.bin` + Excel/CSV/TXT)**:
+    - *Auto-match* otomatis memakai `Player.bin` Tab 07 saat foto/folder ditambahkan, menu **`Cocokkan ID…`** (1 klik dari `Player.bin` Tab 07 atau muat file lain), tombol cari **`🔍` per baris** (`gui.Main.pick_player_dialog`), serta optimasi **`roster.match()` ~400× lebih cepat** (`< 25 ms` pada database `Player.bin` 135.094 pemain).
+  - **Paritas Penuh Opsi Pipeline Studio**:
+    - Pilihan langsung **Mode Rambut** (`Donor Library` / `AI Adaptif` / `AI Hybrid 3D ★`), **Fade Samping** (`Otomatis / Mati / Low / Mid / High`), **Jenggot 3D otomatis** (`--beard auto`), **Engine 3D** (`AI Depth + FLAME 2023 + Profil 90°`), **Bola mata sendiri**, **Miniface** (`Render 3D` vs `Potongan foto asli`), 3 mode output (**Simpan Proyek saja / Export ZIP ke `HASIL\` / Export & Install ke Sider**), *progress bar* live, ikon *Tabler Crisp Thin*, dan fitur *Resume* (**Lewati baris yang sudah Selesai**).
+  - **Panel Inspeksi 3D Live, Pop-out 3D, Round-Trip Studio (`Edit 3D` / `Edit Tekstur`), & Export Massal Lulus QC**:
+    - Panel kanan interaktif langsung di jendela *Generate Massal* (`QSplitter`): klik baris (`↑ / ↓`) untuk memutar **3D Live** (*orbit*, tombol kamera cepat, *Wireframe*, *Compare: Side by Side / Overlay*), tab **Turnaround & Miniface**, serta tombol **Perbesar 3D** (*pop-out* jendela besar).
+    - **Alur QC Cepat**: tombol **`✔ Lulus QC`** (pintasan `Spasi`), **`Ulang Baris`** (generate ulang 1 baris saja), serta 1-klik **`Edit 3D (Tab 03)`** & **`Edit Tekstur (Tab 04)`** tanpa pop-up konfirmasi timpa — dilengkapi tombol **`← Kembali ke Batch`** di header utama dan **auto-sync otomatis** ke `proyek\` + refresh preview Batch saat user menekan `TERAPKAN` / `SIMPAN EDITAN`.
+    - **Export Massal Pasca-QC (`Export Lulus QC (N)`)**: pilih 1 klik **Export ZIP ke `HASIL\`** atau **Export & Install ke Game (Sider)** khusus untuk semua pemain yang sudah disetujui (`✔ Lulus QC`), termasuk hasil polesan tekstur/3D terbaru.
 
 ## `v1.0.1` (2026-11-28) — Patch Perbaikan & Modernisasi Ikon UI (*Tabler Crisp Thin*)
 

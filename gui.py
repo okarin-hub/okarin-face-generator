@@ -194,6 +194,9 @@ QPushButton#dangerBtn:hover {{ background: #422029; border-color: #e11d48; }}
 QPushButton#collapseBtn {{ background: #181c26; color: #9aa3b5; border: 1px solid #282d3a; border-radius: 7px;
     padding: 6px 10px; text-align: left; font-weight: 600; font-size: 8.5pt; }}
 QPushButton#collapseBtn:hover {{ color: #edf0f5; border-color: {accent}; }}
+QProgressBar {{ background: #14171e; border: 1px solid #2b3140; border-radius: 6px; text-align: center;
+    color: #edf0f5; font-size: 8pt; font-weight: 600; }}
+QProgressBar::chunk {{ background: {accent}; border-radius: 5px; }}
 """
 
 
@@ -614,6 +617,12 @@ class Main(QMainWindow):
         lay.addWidget(self.side_toggle_btn)
         self.page_title = QLabel(self.NAV_ITEMS[0][1], objectName='pageTitle')
         lay.addWidget(self.page_title)
+        self.btn_back_batch = QPushButton('Kembali ke Batch', objectName='camBtn')
+        icons.set_icon(self.btn_back_batch, 'arrow_left', role='default', size=14)
+        self.btn_back_batch.setToolTip('Kembali ke jendela Generate Massal (perubahan yang disimpan otomatis tersinkron)')
+        self.btn_back_batch.clicked.connect(self.open_batch)
+        self.btn_back_batch.hide()
+        lay.addWidget(self.btn_back_batch)
         lay.addStretch()
         self.player_pill = QLabel('●  Belum ada foto', objectName='playerPill')
         lay.addWidget(self.player_pill)
@@ -3342,21 +3351,24 @@ class Main(QMainWindow):
         except Exception as e:  # noqa: BLE001
             self.player_bin_info.setText(lang.T('Player.bin tidak bisa dibaca:') + f' {e}')
 
-    def _open_player_bin_picker(self):
+    def pick_player_dialog(self, initial_query='', parent=None):
+        """Reusable instant searchable Player.bin dialog shared by Tab 01 and Batch Generate.
+        Returns {'id', 'name', 'shirt'} or None if cancelled."""
         from PySide6.QtWidgets import QAbstractItemView, QDialog, QHeaderView, QTableWidget, QTableWidgetItem
         import roster
+        owner = parent or self
         players = self._load_player_db(silent=False)
         if players is None:
             if not self.player_bin.text().strip():
                 if QMessageBox.question(
-                        self, lang.T('Pilih Player.bin'),
+                        owner, lang.T('Pilih Player.bin'),
                         lang.T('File Player.bin belum diatur di Tab 07 Pengaturan.\n'
                                'Mau pilih file Player.bin patch Anda sekarang?')) == QMessageBox.Yes:
                     self._browse_player_bin()
                     players = self._load_player_db(silent=False)
             if players is None:
-                return
-        dlg = QDialog(self)
+                return None
+        dlg = QDialog(owner)
         dlg.setWindowTitle(lang.T('Cari Player ID dari Player.bin'))
         dlg.resize(620, 480)
         lay = QVBoxLayout(dlg)
@@ -3366,6 +3378,7 @@ class Main(QMainWindow):
         cnt = QLabel(lang.T('{n} pemain').format(n=f'{len(players):,}'))
         cnt.setObjectName('hint')
         chg = QPushButton(lang.T('Ganti file…'))
+        icons.set_icon(chg, 'folder_open', role='default', size=14)
         top.addWidget(q_edit, 1)
         top.addWidget(cnt)
         top.addWidget(chg)
@@ -3387,7 +3400,7 @@ class Main(QMainWindow):
         foot.addWidget(btn_pick)
         lay.addLayout(foot)
 
-        state = {'players': players, 'rows': []}
+        state = {'players': players, 'rows': [], 'picked': None}
 
         def fill():
             res = roster.search(state['players'], q_edit.text(), limit=150)
@@ -3404,10 +3417,7 @@ class Main(QMainWindow):
         def pick_selected():
             r = tbl.currentRow()
             if 0 <= r < len(state['rows']):
-                pl = state['rows'][r]
-                self.name.setText(pl['name'])
-                self.pid.setText(pl['id'])
-                self.statusBar().showMessage(lang.T('Pemain dipilih dari Player.bin:') + f" {pl['name']} ({pl['id']})")
+                state['picked'] = state['rows'][r]
                 dlg.accept()
 
         def change_file():
@@ -3422,7 +3432,7 @@ class Main(QMainWindow):
         tbl.cellDoubleClicked.connect(lambda _r, _c: pick_selected())
         btn_pick.clicked.connect(pick_selected)
         chg.clicked.connect(change_file)
-        seed = self.name.text().strip() or (Path(self.photo).stem if self.photo else '')
+        seed = (initial_query or '').strip()
         if seed and not seed.lower().startswith(('front', 'depan', 'img', 'photo', 'foto', 'media')):
             q_edit.setText(seed)
         else:
@@ -3430,6 +3440,15 @@ class Main(QMainWindow):
         q_edit.setFocus()
         q_edit.selectAll()
         dlg.exec()
+        return state['picked']
+
+    def _open_player_bin_picker(self):
+        seed = self.name.text().strip() or (Path(self.photo).stem if self.photo else '')
+        pl = self.pick_player_dialog(initial_query=seed, parent=self)
+        if pl:
+            self.name.setText(pl['name'])
+            self.pid.setText(pl['id'])
+            self.statusBar().showMessage(lang.T('Pemain dipilih dari Player.bin:') + f" {pl['name']} ({pl['id']})")
 
     def _try_autofill_from_player_bin(self, paths):
         if not paths or self.pid.text().strip():
@@ -3960,6 +3979,9 @@ class Main(QMainWindow):
             self._batch = batch.BatchDialog(self)
         self._batch.show()
         self._batch.raise_()
+        self._batch.activateWindow()
+        if hasattr(self._batch, 'refresh_selected_preview'):
+            self._batch.refresh_selected_preview()
 
     def generate(self):
         if not self._ready() or self.base_box.count() == 0:
@@ -4054,6 +4076,26 @@ class Main(QMainWindow):
             self.mini_photo.setText('Wajah tidak\nterdeteksi di foto')
         if self.tabs.currentWidget() is self.gen_tab:  # stay where the user is shaping / editing
             self.tabs.setCurrentWidget(self.preview_tab)
+        # Auto-sync edits made via TERAPKAN (Tab 03) or SIMPAN EDITAN (Tab 04) back into active Batch session!
+        self._sync_batch_edit_link(pid)
+
+    def _sync_batch_edit_link(self, pid, saved_dir=None):
+        link = getattr(self, '_batch_edit_link', None)
+        if not link or getattr(self, '_syncing_batch_proj', False):
+            return
+        dlg, row_item, link_pid = link
+        if str(pid) != str(link_pid):
+            return
+        self._syncing_batch_proj = True
+        try:
+            dst = saved_dir if saved_dir is not None else self.save_project(auto=True)
+            if dst and dlg is not None:
+                try:
+                    dlg.on_studio_edited(row_item, dst)
+                except RuntimeError:
+                    self._batch_edit_link = None
+        finally:
+            self._syncing_batch_proj = False
 
     def export(self):
         pid = self.pid.text()
@@ -4138,9 +4180,11 @@ class Main(QMainWindow):
         msg = lang.T('Proyek disimpan:') + f' {dst}'
         self.statusBar().showMessage(msg)
         self.log.appendPlainText(msg)
+        if not auto:
+            self._sync_batch_edit_link(pid, saved_dir=dst)
         return dst
 
-    def open_project(self, folder=None):
+    def open_project(self, folder=None, confirm=True, target_tab=None, from_batch=None):
         """Reopen a saved face: its work files back into work/, its photos, choices, sliders and colours in the
         GUI, the build shown in 3D / preview / texture editor, ready to edit, apply and export again."""
         import shutil
@@ -4163,7 +4207,7 @@ class Main(QMainWindow):
         if not re.fullmatch(r'\d{1,10}', pid):  # it names files to delete in work: an ID, nothing else
             QMessageBox.warning(self, 'Buka proyek', lang.T('Bukan folder proyek (tidak ada proyek.json):') + f'\n{d}')
             return
-        if self._work_files(pid) and QMessageBox.question(
+        if confirm and self._work_files(pid) and QMessageBox.question(
                 self, 'Buka proyek', lang.T('Hasil yang ada di work untuk ID ini akan diganti isi proyek. Lanjutkan?')
                 + f'\nID {pid}') != QMessageBox.Yes:
             return
@@ -4236,8 +4280,20 @@ class Main(QMainWindow):
             self._syncing_hair_col = False
         self._built = self._pending_built = None  # no prehair in a project: the next generate is a full one
         self._skip_color_sync = True
+        self._batch_edit_link = None  # suppress auto-sync during initial load
         self._show_preview(pid)
-        self.tabs.setCurrentWidget(self.preview_tab)
+        if target_tab is not None and 0 <= int(target_tab) < self.tabs.count():
+            self.tabs.setCurrentIndex(int(target_tab))
+        else:
+            self.tabs.setCurrentWidget(self.preview_tab)
+        if from_batch is not None:
+            dlg, row_item = from_batch
+            self._batch_edit_link = (dlg, row_item, pid)
+            if hasattr(self, 'btn_back_batch'):
+                self.btn_back_batch.show()
+        else:
+            if hasattr(self, 'btn_back_batch'):
+                self.btn_back_batch.hide()
         msg = lang.T('Proyek dibuka:') + f' {d.name}'
         self.statusBar().showMessage(msg)
         self.log.appendPlainText(msg)

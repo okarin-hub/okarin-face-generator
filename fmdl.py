@@ -58,7 +58,7 @@ class Fmdl:
             mfs = [struct.unpack('<BBBBI', self.s0[10][first_mf + k]) for k in range(n_mf)]
             vfs = [struct.unpack('<BBH', self.s0[11][first_vf + k]) for k in range(n_vf)]
             # position element: datumType 0, must be 3 x f32
-            pos = uv = None
+            pos = uv = nrm = None
             vf_i = 0
             for buf_id, n_el, stride, _, mf_off in mfs:
                 for dtype, dfmt, el_off in vfs[vf_i:vf_i + n_el]:
@@ -66,6 +66,8 @@ class Fmdl:
                     if dtype == 0:
                         assert dfmt == 1, 'position not float3'
                         pos = at
+                    elif dtype == 2 and dfmt in (1, 6):  # normal: half4 (6) or float3 (1)
+                        nrm = at + ({6: '<4e', 1: '<3f'}[dfmt],)
                     elif dtype == 8:  # uv0: half2 (7) or float2 (2)
                         uv = at + ({7: '<2e', 2: '<2f'}[dfmt],)
                 vf_i += n_el
@@ -79,7 +81,7 @@ class Fmdl:
                     role, ref = struct.unpack('<HH', self.s0[7][ftex_id + k])
                     textures[self.strings[role]] = self.strings[struct.unpack('<HH', self.s0[6][ref])[0]]
             self.meshes.append({'index': i, 'material': name, 'textures': textures, 'vcount': vcount, 'mat_id': mat_id,
-                                'pos': pos, 'uv': uv, 'face_off': face_off, 'face_count': lod_count})
+                                'pos': pos, 'nrm': nrm, 'uv': uv, 'face_off': face_off, 'face_count': lod_count})
 
     def positions(self, m):
         base, stride = m['pos']
@@ -90,6 +92,26 @@ class Fmdl:
         base, stride = m['pos']
         for v, xyz in enumerate(verts):
             struct.pack_into('<3f', self.data, base + v * stride, *xyz)
+
+    def normals(self, m):
+        if not m.get('nrm'):
+            return None
+        base, stride, fmt = m['nrm']
+        return [struct.unpack_from(fmt, self.data, base + v * stride)[:3] for v in range(m['vcount'])]
+
+    def set_normals(self, m, nrms):
+        if not m.get('nrm'):
+            return
+        assert len(nrms) == m['vcount'], 'vertex count must not change'
+        base, stride, fmt = m['nrm']
+        is4 = fmt.endswith('4e')
+        for v, n in enumerate(nrms):
+            off = base + v * stride
+            if is4:
+                w = struct.unpack_from(fmt, self.data, off)[3]
+                struct.pack_into(fmt, self.data, off, float(n[0]), float(n[1]), float(n[2]), w)
+            else:
+                struct.pack_into(fmt, self.data, off, float(n[0]), float(n[1]), float(n[2]))
 
     def uvs(self, m):
         base, stride, fmt = m['uv']

@@ -100,11 +100,11 @@ def restore(player_id, cpk_root):
     return done or ['tidak ada backup untuk ID ini']
 
 
-if __name__ == '__main__':
-    args = sys.argv[1:]
+def run_cli(argv):
+    args = list(argv)
     if args[0] == '--restore':  # export.py --restore <id> <cpk root>
-        print('\n'.join(restore(args[1], args[2])))
-        sys.exit()
+        print('\n'.join(restore(args[1], args[2])), flush=True)
+        return
     cpk = mini = None
     if '--mini' in args:
         i = args.index('--mini')
@@ -122,3 +122,8 @@ if __name__ == '__main__':
             print('  ', f.relative_to(dest), f.stat().st_size)
     if cpk:
         print('installed', *install(dest, pid, cpk))
+    sys.stdout.flush()
+
+
+if __name__ == '__main__':
+    run_cli(sys.argv[1:])

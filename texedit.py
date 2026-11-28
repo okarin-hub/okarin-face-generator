@@ -584,14 +584,20 @@ def bake_hair(face_dir, raw_png, layer_path, tex_opts=None):
     return f
 
 
-if __name__ == '__main__' and sys.argv[1] == 'bakebody':  # <face dir> <raw png> <layer> <arm|thigh> <fitcache>
-    import body
-    print('baked', body.bake(*sys.argv[2:7]))
-elif __name__ == '__main__' and sys.argv[1] == 'bakehair':
-    a = sys.argv[2:] + ['-']
-    opts = json.loads(Path(a[3]).read_text(encoding='utf-8')) if a[3] != '-' else None
-    print('baked', bake_hair(a[0], a[1], a[2], opts))
-elif __name__ == '__main__' and sys.argv[1] == 'bake':
-    a = sys.argv[2:] + ['-', '-']
-    opts = json.loads(Path(a[3]).read_text(encoding='utf-8')) if a[3] != '-' else None
-    print('baked', bake(a[0], a[1], None if a[2] == '-' else a[2], opts))
+def run_cli(argv):
+    args = list(argv)
+    if args[0] == 'bakebody':  # <face dir> <raw png> <layer> <arm|thigh> <fitcache>
+        import body
+        print('baked', body.bake(*args[1:6]), flush=True)
+    elif args[0] == 'bakehair':
+        a = args[1:] + ['-']
+        opts = json.loads(Path(a[3]).read_text(encoding='utf-8')) if a[3] != '-' else None
+        print('baked', bake_hair(a[0], a[1], a[2], opts), flush=True)
+    elif args[0] == 'bake':
+        a = args[1:] + ['-', '-']
+        opts = json.loads(Path(a[3]).read_text(encoding='utf-8')) if a[3] != '-' else None
+        print('baked', bake(a[0], a[1], None if a[2] == '-' else a[2], opts), flush=True)
+
+
+if __name__ == '__main__':
+    run_cli(sys.argv[1:])

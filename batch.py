@@ -16,6 +16,7 @@ Supports:
   per-row re-run, and selective post-QC Batch Export / Install.
 """
 import json
+import os
 import shutil
 from pathlib import Path
 from PySide6.QtCore import QEvent, QProcess, QSize, Qt
@@ -63,6 +64,14 @@ def _make_cam_compare_bar(view: viewport.Viewport, compact: bool = True):
     b_wire.setToolTip(lang.T('Tampilkan Jaring Mesh (Wireframe ala Blender)'))
     b_wire.toggled.connect(view.set_wireframe)
     r1.addWidget(b_wire)
+    light_box = QComboBox()
+    light_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    light_box.setMinimumContentsLength(6)
+    light_box.setToolTip(lang.T('Pratinjau pencahayaan Fox Engine PES 2021 (Studio, Stadion Siang, Stadion Malam).'))
+    for llbl, lkey in (('Studio', 'studio'), ('Siang', 'day'), ('Malam', 'night')):
+        light_box.addItem(lang.T(llbl), lkey)
+    light_box.currentIndexChanged.connect(lambda _i: view.set_lighting(light_box.currentData()))
+    r1.addWidget(light_box)
     r1.addStretch()
     vl.addLayout(r1)
 
@@ -247,6 +256,9 @@ class BatchDialog(QDialog):
         self.resize(1340, 760)
         self.setAcceptDrops(True)
         self.proc, self.queue, self.row = None, [], None
+        self._workers = []        # persistent worker pool (1 or 2 hot worker_daemon processes)
+        self._worker_cfg = None   # (n_workers, threads_per_worker)
+        self._slots = {}          # slot_id -> {'row', 'queue', 'ctx', 'out', 'worker'}
         self.done_ok, self.done_bad = 0, 0
         self._row_prepared = {}   # row_index -> [(path, kind_label, off_front), ...]
         self._total_todo = 0
@@ -380,6 +392,14 @@ class BatchDialog(QDialog):
         init_mini = main.s.get('mini_source', 'render') if hasattr(main, 's') else 'render'
         self.mini_mode.setCurrentIndex(1 if init_mini == 'photo' else 0)
         row2.addWidget(self.mini_mode)
+
+        row2.addWidget(QLabel(lang.T('Paralel:')))
+        self.workers_box = QComboBox()
+        self.workers_box.addItem(lang.T('1 worker'), 1)
+        self.workers_box.addItem(lang.T('2 worker ★'), 2)
+        self.workers_box.setToolTip(lang.T('1 worker: hemat RAM (model AI tetap hangat di RAM). '
+                                           '2 worker ★: proses 2 pemain sekaligus (~2× lebih cepat, butuh RAM ≥ 8 GB).'))
+        row2.addWidget(self.workers_box)
 
         self.chk_skip_done = QCheckBox(lang.T('Lewati Selesai'))
         self.chk_skip_done.setChecked(True)
@@ -694,9 +714,16 @@ class BatchDialog(QDialog):
         """Primary photo path per row (backward compatible)."""
         return [self.table.item(r, PHOTO).data(Qt.UserRole) for r in range(self.table.rowCount())]
 
+    def _active_rows(self):
+        return {s['row'] for s in self._slots.values() if s.get('row') is not None}
+
+    def _sync_active_row(self):
+        act = self._active_rows()
+        self.row = min(act) if act else None
+
     def _edit_row_angles(self, photo_item):
         r = self._row_of_item(photo_item)
-        if r < 0 or r == self.row:
+        if r < 0 or r in self._active_rows():
             return
         cur = self.row_photos(r)
         nm = self.table.item(r, NAME).text().strip()
@@ -720,7 +747,7 @@ class BatchDialog(QDialog):
 
     def _pick_row_id(self, photo_item):
         r = self._row_of_item(photo_item)
-        if r < 0 or r == self.row:
+        if r < 0 or r in self._active_rows():
             return
         seed = self.table.item(r, NAME).text().strip() or Path(photo_item.data(Qt.UserRole)).stem
         pl = self.main.pick_player_dialog(initial_query=seed, parent=self)
@@ -795,8 +822,9 @@ class BatchDialog(QDialog):
                                     lang.T('Tidak ada foto baru yang ditemukan di folder tersebut.'))
 
     def remove_rows(self):
+        act = self._active_rows()
         for r in sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True):
-            if r != self.row:
+            if r not in act:
                 self.table.removeRow(r)
         self.summary.setText(lang.T('{n} pemain di antrean.').format(n=self.table.rowCount()))
         self._refresh_export_qc_btn()
@@ -1133,7 +1161,7 @@ class BatchDialog(QDialog):
             self.table.item(r, PHOTO).setData(DONE_ROLE, False)
             self.table.item(r, PHOTO).setData(QC_ROLE, '')
             self._status(r, 'Menunggu')
-        self._next_row()
+        self._launch_pool()
 
     def start_export_qc(self, install: bool = False):
         """Export (and optionally install to Sider) all Approved rows — or all Done rows if none approved yet."""
@@ -1158,16 +1186,48 @@ class BatchDialog(QDialog):
         self.progress.setValue(0)
         self.progress.setFormat(f'0 / {self._total_todo}')
         self._set_running_ui(True)
-        self._next_row()
+        self._launch_pool()
+
+    def _ensure_workers(self, n_want: int):
+        n_want = max(1, min(2, int(n_want)))
+        threads = max(2, (os.cpu_count() or 4) // 2) if n_want > 1 else None
+        cfg = (n_want, threads)
+        if self._worker_cfg != cfg:
+            self.shutdown_workers()
+            self._workers = [gui.PersistentWorker(self, lambda: self.main.py.text(), threads=threads)
+                             for _ in range(n_want)]
+            self._worker_cfg = cfg
+        return self._workers
+
+    def _launch_pool(self):
+        n_want = int(self.workers_box.currentData() or 1)
+        if self._mode == 'export' and getattr(self, '_export_install', False):
+            n_want = 1  # Sider cpk install writes to shared destination: stay strictly sequential
+        n_run = max(1, min(n_want, len(self.todo)))
+        workers = self._ensure_workers(n_run)
+        self._slots = {}
+        for sid in range(n_run):
+            self._next_row(sid, workers[sid])
+
+    def shutdown_workers(self):
+        for w in self._workers:
+            w.shutdown()
+        self._workers = []
+        self._worker_cfg = None
 
     def stop(self):
-        stopped_row = self.row
+        stopped_rows = sorted(self._active_rows())
         self.todo, self.queue = [], []
+        self._slots = {}
         self.row = None
+        for w in self._workers:
+            w.kill()
         if self.proc and self.proc.state() != QProcess.NotRunning:
             self.proc.kill()
-        if stopped_row is not None and 0 <= stopped_row < self.table.rowCount():
-            self._status(stopped_row, 'Dihentikan')
+        for r in stopped_rows:
+            if 0 <= r < self.table.rowCount():
+                self._status(r, 'Dihentikan')
+        if stopped_rows:
             self._update_progress(lang.T('Dihentikan'))
         self._set_running_ui(False)
 
@@ -1175,6 +1235,8 @@ class BatchDialog(QDialog):
         done = self.done_ok + self.done_bad
         if self._total_todo > 0:
             self.progress.setValue(done)
+            if not cur_label and self._slots:
+                cur_label = ' + '.join(s['ctx']['name'] for s in self._slots.values() if s.get('ctx'))
             tail = f' · {cur_label}' if cur_label else ''
             self.progress.setFormat(f'{done} / {self._total_todo}{tail}')
         n_app = sum(1 for r in range(self.table.rowCount())
@@ -1182,23 +1244,31 @@ class BatchDialog(QDialog):
         base_msg = lang.T('{ok} berhasil, {bad} gagal.').format(ok=self.done_ok, bad=self.done_bad)
         self.summary.setText(f'{base_msg}  ·  {n_app} ' + lang.T('Lulus QC') if n_app else base_msg)
 
-    def _next_row(self):
+    def _next_row(self, sid=0, worker=None):
         if not self.todo:
-            self.row = None
-            self._cur_ctx = None
-            self._set_running_ui(False)
-            self._update_progress(lang.T('Selesai'))
+            self._slots.pop(sid, None)
+            self._sync_active_row()
+            if not self._slots:
+                self._cur_ctx = None
+                self._set_running_ui(False)
+                self._update_progress(lang.T('Selesai'))
+            else:
+                self._update_progress()
             return
-        r = self.row = self.todo.pop(0)
+        r = self.todo.pop(0)
         pid = self.table.item(r, PID).text().strip()
         name = self.table.item(r, NAME).text().strip() or pid
         W = gui.WORK
+        if worker is None:
+            worker = self._workers[sid] if sid < len(self._workers) else self._ensure_workers(1)[0]
+        slot = {'sid': sid, 'worker': worker, 'row': r, 'queue': [], 'ctx': None, 'out': []}
+        self._slots[sid] = slot
+        self._sync_active_row()
 
         if self._mode == 'export':
-            # Ensure face folder is present in work/ (copy back from saved project if needed)
             wroot, _ = self._row_work_root(r)
             if wroot is None:
-                self._fail(r, 'Export (face tidak ditemukan)')
+                self._fail(sid, r, 'Export (face tidak ditemukan)')
                 return
             face_dir = wroot / pid
             args = ['export.py', face_dir, name or pid, pid, self.main.out_root.text()]
@@ -1208,22 +1278,25 @@ class BatchDialog(QDialog):
                 mp = wroot / f'miniphoto_{pid}.png'
                 if mp.exists():
                     args += ['--mini', mp]
-            self._cur_ctx = {'r': r, 'pid': pid, 'name': name}
-            self._update_progress(f'{name} ({pid})')
+            slot['ctx'] = {'r': r, 'pid': pid, 'name': name}
+            self._cur_ctx = slot['ctx']
+            self._update_progress()
             lbl = 'Export + install' if self._export_install else 'Export ZIP'
-            self.queue = [(lbl, args, None)]
-            self._step()
+            slot['queue'] = [(lbl, args, None)]
+            self._step(sid)
             return
 
         raw_photos = self.row_photos(r)
         for f in [W / f'texedit_{pid}.npz', W / f'prehair_{pid}.pkl', W / f'sculpt_{pid}.npz',
                   W / f'sculptbuilt_{pid}.npz'] + list(W.glob(f'texedit_{pid}_*.npz')):
             f.unlink(missing_ok=True)
-        self._cur_ctx = {'r': r, 'pid': pid, 'name': name, 'raw_photos': raw_photos}
-        self._update_progress(f'{name} ({pid})')
+        slot['ctx'] = {'r': r, 'pid': pid, 'name': name, 'raw_photos': raw_photos}
+        self._cur_ctx = slot['ctx']
+        self._update_progress()
         prep_dir = W / 'photos' / f'batch_{pid}'
-        self.queue = [('Membaca sudut foto', ['fit.py', 'prep', prep_dir, *raw_photos], self._on_prep_done)]
-        self._step()
+        slot['queue'] = [('Membaca sudut foto', ['fit.py', 'prep', prep_dir, *raw_photos],
+                          lambda lines, s=slot: self._on_prep_done(lines, s))]
+        self._step(sid)
 
     def _build_face_queue(self, r: int, pid: str, name: str, main_photo: str, extra_photos: list):
         W = gui.WORK
@@ -1255,8 +1328,8 @@ class BatchDialog(QDialog):
             steps.append(('Export + install' if out_mode == 2 else 'Export ZIP', _make_export_args, None))
         return steps
 
-    def _on_prep_done(self, out_lines):
-        ctx = self._cur_ctx
+    def _on_prep_done(self, out_lines, slot=None):
+        ctx = slot['ctx'] if slot is not None else self._cur_ctx
         if not ctx:
             return
         r, pid, name, raw_photos = ctx['r'], ctx['pid'], ctx['name'], ctx['raw_photos']
@@ -1286,13 +1359,15 @@ class BatchDialog(QDialog):
         btn = cell_w if isinstance(cell_w, QPushButton) else (cell_w.findChild(QPushButton) if cell_w else None)
         if isinstance(btn, QPushButton):
             btn.setText(self._angle_label(len(ordered), split=was_split))
-        self.queue[:0] = self._build_face_queue(r, pid, name, main_photo, extra_photos)
+        q = slot['queue'] if slot is not None else self.queue
+        q[:0] = self._build_face_queue(r, pid, name, main_photo, extra_photos)
 
-    def _step(self):
-        r = self.row
-        if r is None:
+    def _step(self, sid=0):
+        slot = self._slots.get(sid)
+        if slot is None:
             return
-        if not self.queue:
+        r = slot['row']
+        if not slot['queue']:
             it = self.table.item(r, PHOTO)
             if self._mode == 'export':
                 it.setData(QC_ROLE, 'exported')
@@ -1301,7 +1376,7 @@ class BatchDialog(QDialog):
                 self._update_progress()
                 if r == self.table.currentRow():
                     self._inspect_row(r, force=False)
-                self._next_row()
+                self._next_row(sid, slot['worker'])
                 return
 
             pid = self.table.item(r, PID).text().strip()
@@ -1311,7 +1386,7 @@ class BatchDialog(QDialog):
             try:
                 d = write_project(pid, name, photos_meta)
             except (OSError, ValueError, KeyError) as e:
-                self._fail(r, f'proyek: {e}')
+                self._fail(sid, r, f'proyek: {e}')
                 return
             it.setData(DONE_ROLE, True)
             it.setData(PROJECT_ROLE, str(d))
@@ -1334,47 +1409,40 @@ class BatchDialog(QDialog):
             if self._insp_key is None or self.table.currentRow() == r:
                 self.table.selectRow(r)
                 self._inspect_row(r, force=True)
-            self._next_row()
+            self._next_row(sid, slot['worker'])
             return
 
-        label, args_spec, on_done = self.queue.pop(0)
+        label, args_spec, on_done = slot['queue'].pop(0)
         args = args_spec() if callable(args_spec) else args_spec
         self._status(r, label + '…')
-        self.out = []
-        self.proc = QProcess(self)
-        self.proc.setWorkingDirectory(str(gui.APP))
-        self.proc.setProcessChannelMode(QProcess.MergedChannels)
-        self.proc.readyReadStandardOutput.connect(
-            lambda: self.out.extend(bytes(self.proc.readAllStandardOutput()).decode('utf-8', 'replace').splitlines()))
+        slot['out'] = []
 
-        def _finished(code, _status):
-            if self.row is None:
+        def _finished(code):
+            if sid not in self._slots or self._slots[sid] is not slot:
                 return
             if code != 0:
-                self._fail(r, label)
+                self._fail(sid, r, label)
                 return
             if on_done is not None:
                 try:
-                    on_done(list(self.out))
+                    on_done(list(slot['out']))
                 except Exception as e:  # noqa: BLE001
-                    self._fail(r, f'{label}: {e}')
+                    self._fail(sid, r, f'{label}: {e}')
                     return
-            self._step()
+            self._step(sid)
 
-        self.proc.finished.connect(_finished)
-        if gui.FROZEN:
-            self.proc.start(str(gui.WORKER), ['--run'] + [str(a) for a in args])
-        else:
-            self.proc.start(self.main.py.text(), [str(a) for a in args])
+        slot['worker'].submit(args, lambda ln: slot['out'].append(ln), _finished)
 
-    def _fail(self, r, what):
-        why = next((l for l in reversed(self.out) if l.strip()), '') if getattr(self, 'out', None) else ''
+    def _fail(self, sid, r, what):
+        slot = self._slots.get(sid)
+        out = slot['out'] if slot else []
+        why = next((l for l in reversed(out) if l.strip()), '') if out else ''
         self._status(r, 'Gagal', False)
         self.table.item(r, STATUS).setToolTip(f'{what}: {why}')
         self.main.log.appendPlainText(f'Generate massal, baris {r + 1} gagal ({what}): {why}')
         self.done_bad += 1
         self._update_progress()
-        self._next_row()
+        self._next_row(sid, slot['worker'] if slot else None)
 
     def closeEvent(self, e):
         if self.row is not None and QMessageBox.question(
@@ -1382,6 +1450,7 @@ class BatchDialog(QDialog):
             e.ignore()
             return
         self.stop()
+        self.shutdown_workers()
         super().closeEvent(e)
 
 

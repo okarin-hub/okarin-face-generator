@@ -365,6 +365,46 @@ def base_nostrils(tex, base_rgba, zone):
     return out
 
 
+def eyelid_zone(verts, uvs, tris, P, size):
+    """(size, size) 0..1: the eye openings and tucked-in upper/lower eyelid rim in UV space.
+    On Konami PES 2021 meshes, the upper eyelid mesh folds deeply into the socket (unfolding when blinking or
+    looking around in-game); a frontal photo only sees a 4-8 px sliver of curling eyelashes and lid rim there,
+    which stretches 8x vertically into bright white & dark vertical lash stripes on the upper eyelid UV dome
+    ('double eye' artifact in-game!). Strictly stays clear of eyebrows and under-eye skin."""
+    import facediff
+    import shape
+    m = np.zeros((size, size), np.uint8)
+    if np.isnan(P[list(shape.BROWS), 1]).all():
+        return m.astype(np.float32)
+    brow_y = float(np.nanmean(P[list(shape.BROWS), 1]))
+    c = verts[tris].mean(1)
+    for idx in facediff.EYE_CONTOURS:
+        pts = P[idx][~np.isnan(P[idx, 0])]
+        if len(pts) < 6:
+            continue
+        x0, x1 = float(pts[:, 0].min()), float(pts[:, 0].max())
+        y_lo, y_hi = float(pts[:, 1].min()), float(pts[:, 1].max())
+        z_min = float(pts[:, 2].min())
+        pad_x = 0.04 * (x1 - x0)
+        y_top = min(y_hi + 0.0040, brow_y - 0.0065)
+        sel = ((c[:, 0] >= x0 - pad_x) & (c[:, 0] <= x1 + pad_x)
+               & (c[:, 1] >= y_lo - 0.0015) & (c[:, 1] <= y_top)
+               & (c[:, 2] >= z_min - 0.015))
+        for t in tris[sel]:
+            cv2.fillConvexPoly(m, np.round(uvs[t] % 1 * size).astype(np.int32), 1)
+    if not m.any():
+        return m.astype(np.float32)
+    k = max(size // 256, 1)
+    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
+    return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 2.2 * k)
+
+
+def base_eyelids(tex, base_rgba, zone):
+    """Replace stretched photo lashes/sclera on the tucked-in 3D eyelid dome with the base's own smooth
+    Konami eyelid anatomy matched smoothly to the player's surrounding orbital skin color."""
+    return base_nostrils(tex, base_rgba, zone)
+
+
 def relight(tex, gain):
     """tex (H, W, 3+ uint8) with its Lab L multiplied by gain (H, W).
     Lifts shadowed regions smoothly in lightness without cross-face color swapping,
@@ -1466,6 +1506,159 @@ def erase_eye_openings(rgb, lm):
     return np.clip(res + 0.5, 0, 255).astype(np.uint8)
 
 
+def neutralize_socket_shadows(rgb, lm):
+    """Poin 2: Natural under-eye / tear-trough, under-nose philtrum, and gentle smile-fold shadow neutralization
+    in photo space (Lab L_low ONLY — high-frequency skin pores, eyelashes, brows, nostrils, lips, and beards
+    stay 100% crisp with ZERO waxy look!)."""
+    if lm is None:
+        return rgb
+    import beard
+    import facediff
+    import mouth
+    import shape
+    h, w = rgb.shape[:2]
+    face_w = float(abs(lm[454, 0] - lm[234, 0]))
+    if face_w < 40.0:
+        return rgb
+
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    L_full = lab[..., 0] * (100.0 / 255.0)
+    a_full = lab[..., 1] - 128.0
+    b_full = lab[..., 2] - 128.0
+
+    # Clean lit mid-cheek reference (upper half of bare cheek skin = natural unshadowed skin tone)
+    yy, xx = np.mgrid[0:h, 0:w]
+    cheek_m = np.zeros((h, w), bool)
+    for idx in beard.CHEEK_SAMPLE:
+        cheek_m |= np.hypot(xx - lm[idx, 0], yy - lm[idx, 1]) < 0.055 * face_w
+    if int(cheek_m.sum()) < 40:
+        return rgb
+    chk_L_vals = L_full[cheek_m]
+    lit_c = cheek_m & (L_full >= np.percentile(chk_L_vals, 35)) & (L_full <= np.percentile(chk_L_vals, 90))
+    if int(lit_c.sum()) < 20:
+        lit_c = cheek_m
+    ref_L = float(np.median(L_full[lit_c]))
+    ref_b = float(np.median(b_full[lit_c]))
+
+    # Smooth lighting vs high-frequency pores/strands (ONLY lift L_low so pores stay 100% sharp!)
+    sig_lo = max(2.2, 0.038 * face_w)
+    L_low = cv2.GaussianBlur(L_full, (0, 0), sig_lo)
+
+    # Protection mask: eyelashes / eye openings, eyebrows, lips, nostrils, and real moustache/beard hair
+    prot = np.zeros((h, w), np.uint8)
+    for contour in facediff.EYE_CONTOURS:
+        pts = lm[contour, :2]
+        if not np.isnan(pts).any():
+            cv2.fillPoly(prot, [np.round(pts).astype(np.int32)], 1)
+    k_eye = max(3, int(round(0.022 * face_w))) | 1
+    prot_eye = cv2.dilate(prot, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_eye, k_eye)))
+
+    prot_feat = np.zeros((h, w), np.uint8)
+    brows = list(shape.BROWS)
+    for grp in (brows[:10], brows[10:], shape.LIPS):
+        pts = lm[grp, :2]
+        if not np.isnan(pts).any():
+            cv2.fillConvexPoly(prot_feat, cv2.convexHull(np.round(pts).astype(np.int32)), 1)
+    # Protect actual nostril openings near nose wings without blocking philtrum directly below
+    for ni in (98, 327, 240, 460):
+        if not np.isnan(lm[ni, :2]).any():
+            cv2.circle(prot_feat, (int(round(lm[ni, 0])), int(round(lm[ni, 1]))), max(2, int(round(0.018 * face_w))), 1, -1)
+    k_f = max(3, int(round(0.016 * face_w))) | 1
+    prot_feat = cv2.dilate(prot_feat, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_f, k_f)))
+
+    # Exclude real beard / moustache pixels so under-nose / smile-fold lift never washes out facial hair
+    fur, *_ = beard.photo_beard(rgb, lm)
+    fur_prot = np.clip((fur - 0.15) / 0.25, 0.0, 1.0)
+    allow = (1.0 - cv2.GaussianBlur(np.maximum(prot_eye, prot_feat).astype(np.float32), (0, 0), max(1.2, 0.012 * face_w)))
+    allow = np.clip(allow * (1.0 - fur_prot), 0.0, 1.0)
+
+    # 1. Under-eye tear-trough & inner-orbital socket shadow crescent (left + right)
+    eye_zone = np.zeros((h, w), np.float32)
+    UNDER_R = [33, 7, 163, 144, 145, 153, 154, 155, 133, 243, 233, 232, 231, 230, 229, 228, 31, 226]
+    UNDER_L = [263, 249, 390, 373, 374, 380, 381, 382, 362, 463, 453, 452, 451, 450, 449, 448, 261, 446]
+    INNER_R = [133, 173, 157, 158, 159, 65, 55, 193, 243]
+    INNER_L = [362, 398, 384, 385, 386, 295, 285, 417, 463]
+    for grp in (UNDER_R, UNDER_L, INNER_R, INNER_L):
+        pts = lm[grp, :2]
+        if not np.isnan(pts).any():
+            cv2.fillConvexPoly(eye_zone, cv2.convexHull(np.round(pts).astype(np.int32)), 1.0)
+    eye_zone = cv2.GaussianBlur(eye_zone, (0, 0), max(2.0, 0.022 * face_w)) * allow
+
+    # 2. Under-nose cast shadow on philtrum (between nose base & upper lip)
+    nose_zone = np.zeros((h, w), np.float32)
+    PHILTRUM = [97, 2, 326, 393, 269, 267, 0, 37, 39, 167]
+    pts_ph = lm[PHILTRUM, :2]
+    if not np.isnan(pts_ph).any():
+        cv2.fillConvexPoly(nose_zone, cv2.convexHull(np.round(pts_ph).astype(np.int32)), 1.0)
+    nose_zone = cv2.GaussianBlur(nose_zone, (0, 0), max(1.8, 0.020 * face_w)) * allow
+
+    # 3. Gentle nasolabial smile-fold shadow relaxation (stronger when smiling, subtle on deep resting folds)
+    fold_zone = np.zeros((h, w), np.float32)
+    lift_sm, _ = mouth.smile(lm)
+    eye_d = float(np.linalg.norm(lm[33, :2] - lm[263, :2]))
+    if eye_d > 15.0:
+        for fold in mouth.FOLDS:
+            pts_fd = lm[fold, :2]
+            if not np.isnan(pts_fd).any():
+                cv2.polylines(fold_zone, [np.round(pts_fd).astype(np.int32)], False, 1.0,
+                              max(3, int(round(0.11 * eye_d))), cv2.LINE_AA)
+        fold_zone = cv2.GaussianBlur(fold_zone, (0, 0), max(1.8, 0.032 * eye_d)) * allow
+    fold_k = float(np.clip((lift_sm - 0.005) / 0.028, 0.22, 0.58))
+
+    # Compute strictly smooth-band shadow dips below natural cheek lightness (deadzone 3.5 L* protects clean studio photos!)
+    dip_eye = np.clip(ref_L - 3.5 - L_low, 0.0, 20.0)
+    dip_nose = np.clip(ref_L - 4.0 - L_low, 0.0, 20.0)
+    # Local crease dip for nasolabial folds (compare fine-smoothed L against broader cheek surround!)
+    L_broad = cv2.GaussianBlur(L_full, (0, 0), max(4.0, 0.11 * max(eye_d, 20.0)))
+    L_fold_s = cv2.GaussianBlur(L_full, (0, 0), max(1.2, 0.016 * max(eye_d, 20.0)))
+    dip_fold = np.clip(L_broad - L_fold_s - 2.0, 0.0, 14.0)
+
+    dL = np.clip(0.50 * dip_eye * eye_zone + 0.52 * dip_nose * nose_zone + fold_k * dip_fold * fold_zone, 0.0, 11.5)
+    if float(dL.max()) < 0.35:
+        return rgb
+
+    # Subtle cool/purplish under-eye dark-circle warmth recovery ONLY where eye shadow is noticeably blue-shifted
+    cool_b = np.clip(ref_b - 2.0 - cv2.GaussianBlur(b_full, (0, 0), sig_lo), 0.0, 10.0)
+    db = cool_b * np.clip(dip_eye / 10.0, 0.0, 1.0) * eye_zone * 0.35
+
+    out_lab = lab.copy()
+    out_lab[..., 0] = np.clip(out_lab[..., 0] + dL * (255.0 / 100.0), 0.0, 255.0)
+    out_lab[..., 2] = np.clip(out_lab[..., 2] + db, 0.0, 255.0)
+    return cv2.cvtColor(np.clip(out_lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+
+
+def upsample_small_photo(rgb, lm):
+    """Poin 2: Crisp Lanczos upsampling + gentle luminance detail-restore for small/soft photos (face_w < 340 px).
+    Returns (enhanced_rgb, scale_factor). Clean HD photos (face_w >= 340 px) return (rgb, 1.0) untouched."""
+    if lm is None:
+        return rgb, 1.0
+    face_w = float(abs(lm[454, 0] - lm[234, 0]))
+    if face_w >= 340.0 or face_w < 32.0:
+        return rgb, 1.0
+    h, w = rgb.shape[:2]
+    sc = float(np.clip(380.0 / face_w, 1.25, 2.5))
+    # Cap output dimension safely so huge panoramic crops with tiny faces never allocate giant buffers
+    max_dim = max(h, w)
+    if max_dim * sc > 2400:
+        sc = max(1.0, 2400.0 / max_dim)
+    if sc <= 1.05:
+        return rgb, 1.0
+    src = rgb
+    # Light edge-preserving bilateral de-block ONLY on tiny/compressed faces (< 200 px) before upscaling
+    if face_w < 200.0:
+        src = cv2.bilateralFilter(src, 5, 14, 14)
+    nw, nh = int(round(w * sc)), int(round(h * sc))
+    up = cv2.resize(src, (nw, nh), interpolation=cv2.INTER_LANCZOS4)
+    # Gentle luminance-only unsharp detail restore (clamped to prevent halos around brows/lips/edges)
+    lab = cv2.cvtColor(up, cv2.COLOR_RGB2LAB).astype(np.float32)
+    L = lab[..., 0]
+    blur = cv2.GaussianBlur(L, (0, 0), 1.15)
+    strength = float(np.clip((340.0 - face_w) / 220.0, 0.18, 0.36))
+    detail = np.clip((L - blur) * strength, -12.0, 12.0)
+    lab[..., 0] = np.clip(L + detail, 0.0, 255.0)
+    return cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2RGB), sc
+
+
 def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, ears=None, side_out=None):
     """photos: [{'rgb', 'lm' (all 468), 'vis' (bool 468), 'points' (mesh points of lm[vis])}] or,
     for side views, [{'rgb', 'lm': None, 'M' (2x4 camera), 'toward'}]; the first is the main frontal
@@ -1552,7 +1745,16 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
         my = np.full((size, size), -1, np.float32)
         mx[ys, xs], my[ys, xs] = pix[:, 0], pix[:, 1]
         proj_rgb = erase_eye_openings(rgb, lm) if (lm is not None and not is_side and not is_back) else rgb
-        photo = cv2.remap(proj_rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        if lm is not None and not is_side and not is_back:
+            proj_rgb = neutralize_socket_shadows(proj_rgb, lm)
+            proj_rgb, up_sc = upsample_small_photo(proj_rgb, lm)
+            if up_sc > 1.01:
+                photo = cv2.remap(proj_rgb.astype(np.float32), mx * np.float32(up_sc), my * np.float32(up_sc),
+                                  cv2.INTER_LINEAR, borderValue=0)
+            else:
+                photo = cv2.remap(proj_rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        else:
+            photo = cv2.remap(proj_rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
         if is_back:
             pm = back_photo_mask(rgb)
         elif is_side:

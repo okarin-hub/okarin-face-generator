@@ -9,7 +9,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from PySide6.QtCore import QProcess, QSize, Qt, QTimer
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QIntValidator, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
@@ -201,6 +201,114 @@ QProgressBar::chunk {{ background: {accent}; border-radius: 5px; }}
 
 
 STYLE = build_style('cobalt')
+
+
+PERSISTENT_SCRIPTS = {'fit', 'portrait', 'export', 'texedit'}
+WORKER_SENTINEL = '__OKARIN_DONE__'
+
+
+class PersistentWorker(QObject):
+    """Long-lived pipeline worker process (`worker_daemon.py`) that keeps MediaPipe, Depth Anything V2,
+    DINOv2, FLAME, hair bank, and library index warm in RAM across steps and across Batch players."""
+
+    def __init__(self, parent, py_getter, threads=None):
+        super().__init__(parent)
+        self._py_getter = py_getter
+        self._threads = threads
+        self._proc = None
+        self._buf = ''
+        self._req_id = 0
+        self._active = None  # (req_id, on_line, on_done)
+
+    def is_running(self):
+        return self._active is not None
+
+    def ensure_started(self):
+        if self._proc is not None and self._proc.state() != QProcess.NotRunning:
+            return
+        self._buf = ''
+        proc = QProcess(self)
+        proc.setWorkingDirectory(str(APP))
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+        if self._threads:
+            env = QProcessEnvironment.systemEnvironment()
+            env.insert('OKARIN_WORKER_THREADS', str(self._threads))
+            env.insert('OKARIN_ORT_THREADS', str(self._threads))
+            proc.setProcessEnvironment(env)
+        proc.readyReadStandardOutput.connect(self._on_stdout)
+        proc.finished.connect(self._on_exit)
+        self._proc = proc
+        if FROZEN:
+            proc.start(str(WORKER), ['--run', 'worker_daemon.py'])
+        else:
+            proc.start(self._py_getter(), ['worker_daemon.py'])
+
+    def submit(self, args, on_line, on_done):
+        self.ensure_started()
+        self._req_id += 1
+        rid = self._req_id
+        self._active = (rid, on_line, on_done)
+        payload = json.dumps({'id': rid, 'args': [str(a) for a in args]}) + '\n'
+        self._proc.write(payload.encode('utf-8'))
+
+    def _on_stdout(self):
+        if self._proc is None:
+            return
+        chunk = bytes(self._proc.readAllStandardOutput()).decode('utf-8', 'replace')
+        self._buf += chunk
+        while '\n' in self._buf:
+            line, self._buf = self._buf.split('\n', 1)
+            line = line.rstrip('\r')
+            if line.startswith(WORKER_SENTINEL + ' '):
+                parts = line.split()
+                if len(parts) >= 3 and self._active is not None:
+                    try:
+                        rid, code = int(parts[1]), int(parts[2])
+                    except ValueError:
+                        continue
+                    if rid == self._active[0]:
+                        _, _, cb = self._active
+                        self._active = None
+                        cb(code)
+            elif self._active is not None:
+                self._active[1](line)
+
+    def _on_exit(self, code, _status):
+        if self._buf.strip() and self._active is not None:
+            self._active[1](self._buf.strip())
+        self._buf = ''
+        self._proc = None
+        if self._active is not None:
+            _, _, cb = self._active
+            self._active = None
+            cb(code if code != 0 else 1)
+
+    def kill(self):
+        self._active = None
+        proc = self._proc
+        self._proc = None
+        if proc is not None and proc.state() != QProcess.NotRunning:
+            proc.kill()
+            proc.waitForFinished(1000)
+
+    def shutdown(self):
+        proc = self._proc
+        if proc is None or proc.state() == QProcess.NotRunning:
+            self._proc = None
+            self._active = None
+            return
+        if self._active is not None:
+            self.kill()
+            return
+        self._proc = None
+        try:
+            proc.write(b'{"cmd":"quit"}\n')
+            proc.closeWriteChannel()
+            if not proc.waitForFinished(1500):
+                proc.kill()
+                proc.waitForFinished(500)
+        except Exception:  # noqa: BLE001
+            proc.kill()
 
 
 def load_settings():
@@ -484,6 +592,7 @@ class Main(QMainWindow):
         self.ranks = {'bases': [], 'hairs': []}
         self.tex = {}
         self.proc = None
+        self._worker = None
         self.queue = []
 
         self.tabs = QTabWidget(objectName='mainTabs')
@@ -1088,15 +1197,35 @@ class Main(QMainWindow):
         self.hair_strip.setFlow(QListView.LeftToRight)
         self.hair_strip.setWrapping(False)
         self.hair_strip.setMovement(QListView.Static)
-        self.hair_strip.setIconSize(QSize(92, 92))
+        self.hair_strip.setIconSize(QSize(80, 80))
         self.hair_strip.setSpacing(4)
-        self.hair_strip.setFixedHeight(134)
+        self.hair_strip.setFixedHeight(132)
         self.hair_strip.setToolTip('Kandidat rambut: klik untuk langsung memasangnya (warna ikut foto). Wajah dari '
                                    'generate terakhir dipakai lagi, jadi cepat.')
         self.hair_strip.itemClicked.connect(lambda it: self._use_hair(it.data(Qt.UserRole)))
         self.hair_strip.hide()
         sbl.addWidget(self.hair_strip)
         right.addWidget(strip_box)
+
+        # Quick 3D Beard Candidate Strip (auto-shown when beard3d ranks 3D beard candidates)
+        self.beard_strip_box = QFrame(objectName='studioCard')
+        bbl = QVBoxLayout(self.beard_strip_box)
+        bbl.setContentsMargins(10, 8, 10, 8)
+        bbl.setSpacing(4)
+        bbl.addWidget(QLabel('KANDIDAT JENGGOT 3D CEPAT (KLIK UNTUK GANTI)', objectName='sectionTag'))
+        self.beard_strip = QListWidget()
+        self.beard_strip.setViewMode(QListView.IconMode)
+        self.beard_strip.setFlow(QListView.LeftToRight)
+        self.beard_strip.setWrapping(False)
+        self.beard_strip.setMovement(QListView.Static)
+        self.beard_strip.setIconSize(QSize(74, 74))
+        self.beard_strip.setSpacing(4)
+        self.beard_strip.setFixedHeight(124)
+        self.beard_strip.setToolTip('Kandidat jenggot & kumis 3D terbaik: klik untuk langsung memasangnya ke wajah.')
+        self.beard_strip.itemClicked.connect(lambda it: self._use_beard(it.data(Qt.UserRole)))
+        bbl.addWidget(self.beard_strip)
+        self.beard_strip_box.hide()
+        right.addWidget(self.beard_strip_box)
         split.addLayout(right, 7)
 
         lay.addLayout(split, 1)
@@ -1147,6 +1276,8 @@ class Main(QMainWindow):
         self._sync_hair_mode()
         self.beard_box.setEnabled(not fixed)
         self.pick_btns['beard'].setEnabled(not fixed)
+        if hasattr(self, 'beard_strip'):
+            self.beard_strip.setEnabled(not fixed)
         self._pick_preview('beard')
 
     def _pick_preview(self, kind):
@@ -1224,11 +1355,65 @@ class Main(QMainWindow):
 
     def _use_hair(self, index):
         """A hair candidate from the strip: chosen (its colour to the photo's) and put on right away."""
-        if self.queue or (self.proc and self.proc.state() != QProcess.NotRunning):  # (proc stays set when done)
+        if self.queue or self._is_busy_proc():  # (proc stays set when done)
             self.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
             return
         self.hair_box.setCurrentIndex(index)
         self.generate()
+
+    def _fill_beard_strip(self):
+        """Clickable thumbnail strip of top ranked 3D beard donors (auto-hidden for clean-shaven faces)."""
+        from PySide6.QtGui import QIcon
+        from PySide6.QtWidgets import QListWidgetItem
+        import picker
+        if not hasattr(self, 'beard_strip'):
+            return
+        self.beard_strip.clear()
+        beards = self.ranks.get('beards') or []
+        if not beards:
+            self.beard_strip_box.hide()
+            return
+        thumbs = Path(self.lib.text()) / 'thumbs'
+        thumbs.mkdir(parents=True, exist_ok=True)
+        # Entry 0: keep hair base / no separate 3D beard donor
+        none_it = QListWidgetItem(lang.T('Bawaan'))
+        none_it.setData(Qt.UserRole, 0)
+        none_it.setToolTip(lang.T('Pakai kumis & jenggot bawaan donor rambut (tanpa donor jenggot 3D terpisah).'))
+        self.beard_strip.addItem(none_it)
+        waiting = []
+        for i, bd in enumerate(beards, 1):
+            item = QListWidgetItem(f"#{i}  {bd['id']}")
+            item.setData(Qt.UserRole, i)
+            item.setToolTip(f"#{i}  ID {bd['id']}  ·  {lang.T('kecocokan')} {bd.get('score', '')}")
+            self.beard_strip.addItem(item)
+            thumb = thumbs / f"{Path(bd['path']).name}.jpg"
+            if thumb.exists():
+                item.setIcon(QIcon(QPixmap(str(thumb))))
+            else:
+                waiting.append((item, thumb, picker.pool().submit(picker.make_thumb, bd['path'], str(thumb))))
+        self.beard_strip_box.show()
+
+        def done():
+            left = []
+            for item, thumb, job in waiting:
+                if not job.done():
+                    left.append((item, thumb, job))
+                elif thumb.exists():
+                    item.setIcon(QIcon(QPixmap(str(thumb))))
+            waiting[:] = left
+            if waiting:
+                QTimer.singleShot(400, done)
+        if waiting:
+            QTimer.singleShot(400, done)
+
+    def _use_beard(self, index):
+        """Apply a 3D beard candidate clicked in Tab 02 beard_strip immediately."""
+        if self.queue or self._is_busy_proc():
+            self.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
+            return
+        if 0 <= int(index) < self.beard_box.count():
+            self.beard_box.setCurrentIndex(int(index))
+            self.generate()
 
     def _face_key(self):
         """What the face of a build depends on, the hair aside: when it is the same as the last full generate's,
@@ -1325,6 +1510,15 @@ class Main(QMainWindow):
             cb = QPushButton(cname, objectName='camBtn')
             cb.clicked.connect(lambda _c=False, k=ckey: self.view.set_camera_view(k))
             ctx_l.addWidget(cb)
+        self.light_box = QComboBox()
+        self.light_box.setToolTip('Pratinjau pencahayaan Fox Engine PES 2021 (Studio, Stadion Siang, Stadion Malam).')
+        for llbl, lkey in (('Studio', 'studio'), ('Siang', 'day'), ('Malam', 'night')):
+            self.light_box.addItem(llbl, lkey)
+        self.light_box.setFixedWidth(84)
+        self.light_box.currentIndexChanged.connect(
+            lambda _i: [v.set_lighting(self.light_box.currentData()) for v in self.views()]
+        )
+        ctx_l.addWidget(self.light_box)
         sep1 = QFrame()
         sep1.setFrameShape(QFrame.VLine)
         sep1.setStyleSheet('color: #2b3140; margin: 2px 3px;')
@@ -3684,7 +3878,7 @@ class Main(QMainWindow):
         if new:
             self._try_autofill_from_player_bin(new)
             step = ('Membaca foto', ['fit.py', 'prep', WORK / 'photos', *new], self._prepped)
-            if self.queue or (self.proc and self.proc.state() != QProcess.NotRunning):
+            if self.queue or self._is_busy_proc():
                 self.queue.append(step)
             else:
                 self.run([step])
@@ -3785,6 +3979,15 @@ class Main(QMainWindow):
         return True
 
     # ---- subprocess queue -------------------------------------------------------------
+    def _is_busy_proc(self):
+        return bool((self.proc and self.proc.state() != QProcess.NotRunning)
+                    or (self._worker and self._worker.is_running()))
+
+    def _get_worker(self):
+        if self._worker is None:
+            self._worker = PersistentWorker(self, lambda: self.py.text())
+        return self._worker
+
     def run(self, steps):
         """steps: [(label, [script, args...], on_done(output) or None)], run one after another."""
         self.queue = list(steps)
@@ -3799,6 +4002,10 @@ class Main(QMainWindow):
         self.statusBar().showMessage(label + '…')
         self.log.appendPlainText(f'── {label}')
         self.out = []
+        stem = Path(str(args[0])).stem if args else ''
+        if stem in PERSISTENT_SCRIPTS:
+            self._get_worker().submit(args, self._read_line, lambda code: self._done(code, label, on_done))
+            return
         self.proc = QProcess(self)
         self.proc.setWorkingDirectory(str(APP))
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
@@ -3809,11 +4016,14 @@ class Main(QMainWindow):
         else:
             self.proc.start(self.py.text(), [str(a) for a in args])
 
+    def _read_line(self, line):
+        self.out.append(line)
+        if not NOISE.search(line) and not line.startswith('RANK_JSON'):
+            self.log.appendPlainText(line)
+
     def _read(self):
         for line in bytes(self.proc.readAllStandardOutput()).decode('utf-8', 'replace').splitlines():
-            self.out.append(line)
-            if not NOISE.search(line) and not line.startswith('RANK_JSON'):
-                self.log.appendPlainText(line)
+            self._read_line(line)
 
     def _done(self, code, label, on_done):
         if code != 0:
@@ -3902,6 +4112,7 @@ class Main(QMainWindow):
             self.beard_box.setItemData(i, True, BEARD_AUTO_ROLE)
         if self.beard_box.count() > 1:
             self.beard_box.setCurrentIndex(1)
+        self._fill_beard_strip()
         self.queue[:0] = self._generate_steps()
 
     def _selected_hair(self):
@@ -4189,7 +4400,7 @@ class Main(QMainWindow):
         GUI, the build shown in 3D / preview / texture editor, ready to edit, apply and export again."""
         import shutil
         import numpy as np
-        if self.proc and self.proc.state() != QProcess.NotRunning:
+        if self._is_busy_proc():
             QMessageBox.warning(self, 'Buka proyek', 'Tunggu proses yang sedang berjalan selesai dulu.')
             return
         if folder is None:
@@ -4266,6 +4477,7 @@ class Main(QMainWindow):
         self._base_changed()
         self._pick_preview('base')
         self._fill_hair_strip()
+        self._fill_beard_strip()
         for box, key in ((self.hair_type, 'hair_type'), (self.hair_len, 'hair_len')):
             box.setCurrentIndex(max(0, box.findData(st.get(key) or '')))
         for group, src in ((self.sliders, st.get('sliders', {})), (getattr(self, 'hair', {}), st.get('hair', {}))):
@@ -4297,6 +4509,14 @@ class Main(QMainWindow):
         msg = lang.T('Proyek dibuka:') + f' {d.name}'
         self.statusBar().showMessage(msg)
         self.log.appendPlainText(msg)
+
+    def closeEvent(self, e):
+        if getattr(self, '_worker', None) is not None:
+            self._worker.shutdown()
+        b = getattr(self, '_batch', None)
+        if b is not None and hasattr(b, 'shutdown_workers'):
+            b.shutdown_workers()
+        super().closeEvent(e)
 
 
 def install_error_report(win=None):

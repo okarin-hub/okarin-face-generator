@@ -5,10 +5,21 @@ entries, each mip split into chunks with (compSize u16, size u16, offset u32) he
 a chunk is zlib-compressed unless compSize == size.
 """
 import io
+import os
 import struct
 import sys
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
+
+_POOL = None
+
+
+def _pool():
+    global _POOL
+    if _POOL is None:
+        _POOL = ThreadPoolExecutor(max_workers=min(6, max(2, os.cpu_count() or 2)))
+    return _POOL
 
 FOURCC = {0: None, 2: b'DXT1', 3: b'DXT3', 4: b'DXT5'}  # 0 = uncompressed BGRA8
 DX10 = {9: 83, 11: 98}  # FTEX format -> DXGI: 9 = BC5 (normal maps), 11 = BC7 (decoding verified on hair)
@@ -68,30 +79,36 @@ def write_like(template: bytes, im: Image.Image, convert=False, size=None) -> by
     # came out black with red/yellow blotches in game.
     im = im.convert('RGBA')
     rgb, alpha = im.convert('RGB'), im.getchannel('A')
-    frames = []
-    for i in range(mips):
+
+    def _encode_mip(i):
         mw, mh = max(1, w >> i), max(1, h >> i)
-        mip = Image.merge('RGBA', (*rgb.resize((mw, mh), Image.LANCZOS).split(),
-                                   alpha.resize((mw, mh), Image.LANCZOS)))
+        if mw == im.width and mh == im.height:
+            mip = im
+        else:
+            mip = Image.merge('RGBA', (*rgb.resize((mw, mh), Image.LANCZOS).split(),
+                                       alpha.resize((mw, mh), Image.LANCZOS)))
         buf = io.BytesIO()
         mip.save(buf, 'DDS', pixel_format='DXT5')
-        frames.append(buf.getvalue()[128:])  # strip DDS header
-    packed = []
-    for frame in frames:
+        frame = buf.getvalue()[128:]  # strip DDS header
         chunks = [frame[k:k + 16384] for k in range(0, len(frame), 16384)]
         heads, comp = bytearray(), bytearray()
         for ch in chunks:
             z = zlib.compress(ch, 6)
             heads += struct.pack('<HHI', len(z), len(ch), len(chunks) * 8 + len(comp))
             comp += z
-        packed.append((bytes(heads + comp), len(chunks)))
+        return len(frame), bytes(heads + comp), len(chunks)
+
+    if mips >= 4 and w >= 256:
+        results = list(_pool().map(_encode_mip, range(mips)))
+    else:
+        results = [_encode_mip(i) for i in range(mips)]
     # smallest mip first, mip 0 last: the layout of every in-game-working face FTEX; mip-0-first
     # files load as scrambled texture in PES 2021.
     offsets, body = {}, bytearray()
     for i in reversed(range(mips)):
         offsets[i] = 64 + mips * 16 + len(body)
-        body += packed[i][0]
-    table = b''.join(struct.pack('<IIIBBH', offsets[i], len(frames[i]), len(packed[i][0]), i, 0, packed[i][1])
+        body += results[i][1]
+    table = b''.join(struct.pack('<IIIBBH', offsets[i], results[i][0], len(results[i][1]), i, 0, results[i][2])
                      for i in range(mips))
     return template[:48] + bytes(16) + table + bytes(body)
 

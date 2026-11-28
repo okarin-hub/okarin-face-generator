@@ -182,6 +182,29 @@ def skin_texture(tpl_rgb, tpl_lab, skin_lab, part):
 
 
 _clean_cache = {}  # path -> ink score (avoids rescanning the same templates across builds)
+_INK_CACHE_FILE = 'body_ink_cache.json'
+
+
+def _load_ink_cache(lib):
+    if _clean_cache:
+        return
+    f = Path(lib) / _INK_CACHE_FILE
+    if f.exists():
+        try:
+            _clean_cache.update(json.loads(f.read_text(encoding='utf-8')))
+        except (OSError, ValueError):
+            pass
+
+
+def _save_ink_cache(lib):
+    import os
+    try:
+        f = Path(lib) / _INK_CACHE_FILE
+        tmp = f.with_name(f'{f.stem}.{os.getpid()}.tmp')
+        tmp.write_text(json.dumps(_clean_cache), encoding='utf-8')
+        os.replace(tmp, f)
+    except OSError:
+        pass
 
 
 def prepare(out, tex_rgba, out_root, player_id, lib, prev_skin=None, prev_src=None):
@@ -220,15 +243,18 @@ def prepare(out, tex_rgba, out_root, player_id, lib, prev_skin=None, prev_src=No
     except OSError as e:
         print(f'body textures skipped: {e}')
         return {}, skin_list
+    _load_ink_cache(lib)
+    ink_dirty = False
     src = {}
     for part, name in PARTS.items():
         if not tpl.get(part):
             continue
         weight = np.array([0.6, 1.0, 1.0])  # tone (a, b) matters more than brightness for picking
         near = sorted(tpl[part], key=lambda t: float((((np.array(t['lab']) - skin) * weight) ** 2).sum()))[:40]
-        # If every candidate in `near` was already ink-scored in this process, load only the best single one!
+        # If every candidate in `near` was already ink-scored, pick the first clean (<0.0004) or lowest-ink one!
         if all(t['path'] in _clean_cache for t in near):
-            near = [min(near, key=lambda t: _clean_cache[t['path']])]
+            clean_hit = next((t for t in near if _clean_cache[t['path']] < 0.0004), None)
+            near = [clean_hit if clean_hit is not None else min(near, key=lambda t: _clean_cache[t['path']])]
         picks = []
         for t in near:
             p_str = t['path']
@@ -240,8 +266,12 @@ def prepare(out, tex_rgba, out_root, player_id, lib, prev_skin=None, prev_src=No
             except (OSError, ValueError):
                 continue
             m = layout(lib, part, r) > 127
-            sc = _clean_cache[p_str] if p_str in _clean_cache else ink(r, m)
-            _clean_cache[p_str] = sc
+            if p_str in _clean_cache:
+                sc = _clean_cache[p_str]
+            else:
+                sc = ink(r, m)
+                _clean_cache[p_str] = sc
+                ink_dirty = True
             picks.append((sc, len(picks), t, d, r, m))
             if sc < 0.0004:
                 break
@@ -270,6 +300,8 @@ def prepare(out, tex_rgba, out_root, player_id, lib, prev_skin=None, prev_src=No
         (texdir / name).write_bytes(_encode(part, data, texedit.composite(raw, layer) if tattoo else raw))
         print(f'{part} texture written ({name}, skin {np.round(skin).astype(int).tolist()}'
               f'{", with tattoos" if tattoo else ", plain"})')
+    if ink_dirty:
+        _save_ink_cache(lib)
     return src, skin_list
 
 

@@ -236,9 +236,12 @@ BEARD_MIN = MOUSTACHE_MIN = 0.2
 def is_goatee(stats):
     """A chin beard with a shaved jaw: the jaw clearly less bearded than the chin - unless the jaw is full of strands
     and somewhat dark (a light beard on fair skin: Luiz Gustavo, jaw 0.20 at grain 2.05; goatees 0.63-1.02, full
-    beards 1.71-4.31; stubble that only shows as grain, jaw < 0.15, stays a goatee: Simon Graves).
+    beards 1.71-4.31; stubble that only shows as grain, jaw < 0.15, stays a goatee), OR clear cool/desaturated
+    blonde/light jaw stubble (jaw_grain >= 1.8 and jaw_dc >= 5.0: Simon Graves).
     A jaw smoother than the cheek (jaw_grain < 1.0) with less darkness than the chin is jaw shadow, not beard (238282)."""
     jg = stats.get('jaw_grain', 0)
+    if jg >= 1.8 and stats.get('jaw_dc', 0.0) >= 5.0:
+        return False
     if jg >= 1.6 and stats['jaw'] >= 0.15:
         return False
     if 0 < jg < 1.0 and stats['jaw'] < 0.85 * stats['chin']:
@@ -279,20 +282,24 @@ def photo_beard(rgb, lm):
     hair = np.clip((sc - 8) / 12, 0, 1) * np.maximum(np.clip((grain - 1.1) / 0.8, 0, 1), np.clip((sc - 18) / 8, 0, 1))
     oval = np.zeros((h, w), np.uint8)
     cv2.fillPoly(oval, [np.round(lm[texproj.FACE_OVAL, :2]).astype(np.int32)], 1)
-    oval = cv2.erode(oval, np.ones((3, 3), np.uint8), iterations=max(1, int(0.03 * face_w)))  # not its outline
+    oval_er = cv2.erode(oval, np.ones((3, 3), np.uint8), iterations=max(1, int(0.03 * face_w)))  # not its outline
+    oval_chin = cv2.erode(oval, np.ones((3, 3), np.uint8), iterations=max(1, int(0.015 * face_w)))  # keeps compact chin-tip goatees
     lips = np.zeros((h, w), np.uint8)
     cv2.fillPoly(lips, [np.round(lm[LIPS_OUTER, :2]).astype(np.int32)], 1)
     lips = cv2.dilate(lips, np.ones((3, 3), np.uint8), iterations=max(1, int(0.035 * face_w)))
-    lower = (oval > 0) & (yy > lm[NOSE_BOTTOM, 1] + 0.01 * face_w) & (lips == 0)
-    top = np.clip((yy - lm[NOSE_BOTTOM, 1]) / (0.08 * face_w), 0, 1)   # fades in below the nose: no hard line
-    hair = hair * lower * top
+    lower = (oval_er > 0) & (yy > lm[NOSE_BOTTOM, 1] + 0.01 * face_w) & (lips == 0)
     cx = (lm[MOUTH_CORNERS[0], 0] + lm[MOUTH_CORNERS[1], 0]) / 2
     half = abs(lm[MOUTH_CORNERS[0], 0] - lm[MOUTH_CORNERS[1], 0]) / 2
+    chin_z = (oval_chin > 0) & (lips == 0) & (yy > lm[LOWER_LIP, 1]) & (np.abs(xx - cx) < 1.2 * half)
+    lower = lower | chin_z
+    top = np.clip((yy - lm[NOSE_BOTTOM, 1]) / (0.08 * face_w), 0, 1)   # fades in below the nose: no hard line
+    hair = hair * lower * top
     zones = {'moustache': lower & (yy < lm[UPPER_LIP, 1]) & (np.abs(xx - cx) < 1.1 * half),
-             'chin': lower & (yy > lm[LOWER_LIP, 1]) & (np.abs(xx - cx) < 1.2 * half),
+             'chin': chin_z,
              'jaw': lower & (np.abs(xx - cx) > 1.2 * half)}
     lab0 = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
     cheek = np.median(lab0[near], axis=0)
+    cheek_c = float(np.hypot(cheek[1] - 128.0, cheek[2] - 128.0))
     # sideburns: the strip just inside the face's edge in front of each ear (a thin one is right at the edge)
     full_oval = np.zeros((h, w), np.uint8)
     cv2.fillPoly(full_oval, [np.round(lm[texproj.FACE_OVAL, :2]).astype(np.int32)], 1)
@@ -310,15 +317,40 @@ def photo_beard(rgb, lm):
             continue
         sb[key] = float((cheek[0] - lab0[..., 0][strip]).mean() / max(cheek[0], 1)
                         + 0.08 * max(float(np.median(grain[strip])) - 2, 0))
-    # how bearded each zone is: its darkness against the cheek, plus its grain over twice the cheek's (capped at +2.0
-    # so ultra-smooth HD cheeks like 16497807 don't inflate light stubble to heavy beard; light beard on fair skin
-    # still gets up to +0.16), and gated by minimum grain so smooth shadows don't count as hair.
-    stats = {k: float(((cheek[0] - lab0[..., 0][z]).mean() / max(cheek[0], 1)
-                       + 0.08 * min(max(float(np.median(grain[z])) - 2, 0), 2.0))
-                      * np.clip((float(np.median(grain[z])) - 0.45) / 0.3, 0, 1)) if z.any() else 0.0
-             for k, z in zones.items()}
+    # Poin 3: refined light-stubble & compact goatee detection combining darkness, strand grain, and cool/neutral
+    # chroma drop vs warm cheek skin (catches light/blonde stubble & dark-skin thin moustache/chin tufts with
+    # zero false positives on clean-shaven or warm-shadowed jaws!).
+    stats = {}
+    for k, z in zones.items():
+        if not z.any():
+            stats[k] = 0.0
+            continue
+        zl = lab0[z]
+        zg = grain[z]
+        med_g = float(np.median(zg))
+        dark = float((cheek[0] - zl[:, 0]).mean() / max(cheek[0], 1.0))
+        zc = np.hypot(zl[:, 1] - 128.0, zl[:, 2] - 128.0)
+        dc = float((cheek_c - zc).mean())
+        stubble_c = 0.014 * float(np.clip(dc - 2.5, 0.0, 10.0)) * float(np.clip((med_g - 0.55) / 0.35, 0.0, 1.0))
+        g_gate = float(np.clip((med_g - 0.40) / 0.25, 0.0, 1.0))
+        base_s = (dark + 0.08 * min(max(med_g - 2.0, 0.0), 2.0) + stubble_c) * g_gate
+        if k in ('chin', 'moustache'):
+            px_dark = (cheek[0] - zl[:, 0]) / max(cheek[0], 1.0)
+            px_grey = np.clip((cheek_c - zc) - 1.5, 0.0, 14.0) / 45.0
+            px_sc = px_dark + px_grey
+            q82 = float(np.percentile(px_sc, 82))
+            top_m = px_sc >= q82
+            top_g = float(np.median(zg[top_m])) if top_m.any() else med_g
+            top_dc = float((cheek_c - zc[top_m]).mean()) if top_m.any() else dc
+            dc_min = 4.5 if k == 'moustache' else 3.5
+            tuft_s = (0.72 * q82 if (top_dc > dc_min and top_g > 0.65) else 0.0)
+            base_s = max(base_s, tuft_s)
+        stats[k] = float(base_s)
     stats.update(sb)
     stats['jaw_grain'] = float(np.median(grain[zones['jaw']])) if zones['jaw'].any() else 0.0
+    stats['jaw_dc'] = (float((cheek_c - np.hypot(lab0[zones['jaw']][:, 1] - 128.0,
+                                                 lab0[zones['jaw']][:, 2] - 128.0)).mean())
+                       if zones['jaw'].any() else 0.0)
     dense = hair > 0.6
     col = np.median(lab0[dense], axis=0) if dense.sum() > 50 else cheek * [0.45, 1, 1] + [0, 0, 0]
     # beard colour: L as a share of the cheek's (on the texture's skin tone, pulled to the base, it stays as

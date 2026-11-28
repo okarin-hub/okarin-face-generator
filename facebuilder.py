@@ -16,7 +16,7 @@ def main():
         import runpy
         from pathlib import Path
         if sys.stdout is not None:
-            sys.stdout.reconfigure(encoding='utf-8', errors='replace')  # the GUI decodes utf-8
+            sys.stdout.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)  # the GUI decodes utf-8
         script = sys.argv[2]
         sys.argv = [script] + sys.argv[3:]
         runpy.run_module(Path(script).stem, run_name='__main__', alter_sys=True)

@@ -1051,10 +1051,14 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             print(f'beard base skipped ({e})')
     if shadow is not None:  # the gain is the photo's bare skin only (soft-edged), 1 on the scalp / beard / hair; a
         tex = texproj.relight(tex, shadow)   # mask of "texels not changed since" cut a hard edge across the cheek
-    # under the nose: the base's nostrils (they fit its 3D ones), in the photo's skin colour; last, so the beard
-    # steps read the projection as before
-    tex = texproj.base_nostrils(tex, base_tex, texproj.nostril_zone(new_verts, b['uvs'], b['tris'], P + field(P),
+    # under the nose & tucked-in 3D eyelid dome: Konami base's own native nostril & smooth eyelid paint
+    # (color-matched to the photo's surrounding skin!) so in-game blinks / gaze shifts never expose stretched
+    # vertical eyelashes or pale white strips on the upper eyelid UV!
+    Pf_tex = P + field(np.nan_to_num(P))
+    tex = texproj.base_nostrils(tex, base_tex, texproj.nostril_zone(new_verts, b['uvs'], b['tris'], Pf_tex,
                                                                      tex.shape[0]))
+    tex = texproj.base_eyelids(tex, base_tex, texproj.eyelid_zone(new_verts, b['uvs'], b['tris'], Pf_tex,
+                                                                   tex.shape[0]))
     # Clear stale base-eyebrow alpha on real-alpha bases so `fox_head_shell` never renders floating pale
     # skin-colored fuzz outlines in the shape of the old base's eyebrows (e.g. Syahrul on 141308).
     # Tab 03 brow color sliders read color-only opaque weights (`texproj.region_weights`), so unaffected.
@@ -1113,33 +1117,35 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     else:
         print('face_diff.bin missing or unknown version: eyeballs left as they are')
 
-    # Poin 4A & 4B: Synthesize photo-driven multi-scale micro-normal (`face_nrm.ftex`, pores + brow strands +
-    # lip creases + side-cheek consistency) and photo-synced specular/roughness (`face_srm.ftex`) right after
-    # all face/hair/beard/relight textures are assembled, preserving exact base FTEX channel layouts (BC5/DXT5nm)!
-    bare_m = st.get('bare')
-    if bare_m is None:
-        bare_m = np.clip(weight * (1.0 - texproj.hair_weight(tex)), 0.0, 1.0).astype(np.float32)
-    ears_n = (P + field(np.nan_to_num(P)))[[EAR_L, EAR_R]]
-    try:
-        nrm = texproj.synthesize_face_nrm(tex, nrm, weight, bare_m, new_verts, b['uvs'], b['tris'], P + field(np.nan_to_num(P)), ears=ears_n)
-    except Exception as e:  # noqa: BLE001 (never break build on exotic mesh)
-        print(f'face_nrm micro-detail skipped ({e})')
-    srm_tex_out = {}
-    srm_path = Path(base_dir) / 'sourceimages' / '#windx11' / 'face_srm.ftex'
-    if srm_path.exists():
+    # Cache synthesized micro-normal & SRM on st so a crown_gap pass-2 rebuild never recomputes them twice!
+    if 'synth_nrm' not in st:
+        bare_m = st.get('bare')
+        if bare_m is None:
+            bare_m = np.clip(weight * (1.0 - texproj.hair_weight(tex)), 0.0, 1.0).astype(np.float32)
+        ears_n = (P + field(np.nan_to_num(P)))[[EAR_L, EAR_R]]
         try:
-            srm_raw = srm_path.read_bytes()
-            srm_in = np.asarray(ftex.to_image(srm_raw).convert('RGBA'))
-            srm_out = texproj.synthesize_face_srm(tex, srm_in, weight, bare_m, new_verts, b['uvs'], b['tris'], P + field(np.nan_to_num(P)), masks=fit['cache'])
-            srm_tex_out['face_srm.ftex'] = ftex.write_like(srm_raw, Image.fromarray(srm_out), convert=True)
-        except Exception as e:  # noqa: BLE001
-            print(f'face_srm sync skipped ({e})')
+            nrm = texproj.synthesize_face_nrm(tex, nrm, weight, bare_m, new_verts, b['uvs'], b['tris'], P + field(np.nan_to_num(P)), ears=ears_n)
+        except Exception as e:  # noqa: BLE001 (never break build on exotic mesh)
+            print(f'face_nrm micro-detail skipped ({e})')
+        st['synth_nrm'] = ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True, size=(nrm.shape[1], nrm.shape[0]))
+        srm_tex_out = {}
+        srm_path = Path(base_dir) / 'sourceimages' / '#windx11' / 'face_srm.ftex'
+        if srm_path.exists():
+            try:
+                srm_raw = srm_path.read_bytes()
+                srm_in = np.asarray(ftex.to_image(srm_raw).convert('RGBA'))
+                srm_out = texproj.synthesize_face_srm(tex, srm_in, weight, bare_m, new_verts, b['uvs'], b['tris'], P + field(np.nan_to_num(P)), masks=fit['cache'])
+                srm_tex_out['face_srm.ftex'] = ftex.write_like(srm_raw, Image.fromarray(srm_out), convert=True)
+            except Exception as e:  # noqa: BLE001
+                print(f'face_srm sync skipped ({e})')
+        st['synth_srm'] = srm_tex_out
+    srm_tex_out = st['synth_srm']
 
     out = build(base_dir, out_root, player_id, edit, fpk_files=fpk_files,
                 # convert: BC7 / BC5 / DXT1 bases are written as DXT5 (channel layout preserved per base)
                 textures=extra_tex | srm_tex_out | {
                     'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
-                    'face_nrm.ftex': ftex.write_like(nrm_raw, Image.fromarray(nrm), convert=True, size=(nrm.shape[1], nrm.shape[0])),
+                    'face_nrm.ftex': st['synth_nrm'],
                 })
     # the head's height above the brows, hair included, as the photo's: the skull up there is the base's (Nicola's
     # tall dome came out as base 104265's round, low one). Measured on this build, since the top of a PES head is
@@ -1196,6 +1202,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                 bearded=bearded,
                 fade_override=int(texproj.options(tex_opts).get('hair_fade', 0))
             )
+            clean_orphaned_nape_band(out, P + field(np.nan_to_num(P)), base_tex=base_tex)
             # Re-save authoritative texraw AFTER hairline warp + bare-forehead cleanup + skin-fade + scalp paint
             # (and BEFORE color sliders / Tab 04 edits!) so Tab 03 3D and Tab 04 2D Canvas share the exact same base!
             f_face_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
@@ -1230,6 +1237,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             fit_hair_shape(out, photo_hair, fit, P)
     else:
         fit_hair_shape(out, photo_hair, fit, P)
+    if hair_dir:
+        conform_nape_to_base(out, base_dir, field, P + field(np.nan_to_num(P)))
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
     eye_color(out, tex_opts, out_root, player_id, lib)
     o = texproj.options(tex_opts)
@@ -1309,9 +1318,10 @@ def crown_gap(out, rgb, cheek_m):
             (hairmatch.segment(img, hairmatch.HAIR_CLASS) + hairmatch.segment(img, 3)) > 0.5)
         return crown_ratio(m, lm)
     want, want_skin = ratio(rgb), ratio(rgb, skin_only=True)
-    as_ph = portrait.as_photo(out)
+    scene_parts = portrait.load_scene(out)
+    as_ph = portrait.as_photo(out, parts=scene_parts)
     got, got_skin = ratio(as_ph), ratio(as_ph, skin_only=True)
-    bald = ratio(portrait.as_photo(out, cards=False))
+    bald = ratio(portrait.as_photo(out, cards=False, parts=scene_parts))
     if want is None or got is None or bald is None:
         return None
     gap, volume = (want - got) * cheek_m, (got - bald) * cheek_m
@@ -1364,6 +1374,308 @@ def _stretch(hair_m, sl, head, keep):
         ratios.append(after[ok] / before[ok])
     r = np.concatenate(ratios) if ratios else np.zeros(0)
     return float(np.percentile(r, 98)) if len(r) else 1.0   # no card edge left (all hidden): nothing stretched
+
+
+def clean_orphaned_nape_band(out, Pf, base_tex=None):
+    """Remove any orphaned horizontal dark hair/transition stripe stranded on the lower back of the neck
+    (e.g. when a long-haired donor like 121860 has painted nape hair down to y~1.60 below a shaved/faded
+    nape band of clean skin at y~1.61..1.63). Strictly self-detecting per back-of-head azimuth slice:
+    only triggers where a clean bare-skin band (>= 7.5 mm tall) ALREADY exists ABOVE the dark lower nape,
+    so true continuous long hair / mullets are 100% untouched!"""
+    if np.isnan(Pf[[EAR_L, EAR_R]]).any():
+        return
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    f_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+    if not fpk_path.exists() or not f_tex.exists():
+        return
+    files = fpk.files(fpk_path.read_bytes())
+    if 'face_high.fmdl' not in files or 'hair_high.fmdl' not in files:
+        return
+    face_m, hair_m = Fmdl(files['face_high.fmdl']), Fmdl(files['hair_high.fmdl'])
+    v_parts, uv_parts, t_parts = [], [], []
+    v_off = 0
+    for fmdl_obj in (face_m, hair_m):
+        for m in fmdl_obj.meshes:
+            if not m['material'].startswith('fox_skin_mat') or not m.get('uv'):
+                continue
+            tex_nm = Path(m['textures'].get('Base_Tex_SRGB', 'face_bsm_alp')).stem.lower()
+            if 'face_bsm' not in tex_nm and 'skin' not in tex_nm:
+                continue
+            vp = np.array(fmdl_obj.positions(m), dtype=np.float64)
+            uvp = np.array(fmdl_obj.uvs(m), dtype=np.float64)
+            tp = np.array(fmdl_obj.faces(m), dtype=np.int64)
+            if len(vp) and len(tp):
+                v_parts.append(vp)
+                uv_parts.append(uvp)
+                t_parts.append(tp + v_off)
+                v_off += len(vp)
+    if not v_parts:
+        return
+    raw_ft = f_tex.read_bytes()
+    rgba = np.asarray(ftex.to_image(raw_ft).convert('RGBA')).copy()
+    size = rgba.shape[0]
+    uv_sz = min(size, 512)
+    ti, ba = raster.uv_bake(np.vstack(uv_parts), np.vstack(t_parts), uv_sz)
+    ys, xs = np.nonzero(ti >= 0)
+    if not len(ys):
+        return
+    verts = np.vstack(v_parts)
+    tris = np.vstack(t_parts)
+    pos = (ba[ys, xs, :, None] * verts[tris[ti[ys, xs]]]).sum(1)
+
+    ear_y = float(np.nanmean(Pf[[EAR_L, EAR_R], 1]))
+    ear_z = float(np.nanmin(Pf[[EAR_L, EAR_R], 2]))
+    cx = float(0.5 * (Pf[EAR_L, 0] + Pf[EAR_R, 0]))
+
+    rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
+    L_sm = cv2.cvtColor(rgba_sm[..., :3], cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
+    a_sm = rgba_sm[..., 3].astype(np.float32)
+    cur_h = texproj.hair_mask(rgba_sm)
+
+    L_pt = L_sm[ys, xs]
+    a_pt = a_sm[ys, xs]
+    h_pt = cur_h[ys, xs]
+    back_pt = pos[:, 2] < (ear_z - 0.008)
+    lo_neck = back_pt & (pos[:, 1] < ear_y - 0.085) & (pos[:, 1] > ear_y - 0.150) & (h_pt < 0.08) & (a_pt < 10.0)
+    if int(lo_neck.sum()) < 40:
+        lo_neck = (pos[:, 2] < ear_z + 0.015) & (pos[:, 1] < ear_y - 0.075) & (h_pt < 0.08) & (a_pt < 10.0)
+    if int(lo_neck.sum()) < 40:
+        return
+    L_neck = float(np.median(L_pt[lo_neck]))
+
+    # Scan 24 angular azimuth slices across the back of the neck (behind left ear -> nape -> behind right ear)
+    theta = np.arctan2(pos[:, 0] - cx, -(pos[:, 2] - (ear_z + 0.010)))
+    n_sl = 24
+    th_edges = np.linspace(-1.48, 1.48, n_sl + 1)
+    y_lo_scan, y_hi_scan, dy_bin = ear_y - 0.118, ear_y - 0.015, 0.0025
+    n_yb = int(round((y_hi_scan - y_lo_scan) / dy_bin))
+    sl_y_clear = np.full(n_sl, np.nan, dtype=np.float64)
+    in_nape_band = back_pt & (pos[:, 1] >= y_lo_scan) & (pos[:, 1] <= y_hi_scan)
+
+    for s in range(n_sl):
+        sel_s = in_nape_band & (theta >= th_edges[s]) & (theta < th_edges[s + 1])
+        if int(sel_s.sum()) < 16:
+            continue
+        ys_s = pos[sel_s, 1]
+        Ls_s = L_pt[sel_s]
+        as_s = a_pt[sel_s]
+        bi = np.clip(((ys_s - y_lo_scan) / dy_bin).astype(np.int32), 0, n_yb - 1)
+        clean_run = 0
+        # Walk downward from ear_y - 0.015 -> collar; require >= 3 consecutive clean bare-skin bins (~7.5 mm)
+        for b_i in range(n_yb - 1, -1, -1):
+            mb = (bi == b_i)
+            if int(mb.sum()) < 3:
+                continue
+            med_L = float(np.median(Ls_s[mb]))
+            med_a = float(np.median(as_s[mb]))
+            if med_a < 14.0 and med_L >= L_neck - 12.0:
+                clean_run += 1
+                if clean_run >= 3:
+                    # Top of the confirmed clean bare-skin band sits 2 bins above current b_i
+                    sl_y_clear[s] = y_lo_scan + (b_i + 1.5) * dy_bin
+                    break
+            else:
+                clean_run = 0
+
+    ok_sl = np.isfinite(sl_y_clear)
+    if int(ok_sl.sum()) < 4:
+        return
+    # Gently smooth y_clear across neighbouring slices (never extrapolating far past confirmed clean slices)
+    sl_y_clear_s = sl_y_clear.copy()
+    for s in range(n_sl):
+        if not ok_sl[s]:
+            nbrs = [sl_y_clear[j] for j in (s - 1, s + 1) if 0 <= j < n_sl and ok_sl[j]]
+            if nbrs:
+                sl_y_clear_s[s] = float(np.mean(nbrs))
+
+    sl_idx = np.clip(np.searchsorted(th_edges, theta, side='right') - 1, 0, n_sl - 1)
+    y_clr_pt = sl_y_clear_s[sl_idx]
+    below_clean = back_pt & np.isfinite(y_clr_pt) & (pos[:, 1] < y_clr_pt - 0.002) & (pos[:, 1] > ear_y - 0.125)
+    is_orphan_pt = below_clean & ((a_pt > 6.0) | (L_pt < L_neck - 9.5))
+    if int(is_orphan_pt.sum()) < 20:
+        return
+
+    on_f = np.zeros((uv_sz, uv_sz), bool)
+    on_f[ys, xs] = True
+    orphan_sm = np.zeros((uv_sz, uv_sz), np.uint8)
+    orphan_sm[ys[is_orphan_pt], xs[is_orphan_pt]] = 1
+    below_map = np.zeros((uv_sz, uv_sz), np.float32)
+    below_map[ys, xs] = np.where(
+        back_pt & np.isfinite(y_clr_pt),
+        texproj.smoothstep(y_clr_pt + 0.003, y_clr_pt - 0.005, pos[:, 1])
+        * texproj.smoothstep(ear_y - 0.130, ear_y - 0.112, pos[:, 1]),
+        0.0,
+    )
+
+    # Horizontally wrap-pad UV maps so the u=0 / u=1 center-nape seam blends 100% seamlessly!
+    from texedit import push_pull
+    pad = 32
+    def _wrap_pad(arr):
+        return cv2.copyMakeBorder(arr, 0, 0, pad, pad, cv2.BORDER_WRAP)
+
+    k_or = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17))
+    orph_dil = cv2.dilate(_wrap_pad(orphan_sm), k_or)[:, pad:-pad].astype(np.float32)
+    orph_w_sm = np.clip(
+        cv2.GaussianBlur(_wrap_pad(orph_dil * below_map), (0, 0), max(uv_sz / 96.0, 3.5))[:, pad:-pad] * 1.15,
+        0.0, 1.0,
+    )
+    orph_w_sm *= below_map
+    if float((orph_w_sm > 0.15).sum()) < 25:
+        return
+
+    clean_known = (
+        on_f
+        & (orph_w_sm < 0.08)
+        & (cur_h < 0.06)
+        & (a_sm < 10.0)
+        & (L_sm >= L_neck - 14.0)
+    ).astype(np.float32)
+    if float(clean_known.sum()) < 120:
+        return
+
+    fill_pad = push_pull(_wrap_pad(rgba_sm.astype(np.float32)), _wrap_pad(clean_known))
+    fill_sm = fill_pad[:, pad:-pad]
+    fill_rgb = cv2.resize(fill_sm[..., :3], (size, size), interpolation=cv2.INTER_LINEAR)
+    fill_a = cv2.resize(fill_sm[..., 3], (size, size), interpolation=cv2.INTER_LINEAR)
+    w_full = np.clip(cv2.resize(orph_w_sm, (size, size), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
+
+    # Preserve natural Konami skin micro-pores from base_tex on bare neck skin so the cleaned nape isn't plastic!
+    if base_tex is not None and base_tex.shape[:2] == (size, size):
+        bt_rgb = base_tex[..., :3].astype(np.float32)
+        bt_low = cv2.GaussianBlur(bt_rgb, (0, 0), max(size / 160.0, 3.0))
+        bt_clean = (base_tex[..., 3] < 12).astype(np.float32)[..., None]
+        fill_rgb = np.clip(fill_rgb + (bt_rgb - bt_low) * 0.65 * bt_clean, 0.0, 255.0)
+
+    out_r = rgba.astype(np.float32)
+    out_r[..., :3] = out_r[..., :3] * (1.0 - w_full[..., None]) + fill_rgb * w_full[..., None]
+    out_r[..., 3] = out_r[..., 3] * (1.0 - w_full) + fill_a * w_full
+    rgba_out = np.clip(out_r + 0.5, 0, 255).astype(np.uint8)
+    f_tex.write_bytes(ftex.write_like(raw_ft, Image.fromarray(rgba_out), convert=True))
+
+    # Also replace any embossed donor hair-edge ridge in face_nrm.ftex with clean neck normal via push_pull!
+    f_nrm = Path(out) / 'sourceimages' / '#windx11' / 'face_nrm.ftex'
+    if f_nrm.exists():
+        try:
+            raw_nrm = f_nrm.read_bytes()
+            nrm_arr = np.asarray(ftex.to_image(raw_nrm).convert('RGBA')).astype(np.float32)
+            nsz = nrm_arr.shape[0]
+            wn = np.clip(cv2.resize(orph_w_sm, (nsz, nsz), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
+            nrm_sm_in = cv2.resize(nrm_arr, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
+            nrm_fill_sm = push_pull(_wrap_pad(nrm_sm_in), _wrap_pad(clean_known))[:, pad:-pad]
+            nrm_fill = cv2.resize(nrm_fill_sm, (nsz, nsz), interpolation=cv2.INTER_LINEAR)
+            nrm_out = np.clip(nrm_arr * (1.0 - wn[..., None]) + nrm_fill * wn[..., None] + 0.5, 0, 255).astype(np.uint8)
+            f_nrm.write_bytes(ftex.write_like(raw_nrm, Image.fromarray(nrm_out), convert=True))
+        except Exception:  # noqa: BLE001
+            pass
+    print(f'nape orphaned lower stripe cleaned ({int((orph_w_sm > 0.2).sum())} uv texels)', flush=True)
+
+
+def conform_nape_to_base(out, base_dir, field, Pf):
+    """Smooth out donor hair_high back-of-neck / lower-occiput bulges & pinched creases (e.g. long-haired
+    donors like 121860 whose hidden nape skin was pinched +11 mm forward at y=1.60 and bulged -13 mm back at
+    y=1.64!) by gently conforming the lower back nape of `hair_high.fmdl` (skin + head_shell + local hair
+    cards) to the base face's own clean reshaped nape profile, pinning ALL welded `face_high` perimeter
+    seam vertices (behind both ears & bottom collar) to 0.00 mm shift, and updating the moved skin vertex
+    normals so Fox Engine shades the back of the neck seamlessly with ZERO shelf crease or side crack!"""
+    if np.isnan(Pf[[EAR_L, EAR_R]]).any():
+        return
+    base_fpk = Path(base_dir) / '#Win' / 'face.fpk'
+    out_fpk = Path(out) / '#Win' / 'face.fpk'
+    if not base_fpk.exists() or not out_fpk.exists():
+        return
+    b_files = fpk.files(base_fpk.read_bytes())
+    o_raw = out_fpk.read_bytes()
+    o_files = fpk.files(o_raw)
+    if 'hair_high.fmdl' not in b_files or 'hair_high.fmdl' not in o_files or 'face_high.fmdl' not in o_files:
+        return
+    bm = Fmdl(b_files['hair_high.fmdl'])
+    om = Fmdl(o_files['hair_high.fmdl'])
+    ofm = Fmdl(o_files['face_high.fmdl'])
+    b_skins = [np.array(bm.positions(m)) for m in bm.meshes if m['material'].startswith('fox_skin_mat')]
+    f_skins = [np.array(ofm.positions(m)) for m in ofm.meshes if m['material'].startswith('fox_skin_mat')]
+    if not b_skins or not f_skins:
+        return
+    b_pts = np.vstack(b_skins)
+    b_pts = b_pts + field(b_pts)
+    f_pts = np.vstack(f_skins).astype(np.float64)
+    ear_z = float(min(Pf[EAR_L, 2], Pf[EAR_R, 2]))
+    ear_y = float(Pf[[EAR_L, EAR_R], 1].mean())
+    y_hi = ear_y + 0.050
+    b_back = b_pts[(b_pts[:, 2] < ear_z - 0.005) & (b_pts[:, 1] < y_hi + 0.025)]
+    if len(b_back) < 20:
+        return
+    y_seam = float(b_back[:, 1].min())
+    b_xy = b_back[:, :2].astype(np.float64)
+    b_z = b_back[:, 2].astype(np.float64)
+
+    def _nape_dz(pts):
+        p = np.asarray(pts, np.float64)
+        # Smoothly gated strictly behind ears, away from ALL welded face_high seam vertices (ears + collar!),
+        # and below mid-occiput!
+        wz = texproj.smoothstep(ear_z - 0.008, ear_z - 0.026, p[:, 2])
+        wy_lo = texproj.smoothstep(y_seam + 0.002, y_seam + 0.014, p[:, 1])
+        wy_hi = 1.0 - texproj.smoothstep(ear_y + 0.018, y_hi, p[:, 1])
+        # Compute 3D distance to face_high skin so ALL 24 perimeter seam vertices stay 100% watertight (0.00 mm gap!)
+        d_seam = np.empty(len(p), np.float64)
+        for k0 in range(0, len(p), 512):
+            sub = p[k0:k0 + 512]
+            d_seam[k0:k0 + 512] = np.sqrt(((sub[:, None, :] - f_pts[None, :, :]) ** 2).sum(2).min(1))
+        w_seam = texproj.smoothstep(0.0025, 0.018, d_seam)
+        w = wz * wy_lo * wy_hi * w_seam
+        dz = np.zeros(len(p), np.float64)
+        idx = np.nonzero(w > 0.01)[0]
+        if not len(idx):
+            return dz, w
+        q_xy = p[idx, :2]
+        # 4-nearest inverse-distance interpolation of base's clean nape Z at the same (x, y)
+        d2 = ((q_xy[:, None, :] - b_xy[None, :, :]) ** 2).sum(2)
+        k = min(4, len(b_xy))
+        nn = np.argpartition(d2, k - 1, axis=1)[:, :k]
+        dk = np.sqrt(np.take_along_axis(d2, nn, axis=1))
+        ok = dk.min(1) < 0.022
+        inv = 1.0 / np.maximum(dk, 1e-4)
+        z_ref = (inv * b_z[nn]).sum(1) / inv.sum(1)
+        raw_dz = np.where(ok, np.clip(z_ref - p[idx, 2], -0.016, 0.016), 0.0)
+        dz[idx] = raw_dz * w[idx]
+        return dz, w
+
+    changed = False
+    max_mm = 0.0
+    for m in om.meshes:
+        mat = m['material']
+        is_skin = mat.startswith('fox_skin_mat')
+        is_shell = mat.startswith('fox_head_shell')
+        is_hair = mat.startswith('fox_hair')
+        if not (is_skin or is_shell or is_hair):
+            continue
+        pts = np.array(om.positions(m), dtype=np.float64)
+        dz, w = _nape_dz(pts)
+        if np.abs(dz).max() < 0.0008:  # < 0.8 mm: base & donor already match cleanly!
+            continue
+        # Hair cards follow gently (75%) so nape wisps hug the smoothed nape without clipping or floating
+        scale = 0.75 if is_hair else 1.0
+        pts[:, 2] += dz * scale
+        om.set_positions(m, [tuple(p) for p in pts])
+        if is_skin or is_shell:
+            max_mm = max(max_mm, float(np.abs(dz).max() * 1000.0))
+            old_n = om.normals(m)
+            if old_n is not None:
+                # Recompute smooth vertex normals (FMDL clockwise winding) and blend strictly on moved nape verts!
+                f_arr = np.array(om.faces(m), dtype=np.int64)
+                fn = np.cross(pts[f_arr[:, 2]] - pts[f_arr[:, 0]], pts[f_arr[:, 1]] - pts[f_arr[:, 0]])
+                vn = np.zeros_like(pts)
+                for c_i in range(3):
+                    np.add.at(vn, f_arr[:, c_i], fn)
+                vn /= np.linalg.norm(vn, axis=1, keepdims=True) + 1e-12
+                old_arr = np.asarray(old_n, dtype=np.float64)
+                wn = np.clip(w, 0.0, 1.0)[:, None]
+                bl = old_arr * (1.0 - wn) + vn * wn
+                bl /= np.linalg.norm(bl, axis=1, keepdims=True) + 1e-12
+                om.set_normals(m, bl)
+        changed = True
+    if changed:
+        out_fpk.write_bytes(fpk.replace(o_raw, {'hair_high.fmdl': bytes(om.data)}))
+        print(f'nape conformed to base skull (max {max_mm:.1f} mm)')
 
 
 def fit_hair_shape(out, photo_hair, fit, P):
@@ -1784,9 +2096,14 @@ def rank_json(photo, player_id, lib='library', top=5):
                                      'photo_hair_lab': None if col is None else np.round(col, 1).tolist()}), flush=True)
 
 
-if __name__ == '__main__':
+def run_cli(argv):
+    """CLI entry point (also invoked in-process by worker_daemon.py to keep models warm in RAM)."""
     import json
-    args = sys.argv[1:]
+    import hairmatch
+    # Reset module-level overrides between in-process jobs so previous runs never leak into the next face!
+    hairmatch.HAIR_TYPE = None
+    hairmatch.HAIR_LEN = None
+    args = list(argv)
     opt = {}
     tex_edit = None
     if '--texedit' in args:  # --texedit <layer npz> from the GUI texture editor (texedit.py)
@@ -1796,12 +2113,10 @@ if __name__ == '__main__':
     extra = []
     if '--hairtype' in args:  # --hairtype straight|curly: the photo's hair type, when the reading is wrong
         i = args.index('--hairtype')
-        import hairmatch
         hairmatch.HAIR_TYPE = args[i + 1]
         args = args[:i] + args[i + 2:]
     if '--hairlen' in args:  # --hairlen short|medium|long: long hair pulled back / tied looks short from the front
         i = args.index('--hairlen')
-        import hairmatch
         hairmatch.HAIR_LEN = args[i + 1]
         args = args[:i] + args[i + 2:]
     beard_arg = None
@@ -1838,3 +2153,8 @@ if __name__ == '__main__':
     else:
         main(*args[:6], sliders=opt.get('--sliders'), tex_opts=opt.get('--tex'), tex_edit=tex_edit, extra=extra,
              beard_dir=beard_arg, side_points=opt.get('--sidepts'))
+    sys.stdout.flush()
+
+
+if __name__ == '__main__':
+    run_cli(sys.argv[1:])

@@ -577,6 +577,45 @@ def error_report():
     assert (tmp / 'gui_errors.log').exists()
 check('uncaught errors reach the log and the error file', error_report)
 
+
+def gelombang1_checks():
+    import json
+    import batch
+    import library
+    import worker_daemon
+    # 1. Persistent Worker registration & Batch 1/2-worker parallel selector
+    assert {'fit', 'portrait', 'export', 'texedit'} <= worker_daemon.HANDLED
+    assert gui.PERSISTENT_SCRIPTS == worker_daemon.HANDLED
+    d = batch.BatchDialog(win)
+    assert d.workers_box.count() == 2
+    assert d.workers_box.itemData(0) == 1 and d.workers_box.itemData(1) == 2
+    d.close()
+    # 2. Tab 02 3D Beard Candidate Strip populated from RANK_JSON & clickable
+    recs = library.load(win.lib.text())
+    bases = [{'id': r['id'], 'path': r['path'], 'shape_score': 70.0, 'skin_dist': 5.0} for r in recs[:2]]
+    hairs = [{'id': r['id'], 'path': r['path'], 'iou': 0.6, 'color_dist': 4.0} for r in recs[2:4]]
+    beards = [{'id': r['id'], 'path': r['path'], 'score': 0.62} for r in recs[4:7]]
+    win.queue = []
+    win._ranked('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs, 'beards': beards, 'hair_read': 'straight'}))
+    assert not win.beard_strip_box.isHidden() and win.beard_strip.count() == 4, win.beard_strip.count()
+    sent, orig_run = [], win.run
+    win.run, win.queue = (lambda steps: sent.append(steps[0][1])), []
+    try:
+        win._use_beard(2)
+    finally:
+        win.run = orig_run
+    assert sent and win.beard_box.currentIndex() == 2, (sent, win.beard_box.currentIndex())
+    # Clean-shaven face hides beard_strip_box cleanly
+    win.queue = []
+    win._ranked('RANK_JSON ' + json.dumps({'bases': bases, 'hairs': hairs, 'beards': [], 'hair_read': 'straight'}))
+    assert win.beard_strip_box.isHidden()
+    # 3. Fox Engine Stadium Lighting Presets (Studio / Day / Night) synced to 3D views
+    assert win.light_box.count() == 3
+    for idx, expected in ((1, 'day'), (2, 'night'), (0, 'studio')):
+        win.light_box.setCurrentIndex(idx)
+        assert win.view.light_mode == expected and win.edit_view.light_mode == expected, win.view.light_mode
+check('Gelombang 1: persistent worker, batch 2-worker selector, 3D beard strip & stadium lighting presets', gelombang1_checks)
+
 print(f'{len(checks)} ok: ' + ', '.join(checks))
 for name, tb in errors:
     print(f'\nFAILED {name}\n{tb}')

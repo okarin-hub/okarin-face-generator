@@ -772,6 +772,26 @@ EN = {
         'No rows are marked Approved QC yet. Export all {n} Done players?',
     'Folder proyek belum tersedia untuk baris ini.': 'Project folder is not available for this row yet.',
     'Buka proyek ini di jendela utama (Tab 03 Bentuk & Tekstur)': 'Open this project in the main window (Tab 03 Shape & Texture)',
+    # Gelombang 1: Persistent Worker Parallel, 3D Beard Candidate Strip & Fox Engine Stadium Lighting Presets
+    'Paralel:': 'Parallel:',
+    '1 worker': '1 worker',
+    '2 worker ★': '2 workers ★',
+    '1 worker: hemat RAM (model AI tetap hangat di RAM). 2 worker ★: proses 2 pemain sekaligus (~2× lebih cepat, butuh RAM ≥ 8 GB).':
+        '1 worker: low RAM (AI models stay warm in RAM). 2 workers ★: process 2 players at once (~2× faster, needs ≥ 8 GB RAM).',
+    'KANDIDAT JENGGOT 3D CEPAT (KLIK UNTUK GANTI)': 'QUICK 3D BEARD CANDIDATES (CLICK TO SWAP)',
+    'Kandidat jenggot & kumis 3D terbaik: klik untuk langsung memasangnya ke wajah.':
+        'Top ranked 3D beard & moustache candidates: click to apply immediately.',
+    'Bawaan': 'Default',
+    'Pakai kumis & jenggot bawaan donor rambut (tanpa donor jenggot 3D terpisah).':
+        'Use the hair donor\'s default facial hair (no separate 3D beard donor).',
+    'kecocokan': 'match',
+    'Pratinjau pencahayaan Fox Engine PES 2021 (Studio, Stadion Siang, Stadion Malam).':
+        'PES 2021 Fox Engine lighting preview (Studio, Day Stadium, Night Floodlights).',
+    'Studio': 'Studio',
+    'Siang': 'Day',
+    'Malam': 'Night',
+    'Stadion Siang': 'Day Stadium',
+    'Stadion Malam': 'Night Stadium',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

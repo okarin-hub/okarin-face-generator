@@ -73,6 +73,7 @@ uniform vec3 h0; uniform vec2 h0b; uniform vec3 h1; uniform vec2 h1b;
 uniform vec3 h2; uniform vec2 h2b; uniform vec3 h3; uniform vec2 h3b;
 uniform vec3 h4; uniform vec2 h4b;
 uniform vec4 h0d; uniform vec4 h1d; uniform vec4 h2d; uniform vec4 h3d; uniform vec4 h4d;   // dye rgb 0..1, amount 0..1
+uniform float lightMode;                      // 0 = Studio, 1 = Day Stadium (Siang), 2 = Night Floodlight (Malam)
 varying vec3 vn; varying vec3 vt; varying vec3 vb; varying vec3 vpos; varying vec2 vuv;
 vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2, vec4 dye) {
     float l0 = dot(clamp(c, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
@@ -104,7 +105,35 @@ void main() {
         c.rgb = (splitTex > 0.5 && vuv.x >= 0.5) ? hairc(c.rgb, h4, h4b, h4d) : hairc(c.rgb, h0, h0b, h0d);
     }
     vec3 N = normalize(vn);
+    vec3 V = normalize(-vpos);
+    // Calibrated Fox Engine lighting presets: 0 = Studio, 1 = Day Stadium (overhead sun), 2 = Night Floodlight
     vec3 L1 = normalize(vec3(0.35, 0.45, 1.0));
+    vec3 L2 = normalize(vec3(-0.55, 0.25, 0.65));
+    vec3 col1 = vec3(1.00, 0.99, 0.98);
+    vec3 col2 = vec3(0.92, 0.96, 1.02);
+    vec3 ambCol = vec3(0.48, 0.48, 0.49);
+    vec3 bounce = vec3(0.0);
+    float k1 = 0.54, k2 = 0.14, specScale = 1.0, spec2Scale = 0.0, rimAmt = 0.04;
+    vec3 rimCol = vec3(0.95, 0.97, 1.0);
+    if (lightMode > 0.5 && lightMode < 1.5) {
+        // Day Stadium (Siang): steep afternoon sun + cool sky fill + subtle green pitch bounce
+        L1 = normalize(vec3(0.28, 0.84, 0.66));
+        L2 = normalize(vec3(-0.48, 0.52, 0.62));
+        col1 = vec3(1.06, 1.02, 0.95);
+        col2 = vec3(0.84, 0.93, 1.06);
+        ambCol = vec3(0.44, 0.46, 0.50);
+        k1 = 0.62; k2 = 0.22; specScale = 1.18; spec2Scale = 0.18; rimAmt = 0.07;
+        rimCol = vec3(0.92, 0.97, 1.06);
+    } else if (lightMode >= 1.5) {
+        // Night Stadium (Malam): dual elevated halogen floodlights + cool night ambient + glossy sweat highlights
+        L1 = normalize(vec3(0.58, 0.68, 0.72));
+        L2 = normalize(vec3(-0.62, 0.56, 0.58));
+        col1 = vec3(0.97, 1.00, 1.07);
+        col2 = vec3(0.86, 0.93, 1.06);
+        ambCol = vec3(0.32, 0.35, 0.42);
+        k1 = 0.64; k2 = 0.34; specScale = 1.60; spec2Scale = 0.62; rimAmt = 0.20;
+        rimCol = vec3(0.84, 0.93, 1.08);
+    }
     vec3 rgb;
     if (hasNrm > 0.5) {
         vec4 nm = texture2D(nrmTex, vuv);
@@ -114,25 +143,37 @@ void main() {
         vec3 T = normalize(vt - N * dot(N, vt));
         vec3 B = normalize(vb);
         vec3 Np = normalize(T * nxy.x + B * nxy.y + N * nz);
-        vec3 L2 = normalize(vec3(-0.55, 0.25, 0.65));
         float d1 = clamp((dot(Np, L1) + 0.30) / 1.30, 0.0, 1.0);
         float d2 = clamp((dot(Np, L2) + 0.20) / 1.20, 0.0, 1.0);
-        float diff = 0.48 + 0.54 * d1 + 0.14 * d2;
-        float specAmt = 0.0;
+        if (lightMode > 0.5 && lightMode < 1.5) {
+            bounce = clamp(-Np.y, 0.0, 1.0) * vec3(0.06, 0.08, 0.05);
+        }
+        vec3 diff = ambCol + col1 * (k1 * d1) + col2 * (k2 * d2) + bounce;
+        vec3 specRgb = vec3(0.0);
         if (hasSrm > 0.5) {
             vec3 srm = texture2D(srmTex, vuv).rgb;
             float rough = clamp(srm.g, 0.28, 0.98);
             float gloss = 1.0 - rough;
             float shin = exp2(6.5 * gloss + 1.5);
-            vec3 V = normalize(-vpos);
             vec3 H1 = normalize(L1 + V);
             float sp1 = pow(max(dot(Np, H1), 0.0), shin);
-            specAmt = sp1 * srm.r * (0.04 + 0.34 * gloss * gloss);
+            float baseSpec = srm.r * (0.04 + 0.34 * gloss * gloss);
+            specRgb += col1 * (sp1 * baseSpec * specScale);
+            if (spec2Scale > 0.01) {
+                vec3 H2 = normalize(L2 + V);
+                float sp2 = pow(max(dot(Np, H2), 0.0), shin);
+                specRgb += col2 * (sp2 * baseSpec * spec2Scale);
+            }
         }
-        rgb = clamp(c.rgb * diff + vec3(specAmt), 0.0, 1.0);
+        float fres = pow(1.0 - clamp(dot(Np, V), 0.0, 1.0), 3.2);
+        vec3 rim = rimCol * (fres * rimAmt * (0.4 + 0.6 * max(Np.y, 0.0)));
+        rgb = clamp(c.rgb * diff + specRgb + rim, 0.0, 1.0);
     } else {
-        float d = abs(dot(N, L1));
-        rgb = c.rgb * (0.55 + 0.6 * d);
+        float d1 = abs(dot(N, L1));
+        float d2 = abs(dot(N, L2));
+        vec3 diff = (ambCol + vec3(0.07)) + col1 * (k1 * 1.05 * d1) + col2 * (k2 * 0.85 * d2);
+        float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.0);
+        rgb = clamp(c.rgb * diff + rimCol * (fres * rimAmt * 0.5), 0.0, 1.0);
     }
     if (pass_ < 0.5) { gl_FragColor = vec4(rgb, 1.0); return; }
     if (pass_ < 1.5) { if (c.a < 0.5) discard; gl_FragColor = vec4(rgb, 1.0); return; }
@@ -240,10 +281,17 @@ class Viewport(QOpenGLWidget):
         self.setMouseTracking(True)
         self.brush = None  # sculpt brush {'radius', 'strength', 'mode', 'mirror', 'target', 'points', 'front_only', 'wireframe'}
         self.show_wireframe = False  # Blender-style mesh wireframe overlay toggle (works in Orbit & Sculpt!)
+        self.light_mode = 'studio'   # 'studio' | 'day' | 'night' (calibrated PES 2021 Fox Engine stadium presets)
         self.setFocusPolicy(Qt.ClickFocus)  # Ctrl+Z after a stroke
         self.sculpt, self.sculpt_built, self.sculpt_undo, self.sculpt_redo = {}, {}, [], []
         self._follow_map = None   # head sculpt: per non-skin part, its points' nearest skin point (_follow)
         self._sliders, self._cursor, self._grab = {}, None, None
+
+    def set_lighting(self, mode):
+        """Switch Fox Engine PBR stadium lighting preset: 'studio' | 'day' | 'night'."""
+        m = str(mode or 'studio').lower()
+        self.light_mode = m if m in ('studio', 'day', 'night') else 'studio'
+        self.update()
 
     def set_wireframe(self, on):
         """Toggle Blender-style wireframe mesh overlay (GL_LINES) in 3D view."""
@@ -666,6 +714,13 @@ class Viewport(QOpenGLWidget):
 
     def paintGL(self):
         f = self.f
+        lm = getattr(self, 'light_mode', 'studio')
+        if lm == 'day':
+            f.glClearColor(0.24, 0.27, 0.33, 1.0)
+        elif lm == 'night':
+            f.glClearColor(0.09, 0.11, 0.16, 1.0)
+        else:
+            f.glClearColor(0.18, 0.20, 0.24, 1.0)
         f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         if not self.gpu:
             return
@@ -698,6 +753,8 @@ class Viewport(QOpenGLWidget):
         self.prog.setUniformValue1i(self.prog.uniformLocation('nrmTex'), 2)
         self.prog.setUniformValue1i(self.prog.uniformLocation('srmTex'), 3)
         self.prog.setUniformValue1f(self.prog.uniformLocation('nrmIsAG'), 1.0 if getattr(self, 'nrm_is_ag', False) else 0.0)
+        lmode_val = 1.0 if lm == 'day' else (2.0 if lm == 'night' else 0.0)
+        self.prog.setUniformValue1f(self.prog.uniformLocation('lightMode'), lmode_val)
         self.prog.setUniformValue(self.prog.uniformLocation('adj'), QVector4D(*self.adj))
         for i, part in ((1, 'scalp'), (2, 'brow'), (3, 'beard'), (4, 'beard3d')):
             self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}'), QVector3D(*self.cols[part][0]))

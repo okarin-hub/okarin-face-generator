@@ -288,6 +288,41 @@ PATHS = {
         '<rect x="4" y="14" width="6" height="6" rx="1"/>'
         '<rect x="14" y="14" width="6" height="6" rx="1"/>'
     ),
+
+    # ---- Gelombang 2: Before/After Split, Blender OBJ Bridge, Multi-Layer Studio ----
+    'split_view': (
+        '<rect x="3" y="4" width="18" height="16" rx="2"/>'
+        '<path d="M12 3v18"/>'
+        '<path d="M8 10l-2 2l2 2"/>'
+        '<path d="M16 10l2 2l-2 2"/>'
+    ),
+    'blender_obj': (
+        '<path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9l8 -4.5"/>'
+        '<path d="M12 12l8 -4.5"/>'
+        '<path d="M12 12v9"/>'
+        '<path d="M12 12l-8 -4.5"/>'
+    ),
+    'layers': (
+        '<path d="M12 4l8 4l-8 4l-8 -4l8 -4"/>'
+        '<path d="M4 12l8 4l8 -4"/>'
+        '<path d="M4 16l8 4l8 -4"/>'
+    ),
+    'eye_on': (
+        '<circle cx="12" cy="12" r="2.2"/>'
+        '<path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6"/>'
+    ),
+    'eye_off': (
+        '<path d="M10.585 10.587a2 2 0 0 0 2.829 2.828"/>'
+        '<path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87"/>'
+        '<path d="M3 3l18 18"/>'
+    ),
+    'plus': (
+        '<path d="M12 5v14"/><path d="M5 12h14"/>'
+    ),
+    'copy': (
+        '<rect x="8" y="8" width="12" height="12" rx="2"/>'
+        '<path d="M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2"/>'
+    ),
 }
 
 

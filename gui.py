@@ -844,12 +844,12 @@ class Main(QMainWindow):
             self.page_title.setText(lang.T(self.NAV_ITEMS[idx][1]))
 
     def _sync_player_badge(self):
-        nm = self.name.text().strip() or 'Belum ada pemain'
+        nm = self.name.text().strip() or lang.T('Belum ada pemain')
         pid = self.pid.text().strip() or '—'
         n_ph = self.photo_list.count() if hasattr(self, 'photo_list') else 0
         self.side_player_name.setText(nm)
-        self.side_player_meta.setText(f'ID {pid} · {n_ph} foto')
-        self.player_pill.setText(f'●  {nm}  ·  ID {pid}' if self.photo else '●  Belum ada foto')
+        self.side_player_meta.setText(lang.T('ID {pid} · {n} foto').format(pid=pid, n=n_ph))
+        self.player_pill.setText(f'●  {nm}  ·  ID {pid}' if self.photo else lang.T('●  Belum ada foto'))
 
     def _toggle_sidebar(self, show=None, save=True):
         vis = (not self.sidebar.isVisible()) if show is None else bool(show)
@@ -1150,6 +1150,14 @@ class Main(QMainWindow):
         hf.addRow('Jenis rambut', self.hair_type)
         hf.addRow('Panjang', self.hair_len)
         hl.addLayout(hf)
+        self.hair_multi_view = CheckValue('Ikuti siluet rambut foto samping/belakang (gondrong/mullet)')
+        self.hair_multi_view.setValue(texproj.DEFAULTS['hair_multi_view'])
+        self.hair_multi_view.setToolTip(
+            'Opsional (MATI bawaan): aktifkan khusus jika Anda mengunggah foto samping 90° / belakang 180° '
+            'dan ingin siluet rambut 3D panjang / mullet / ponytail ikut dibentuk mengikuti foto samping & belakang.'
+        )
+        self.tex['hair_multi_view'] = self.hair_multi_view
+        hl.addWidget(self.hair_multi_view)
         self.hair_hint = QLabel('Jenis rambut di foto tidak terbaca pasti. Bila keriting / bergelombang tebal, pilih '
                                 'Jenis rambut "Keriting" (dan Panjang rambut) lalu klik BUAT FACE OTOMATIS lagi.')
         self.hair_hint.setWordWrap(True)
@@ -1419,7 +1427,7 @@ class Main(QMainWindow):
         """What the face of a build depends on, the hair aside: when it is the same as the last full generate's,
         another hair needs only the hair step (fit.py hair)."""
         tex = {k: v for k, v in self.tex_values().items()
-               if k not in texproj.HAIR + texproj.EYE + texproj.POST + texproj.HAIR_GEN}
+               if k not in texproj.HAIR + texproj.OMBRE + texproj.EYE + texproj.POST + texproj.HAIR_GEN}
         return json.dumps([self.base_box.currentData(), self.photo, list(self.extra_photos), self.side_points(),
                            self.beard_box.currentData() if self.beard_box.isEnabled() else '',
                            {k: s.value() for k, s in self.sliders.items() if s.value()}, tex], sort_keys=True)
@@ -1488,7 +1496,7 @@ class Main(QMainWindow):
         """Tab 03 (Design 1 Blender Studio): Top camera & brush context bar, Left vertical Blender Sculpt
         toolbar (with Front Faces Only 180° lock + Wireframe mesh toggle), Full-bleed 3D Viewport,
         and Right 3-tab Studio Inspector (Overhauled Sliders, Texture & Beard, Hair & Color)."""
-        from PySide6.QtWidgets import QButtonGroup
+        from PySide6.QtWidgets import QButtonGroup, QMenu
         w = QWidget()
         outer = QVBoxLayout(w)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -1519,6 +1527,21 @@ class Main(QMainWindow):
             lambda _i: [v.set_lighting(self.light_box.currentData()) for v in self.views()]
         )
         ctx_l.addWidget(self.light_box)
+        self.btn_before_after = QPushButton('B/A', checkable=True, objectName='camBtn')
+        icons.set_icon(self.btn_before_after, 'split_view', role='checkable', size=14)
+        self.btn_before_after.setToolTip('Belah layar Sebelum / Sesudah (seret garis tengah di viewport 3D untuk membandingkan editan live vs hasil awal).')
+        self.btn_before_after.toggled.connect(self._toggle_before_after)
+        ctx_l.addWidget(self.btn_before_after)
+        self.btn_blender_obj = QPushButton('Blender', objectName='camBtn')
+        icons.set_icon(self.btn_blender_obj, 'blender_obj', role='default', size=14)
+        self.btn_blender_obj.setToolTip('Blender Bridge: Export mesh wajah & rambut ke .obj (dengan tekstur) atau Import hasil sculpt .obj dari Blender.')
+        obj_menu = QMenu(self.btn_blender_obj)
+        act_exp_obj = obj_menu.addAction(lang.T('Export .obj ke Blender…'))
+        act_exp_obj.triggered.connect(self._export_blender_obj)
+        act_imp_obj = obj_menu.addAction(lang.T('Import .obj dari Blender…'))
+        act_imp_obj.triggered.connect(self._import_blender_obj)
+        self.btn_blender_obj.setMenu(obj_menu)
+        ctx_l.addWidget(self.btn_blender_obj)
         sep1 = QFrame()
         sep1.setFrameShape(QFrame.VLine)
         sep1.setStyleSheet('color: #2b3140; margin: 2px 3px;')
@@ -1655,15 +1678,19 @@ class Main(QMainWindow):
         b_undo = QToolButton(objectName='toolBtnIcon')
         b_undo.setToolButtonStyle(Qt.ToolButtonIconOnly)
         icons.set_icon(b_undo, 'undo', role='rail', size=17)
-        b_undo.setToolTip('Undo Sculpt (Ctrl+Z)')
-        b_undo.clicked.connect(lambda: self.view.undo_sculpt())
+        b_undo.setToolTip('Undo Bentuk / Warna / Sculpt (Ctrl+Z)')
+        b_undo.clicked.connect(self.undo_tab3)
         b_redo = QToolButton(objectName='toolBtnIcon')
         b_redo.setToolButtonStyle(Qt.ToolButtonIconOnly)
         icons.set_icon(b_redo, 'redo', role='rail', size=17)
-        b_redo.setToolTip('Redo Sculpt (Ctrl+Y)')
-        b_redo.clicked.connect(lambda: self.view.redo_sculpt())
+        b_redo.setToolTip('Redo Bentuk / Warna / Sculpt (Ctrl+Y)')
+        b_redo.clicked.connect(self.redo_tab3)
         rl.addWidget(b_undo, 0, Qt.AlignHCenter)
         rl.addWidget(b_redo, 0, Qt.AlignHCenter)
+        self._t3_undo, self._t3_redo, self._t3_restoring = [], [], False
+        from PySide6.QtGui import QShortcut
+        QShortcut(QKeySequence('Ctrl+Z'), w, self.undo_tab3, context=Qt.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence('Ctrl+Y'), w, self.redo_tab3, context=Qt.WidgetWithChildrenShortcut)
         body.addWidget(rail)
 
         # Center 3D Viewport + Bottom Status & Shortcut Strip
@@ -1796,6 +1823,7 @@ class Main(QMainWindow):
             val = QLabel('+0.0')
             val.setFixedWidth(36)
             val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            s.sliderPressed.connect(self._t3_push_undo)
             s.valueChanged.connect(lambda x, val=val: val.setText(f'{x / 2:+.1f}'))
             s.valueChanged.connect(lambda _x: [v.set_sliders(self.slider_values()) for v in self.views()])  # live 3D
             row_w = QWidget()
@@ -1850,10 +1878,10 @@ class Main(QMainWindow):
         self.btn_apply.clicked.connect(self.generate)
         reset = QPushButton('Reset Bentuk')
         reset.setStyleSheet('padding: 6px 8px;')
-        reset.clicked.connect(lambda: [s.setValue(0) for s in self.sliders.values()])
+        reset.clicked.connect(lambda: (self._t3_push_undo(), [s.setValue(0) for s in self.sliders.values()]))
         reset_tex = QPushButton('Reset Tekstur')
         reset_tex.setStyleSheet('padding: 6px 8px;')
-        reset_tex.clicked.connect(self._reset_tex_controls)
+        reset_tex.clicked.connect(lambda: (self._t3_push_undo(), self._reset_tex_controls()))
         foot.addWidget(self.btn_apply, 2)
         foot.addWidget(reset, 1)
         foot.addWidget(reset_tex, 1)
@@ -2184,18 +2212,70 @@ class Main(QMainWindow):
 
         # Bottom Contextual Drawer
         self.ps_drawer_stack = QStackedWidget()
-        # Drawer Page 0: Layer Editan & Info
+        # Drawer Page 0: Photoshop-Style Multi-Layer Stack & Info
         p0 = QWidget()
         p0l = QVBoxLayout(p0)
         p0l.setContentsMargins(8, 6, 8, 8)
         p0l.setSpacing(6)
         hdr0 = QHBoxLayout()
-        hdr0.addWidget(QLabel('LAYER EDITAN & INFO', objectName='sectionTag'))
+        hdr0.setSpacing(4)
+        l_ico = QLabel()
+        l_ico.setFixedSize(15, 15)
+        icons.set_icon(l_ico, 'layers', role='accent', size=14)
+        hdr0.addWidget(l_ico)
+        hdr0.addWidget(QLabel('LAYER EDITAN', objectName='sectionTag'))
         hdr0.addStretch()
-        clr = QPushButton('Hapus Semua Editan', objectName='dangerBtn')
-        clr.clicked.connect(self.canvas.clear_edits)
-        hdr0.addWidget(clr)
+        btn_l_add = QPushButton('+ Layer', objectName='camBtn')
+        icons.set_icon(btn_l_add, 'plus', role='default', size=13)
+        btn_l_add.setToolTip('Tambah layer kosong baru di atas layer aktif (non-destruktif)')
+        btn_l_add.clicked.connect(lambda: self.canvas.add_layer())
+        btn_l_dup = QPushButton('', objectName='camBtn')
+        icons.set_icon(btn_l_dup, 'copy', role='default', size=13)
+        btn_l_dup.setFixedWidth(28)
+        btn_l_dup.setToolTip('Duplikat layer aktif')
+        btn_l_dup.clicked.connect(lambda: self.canvas.duplicate_layer())
+        btn_l_up = QPushButton('', objectName='camBtn')
+        icons.set_icon(btn_l_up, 'chevron_up', role='default', size=13)
+        btn_l_up.setFixedWidth(26)
+        btn_l_up.setToolTip('Naikkan urutan layer')
+        btn_l_up.clicked.connect(lambda: self.canvas.move_layer(self.canvas.active_idx, +1))
+        btn_l_dn = QPushButton('', objectName='camBtn')
+        icons.set_icon(btn_l_dn, 'chevron_down', role='default', size=13)
+        btn_l_dn.setFixedWidth(26)
+        btn_l_dn.setToolTip('Turunkan urutan layer')
+        btn_l_dn.clicked.connect(lambda: self.canvas.move_layer(self.canvas.active_idx, -1))
+        btn_l_del = QPushButton('', objectName='dangerBtn')
+        icons.set_icon(btn_l_del, 'trash', role='danger', size=13)
+        btn_l_del.setFixedWidth(28)
+        btn_l_del.setToolTip('Hapus layer aktif')
+        btn_l_del.clicked.connect(lambda: self.canvas.delete_layer())
+        for b in (btn_l_add, btn_l_dup, btn_l_up, btn_l_dn, btn_l_del):
+            hdr0.addWidget(b)
         p0l.addLayout(hdr0)
+
+        op_row = QHBoxLayout()
+        op_row.setSpacing(6)
+        op_row.addWidget(QLabel('Opacity layer'))
+        row_lo, self.layer_opacity_slider = self._val_slider(0, 100, 100, '%')
+        self.layer_opacity_slider.sliderPressed.connect(lambda: self.canvas.raw is not None and self.canvas._push_undo())
+        self.layer_opacity_slider.valueChanged.connect(self._on_layer_opacity_changed)
+        op_row.addWidget(row_lo, 1)
+        clr = QPushButton('Bersihkan', objectName='dangerBtn')
+        clr.setToolTip('Hapus semua goresan di seluruh layer tekstur ini')
+        clr.clicked.connect(self.canvas.clear_edits)
+        op_row.addWidget(clr)
+        p0l.addLayout(op_row)
+
+        self.layer_list = QListWidget()
+        self.layer_list.setMinimumHeight(86)
+        self.layer_list.setMaximumHeight(135)
+        self.layer_list.setToolTip('Klik untuk memilih layer aktif · Centang = tampil/sembunyi · 2× klik = ganti nama.')
+        self.layer_list.currentRowChanged.connect(self._on_layer_row_selected)
+        self.layer_list.itemChanged.connect(self._on_layer_item_changed)
+        self.layer_list.itemDoubleClicked.connect(self._on_layer_double_clicked)
+        self.canvas.stack_changed.connect(self._sync_layer_list)
+        p0l.addWidget(self.layer_list)
+
         self.hair_note = QLabel('Rambut: satu titik tekstur dipakai banyak helai sekaligus. Bila kumis/jenggot 3D dipakai, separuh kanan atlas adalah salinan kumis & jenggot.')
         self.hair_note.setWordWrap(True)
         self.hair_note.setObjectName('hint')
@@ -2206,12 +2286,10 @@ class Main(QMainWindow):
         self.body_note.hide()
         p0l.addWidget(self.hair_note)
         p0l.addWidget(self.body_note)
-        help_ = QLabel('Pintasan Photoshop: S = Stamp (Alt+klik sumber) · R = Haluskan · B = Kuas · I = Pipet · '
-                       'E = Kulit Base · H = Kembalikan · T = Tato · G = Janggut · [ ] = Ukuran · Ctrl+Z/Y = Undo/Redo.')
+        help_ = QLabel('Pintasan: S = Stamp (Alt+klik) · R = Haluskan · B = Kuas · I = Pipet · E = Base · H = Asli · T = Tato · G = Janggut · [ ] = Ukuran · Ctrl+Z/Y.')
         help_.setWordWrap(True)
         help_.setObjectName('hint')
         p0l.addWidget(help_)
-        p0l.addStretch()
         self.ps_drawer_stack.addWidget(p0)
 
         # Drawer Page 1: Tattoo Guidance
@@ -2370,12 +2448,12 @@ class Main(QMainWindow):
             if not again:
                 return
             file = st['file']
-        keep = st['keep'] if again else {k: v.copy() for k, v in c.layer.items()}
+        keep = st['keep'] if again else {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in c.layer.items()}
         if file:
             donor = np.asarray(PImage.open(self._beard_folder / file).convert('RGBA'))
         else:
             donor = np.zeros(self._beard_region.shape + (4,), np.uint8)
-        layer = {k: v.copy() for k, v in keep.items()}
+        layer = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in keep.items()}
         texedit.beard_preset(layer, c.raw, donor, self._beard_region, self._beard_index['box'],
                              self.beard_thick.value() / 100, c.base)
         c.set_layer(layer, undo=not again)
@@ -2389,7 +2467,74 @@ class Main(QMainWindow):
         if hasattr(self, 'rail_swatch'):
             self.rail_swatch.setStyleSheet(f'background: rgb({r},{g},{b}); border: 2px solid #ffffff; border-radius: 5px;')
 
+    def _sync_layer_list(self):
+        """Sync Tab 04 Photoshop Layers QListWidget (top layer at row 0) with self.canvas.layers."""
+        from PySide6.QtWidgets import QListWidgetItem
+        if not hasattr(self, 'layer_list'):
+            return
+        self._syncing_layers = True
+        try:
+            self.layer_list.clear()
+            layers = getattr(self.canvas, 'layers', [])
+            n = len(layers)
+            for disp_row, idx in enumerate(range(n - 1, -1, -1)):
+                L = layers[idx]
+                op_pct = int(round(float(L.get('opacity', 1.0)) * 100))
+                has_px = ' ●' if L['mask'].any() else ''
+                it = QListWidgetItem(f"{L.get('name', f'Layer {idx + 1}')}  ({op_pct}%){has_px}")
+                it.setData(Qt.UserRole, idx)
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsSelectable | Qt.ItemIsEnabled)
+                it.setCheckState(Qt.Checked if L.get('visible', True) else Qt.Unchecked)
+                self.layer_list.addItem(it)
+                if idx == self.canvas.active_idx:
+                    self.layer_list.setCurrentRow(disp_row)
+            if layers and hasattr(self, 'layer_opacity_slider'):
+                cur_op = int(round(float(layers[self.canvas.active_idx].get('opacity', 1.0)) * 100))
+                self.layer_opacity_slider.blockSignals(True)
+                self.layer_opacity_slider.setValue(cur_op)
+                self.layer_opacity_slider.blockSignals(False)
+        finally:
+            self._syncing_layers = False
+
+    def _on_layer_row_selected(self, row):
+        if getattr(self, '_syncing_layers', False) or row < 0:
+            return
+        it = self.layer_list.item(row)
+        if it is not None:
+            idx = int(it.data(Qt.UserRole))
+            self.canvas.set_active_layer(idx)
+            if 0 <= idx < len(self.canvas.layers):
+                op_pct = int(round(float(self.canvas.layers[idx].get('opacity', 1.0)) * 100))
+                self.layer_opacity_slider.blockSignals(True)
+                self.layer_opacity_slider.setValue(op_pct)
+                self.layer_opacity_slider.blockSignals(False)
+
+    def _on_layer_item_changed(self, item):
+        if getattr(self, '_syncing_layers', False) or item is None:
+            return
+        idx = int(item.data(Qt.UserRole))
+        self.canvas.set_layer_visible(idx, item.checkState() == Qt.Checked)
+
+    def _on_layer_opacity_changed(self, val):
+        if getattr(self, '_syncing_layers', False) or not self.canvas.layers:
+            return
+        self.canvas.set_layer_opacity(self.canvas.active_idx, val / 100.0)
+        self._sync_layer_list()
+
+    def _on_layer_double_clicked(self, item):
+        from PySide6.QtWidgets import QInputDialog
+        if item is None:
+            return
+        idx = int(item.data(Qt.UserRole))
+        if not (0 <= idx < len(self.canvas.layers)):
+            return
+        cur = self.canvas.layers[idx].get('name', f'Layer {idx + 1}')
+        nm, ok = QInputDialog.getText(self, lang.T('Ganti nama layer'), lang.T('Nama layer:'), text=cur)
+        if ok and nm.strip():
+            self.canvas.rename_layer(idx, nm.strip())
+
     def _edited(self):
+        self._sync_layer_list()
         if self.edit_target in self.BODY:  # the approximate arm / thigh preview
             self.body_view.set_texture(f'{self.edit_target}.ftex', self.canvas.composite_rgba())
             self.statusBar().showMessage('Editan belum disimpan: klik SIMPAN EDITAN (atau TERAPKAN / EXPORT).')
@@ -2414,24 +2559,28 @@ class Main(QMainWindow):
         return sorted(n for n in names if (texdir / f'{n}.ftex').exists())
 
     def _load_editor(self, pid):
-        """Feed the texture editor with this build's textures (face + hair strands) and saved layers."""
+        """Feed the texture editor with this build's textures (face + hair strands) and saved multi-layer stacks."""
         import texedit
         if not (WORK / f'texraw_{pid}.png').exists():
             return
-        self.edit_layers, self.edit_dirty = {'face': texedit.load_layer(WORK / f'texedit_{pid}.npz')}, set()
+        self.edit_layers = {
+            'face': texedit.load_stack(WORK / f'texedit_{pid}.npz', default_names=texedit.DEFAULT_FACE_LAYERS)
+        }
+        self.edit_dirty = set()
         names = self._hair_names(pid)
         for n in names:
             raw = self._rgba(WORK / f'hairraw_{pid}_{n}.png')
-            self.edit_layers[n] = texedit.load_layer(texedit.hair_layer_path(WORK, pid, n), raw)  # None: other donor
+            self.edit_layers[n] = texedit.load_stack(texedit.hair_layer_path(WORK, pid, n), raw)  # None: other donor
         self._push_hair_edits(live=False)
         body = [p for p in self.BODY if (WORK / f'{p}raw_{pid}.png').exists()]
         for p in body:  # arm / thigh skins for tattoos (body.py)
-            self.edit_layers[p] = texedit.load_layer(texedit.hair_layer_path(WORK, pid, p),
+            self.edit_layers[p] = texedit.load_stack(texedit.hair_layer_path(WORK, pid, p),
                                                      self._rgba(WORK / f'{p}raw_{pid}.png'))
-        if self.edit_layers['face'] is not None and self.edit_layers['face']['mask'].any():
+        face_flat = texedit.flatten_stack(self.edit_layers['face']) if self.edit_layers['face'] is not None else None
+        if face_flat is not None and face_flat['mask'].any():
             col_face = self._face_colored(pid)
             for v in self.views():
-                v.set_skin_texture(texedit.composite(col_face, self.edit_layers['face']), final=True)
+                v.set_skin_texture(texedit.composite(col_face, face_flat), final=True)
         target = self.edit_target if self.edit_target in ['face'] + names + body else 'face'
         self.edit_box.blockSignals(True)
         self.edit_box.clear()
@@ -2483,9 +2632,11 @@ class Main(QMainWindow):
             raw, base = WORK / f'texraw_{pid}.png', WORK / f'texbase_{pid}.png'
             if raw.exists() and base.exists():
                 import body
+                import texedit
                 img = self._face_colored(pid, raw)
                 base_img = self._face_colored(pid, base)
-                self.canvas.set_textures(img, base_img, self.edit_layers.get('face'))
+                self.canvas.set_textures(img, base_img, self.edit_layers.get('face'),
+                                         default_layers=texedit.DEFAULT_FACE_LAYERS)
                 fpk = WORK / pid / '#Win' / 'face.fpk'  # tattoos wrap round the neck: the build's skin in 3D
                 key = ('face', pid, img.shape, fpk.stat().st_mtime if fpk.exists() else 0)
                 if fpk.exists() and getattr(self, '_tmap_key', None) != key:
@@ -2530,7 +2681,9 @@ class Main(QMainWindow):
             if n == 'face' or layer is None or not (WORK / f'hairraw_{pid}_{n}.png').exists():
                 continue
             if live and n == self.edit_target and self.canvas.raw is not None:
-                layer = self.canvas.layer
+                layer = self.canvas.flattened_layer()
+            else:
+                layer = texedit.flatten_stack(layer)
             rgba = texedit.composite(self._hair_colored(pid, n), layer)
             for v in self.views():
                 v.set_texture(f'{n}.ftex', rgba, final=True)
@@ -2550,11 +2703,11 @@ class Main(QMainWindow):
                 self.canvas.set_raw(self._face_colored(pid))
             elif self.edit_target != 'face' and (WORK / f'hairraw_{pid}_{self.edit_target}.png').exists():
                 self.canvas.set_raw(self._hair_colored(pid, self.edit_target))
-        face_layer = (self.canvas.layer if (self.edit_target == 'face' and self.canvas.raw is not None)
-                      else self.edit_layers.get('face'))
-        if face_layer is not None and face_layer['mask'].any() and (WORK / f'texraw_{pid}.png').exists():
-            import texedit
-            rgba = texedit.composite(self._face_colored(pid), face_layer)
+        import texedit
+        face_raw = (self.canvas.flattened_layer() if (self.edit_target == 'face' and self.canvas.raw is not None)
+                    else texedit.flatten_stack(self.edit_layers.get('face')))
+        if face_raw is not None and face_raw['mask'].any() and (WORK / f'texraw_{pid}.png').exists():
+            rgba = texedit.composite(self._face_colored(pid), face_raw)
             for v in self.views():
                 v.set_skin_texture(rgba, final=True)
         self._push_hair_edits()
@@ -2650,9 +2803,9 @@ class Main(QMainWindow):
         self.body_view.load_parts(parts, (float(c[0]), float(c[1]), float(c[2])), span * 2.2)
 
     def _stash_edit(self):
-        """The canvas's layer and unsaved state into edit_layers / edit_dirty (per texture)."""
-        if self.canvas.layer is not None:
-            self.edit_layers[self.edit_target] = self.canvas.layer
+        """The canvas's layer stack and unsaved state into edit_layers / edit_dirty (per texture)."""
+        if self.canvas.layers:
+            self.edit_layers[self.edit_target] = self.canvas.layers
         if self.canvas.dirty:
             self.edit_dirty.add(self.edit_target)
             self.canvas.dirty = False
@@ -3041,6 +3194,37 @@ class Main(QMainWindow):
         swl.addLayout(fade_row)
         col.addWidget(sw_card)
 
+        # Two-Tone / Ombre Hair Color Card (Live root-to-tip gradient!)
+        omb_card = QGroupBox('Warna 2-Tone / Ombre (Akar → Ujung)')
+        omb_f = QFormLayout(omb_card)
+        omb_f.setSpacing(5)
+        omb_col = ColorValue('Pilih warna ujung rambut (Ombre)')
+        omb_col.setValue(texproj.DEFAULTS['hair_ombre_color'])
+        self.tex['hair_ombre_color'] = omb_col
+        omb_amt = QSlider(Qt.Horizontal, minimum=0, maximum=100, value=0)
+        omb_amt.setMinimumWidth(110)
+        omb_amt_v = QLabel('0%')
+        omb_amt_v.setFixedWidth(36)
+        omb_amt.sliderPressed.connect(self._t3_push_undo)
+        omb_amt.valueChanged.connect(lambda x, v=omb_amt_v: v.setText(f'{x}%'))
+        omb_amt.valueChanged.connect(lambda _x: color(mark_user=True))
+        omb_col.changed.connect(lambda *_: (self._t3_push_undo(), omb_amt.value() == 0 and omb_amt.setValue(75), color(mark_user=True)))
+        self.tex['hair_ombre_amount'] = omb_amt
+        r_oa = QHBoxLayout(); r_oa.addWidget(omb_amt); r_oa.addWidget(omb_amt_v); r_oa.addWidget(self._reset_btn(omb_amt, 0))
+        omb_sp = QSlider(Qt.Horizontal, minimum=15, maximum=85, value=texproj.DEFAULTS['hair_ombre_split'])
+        omb_sp.setMinimumWidth(110)
+        omb_sp_v = QLabel(f"{texproj.DEFAULTS['hair_ombre_split']}%")
+        omb_sp_v.setFixedWidth(36)
+        omb_sp.sliderPressed.connect(self._t3_push_undo)
+        omb_sp.valueChanged.connect(lambda x, v=omb_sp_v: v.setText(f'{x}%'))
+        omb_sp.valueChanged.connect(lambda _x: color(mark_user=True))
+        self.tex['hair_ombre_split'] = omb_sp
+        r_os = QHBoxLayout(); r_os.addWidget(omb_sp); r_os.addWidget(omb_sp_v); r_os.addWidget(self._reset_btn(omb_sp, texproj.DEFAULTS['hair_ombre_split']))
+        omb_f.addRow('Warna ujung', omb_col)
+        omb_f.addRow('Kuat ombre', r_oa)
+        omb_f.addRow('Batas akar/ujung', r_os)
+        col.addWidget(omb_card)
+
         for title, items, store, live in [
                 ('Bentuk rambut (ringkas, mm / %)', hairshape.GUI_SLIDERS, self.hair,
                  lambda: [v.set_sliders(self.slider_values()) for v in self.views()]),
@@ -3056,6 +3240,7 @@ class Main(QMainWindow):
                 s.setMinimumWidth(120)
                 val = QLabel('0')
                 val.setFixedWidth(34)
+                s.sliderPressed.connect(self._t3_push_undo)
                 s.valueChanged.connect(lambda x, val=val: val.setText(f'{x:+d}' if x else '0'))
                 s.valueChanged.connect(lambda _x, live=live: live())
                 row = QHBoxLayout()
@@ -3096,7 +3281,7 @@ class Main(QMainWindow):
         try:
             for s in self.hair.values():
                 s.setValue(0)
-            for k in texproj.HAIR:
+            for k in texproj.HAIR + texproj.OMBRE:
                 if k in self.tex:
                     self.tex[k].setValue(texproj.DEFAULTS[k])
             if 'hair_color_user' in self.tex:
@@ -3120,7 +3305,7 @@ class Main(QMainWindow):
     def _reset_tex_controls(self):
         """Reset skin/projection/beard texture settings to defaults and refresh live views & badges."""
         for k, s in self.tex.items():
-            if k not in texproj.HAIR + texproj.HAIR_GEN:
+            if k not in texproj.HAIR + texproj.OMBRE + texproj.HAIR_GEN:
                 s.setValue(texproj.DEFAULTS[k])
         if hasattr(self, 'beard_status_lbl'):
             self.beard_status_lbl.setText(lang.T('Auto dari foto'))
@@ -3216,6 +3401,142 @@ class Main(QMainWindow):
             return {}
         with np.load(f) as z:
             return {k.replace('__', ':'): z[k] for k in z.files}
+
+    def _toggle_before_after(self, on):
+        """Toggle live Before/After split-screen wipe on Tab 03 3D Viewport."""
+        if on and self.view.mode != 'free':
+            self.view.set_compare('free')
+        self.view.set_before_after(on, reset_split=True)
+        self.statusBar().showMessage(
+            lang.T('Belah layar Sebelum / Sesudah AKTIF — seret garis tengah ke kiri/kanan di viewport 3D.') if on
+            else lang.T('Belah layar Sebelum / Sesudah dimatikan.')
+        )
+
+    def _t3_snapshot(self):
+        return {
+            'sliders': {k: s.value() for k, s in self.sliders.items()},
+            'hair': {k: s.value() for k, s in getattr(self, 'hair', {}).items()},
+            'tex': {k: s.value() for k, s in self.tex.items()},
+            'sculpt': {k: v.copy() for k, v in self.view.sculpt.items()},
+        }
+
+    def _t3_push_undo(self):
+        if getattr(self, '_t3_restoring', False):
+            return
+        self._t3_undo.append(self._t3_snapshot())
+        self._t3_undo = self._t3_undo[-40:]
+        self._t3_redo.clear()
+
+    def _t3_apply_snap(self, snap):
+        self._t3_restoring = True
+        self._syncing_hair_col = True
+        try:
+            for k, v in snap.get('sliders', {}).items():
+                if k in self.sliders:
+                    self.sliders[k].blockSignals(True)
+                    self.sliders[k].setValue(v)
+                    self.sliders[k].blockSignals(False)
+            for k, v in snap.get('hair', {}).items():
+                if k in getattr(self, 'hair', {}):
+                    self.hair[k].blockSignals(True)
+                    self.hair[k].setValue(v)
+                    self.hair[k].blockSignals(False)
+            for k, v in snap.get('tex', {}).items():
+                if k in self.tex:
+                    self.tex[k].blockSignals(True)
+                    self.tex[k].setValue(v)
+                    self.tex[k].blockSignals(False)
+            self.view.sculpt = {k: a.copy() for k, a in snap.get('sculpt', {}).items()}
+            for v in self.views():
+                if v is not self.view:
+                    v.sculpt = {k: a.copy() for k, a in self.view.sculpt.items()}
+                v.set_sliders(self.slider_values())
+                v.set_color(self.tex_values())
+        finally:
+            self._syncing_hair_col = False
+            self._t3_restoring = False
+        self._hair_color_changed()
+
+    def undo_tab3(self):
+        """Unified Tab 03 Undo: reverts either the latest Sculpt stroke OR Slider/Color edit."""
+        if self.view.sculpt_undo:
+            self._t3_redo.append(self._t3_snapshot())
+            self.view.undo_sculpt()
+            return
+        if not getattr(self, '_t3_undo', None):
+            return
+        self._t3_redo.append(self._t3_snapshot())
+        self._t3_apply_snap(self._t3_undo.pop())
+        self.statusBar().showMessage(lang.T('Undo Tab 03 diterapkan.'))
+
+    def redo_tab3(self):
+        """Unified Tab 03 Redo: reapplies the latest undone Sculpt stroke or Slider/Color edit."""
+        if not getattr(self, '_t3_redo', None):
+            if self.view.sculpt_redo:
+                self.view.redo_sculpt()
+            return
+        self._t3_undo.append(self._t3_snapshot())
+        self._t3_apply_snap(self._t3_redo.pop())
+        self.statusBar().showMessage(lang.T('Redo Tab 03 diterapkan.'))
+
+    def _export_blender_obj(self):
+        """Export current built face_high + hair_high + textures to Wavefront .obj/.mtl for Blender."""
+        pid = self.pid.text().strip()
+        face_dir = WORK / pid
+        if not pid or not (face_dir / '#Win' / 'face.fpk').exists():
+            QMessageBox.warning(self, lang.T('Blender Bridge'), lang.T('Belum ada face untuk ID ini. Jalankan Generate dulu.'))
+            return
+        from export import safe_name
+        default_dir = Path(self.out_root.text() or str(WORK))
+        default_name = f"{safe_name(self.name.text() or pid)}_{pid}.obj"
+        obj_path, _ = QFileDialog.getSaveFileName(
+            self, lang.T('Export .obj ke Blender'), str(default_dir / default_name), 'Wavefront OBJ (*.obj)'
+        )
+        if not obj_path:
+            return
+        import objbridge
+        overrides = {
+            self.view.sculpt_key(p): p['cur']
+            for p in getattr(self.view, 'parts', []) if 'cur' in p and p.get('fmdl') in ('face_high.fmdl', 'hair_high.fmdl')
+        }
+        try:
+            res = objbridge.export_obj(face_dir, obj_path, mesh_overrides=overrides)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, lang.T('Blender Bridge'), str(e))
+            return
+        msg = lang.T('OBJ diekspor ({m} mesh, {v} vertex, {t} tekstur):').format(
+            m=res['meshes'], v=res['verts'], t=res['textures']) + f"\n{res['obj']}"
+        self.statusBar().showMessage(lang.T('Export .obj ke Blender selesai.'))
+        self.log.appendPlainText(msg)
+        QMessageBox.information(
+            self, lang.T('Export .obj ke Blender'),
+            msg + '\n\n' + lang.T('Tips Blender: aktifkan "Keep Vertex Order" saat Import & Export OBJ agar bisa diimpor balik ke Okarin.')
+        )
+
+    def _import_blender_obj(self):
+        """Import Blender-sculpted .obj vertices back into face.fpk and refresh live 3D views."""
+        pid = self.pid.text().strip()
+        face_dir = WORK / pid
+        if not pid or not (face_dir / '#Win' / 'face.fpk').exists():
+            QMessageBox.warning(self, lang.T('Blender Bridge'), lang.T('Belum ada face untuk ID ini. Jalankan Generate dulu.'))
+            return
+        obj_path, _ = QFileDialog.getOpenFileName(
+            self, lang.T('Import .obj dari Blender'), str(Path(self.out_root.text() or str(WORK))), 'Wavefront OBJ (*.obj)'
+        )
+        if not obj_path:
+            return
+        import objbridge
+        try:
+            res = objbridge.import_obj(obj_path, face_dir, out_root=WORK, player_id=pid)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, lang.T('Import .obj gagal'), str(e))
+            return
+        msg = lang.T('Import .obj selesai: {m} mesh diperbarui ({v} vertex, maks {mm} mm).').format(
+            m=res['meshes_updated'], v=res['verts_moved'], mm=res['max_delta_mm'])
+        self.log.appendPlainText(msg)
+        self.statusBar().showMessage(msg)
+        self.run([('Merender preview', ['portrait.py', face_dir, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png'],
+                   lambda _o: self._show_preview(pid, reload_3d=True))])
 
     def _sculpt_saved(self):
         """A sculpt stroke: offsets written for this ID (fit.post_hair bakes them) and shown in the other 3D views."""
@@ -3360,7 +3681,7 @@ class Main(QMainWindow):
                 continue
             img = self._rgba(raw)
             layer = self.edit_layers.get(part) if self.edit_layers else None
-            layer = layer if layer is not None else texedit.load_layer(texedit.hair_layer_path(WORK, pid, part), img)
+            layer = texedit.flatten_stack(layer) if layer is not None else texedit.load_layer(texedit.hair_layer_path(WORK, pid, part), img)
             tex = texedit.composite(img, layer)
             # arms stand out sideways in the model: each arm turned to hang down, front view; legs front + back
             if part == 'arm':
@@ -4225,7 +4546,7 @@ class Main(QMainWindow):
         if sync_colors:
             self._syncing_hair_col = True
             try:
-                for k in texproj.HAIR + ('hair_color_user',):
+                for k in texproj.HAIR + texproj.OMBRE + ('hair_color_user',):
                     if k in self.tex and k in built_tex:
                         w = self.tex[k]
                         w.blockSignals(True)

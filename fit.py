@@ -882,12 +882,15 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     side_phs = [{'rgb': ph['rgb'], 'M': ph['M'], 'toward': ph['toward']}
                 for ph in fit.get('photos', [])[1:] if isinstance(ph, dict) and 'M' in ph and 'rgb' in ph
                 and not ph.get('mirror') and not ph.get('back')]
+    back_phs = [{'rgb': ph['rgb'], 'M': ph['M'], 'toward': ph['toward']}
+                for ph in fit.get('photos', [])[1:] if isinstance(ph, dict) and 'M' in ph and 'rgb' in ph
+                and ph.get('back')]
     state = {'rgb': rgb, 'rgb_raw': rgb_raw, 'photo': str(photo or ''), 'base_dir': str(base_dir), 'beard_dir': beard_dir,
              'beard_auto': beard_auto, 'tex': tex,
              'nrm': nrm, 'weight': weight, 'bare': bare, 'bearded': bearded, 'shadow': shadow, 'base_tex': base_tex, 'P': P,
              'fit': {k: fit[k] for k in ('cache', 'points', 'lm_photo', 'ok', 'P')}, 'sliders': sliders,
-             'side_photos': side_phs,
-             'tex_opts': {k: v for k, v in (tex_opts or {}).items() if k not in texproj.HAIR}}
+             'side_photos': side_phs, 'back_photos': back_phs,
+             'tex_opts': {k: v for k, v in (tex_opts or {}).items() if k not in texproj.HAIR + texproj.OMBRE}}
     Path(out_root).mkdir(parents=True, exist_ok=True)
     import pickle
     with open(Path(out_root) / f'prehair_{player_id}.pkl', 'wb') as f:
@@ -1192,17 +1195,20 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
             fit['cache']['hair_guard'] = json.dumps({'final': f'Adaptive({Path(hair_dir).name})'})
         elif use_opt_b:
-            # Always drive locked AI Hair (Option B) strictly from the primary frontal photo (extra_photos=()) so
-            # multi-angle side photos NEVER disturb our locked golden 1-photo fade/sculpt calibration (e.g. prevents
-            # false high-fade nape cuts on curly Betinho & Ronaldo while keeping 1-photo & multi-angle AI Hair 100% identical!).
+            # Multi-Sudut v2 opt-in (`hair_multi_view`, OFF default): keeps golden 1-photo & default multi-angle
+            # calibration 100% untouched unless user explicitly enables side/180-deg hair sculpting (long/mullet)!
+            mv_hair = bool(int(texproj.options(tex_opts).get('hair_multi_view', 0)))
             done = hairsculpt.sculpt_to_photo(
                 out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep,
                 pick=optb_pick, used_template_uv=optb_tpl_uv,
-                extra_photos=(),
+                extra_photos=st.get('side_photos', ()) if mv_hair else (),
                 bearded=bearded,
                 fade_override=int(texproj.options(tex_opts).get('hair_fade', 0))
             )
-            clean_orphaned_nape_band(out, P + field(np.nan_to_num(P)), base_tex=base_tex)
+            Pf_optb = P + field(np.nan_to_num(P))
+            clean_orphaned_nape_band(out, Pf_optb, base_tex=base_tex)
+            soften_high_nape_hairline(out, Pf_optb, pick=optb_pick,
+                                      fade_override=int(texproj.options(tex_opts).get('hair_fade', 0)))
             # Re-save authoritative texraw AFTER hairline warp + bare-forehead cleanup + skin-fade + scalp paint
             # (and BEFORE color sliders / Tab 04 edits!) so Tab 03 3D and Tab 04 2D Canvas share the exact same base!
             f_face_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
@@ -1238,7 +1244,12 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     else:
         fit_hair_shape(out, photo_hair, fit, P)
     if hair_dir:
-        conform_nape_to_base(out, base_dir, field, P + field(np.nan_to_num(P)))
+        Pf_h = P + field(np.nan_to_num(P))
+        conform_nape_to_base(out, base_dir, field, Pf_h)
+        if use_opt_b:
+            clear_exposed_ears(out, st.get('rgb_raw', rgb), fit, Pf_h, pick=optb_pick)
+            if int(texproj.options(tex_opts).get('hair_multi_view', 0)) and st.get('back_photos'):
+                sculpt_back_hair_180(out, st['back_photos'][0], Pf_h)
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
     eye_color(out, tex_opts, out_root, player_id, lib)
     o = texproj.options(tex_opts)
@@ -1678,6 +1689,330 @@ def conform_nape_to_base(out, base_dir, field, Pf):
         print(f'nape conformed to base skull (max {max_mm:.1f} mm)')
 
 
+def soften_high_nape_hairline(out, Pf, pick=None, fade_override=0):
+    """When a low/medium haircut has rear 3D hair cards hanging low over the nape yet the painted rear
+    hairline sits noticeably high above the earlobe line (e.g. Castiello with low fade on donor 121860),
+    gently lower the rear painted nape hairline taper by ~9 mm in UV space (and hug the lowest rear card
+    tips ~5 mm down) so the back hairline sits naturally without touching high/mid fades or buzz cuts!"""
+    if np.isnan(Pf[[EAR_L, EAR_R]]).any():
+        return
+    if fade_override in (3, 4):  # explicit Mid / High Taper Fade: user wants a high clean nape!
+        return
+    if pick and (pick.get('is_buzz') or pick.get('is_curly') or pick.get('is_dreads') or float(pick.get('donor_lo_side', 1.0)) <= 0.0024):
+        return
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    f_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+    if not fpk_path.exists() or not f_tex.exists():
+        return
+    raw_fpk = fpk_path.read_bytes()
+    files = fpk.files(raw_fpk)
+    if 'face_high.fmdl' not in files or 'hair_high.fmdl' not in files:
+        return
+    face_m, hair_m = Fmdl(files['face_high.fmdl']), Fmdl(files['hair_high.fmdl'])
+    ear_y = float(np.nanmean(Pf[[EAR_L, EAR_R], 1]))
+    ear_z = float(np.nanmin(Pf[[EAR_L, EAR_R], 2]))
+    cx = float(0.5 * (Pf[EAR_L, 0] + Pf[EAR_R, 0]))
+
+    # Check how low the rear 3D hair cards actually hang (skip high/mid fades whose rear cards end high!)
+    rear_ys = []
+    for m in hair_m.meshes:
+        if not m['material'].startswith('fox_hair'):
+            continue
+        pts = np.array(hair_m.positions(m), dtype=np.float64)
+        f_m = np.array(hair_m.faces(m), dtype=np.int64)
+        if not len(f_m):
+            continue
+        live = ~((f_m[:, 0] == f_m[:, 1]) | (f_m[:, 1] == f_m[:, 2]))
+        if not live.any():
+            continue
+        vi = np.unique(f_m[live])
+        vp = pts[vi]
+        sel_r = (vp[:, 2] < ear_z - 0.045) & (np.abs(vp[:, 0] - cx) < 0.065) & (vp[:, 1] < ear_y + 0.01)
+        if sel_r.any():
+            rear_ys.append(vp[sel_r, 1])
+    if not rear_ys:
+        return
+    y_cards_lo = float(np.percentile(np.concatenate(rear_ys), 10))
+    # Only run on haircuts whose rear 3D hair cards hang near/below earlobe height (never high/mid fades!)
+    if y_cards_lo > ear_y - 0.036:
+        return
+
+    # Bake back-nape skin UV -> 3D Y and measure current painted rear hairline height
+    v_parts, uv_parts, t_parts = [], [], []
+    v_off = 0
+    for fmdl_obj in (face_m, hair_m):
+        for m in fmdl_obj.meshes:
+            if not m['material'].startswith('fox_skin_mat') or not m.get('uv'):
+                continue
+            tex_nm = Path(m['textures'].get('Base_Tex_SRGB', 'face_bsm_alp')).stem.lower()
+            if 'face_bsm' not in tex_nm and 'skin' not in tex_nm:
+                continue
+            vp = np.array(fmdl_obj.positions(m), dtype=np.float64)
+            uvp = np.array(fmdl_obj.uvs(m), dtype=np.float64)
+            tp = np.array(fmdl_obj.faces(m), dtype=np.int64)
+            if len(vp) and len(tp):
+                v_parts.append(vp); uv_parts.append(uvp); t_parts.append(tp + v_off); v_off += len(vp)
+    if not v_parts:
+        return
+    raw_ft = f_tex.read_bytes()
+    rgba = np.asarray(ftex.to_image(raw_ft).convert('RGBA'))
+    size = rgba.shape[0]
+    uv_sz = min(size, 512)
+    ti, ba = raster.uv_bake(np.vstack(uv_parts), np.vstack(t_parts), uv_sz)
+    ys, xs = np.nonzero(ti >= 0)
+    if not len(ys):
+        return
+    verts, tris = np.vstack(v_parts), np.vstack(t_parts)
+    pos = (ba[ys, xs, :, None] * verts[tris[ti[ys, xs]]]).sum(1)
+
+    rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
+    cur_h = texproj.hair_mask(rgba_sm)
+    center_nape = (pos[:, 2] < ear_z - 0.045) & (np.abs(pos[:, 0] - cx) < 0.045) & (pos[:, 1] > ear_y - 0.095) & (pos[:, 1] < ear_y)
+    if int(center_nape.sum()) < 40:
+        return
+    h_cn = cur_h[ys[center_nape], xs[center_nape]]
+    y_cn = pos[center_nape, 1]
+    hairy = h_cn > 0.12
+    if int(hairy.sum()) < 15:
+        return
+    y_hl = float(np.percentile(y_cn[hairy], 10))
+    # Target natural nape hairline ~10 mm lower than an overly high shave (e.g. y_hl 1.638 -> ~1.628)
+    target_hl = max(ear_y - 0.056, min(y_cards_lo - 0.004, ear_y - 0.048))
+    drop_m = float(np.clip(y_hl - target_hl, 0.0, 0.011))
+    if drop_m < 0.003:
+        return
+
+    # Estimate local UV dv/dy rate on the back of the neck (in Konami template UV, +v goes DOWN in 3D -Y)
+    v_cn = ys[center_nape].astype(np.float64) / float(uv_sz)
+    dy_span = float(np.percentile(y_cn, 85) - np.percentile(y_cn, 15))
+    dv_span = float(np.percentile(v_cn, 85) - np.percentile(v_cn, 15))
+    if dy_span < 0.015 or dv_span < 0.02:
+        return
+    dv_px = float(np.clip((drop_m / dy_span) * dv_span * size, 4.0, size * 0.065))
+
+    # Smoothly warp ONLY the back nape zone (z < ear_z - 0.025, y in [y_hl - 0.024 .. y_hl + 0.026]) downward
+    # by dv_px using horizontal BORDER_WRAP so the u=0/1 seam stays 100% seamless!
+    w_back = (
+        texproj.smoothstep(ear_z - 0.018, ear_z - 0.042, pos[:, 2])
+        * texproj.smoothstep(y_hl - 0.028, y_hl - 0.008, pos[:, 1])
+        * (1.0 - texproj.smoothstep(y_hl + 0.006, y_hl + 0.032, pos[:, 1]))
+    )
+    w_sm = np.zeros((uv_sz, uv_sz), np.float32)
+    w_sm[ys, xs] = w_back.astype(np.float32)
+    pad = 24
+    w_sm = cv2.GaussianBlur(cv2.copyMakeBorder(w_sm, 0, 0, pad, pad, cv2.BORDER_WRAP), (0, 0), max(uv_sz / 96.0, 3.0))[:, pad:-pad]
+    w_full = cv2.resize(w_sm, (size, size), interpolation=cv2.INTER_LINEAR)
+    if float(w_full.max()) < 0.25:
+        return
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    map_y = np.clip(yy - dv_px * w_full, 0.0, size - 1.0)
+    warped = cv2.remap(rgba, xx, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    f_tex.write_bytes(ftex.write_like(raw_ft, Image.fromarray(warped), convert=True))
+
+    # Gently nudge the lowest rear nape hair card tips down by ~55% of drop_m to hug the lowered hairline
+    card_drop = drop_m * 0.55
+    changed_h = False
+    for m in hair_m.meshes:
+        if not m['material'].startswith('fox_hair'):
+            continue
+        pts = np.array(hair_m.positions(m), dtype=np.float64)
+        wc = (
+            texproj.smoothstep(ear_z - 0.025, ear_z - 0.055, pts[:, 2])
+            * (1.0 - texproj.smoothstep(y_hl - 0.005, y_hl + 0.025, pts[:, 1]))
+            * texproj.smoothstep(y_hl - 0.035, y_hl - 0.012, pts[:, 1])
+        )
+        if float(wc.max()) > 0.10:
+            pts[:, 1] -= card_drop * wc
+            hair_m.set_positions(m, [tuple(p) for p in pts])
+            changed_h = True
+    if changed_h:
+        fpk_path.write_bytes(fpk.replace(raw_fpk, {'hair_high.fmdl': bytes(hair_m.data)}))
+    print(f'nape hairline lowered naturally by {drop_m * 1000:.1f} mm ({dv_px:.1f} px)', flush=True)
+
+
+def clear_exposed_ears(out, rgb, fit, Pf, pick=None):
+    """When the player's frontal photo clearly shows BOTH ears bare/exposed (e.g. Castiello) yet the
+    transplanted medium/shaggy hair donor drapes side locks over the 3D ear pinnae, gently lift & tuck
+    ONLY the ear-draping card tips up/back onto the ear arch so the ears stay cleanly visible!
+    Leaves long/curly/dreads/buzz haircuts and photos where hair genuinely covers the ears 100% untouched."""
+    if rgb is None or fit is None or 'lm_photo' not in fit or np.isnan(Pf[[EAR_L, EAR_R]]).any():
+        return
+    if pick and (pick.get('is_long') or pick.get('is_curly') or pick.get('is_dreads') or pick.get('is_buzz')):
+        return
+    lm = np.asarray(fit['lm_photo'], dtype=np.float64)
+    if len(lm) < 460:
+        return
+    h_im, w_im = rgb.shape[:2]
+    span = abs(float(lm[454, 0] - lm[234, 0]))
+    if span < 35.0:
+        return
+    import hairmatch
+    ph_h = hairmatch.segment_hair(rgb) > 0.45
+    ph_sk = hairmatch.segment(rgb, 3) > 0.40
+    eye_y_px = float(0.5 * (lm[33, 1] + lm[263, 1]))
+    mouth_y_px = float(0.5 * (lm[61, 1] + lm[291, 1]))
+    y0_e = max(0, int(round(eye_y_px - 0.02 * span)))
+    y1_e = min(h_im, int(round(mouth_y_px - 0.02 * span)))
+    if y1_e - y0_e < 10:
+        return
+
+    # Measure hair coverage vs bare ear skin right outside left & right ear landmarks (234, 454)
+    xl_min, xr_max = sorted([float(lm[234, 0]), float(lm[454, 0])])
+    ew = max(6, int(round(0.14 * span)))
+    boxes = [
+        (max(0, int(round(xl_min)) - ew), max(1, int(round(xl_min)) + 2)),
+        (min(w_im - 1, int(round(xr_max)) - 2), min(w_im, int(round(xr_max)) + ew)),
+    ]
+    h_fracs, s_fracs = [], []
+    for x0_b, x1_b in boxes:
+        if x1_b - x0_b < 4:
+            return
+        h_fracs.append(float(ph_h[y0_e:y1_e, x0_b:x1_b].mean()))
+        s_fracs.append(float(ph_sk[y0_e:y1_e, x0_b:x1_b].mean()))
+    # Require BOTH ears clearly hair-free (<16% hair) and visibly bare skin (>20% skin) in the frontal photo!
+    if max(h_fracs) > 0.16 or (0.5 * sum(s_fracs)) < 0.20:
+        return
+
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    if not fpk_path.exists():
+        return
+    raw_fpk = fpk_path.read_bytes()
+    files = fpk.files(raw_fpk)
+    if 'face_high.fmdl' not in files or 'hair_high.fmdl' not in files:
+        return
+    fm, hm = Fmdl(files['face_high.fmdl']), Fmdl(files['hair_high.fmdl'])
+    f_pts = np.vstack([np.array(fm.positions(m), dtype=np.float64) for m in fm.meshes if m['material'].startswith('fox_skin_mat')])
+    cx = float(0.5 * (Pf[EAR_L, 0] + Pf[EAR_R, 0]))
+    ear_y_lm = float(np.nanmean(Pf[[EAR_L, EAR_R], 1]))
+    ear_z_lm = float(np.nanmin(Pf[[EAR_L, EAR_R], 2]))
+
+    # Extract exact 3D ear pinna bounding box directly from face_high skin mesh (both sides)!
+    ear_boxes = []
+    for sgn in (-1.0, 1.0):
+        lat = f_pts[(sgn * (f_pts[:, 0] - cx) > 0.055) & (f_pts[:, 1] > ear_y_lm - 0.055)
+                    & (f_pts[:, 1] < ear_y_lm + 0.035) & (f_pts[:, 2] < ear_z_lm + 0.005)]
+        if len(lat) < 12:
+            continue
+        x_abs = np.abs(lat[:, 0] - cx)
+        pinna = lat[x_abs >= float(np.percentile(x_abs, 55))]
+        if len(pinna) < 6:
+            continue
+        ear_boxes.append((
+            sgn,
+            float(np.percentile(np.abs(pinna[:, 0] - cx), 10)) - 0.008,  # inner x
+            float(np.percentile(pinna[:, 1], 5)),                         # y_bot (earlobe)
+            float(np.percentile(pinna[:, 1], 95)),                        # y_top (helix arch)
+            float(np.percentile(pinna[:, 2], 5)),                         # z_back
+            float(np.percentile(pinna[:, 2], 95)),                        # z_front (tragus)
+        ))
+    if not ear_boxes:
+        return
+
+    skin_all = np.vstack([f_pts] + [np.array(hm.positions(m), dtype=np.float64) for m in hm.meshes
+                                    if m['material'].startswith('fox_skin_mat')])
+    moved_total = 0
+    for m in hm.meshes:
+        if not m['material'].startswith('fox_hair'):
+            continue
+        tex_m = m['textures'].get('Base_Tex_SRGB', '').lower()
+        if any(k in tex_m for k in ('beard', 'barba', 'bigote', 'moust', 'musta')):
+            continue
+        pts = np.array(hm.positions(m), dtype=np.float64)
+        f_m = np.array(hm.faces(m), dtype=np.int64)
+        if not len(pts) or not len(f_m):
+            continue
+        # Exclude 3D beard cards on this mesh
+        kb = hair.beard_faces(pts, f_m, skin_all, Pf)
+        is_beard_v = np.zeros(len(pts), dtype=bool)
+        if kb.any():
+            is_beard_v[f_m[kb > 0].ravel()] = True
+        disp = np.zeros_like(pts)
+        for sgn, x_in, y_bot, y_top, z_back, z_front in ear_boxes:
+            arch_y = y_top + 0.007
+            wx = texproj.smoothstep(x_in - 0.012, x_in + 0.006, sgn * (pts[:, 0] - cx))
+            wz = (texproj.smoothstep(z_back - 0.016, z_back + 0.004, pts[:, 2])
+                  * (1.0 - texproj.smoothstep(z_front + 0.004, z_front + 0.024, pts[:, 2])))
+            wy = (texproj.smoothstep(y_bot - 0.024, y_bot - 0.002, pts[:, 1])
+                  * (1.0 - texproj.smoothstep(arch_y - 0.004, arch_y + 0.022, pts[:, 1])))
+            w = wx * wz * wy * (~is_beard_v).astype(np.float64)
+            # Only lift vertices that actually hang BELOW the ear helix arch!
+            need_up = np.clip(arch_y - pts[:, 1], 0.0, 0.028)
+            dy = need_up * w
+            # Gently tuck lifted lock slightly back behind ear arch so it flows organically around the ear
+            dz = -0.35 * dy
+            dx = sgn * 0.14 * dy
+            disp[:, 0] += dx
+            disp[:, 1] += dy
+            disp[:, 2] += dz
+        mv = np.linalg.norm(disp, axis=1) > 0.0005
+        if int(mv.sum()) >= 4:
+            hm.set_positions(m, [tuple(p) for p in pts + disp])
+            moved_total += int(mv.sum())
+
+    if moved_total >= 6:
+        fpk_path.write_bytes(fpk.replace(raw_fpk, {'hair_high.fmdl': bytes(hm.data)}))
+        print(f'exposed ears cleared cleanly ({moved_total} hair card verts lifted around ears; '
+              f'photo ear hair={[round(x, 2) for x in h_fracs]})', flush=True)
+
+
+def sculpt_back_hair_180(out, back_ph, Pf):
+    """Multi-Sudut v2 (opt-in `hair_multi_view=1`): align rear 3D hair length & silhouette from a 180-deg
+    back photo (ideal for long hair, mullets, and ponytails whose rear drop isn't visible from the front)."""
+    if not isinstance(back_ph, dict) or 'rgb' not in back_ph or 'M' not in back_ph or np.isnan(Pf[[EAR_L, EAR_R]]).any():
+        return
+    import hairmatch
+    rgb_b = back_ph['rgb']
+    M_b = np.asarray(back_ph['M'], dtype=np.float64)
+    s_px = float(0.5 * (np.linalg.norm(M_b[0, :3]) + np.linalg.norm(M_b[1, :3])))
+    if s_px < 40.0:
+        return
+    bh = hairmatch.segment_hair(rgb_b) > 0.45
+    ys_h = np.nonzero(bh.any(1))[0]
+    if len(ys_h) < 25:
+        return
+    y_bot_ph = float(np.percentile(ys_h, 97))
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    if not fpk_path.exists():
+        return
+    raw_fpk = fpk_path.read_bytes()
+    files = fpk.files(raw_fpk)
+    if 'hair_high.fmdl' not in files:
+        return
+    hm = Fmdl(files['hair_high.fmdl'])
+    ear_z = float(np.nanmin(Pf[[EAR_L, EAR_R], 2]))
+    ear_y = float(np.nanmean(Pf[[EAR_L, EAR_R], 1]))
+    rear_py = []
+    for m in hm.meshes:
+        if not m['material'].startswith('fox_hair'):
+            continue
+        pts = np.array(hm.positions(m), dtype=np.float64)
+        sel = pts[:, 2] < ear_z - 0.025
+        if sel.any():
+            pix = np.hstack([pts[sel], np.ones((int(sel.sum()), 1))]) @ M_b.T
+            rear_py.append(pix[:, 1])
+    if not rear_py:
+        return
+    y_bot_cur = float(np.percentile(np.concatenate(rear_py), 97))
+    # Positive dy_m => photo back hair hangs lower -> pull rear hair cards downward (-Y)
+    dy_m = float(np.clip((y_bot_ph - y_bot_cur) / s_px * 0.72, -0.018, 0.042))
+    if abs(dy_m) < 0.004:
+        return
+    changed = False
+    for m in hm.meshes:
+        if not m['material'].startswith('fox_hair'):
+            continue
+        pts = np.array(hm.positions(m), dtype=np.float64)
+        wb = (texproj.smoothstep(ear_z - 0.015, ear_z - 0.050, pts[:, 2])
+              * (1.0 - texproj.smoothstep(ear_y - 0.015, ear_y + 0.045, pts[:, 1])))
+        if float(wb.max()) > 0.1:
+            pts[:, 1] -= dy_m * wb
+            hm.set_positions(m, [tuple(p) for p in pts])
+            changed = True
+    if changed:
+        fpk_path.write_bytes(fpk.replace(raw_fpk, {'hair_high.fmdl': bytes(hm.data)}))
+        print(f'180-deg back hair silhouette aligned ({dy_m * 1000:+.1f} mm)', flush=True)
+
+
 def fit_hair_shape(out, photo_hair, fit, P):
     """The hair's outline matched to the photo's (hairfit.py: fringe line, top, temples) and baked into the
     built hair_high.fmdl, before and apart from the user's hair sliders (post_hair)."""
@@ -1881,7 +2216,8 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
             f.unlink()
     for name in sorted(names):
         part = texproj.strand_part(name)
-        recolor = any(texproj.part_opts(texproj.options(tex_opts), part).values())
+        o_tx = texproj.options(tex_opts)
+        recolor = any(texproj.part_opts(o_tx, part).values()) or (part == 'hair' and bool(o_tx.get('hair_ombre_amount')))
         f = texdir / f'{name}.ftex'
         if not f.exists():
             continue

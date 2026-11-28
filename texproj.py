@@ -64,7 +64,12 @@ DEFAULTS['hair_gen'] = 0   # 1 = the hair's cards planted again from the photo (
 DEFAULTS['hair_gen_dir'] = 0   # its comb direction (hairgen.DIRS)
 DEFAULTS['hair_color_user'] = 0  # 1 = user explicitly edited hair/scalp dye/color in Tab 03 (Option B preserves it!)
 DEFAULTS['hair_fade'] = 0   # 0 = Auto (from photo), 1 = Off, 2 = Low Taper, 3 = Mid Taper, 4 = High Taper Fade
-HAIR_GEN = ('hair_gen', 'hair_gen_dir', 'hair_color_user', 'hair_fade')   # hair step options: changing them needs no full generate
+DEFAULTS['hair_multi_view'] = 0  # 1 = opt-in 3D side/back 180-deg hair silhouette sculpting (OFF default; for long/mullet)
+DEFAULTS['hair_ombre_color'] = 0xD8A85A  # Two-Tone / Ombre tip color (0xRRGGBB)
+DEFAULTS['hair_ombre_amount'] = 0        # Two-Tone / Ombre tip strength (0..100%)
+DEFAULTS['hair_ombre_split'] = 50        # Two-Tone / Ombre root->tip transition point (20..80%)
+OMBRE = ('hair_ombre_color', 'hair_ombre_amount', 'hair_ombre_split')
+HAIR_GEN = ('hair_gen', 'hair_gen_dir', 'hair_color_user', 'hair_fade', 'hair_multi_view')   # hair step options: changing them needs no full generate
 EYE = ('eye_color', 'eye_amount', 'eye_bright', 'own_eyes')   # own_eyes: owneye.py
 
 
@@ -147,17 +152,33 @@ def hair_color(rgb, o):
 
 
 def recolor_hair_texture(rgba, opts, part='hair', split=False):
-    """Hair strand texture (alpha = coverage): recolor every texel with one part's color set.
+    """Hair strand texture (alpha = coverage): recolor every texel with one part's color set,
+    plus optional Two-Tone / Ombre root-to-tip gradient along the strand V-axis (part='hair').
     split: an atlas doubled by fit.split_atlas - left half hair, right half moustache / beard."""
     if split:
         h = rgba.shape[1] // 2
         return np.hstack([recolor_hair_texture(rgba[:, :h], opts, 'hair'),
                           recolor_hair_texture(rgba[:, h:], opts, 'beard3d')])
-    o = part_opts(options(opts), part)
-    if not any(o.values()):
+    full_o = options(opts)
+    o = part_opts(full_o, part)
+    ombre_amt = float(full_o.get('hair_ombre_amount', 0)) / 100.0 if part == 'hair' else 0.0
+    if not any(o.values()) and ombre_amt <= 0.0:
         return rgba
+    rgb = rgba[:, :, :3].astype(np.float32) / 255.0
+    if any(o.values()):
+        rgb = hair_color(rgb, o)
+    if ombre_amt > 0.0:
+        oc = int(full_o.get('hair_ombre_color', 0xD8A85A))
+        tip_col = np.array([(oc >> 16) & 255, (oc >> 8) & 255, oc & 255], np.float32) / 255.0
+        sp = float(np.clip(full_o.get('hair_ombre_split', 50), 15, 85)) / 100.0
+        v_lin = np.linspace(0.0, 1.0, rgba.shape[0], dtype=np.float32)[:, None]
+        # Smooth root (v=0) -> tip (v=1) transition shaded by each strand's own lightness detail!
+        w_tip = smoothstep(max(0.0, sp - 0.22), min(1.0, sp + 0.22), v_lin) * ombre_amt
+        luma = np.clip(rgb, 0.0, 1.0) @ np.array([0.299, 0.587, 0.114], np.float32)
+        shaded_tip = tip_col[None, None, :] * (np.clip(luma / 0.28, 0.0, 1.6) ** 0.78)[..., None]
+        rgb = np.clip(rgb * (1.0 - w_tip[..., None]) + shaded_tip * w_tip[..., None], 0.0, 1.0)
     out = rgba.copy()
-    out[:, :, :3] = (hair_color(rgba[:, :, :3].astype(np.float32) / 255, o) * 255 + 0.5).astype(np.uint8)
+    out[:, :, :3] = (rgb * 255.0 + 0.5).astype(np.uint8)
     return out
 
 

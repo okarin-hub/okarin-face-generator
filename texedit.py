@@ -26,10 +26,73 @@ import numpy as np
 from PIL import Image
 
 
-def new_layer(h, w=None):
+DEFAULT_FACE_LAYERS = ('Kulit / Retouch', 'Jenggot', 'Tato / Bekas Luka')
+
+
+def new_layer(h, w=None, name='Layer 1', visible=True, opacity=1.0):
     """Empty layer h x w (hair strand textures are not always square, e.g. 2048 x 512)."""
     w = w or h
-    return {'rgb': np.zeros((h, w, 3), np.uint8), 'mask': np.zeros((h, w), np.uint8)}
+    return {'rgb': np.zeros((h, w, 3), np.uint8), 'mask': np.zeros((h, w), np.uint8),
+            'name': str(name), 'visible': bool(visible), 'opacity': float(np.clip(opacity, 0.0, 1.0))}
+
+
+def new_stack(h, w=None, names=None):
+    """Multi-layer stack (bottom-to-top list of layer dicts)."""
+    w = w or h
+    names = tuple(names) if names else ('Editan',)
+    return [new_layer(h, w, name=n) for n in names]
+
+
+def flatten_stack(stack, raw_rgba=None):
+    """Composite a multi-layer stack (bottom -> top) respecting per-layer visibility & opacity into one
+    standard flat layer dict `{'rgb', 'mask'[, 'alpha']}` so `composite(raw, flat)` is mathematically exact."""
+    if not stack:
+        return None
+    if isinstance(stack, dict):
+        return stack
+    h, w = stack[0]['mask'].shape[:2]
+    acc_m = np.zeros((h, w), np.float32)
+    acc_pre = np.zeros((h, w, 3), np.float32)
+    has_alpha = any(
+        'alpha' in L and L.get('visible', True) and float(L.get('opacity', 1.0)) > 0.0 and L['mask'].any()
+        for L in stack
+    )
+    acc_a_pre = np.zeros((h, w), np.float32) if has_alpha else None
+    raw_a = (raw_rgba[..., 3].astype(np.float32) if (raw_rgba is not None and raw_rgba.shape[:2] == (h, w) and raw_rgba.shape[2] == 4)
+             else np.zeros((h, w), np.float32)) if has_alpha else None
+    any_drawn = False
+    for L in stack:
+        if not L.get('visible', True):
+            continue
+        op = float(np.clip(L.get('opacity', 1.0), 0.0, 1.0))
+        if op <= 0.0 or not L['mask'].any():
+            continue
+        rgb_l, mask_l = L['rgb'], L['mask']
+        if mask_l.shape[:2] != (h, w):
+            rgb_l = cv2.resize(rgb_l, (w, h), interpolation=cv2.INTER_AREA)
+            mask_l = cv2.resize(mask_l, (w, h), interpolation=cv2.INTER_AREA)
+        w_l = (mask_l.astype(np.float32) / 255.0) * op
+        inv = 1.0 - w_l
+        acc_pre = rgb_l.astype(np.float32) * w_l[..., None] + acc_pre * inv[..., None]
+        if has_alpha:
+            if 'alpha' in L:
+                al = L['alpha']
+                if al.shape[:2] != (h, w):
+                    al = cv2.resize(al, (w, h), interpolation=cv2.INTER_AREA)
+                al = al.astype(np.float32)
+            else:
+                al = raw_a
+            acc_a_pre = al * w_l + acc_a_pre * inv
+        acc_m = w_l + acc_m * inv
+        any_drawn = True
+    out = {'rgb': np.zeros((h, w, 3), np.uint8), 'mask': np.zeros((h, w), np.uint8)}
+    if any_drawn:
+        safe = np.maximum(acc_m, 1e-6)
+        out['rgb'] = np.where(acc_m[..., None] > 1e-6, np.clip(acc_pre / safe[..., None] + 0.5, 0, 255), 0).astype(np.uint8)
+        out['mask'] = np.clip(acc_m * 255.0 + 0.5, 0, 255).astype(np.uint8)
+        if has_alpha:
+            out['alpha'] = np.where(acc_m > 1e-6, np.clip(acc_a_pre / safe + 0.5, 0, 255), 0).astype(np.uint8)
+    return out
 
 
 def load_layer(path, raw=None):
@@ -46,11 +109,73 @@ def load_layer(path, raw=None):
     return layer
 
 
+def load_stack(path, raw=None, default_names=None):
+    """Load a multi-layer stack from .npz (backward-compatible with legacy single-layer .npz files)."""
+    if not path or not Path(path).exists():
+        return None
+    z = np.load(path)
+    if raw is not None and 'key' in z and str(z['key']) != fingerprint(raw):
+        return None
+    if 'layers_meta' in z:
+        meta = json.loads(str(z['layers_meta']))
+        stack = []
+        for i, m in enumerate(meta):
+            rk, mk = f'layer_{i}_rgb', f'layer_{i}_mask'
+            if rk not in z or mk not in z:
+                continue
+            item = {
+                'name': str(m.get('name', f'Layer {i + 1}')),
+                'visible': bool(m.get('visible', True)),
+                'opacity': float(np.clip(m.get('opacity', 1.0), 0.0, 1.0)),
+                'rgb': z[rk].copy(),
+                'mask': z[mk].copy(),
+            }
+            ak = f'layer_{i}_alpha'
+            if ak in z:
+                item['alpha'] = z[ak].copy()
+            stack.append(item)
+        if stack:
+            return stack
+    # Legacy single-layer file: wrap cleanly into first slot of default_names
+    h, w = z['mask'].shape[:2]
+    names = tuple(default_names) if default_names else ('Editan',)
+    first = {
+        'name': names[0], 'visible': True, 'opacity': 1.0,
+        'rgb': z['rgb'].copy(), 'mask': z['mask'].copy(),
+    }
+    if 'alpha' in z:
+        first['alpha'] = z['alpha'].copy()
+    return [first] + [new_layer(h, w, name=n) for n in names[1:]]
+
+
 def save_layer(path, layer, raw=None):
+    """Save either a single flat layer dict OR a multi-layer stack list.
+    Always writes top-level flattened `rgb`/`mask` (+ `alpha`) so `fit.py` & `texedit.bake` work seamlessly."""
+    if isinstance(layer, list):
+        return save_stack(path, layer, raw=raw)
     extra = {} if raw is None else {'key': fingerprint(raw)}
     if 'alpha' in layer:  # a beard preset sets the hair mask too (the game's shells draw beard fuzz from it)
         extra['alpha'] = layer['alpha']
     np.savez_compressed(path, rgb=layer['rgb'], mask=layer['mask'], **extra)
+
+
+def save_stack(path, stack, raw=None):
+    """Save multi-layer stack alongside its flattened composite in a single compressed .npz file."""
+    flat = flatten_stack(stack, raw)
+    extra = {} if raw is None else {'key': fingerprint(raw)}
+    if 'alpha' in flat:
+        extra['alpha'] = flat['alpha']
+    meta = [{'name': str(L.get('name', f'Layer {i + 1}')),
+             'visible': bool(L.get('visible', True)),
+             'opacity': float(np.clip(L.get('opacity', 1.0), 0.0, 1.0))}
+            for i, L in enumerate(stack)]
+    extra['layers_meta'] = json.dumps(meta)
+    for i, L in enumerate(stack):
+        extra[f'layer_{i}_rgb'] = L['rgb']
+        extra[f'layer_{i}_mask'] = L['mask']
+        if 'alpha' in L:
+            extra[f'layer_{i}_alpha'] = L['alpha']
+    np.savez_compressed(path, rgb=flat['rgb'], mask=flat['mask'], **extra)
 
 
 def fingerprint(rgba):

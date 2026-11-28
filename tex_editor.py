@@ -19,7 +19,8 @@ TOOLS = {'clone': 'Stamp / clone', 'smooth': 'Haluskan', 'color': 'Kuas warna',
 
 
 class TexCanvas(QWidget):
-    edited = Signal()        # a stroke finished (layer changed)
+    edited = Signal()        # a stroke or layer change finished
+    stack_changed = Signal() # layer stack metadata/selection/count changed (keeps Layers Panel synced!)
     color_picked = Signal(tuple)
     tool_shortcut = Signal(str)
     radius_changed = Signal(int)
@@ -29,7 +30,10 @@ class TexCanvas(QWidget):
         self.setMinimumSize(480, 480)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.raw = self.base = self.layer = self.vis = None
+        self.raw = self.base = self.vis = None
+        self.layers = []           # multi-layer stack (index 0 = bottom, -1 = top)
+        self.active_idx = 0
+        self._below_vis = None     # cached RGB composite of raw + layers below active_idx (fast dab refresh!)
         self.qimg = None
         self.tool, self.radius, self.hardness, self.opacity = 'clone', 18, 0.5, 0.8
         self.color = (180, 140, 120)
@@ -48,22 +52,76 @@ class TexCanvas(QWidget):
         self.stamp_w, self.stamp_h, self.stamp_angle = 256, 256, 0.0   # tattoo width / height in texels
         self.stamp_back = False    # 3D tattoos: repeat on the far side, a full ring (texedit.decal back)
 
+    @property
+    def layer(self):
+        """Active layer dict (backward-compatible with single-layer callers & brush operations)."""
+        if not self.layers:
+            return None
+        idx = max(0, min(self.active_idx, len(self.layers) - 1))
+        return self.layers[idx]
+
+    @layer.setter
+    def layer(self, val):
+        if val is None:
+            self.layers = []
+            self.active_idx = 0
+        elif isinstance(val, list):
+            self.layers = val
+            self.active_idx = max(0, min(self.active_idx, len(self.layers) - 1)) if self.layers else 0
+        else:
+            if 'name' not in val:
+                val = {**val, 'name': 'Layer 1', 'visible': True, 'opacity': 1.0}
+            if not self.layers:
+                self.layers = [val]
+                self.active_idx = 0
+            else:
+                self.layers[self.active_idx] = val
+
     # ---- data ---------------------------------------------------------------------------
-    def set_textures(self, raw_rgba, base_rgba, layer=None, checker=False, clip=None):
+    def set_textures(self, raw_rgba, base_rgba, layer=None, checker=False, clip=None, default_layers=None):
         self.raw, self.base, self.checker = raw_rgba, base_rgba, checker
         self.clip = None if clip is None else clip.astype(np.float32) / 255
         self.tmap = None           # body.texel_map: tattoos go on the 3D surface (arm / thigh)
         self.labels = []           # (text, x 0..1, y 0..1) drawn on the texture: which part is where
-        self.layer = layer or texedit.new_layer(*raw_rgba.shape[:2])
+        h, w = raw_rgba.shape[:2]
+        if isinstance(layer, list) and layer:
+            self.layers = layer
+        elif isinstance(layer, dict):
+            names = tuple(default_layers) if default_layers else ('Editan',)
+            first = {**layer, 'name': layer.get('name', names[0]),
+                     'visible': layer.get('visible', True), 'opacity': float(layer.get('opacity', 1.0))}
+            self.layers = [first] + [texedit.new_layer(h, w, name=n) for n in names[1:]]
+        else:
+            self.layers = texedit.new_stack(h, w, names=default_layers)
+        self.active_idx = 0
         self.undo, self.redo, self.dirty, self.src = [], [], False, None
-        self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
+        self._rebuild_vis()
         self._refresh()
         self.fit()
+        self.stack_changed.emit()
+
+    def _rebuild_vis(self):
+        """Recompute full composite + cached below-active base so strokes only composite the dab bbox."""
+        if self.raw is None:
+            self.vis = self._below_vis = None
+            return
+        below = self.layers[:self.active_idx]
+        if below:
+            b_flat = texedit.flatten_stack(below, self.raw)
+            self._below_vis = texedit.composite(self.raw, b_flat)[:, :, :3].copy()
+        else:
+            self._below_vis = self.raw[:, :, :3].copy()
+        self.vis = texedit.composite(self.raw, self.flattened_layer())[:, :, :3].copy()
+
+    def flattened_layer(self):
+        if not self.layers:
+            return None
+        return texedit.flatten_stack(self.layers, self.raw)
 
     def set_raw(self, raw_rgba):
-        """New texture under the same layer (hair colors changed), keeping undo and the view."""
+        """New texture under the same layer stack (hair colors changed), keeping undo and the view."""
         self.raw = self.base = raw_rgba
-        self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
+        self._rebuild_vis()
         self._refresh()
 
     def set_stamp(self, rgba):
@@ -73,30 +131,147 @@ class TexCanvas(QWidget):
         self.update()
 
     def set_layer(self, layer, undo=True):
-        """A whole new layer (a beard preset), one undo step unless undo is False (the same preset re-applied)."""
+        """Replace active layer (e.g. a beard preset), one undo step unless undo is False."""
         if undo:
             self._push_undo()
-        self.layer = layer
-        self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
+        cur = self.layer or {}
+        if 'name' not in layer:
+            layer = {**layer, 'name': cur.get('name', 'Layer 1'),
+                     'visible': cur.get('visible', True), 'opacity': float(cur.get('opacity', 1.0))}
+        self.layers[self.active_idx] = layer
+        self._rebuild_vis()
         self.dirty = True
         self._refresh()
         self.edited.emit()
+        self.stack_changed.emit()
 
     def composite_rgba(self):
-        return texedit.composite(self.raw, self.layer)
+        return texedit.composite(self.raw, self.flattened_layer())
 
     def has_edits(self):
-        return self.layer is not None and bool(self.layer['mask'].any())
+        return any(bool(L['mask'].any()) for L in self.layers)
 
     def clear_edits(self):
-        if self.layer is None:
+        if not self.layers or self.raw is None:
             return
         self._push_undo()
-        self.layer = texedit.new_layer(*self.raw.shape[:2])
-        self.vis = self.raw[:, :, :3].copy()
+        h, w = self.raw.shape[:2]
+        self.layers = [texedit.new_layer(h, w, name=L.get('name', f'Layer {i + 1}'))
+                       for i, L in enumerate(self.layers)]
+        self._rebuild_vis()
         self.dirty = True
         self._refresh()
         self.edited.emit()
+        self.stack_changed.emit()
+
+    # ---- multi-layer stack operations ---------------------------------------------------
+    def set_active_layer(self, idx):
+        if not self.layers:
+            return
+        idx = max(0, min(int(idx), len(self.layers) - 1))
+        if idx != self.active_idx:
+            self.active_idx = idx
+            self._rebuild_vis()
+            self.stack_changed.emit()
+
+    def add_layer(self, name=None):
+        if self.raw is None:
+            return -1
+        self._push_undo()
+        h, w = self.raw.shape[:2]
+        nm = name or f'Layer {len(self.layers) + 1}'
+        ins = self.active_idx + 1 if self.layers else 0
+        self.layers.insert(ins, texedit.new_layer(h, w, name=nm))
+        self.active_idx = ins
+        self._rebuild_vis()
+        self.dirty = True
+        self._refresh()
+        self.stack_changed.emit()
+        return self.active_idx
+
+    def duplicate_layer(self, idx=None):
+        if not self.layers or self.raw is None:
+            return -1
+        i = self.active_idx if idx is None else max(0, min(int(idx), len(self.layers) - 1))
+        self._push_undo()
+        src = self.layers[i]
+        dup = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in src.items()}
+        dup['name'] = f"{src.get('name', 'Layer')} (salinan)"
+        self.layers.insert(i + 1, dup)
+        self.active_idx = i + 1
+        self._rebuild_vis()
+        self.dirty = True
+        self._refresh()
+        self.edited.emit()
+        self.stack_changed.emit()
+        return self.active_idx
+
+    def delete_layer(self, idx=None):
+        if len(self.layers) <= 1 or self.raw is None:
+            return False
+        i = self.active_idx if idx is None else max(0, min(int(idx), len(self.layers) - 1))
+        self._push_undo()
+        self.layers.pop(i)
+        self.active_idx = max(0, min(self.active_idx, len(self.layers) - 1))
+        self._rebuild_vis()
+        self.dirty = True
+        self._refresh()
+        self.edited.emit()
+        self.stack_changed.emit()
+        return True
+
+    def move_layer(self, idx, delta):
+        if not self.layers:
+            return False
+        i = max(0, min(int(idx), len(self.layers) - 1))
+        j = i + int(delta)
+        if not (0 <= j < len(self.layers)) or i == j:
+            return False
+        self._push_undo()
+        self.layers[i], self.layers[j] = self.layers[j], self.layers[i]
+        self.active_idx = j
+        self._rebuild_vis()
+        self.dirty = True
+        self._refresh()
+        self.edited.emit()
+        self.stack_changed.emit()
+        return True
+
+    def set_layer_visible(self, idx, visible):
+        if not (0 <= idx < len(self.layers)):
+            return
+        vis = bool(visible)
+        if bool(self.layers[idx].get('visible', True)) == vis:
+            return
+        self._push_undo()
+        self.layers[idx]['visible'] = vis
+        self._rebuild_vis()
+        self.dirty = True
+        self._refresh()
+        self.edited.emit()
+        self.stack_changed.emit()
+
+    def set_layer_opacity(self, idx, opacity, push_undo=False):
+        if not (0 <= idx < len(self.layers)):
+            return
+        op = float(np.clip(opacity, 0.0, 1.0))
+        if push_undo:
+            self._push_undo()
+        self.layers[idx]['opacity'] = op
+        self._rebuild_vis()
+        self.dirty = True
+        self._refresh()
+        self.edited.emit()
+
+    def rename_layer(self, idx, name):
+        if not (0 <= idx < len(self.layers)):
+            return
+        nm = str(name).strip()
+        if not nm or self.layers[idx].get('name') == nm:
+            return
+        self.layers[idx]['name'] = nm
+        self.dirty = True
+        self.stack_changed.emit()
 
     # ---- view ---------------------------------------------------------------------------
     def resizeEvent(self, e):
@@ -138,8 +313,16 @@ class TexCanvas(QWidget):
             self.qimg = QImage(self.disp.data, w, h, 3 * w, QImage.Format_RGB888)  # no copy: self.disp keeps it
         else:
             x0, y0, x1, y1 = box
-            raw, m = self.raw[y0:y1, x0:x1, :3].astype(np.float32), self.layer['mask'][y0:y1, x0:x1, None] / 255
-            self.vis[y0:y1, x0:x1] = np.clip(raw * (1 - m) + self.layer['rgb'][y0:y1, x0:x1] * m + 0.5, 0, 255)
+            cur = (self._below_vis if self._below_vis is not None else self.raw[:, :, :3])[y0:y1, x0:x1].astype(np.float32)
+            for L in self.layers[self.active_idx:]:
+                if not L.get('visible', True):
+                    continue
+                op = float(np.clip(L.get('opacity', 1.0), 0.0, 1.0))
+                if op <= 0.0:
+                    continue
+                m = (L['mask'][y0:y1, x0:x1, None].astype(np.float32) / 255.0) * op
+                cur = cur * (1.0 - m) + L['rgb'][y0:y1, x0:x1].astype(np.float32) * m
+            self.vis[y0:y1, x0:x1] = np.clip(cur + 0.5, 0, 255).astype(np.uint8)
             self.disp[y0:y1, x0:x1] = self._shown(y0, y1, x0, x1)
         self.update()
 
@@ -189,20 +372,25 @@ class TexCanvas(QWidget):
             p.drawLine(QPointF(sx, sy - 8), QPointF(sx, sy + 8))
 
     # ---- painting -----------------------------------------------------------------------
+    def _snap_stack(self):
+        return (self.active_idx,
+                [{k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in L.items()} for L in self.layers])
+
     def _push_undo(self):
-        self.undo.append({k: v.copy() for k, v in self.layer.items()})
+        self.undo.append(self._snap_stack())
         self.undo = self.undo[-20:]
         self.redo.clear()
 
     def _restore(self, src, dst):
         if not src:
             return
-        dst.append({k: v.copy() for k, v in self.layer.items()})
-        self.layer = src.pop()
-        self.vis = texedit.composite(self.raw, self.layer)[:, :, :3].copy()
+        dst.append(self._snap_stack())
+        self.active_idx, self.layers = src.pop()
+        self._rebuild_vis()
         self.dirty = True
         self._refresh()
         self.edited.emit()
+        self.stack_changed.emit()
 
     def do_undo(self):
         self._restore(self.undo, self.redo)
@@ -211,6 +399,8 @@ class TexCanvas(QWidget):
         self._restore(self.redo, self.undo)
 
     def _dab(self, x, y):
+        if self.layer is None or not self.layer.get('visible', True):
+            return
         box = texedit.dab(self.layer, self.vis, self.tool, x, y, self.radius, self.hardness, self.opacity,
                           color=self.color, offset=self.offset, base=self.base, clip=self.clip)
         if box:

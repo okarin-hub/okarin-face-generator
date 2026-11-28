@@ -12,7 +12,7 @@ mp_datas, mp_bins, mp_hidden = collect_all('mediapipe')
 ort_datas, ort_bins, ort_hidden = collect_all('onnxruntime')
 # modules started by name through `OkarinFaceGeneratorWorker.exe --run <script>.py` (runpy), so the
 # import scan can't see them (includes all lazy-imported modules so zero ModuleNotFoundError in frozen exe)
-PIPELINE = ['worker_daemon', 'fit', 'portrait', 'export', 'library', 'hairmatch', 'texedit', 'make_test', 'base', 'raster',
+PIPELINE = ['worker_daemon', 'objbridge', 'fit', 'portrait', 'export', 'library', 'hairmatch', 'texedit', 'make_test', 'base', 'raster',
             'landmarks', 'shape', 'hairshape', 'texproj', 'beard', 'hair', 'hairfit', 'donorstyle', 'owneye',
             'hairgen', 'hairsculpt', 'peshair', 'peshair_infer', 'depthface', 'flame', 'sidepoints', 'silhouette',
             'beard3d', 'body', 'mouth', 'cpk', 'facediff', 'fmdl', 'fpk', 'ftex', 'render', 'lang', 'version']

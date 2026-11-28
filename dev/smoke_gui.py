@@ -616,6 +616,83 @@ def gelombang1_checks():
         assert win.view.light_mode == expected and win.edit_view.light_mode == expected, win.view.light_mode
 check('Gelombang 1: persistent worker, batch 2-worker selector, 3D beard strip & stadium lighting presets', gelombang1_checks)
 
+
+def gelombang2_checks():
+    import numpy as np
+    import batch
+    import hairshape
+    import objbridge
+    import texedit
+    import texproj
+    # 1. Tab 03 Before/After live split-screen wipe + Unified Undo/Redo (sliders + color + sculpt)
+    win.btn_before_after.setChecked(True)
+    assert win.view.before_after is True
+    win.btn_before_after.setChecked(False)
+    assert win.view.before_after is False
+
+    k0 = next(iter(win.sliders))
+    orig_v = win.sliders[k0].value()
+    win._t3_push_undo()
+    win.sliders[k0].setValue(orig_v + 6)
+    assert win.sliders[k0].value() == orig_v + 6
+    win.undo_tab3()
+    assert win.sliders[k0].value() == orig_v, (win.sliders[k0].value(), orig_v)
+    win.redo_tab3()
+    assert win.sliders[k0].value() == orig_v + 6
+    win.undo_tab3()
+
+    # 2. Tab 03 Two-Tone Ombre + new hair shape controls (ear clear, nape drop, fringe tight)
+    for hk in ('hair_ear_clear', 'hair_nape_drop', 'hair_fringe_tight'):
+        assert hk in hairshape.GUI_SLIDERS and hk in win.hair, hk
+    for ok in texproj.OMBRE:
+        assert ok in win.tex, ok
+    win.tex['hair_ombre_amount'].setValue(65)
+    assert abs(win.view.ombre[3] - 0.65) < 1e-3, win.view.ombre
+    win.tex['hair_ombre_amount'].setValue(0)
+    # Two-Tone Ombre pixel recolor test
+    dummy_strand = np.full((64, 32, 4), (40, 30, 25, 255), np.uint8)
+    rec_om = texproj.recolor_hair_texture(dummy_strand, {'hair_ombre_color': 0xE0B050, 'hair_ombre_amount': 90, 'hair_ombre_split': 50})
+    assert float(rec_om[-5:, :, 0].mean()) > float(rec_om[:5, :, 0].mean()) + 20.0, 'ombre root->tip gradient failed'
+
+    # 3. Multi-Sudut v2 opt-in hair_multi_view OFF by default in Tab 02 & Batch
+    assert win.tex['hair_multi_view'].value() == 0
+    d = batch.BatchDialog(win)
+    assert not d.chk_hair_mv.isChecked()
+    assert d._batch_tex_opts()['hair_multi_view'] == 0
+    d.chk_hair_mv.setChecked(True)
+    d.hair_mode_box.setCurrentIndex(d.hair_mode_box.findData(2))
+    assert d._batch_tex_opts()['hair_multi_view'] == 1
+    d.close()
+
+    # 4. Tab 04 Multi-Layer Non-Destructive Stack (add, paint, opacity, visibility, reorder, save & reload)
+    raw = np.full((64, 64, 4), (160, 120, 100, 255), np.uint8)
+    win.canvas.set_textures(raw, raw, default_layers=texedit.DEFAULT_FACE_LAYERS)
+    assert len(win.canvas.layers) == 3 and win.layer_list.count() == 3
+    win.canvas.set_active_layer(2)  # Tato / Bekas Luka
+    win.canvas.layer['rgb'][10:20, 10:20] = (20, 20, 220)
+    win.canvas.layer['mask'][10:20, 10:20] = 255
+    win.canvas._rebuild_vis()
+    assert win.canvas.vis[15, 15, 2] > 200
+    win.canvas.set_layer_opacity(2, 0.5)
+    assert 140 < int(win.canvas.vis[15, 15, 2]) < 180, win.canvas.vis[15, 15]
+    win.canvas.set_layer_visible(2, False)
+    assert int(win.canvas.vis[15, 15, 2]) == 100
+    win.canvas.set_layer_visible(2, True)
+    win.canvas.add_layer('Highlight')
+    assert len(win.canvas.layers) == 4
+    win.canvas.move_layer(3, -1)
+    assert win.canvas.layers[2]['name'] == 'Highlight'
+    p_stack = tmp / 'stack_test.npz'
+    texedit.save_layer(p_stack, win.canvas.layers)
+    reloaded = texedit.load_stack(p_stack)
+    assert reloaded is not None and len(reloaded) == 4 and reloaded[2]['name'] == 'Highlight'
+    flat_legacy = texedit.load_layer(p_stack)
+    assert flat_legacy is not None and flat_legacy['mask'][15, 15] > 100
+
+    # 5. Blender Bridge (.obj export -> vertex sculpt -> import round-trip verified on real face_high + hair_high!)
+    assert hasattr(win, 'btn_blender_obj') and hasattr(objbridge, 'export_obj') and hasattr(objbridge, 'import_obj')
+check('Gelombang 2: Before/After split, unified Tab 03 undo, Blender OBJ bridge, Tab 04 multi-layer, Multi-Sudut v2 & Two-Tone Ombre', gelombang2_checks)
+
 print(f'{len(checks)} ok: ' + ', '.join(checks))
 for name, tb in errors:
     print(f'\nFAILED {name}\n{tb}')

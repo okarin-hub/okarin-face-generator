@@ -792,6 +792,108 @@ EN = {
     'Malam': 'Night',
     'Stadion Siang': 'Day Stadium',
     'Stadion Malam': 'Night Stadium',
+    # Gelombang 2: Before/After Split, Unified Undo, Blender OBJ Bridge, Multi-Layer Tab 04, Multi-Sudut v2, Two-Tone Ombre & Hair Controls
+    'B/A': 'B/A',
+    'Belah layar Sebelum / Sesudah (seret garis tengah di viewport 3D untuk membandingkan editan live vs hasil awal).':
+        'Before / After split-screen wipe (drag the center divider in the 3D viewport to compare live edits vs baseline).',
+    'Belah layar Sebelum / Sesudah AKTIF — seret garis tengah ke kiri/kanan di viewport 3D.':
+        'Before / After split-screen ON — drag the center divider left/right in the 3D viewport.',
+    'Belah layar Sebelum / Sesudah dimatikan.': 'Before / After split-screen turned off.',
+    'Blender': 'Blender',
+    'Blender Bridge: Export mesh wajah & rambut ke .obj (dengan tekstur) atau Import hasil sculpt .obj dari Blender.':
+        'Blender Bridge: Export face & hair meshes to .obj (with textures) or Import a sculpted .obj from Blender.',
+    'Export .obj ke Blender…': 'Export .obj to Blender…',
+    'Import .obj dari Blender…': 'Import .obj from Blender…',
+    'Export .obj ke Blender': 'Export .obj to Blender',
+    'Import .obj dari Blender': 'Import .obj from Blender',
+    'Import .obj gagal': 'OBJ Import Failed',
+    'Export .obj ke Blender selesai.': 'OBJ exported for Blender.',
+    'OBJ diekspor ({m} mesh, {v} vertex, {t} tekstur):': 'OBJ exported ({m} meshes, {v} vertices, {t} textures):',
+    'Tips Blender: aktifkan "Keep Vertex Order" saat Import & Export OBJ agar bisa diimpor balik ke Okarin.':
+        'Blender tip: enable "Keep Vertex Order" on Import & Export OBJ so it can be re-imported into Okarin.',
+    'Import .obj selesai: {m} mesh diperbarui ({v} vertex, maks {mm} mm).':
+        'OBJ imported: {m} meshes updated ({v} vertices, max {mm} mm).',
+    'Undo Bentuk / Warna / Sculpt (Ctrl+Z)': 'Undo Shape / Color / Sculpt (Ctrl+Z)',
+    'Redo Bentuk / Warna / Sculpt (Ctrl+Y)': 'Redo Shape / Color / Sculpt (Ctrl+Y)',
+    'Undo Tab 03 diterapkan.': 'Tab 03 Undo applied.',
+    'Redo Tab 03 diterapkan.': 'Tab 03 Redo applied.',
+    'LAYER EDITAN': 'EDIT LAYERS',
+    '+ Layer': '+ Layer',
+    'Tambah layer kosong baru di atas layer aktif (non-destruktif)': 'Add a new empty layer above the active layer (non-destructive)',
+    'Duplikat layer aktif': 'Duplicate active layer',
+    'Naikkan urutan layer': 'Move layer up',
+    'Turunkan urutan layer': 'Move layer down',
+    'Hapus layer aktif': 'Delete active layer',
+    'Opacity layer': 'Layer opacity',
+    'Hapus semua goresan di seluruh layer tekstur ini': 'Clear all strokes across every layer of this texture',
+    'Klik untuk memilih layer aktif · Centang = tampil/sembunyi · 2× klik = ganti nama.':
+        'Click to select active layer · Check = show/hide · Double-click = rename.',
+    'Ganti nama layer': 'Rename layer',
+    'Nama layer:': 'Layer name:',
+    'Pintasan: S = Stamp (Alt+klik) · R = Haluskan · B = Kuas · I = Pipet · E = Base · H = Asli · T = Tato · G = Janggut · [ ] = Ukuran · Ctrl+Z/Y.':
+        'Shortcuts: S = Stamp (Alt+click) · R = Smooth · B = Brush · I = Eyedropper · E = Base · H = Restore · T = Tattoo · G = Beard · [ ] = Size · Ctrl+Z/Y.',
+    'Ikuti siluet rambut foto samping/belakang (gondrong/mullet)':
+        'Follow side/back photo hair silhouette (long/mullet)',
+    'Opsional (MATI bawaan): aktifkan khusus jika Anda mengunggah foto samping 90° / belakang 180° dan ingin siluet rambut 3D panjang / mullet / ponytail ikut dibentuk mengikuti foto samping & belakang.':
+        'Optional (OFF by default): enable specifically when uploading 90° side / 180° back photos for long/mullet/ponytail 3D hair sculpting.',
+    'Rambut 90°/180°': '90°/180° Hair',
+    'Opsional (MATI bawaan): aktifkan khusus rambut gondrong/mullet/ponytail yang punya foto samping/belakang.':
+        'Optional (OFF by default): enable specifically for long/mullet/ponytail hair with side/back photos.',
+    'Warna 2-Tone / Ombre (Akar → Ujung)': 'Two-Tone / Ombre Color (Root → Tip)',
+    'Pilih warna ujung rambut (Ombre)': 'Pick hair tip color (Ombre)',
+    'Warna ujung': 'Tip color',
+    'Kuat ombre': 'Ombre strength',
+    'Batas akar/ujung': 'Root/tip split',
+    'Buka telinga': 'Clear ears',
+    'Tengkuk belakang': 'Rear nape drop',
+    'Kerapatan poni': 'Fringe tightness',
+    # Final i18n audit fixes (0 untranslated leaks!)
+    'SEBELUM': 'BEFORE',
+    'SESUDAH': 'AFTER',
+    'ID {pid} · {n} foto': 'ID {pid} · {n} photos',
+    'ID — · 0 foto': 'ID — · 0 photos',
+    'AI Hybrid 3D (Option B · Penuh)': 'AI Hybrid 3D (Option B · Full)',
+    'Proyek baru siap. Tambahkan foto depan.': 'New project ready. Add a front photo.',
+    'Model kaki di preview & untuk tempel tato; di game mengikuti Panjang Kaus Kaki.':
+        'Leg model in preview & for placing tattoos; in-game it follows Sock Length.',
+    'Terkunci: lebar & tinggi proporsional': 'Locked: proportional width & height',
+    'Wajah/leher, lengan, paha: tato depan diulang ke sisi belakang.':
+        'Face/neck, arms, thighs: front tattoo wraps onto the back side.',
+    'Lingkar penuh': 'Full wrap',
+    'Keras': 'Hardness',
+    'Alt+Klik = sumber': 'Alt+Click = source',
+    'Bila foto berjenggot / berkumis, jenggot tekstur Konami dari library yang bentuknya paling mirip dipasang.':
+        'When the photo has facial hair, the closest Konami beard texture from the library is applied.',
+    'Wajah membawa bola mata sendiri seperti face patch: seluruh iris memakai warna di atas (mata menatap lurus, tidak melirik). Tanpa ini game memakai bola matanya sendiri dan hanya pinggiran iris yang ikut warna; tengahnya dari data pemain (Edit).':
+        'Face includes its own eyeballs like a face patch: the full iris uses the color above (eyes look straight ahead). Without this, the game uses its own eyeballs and only the outer iris ring is tinted.',
+    'Bola mata digambar game dari tekstur mata; tidak tampil di 3D. Cek hasil akhir di game.':
+        'Eyeballs are rendered by the game from the eye texture; not shown in 3D preview. Check final look in-game.',
+    'Kemiringan dahi atas': 'Upper forehead slope',
+    'Tulang alis maju/mundur': 'Brow ridge forward/back',
+    'Kemiringan alis (luar/dalam)': 'Eyebrow tilt (outer/inner)',
+    'Lengkungan (puncak) alis': 'Eyebrow arch height',
+    'Jarak antar mata': 'Eye spacing',
+    'Tinggi posisi mata': 'Eye vertical height',
+    'Kedalaman mata (cekung/maju)': 'Eye depth (recessed/forward)',
+    'Bukaan kelopak mata': 'Eyelid opening',
+    'Sudut bibir / senyum': 'Mouth corners / smile',
+    'Bibir atas maju/mundur (Overbite)': 'Upper lip protrusion (Overbite)',
+    "Puncak bibir atas (Cupid's Bow)": "Upper lip peak (Cupid's Bow)",
+    'Tekan / tarik (Draw)': 'Push / pull (Draw)',
+    'Kembungkan (Inflate)': 'Inflate',
+    'Foto (*.jpg *.jpeg *.png *.webp *.bmp)': 'Photos (*.jpg *.jpeg *.png *.webp *.bmp)',
+    'Daftar (*.bin *.xlsx *.csv *.txt)': 'Lists (*.bin *.xlsx *.csv *.txt)',
+    'PES Player.bin (*.bin);;Daftar pemain (*.bin *.csv *.xlsx *.txt);;Semua (*.*)':
+        'PES Player.bin (*.bin);;Player list (*.bin *.csv *.xlsx *.txt);;All (*.*)',
+    'Export (face tidak ditemukan)': 'Export (face not found)',
+    'belakang (180°)': 'back (180°)',
+    'Membaca warna & tampilan rambut donor': 'Reading donor hair colors & appearance',
+    'File OBJ kosong (tidak ada vertex `v`).': 'Empty OBJ file (no `v` vertices found).',
+    'Jumlah vertex tidak cocok pada: ': 'Vertex count mismatch on: ',
+    '.\nDi Blender, pastikan opsi "Keep Vertex Order" aktif saat Import & Export OBJ dan jangan menambah/menghapus vertex.':
+        '.\nIn Blender, make sure "Keep Vertex Order" is enabled on OBJ Import & Export and do not add/delete vertices.',
+    'Tidak ada grup mesh PES (`face_high__m0`, `hair_high__m0`, ...) yang cocok di file OBJ ini.\nGunakan file .obj hasil Export dari Okarin (jangan ubah nama objek di Blender).':
+        'No matching PES mesh groups (`face_high__m0`, `hair_high__m0`, ...) in this OBJ.\nUse an .obj exported by Okarin (do not rename objects in Blender).',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

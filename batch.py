@@ -361,6 +361,11 @@ class BatchDialog(QDialog):
         init_eyes = bool(main.tex['own_eyes'].value()) if hasattr(main, 'tex') and 'own_eyes' in main.tex else False
         self.chk_own_eyes.setChecked(init_eyes)
         row1.addWidget(self.chk_own_eyes)
+
+        self.chk_hair_mv = QCheckBox(lang.T('Rambut 90°/180°'))
+        self.chk_hair_mv.setChecked(False)
+        self.chk_hair_mv.setToolTip(lang.T('Opsional (MATI bawaan): aktifkan khusus rambut gondrong/mullet/ponytail yang punya foto samping/belakang.'))
+        row1.addWidget(self.chk_hair_mv)
         row1.addStretch()
         ocl.addLayout(row1)
 
@@ -1074,13 +1079,14 @@ class BatchDialog(QDialog):
         base_tex = dict(self.main.tex_values()) if hasattr(self.main, 'tex_values') else dict(texproj.DEFAULTS)
         for k in ('brightness', 'contrast', 'saturation', 'warmth', 'eye_color', 'eye_amount', 'eye_bright',
                   'show_beard_2d', 'show_moustache_2d', 'show_beard_3d', 'show_moustache_3d',
-                  'hair_color_user') + texproj.HAIR:
+                  'hair_color_user') + texproj.HAIR + texproj.OMBRE:
             base_tex[k] = texproj.DEFAULTS[k]
         hg = int(self.hair_mode_box.currentData() or 0)
         eng = 1 if self.chk_3d_engine.isChecked() else 0
         base_tex.update({
             'hair_gen': hg,
             'hair_fade': int(self.fade_box.currentIndex()) if hg == 2 else 0,
+            'hair_multi_view': 1 if (hg == 2 and self.chk_hair_mv.isChecked()) else 0,
             'ai_depth': eng,
             'face_model': eng,
             'side_shape': eng,

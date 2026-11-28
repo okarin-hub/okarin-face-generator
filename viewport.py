@@ -28,6 +28,7 @@ import texproj
 
 GL_LINES, GL_TRIANGLES, GL_FLOAT = 0x0001, 0x0004, 0x1406
 GL_ONE, GL_DEPTH_TEST, GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 1, 0x0B71, 0x0BE2, 0x0302, 0x0303
+GL_SCISSOR_TEST = 0x0C11
 GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
 GL_TEXTURE0 = 0x84C0
 
@@ -73,6 +74,7 @@ uniform vec3 h0; uniform vec2 h0b; uniform vec3 h1; uniform vec2 h1b;
 uniform vec3 h2; uniform vec2 h2b; uniform vec3 h3; uniform vec2 h3b;
 uniform vec3 h4; uniform vec2 h4b;
 uniform vec4 h0d; uniform vec4 h1d; uniform vec4 h2d; uniform vec4 h3d; uniform vec4 h4d;   // dye rgb 0..1, amount 0..1
+uniform vec4 hOmbre; uniform float hOmbreSplit; // Two-Tone / Ombre tip rgb 0..1, amount 0..1, split 0..1
 uniform float lightMode;                      // 0 = Studio, 1 = Day Stadium (Siang), 2 = Night Floodlight (Malam)
 varying vec3 vn; varying vec3 vt; varying vec3 vb; varying vec3 vpos; varying vec2 vuv;
 vec3 hairc(vec3 c, vec3 hadj, vec2 hadj2, vec4 dye) {
@@ -102,7 +104,16 @@ void main() {
         c.rgb = o + (clamp(a, 0.0, 1.0) - o) * (1.0 - (w.r + w.g + w.b)) + (hairc(o, h1, h1b, h1d) - o) * w.r
                   + (hairc(o, h2, h2b, h2d) - o) * w.g + (hairc(o, h3, h3b, h3d) - o) * w.b;
     } else if (hairTex > 0.5) {
-        c.rgb = (splitTex > 0.5 && vuv.x >= 0.5) ? hairc(c.rgb, h4, h4b, h4d) : hairc(c.rgb, h0, h0b, h0d);
+        bool isBeardSplit = (splitTex > 0.5 && vuv.x >= 0.5);
+        vec3 hc = isBeardSplit ? hairc(c.rgb, h4, h4b, h4d) : hairc(c.rgb, h0, h0b, h0d);
+        if (!isBeardSplit && hOmbre.a > 0.001) {
+            float vv = fract(vuv.y);
+            float wt = smoothstep(max(0.0, hOmbreSplit - 0.22), min(1.0, hOmbreSplit + 0.22), vv) * hOmbre.a;
+            float lm = dot(clamp(hc, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
+            vec3 tip = hOmbre.rgb * pow(clamp(lm / 0.28, 0.0, 1.6), 0.78);
+            hc = clamp(mix(hc, tip, wt), 0.0, 1.0);
+        }
+        c.rgb = hc;
     }
     vec3 N = normalize(vn);
     vec3 V = normalize(-vpos);
@@ -266,6 +277,15 @@ class Viewport(QOpenGLWidget):
         self.pending = None  # scene loaded before GL was ready
         self.adj = (0.0, 0.0, 0.0, 0.0)
         self.cols = {p: ((0.0, 0.0, 0.0), (0.0, 0.0), (0.0, 0.0, 0.0, 0.0)) for p in texproj.PARTS}  # texproj color sets
+        self.ombre = (0.85, 0.66, 0.35, 0.0)
+        self.ombre_split = 0.50
+        self.orig_adj = (0.0, 0.0, 0.0, 0.0)
+        self.orig_cols = {p: ((0.0, 0.0, 0.0), (0.0, 0.0), (0.0, 0.0, 0.0, 0.0)) for p in texproj.PARTS}
+        self.orig_ombre = (0.85, 0.66, 0.35, 0.0)
+        self.orig_ombre_split = 0.50
+        self.before_after = False    # Live split-screen wipe: left = baseline build, right = live edits!
+        self.split_x = 0.50
+        self._drag_split = False
         self.hair_params = None
         self.mode, self.photo_alpha = 'free', 0.5  # free 3D | overlay (photo on top) | side by side
         self.photo, self.cam = None, None
@@ -292,6 +312,39 @@ class Viewport(QOpenGLWidget):
         m = str(mode or 'studio').lower()
         self.light_mode = m if m in ('studio', 'day', 'night') else 'studio'
         self.update()
+
+    def set_before_after(self, on, reset_split=False):
+        """Toggle live Before/After 3D split-screen wipe (left = built baseline, right = current edits)."""
+        self.before_after = bool(on)
+        if reset_split:
+            self.split_x = 0.50
+        self._drag_split = False
+        if not self.before_after and not self.brush:
+            self.setCursor(Qt.ArrowCursor)
+        self.update()
+
+    @staticmethod
+    def _parse_color_opts(opts):
+        o = opts or {}
+        adj = tuple(float(o.get(k, 0)) for k in ('brightness', 'contrast', 'saturation', 'warmth'))
+        def dye(p):
+            rgb = int(o.get(f'{p}_dye', 0))
+            return (((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255,
+                    float(o.get(f'{p}_dye_amount', 0)) / 100)
+        cols = {p: (tuple(float(o.get(f'{p}_{k}', 0)) for k in ('bright', 'sat', 'hue')),
+                    tuple(float(o.get(f'{p}_{k}', 0)) for k in ('contrast', 'grey')), dye(p))
+                for p in texproj.PARTS}
+        oc = int(o.get('hair_ombre_color', texproj.DEFAULTS['hair_ombre_color']))
+        ombre = (((oc >> 16) & 255) / 255.0, ((oc >> 8) & 255) / 255.0, (oc & 255) / 255.0,
+                 float(o.get('hair_ombre_amount', 0)) / 100.0)
+        osplit = float(np.clip(o.get('hair_ombre_split', 50), 15, 85)) / 100.0
+        return adj, cols, ombre, osplit
+
+    def set_baseline_color(self, opts):
+        """Capture baseline color state (for Before side of Before/After split-screen)."""
+        self.orig_adj, self.orig_cols, self.orig_ombre, self.orig_ombre_split = self._parse_color_opts(opts)
+        if self.before_after:
+            self.update()
 
     def set_wireframe(self, on):
         """Toggle Blender-style wireframe mesh overlay (GL_LINES) in 3D view."""
@@ -331,6 +384,11 @@ class Viewport(QOpenGLWidget):
         self.hair_params = hairshape.head_params(skin)
         cache = dict(np.load(cache_path))
         self.built_with = json.loads(str(cache.pop('sliders')))
+        if 'tex_opts' in cache:
+            try:
+                self.set_baseline_color(json.loads(str(cache['tex_opts'])))
+            except Exception:  # noqa: BLE001
+                pass
         self.final_tex = set()
         self.masks = {k: cache.pop(k) for k in texproj.MASKS if k in cache}  # texproj.load_masks
         self.split = {f'{n}.ftex' for n in cache.pop('beard_split', np.array([])).tolist()}
@@ -485,16 +543,8 @@ class Viewport(QOpenGLWidget):
         return tex
 
     def set_color(self, opts):
-        """Live skin color correction + hair recolor: same keys/math as texproj.adjust()."""
-        o = opts or {}
-        self.adj = tuple(float(o.get(k, 0)) for k in ('brightness', 'contrast', 'saturation', 'warmth'))
-        def dye(p):
-            rgb = int(o.get(f'{p}_dye', 0))
-            return (((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255,
-                    float(o.get(f'{p}_dye_amount', 0)) / 100)
-        self.cols = {p: (tuple(float(o.get(f'{p}_{k}', 0)) for k in ('bright', 'sat', 'hue')),
-                         tuple(float(o.get(f'{p}_{k}', 0)) for k in ('contrast', 'grey')), dye(p))
-                     for p in texproj.PARTS}
+        """Live skin color correction + hair recolor + Two-Tone Ombre: mirrors texproj.adjust() / recolor_hair_texture()."""
+        self.adj, self.cols, self.ombre, self.ombre_split = self._parse_color_opts(opts)
         self.update()
 
     @staticmethod
@@ -654,6 +704,8 @@ class Viewport(QOpenGLWidget):
             data = self._interleave(p['v'].astype(np.float32), p).tobytes()
             vbo = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
             vbo.create(); vbo.setUsagePattern(QOpenGLBuffer.DynamicDraw); vbo.bind(); vbo.allocate(data, len(data)); vbo.release()
+            orig_vbo = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+            orig_vbo.create(); orig_vbo.setUsagePattern(QOpenGLBuffer.StaticDraw); orig_vbo.bind(); orig_vbo.allocate(data, len(data)); orig_vbo.release()
             # Precompute triangle edge indices once per mesh for fast Blender-style GL_LINES wireframe overlay
             t_idx = p['t']
             edges = np.stack([t_idx[:, 0], t_idx[:, 1], t_idx[:, 1], t_idx[:, 2], t_idx[:, 2], t_idx[:, 0]], axis=1).ravel()
@@ -661,7 +713,7 @@ class Viewport(QOpenGLWidget):
             wdata = np.ascontiguousarray(p['v'].astype(np.float32)[edges], dtype=np.float32).tobytes()
             wvbo = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
             wvbo.create(); wvbo.setUsagePattern(QOpenGLBuffer.DynamicDraw); wvbo.bind(); wvbo.allocate(wdata, len(wdata)); wvbo.release()
-            self.gpu.append({'vbo': vbo, 'size': len(data), 'count': p['t'].size,
+            self.gpu.append({'vbo': vbo, 'orig_vbo': orig_vbo, 'size': len(data), 'count': p['t'].size,
                              'wire_vbo': wvbo, 'wire_size': len(wdata), 'wire_count': int(edges.size),
                              'tex': textures[key], 'opaque': p['opaque'],
                              'skin': p['tex_name'] == 'face_bsm_alp.ftex',
@@ -745,66 +797,91 @@ class Viewport(QOpenGLWidget):
             mvp = proj * mv
         self._mvp = None if compare else np.array(mvp.data(), np.float64).reshape(4, 4).T  # for pick()
         self._mv = None if compare else np.array(mv.data(), np.float64).reshape(4, 4).T  # for sculpting
-        self.prog.bind()
-        self.prog.setUniformValue('mvp', mvp)
-        self.prog.setUniformValue('mv', mv)
-        self.prog.setUniformValue1i(self.prog.uniformLocation('tex'), 0)
-        self.prog.setUniformValue1i(self.prog.uniformLocation('hairW'), 1)
-        self.prog.setUniformValue1i(self.prog.uniformLocation('nrmTex'), 2)
-        self.prog.setUniformValue1i(self.prog.uniformLocation('srmTex'), 3)
-        self.prog.setUniformValue1f(self.prog.uniformLocation('nrmIsAG'), 1.0 if getattr(self, 'nrm_is_ag', False) else 0.0)
         lmode_val = 1.0 if lm == 'day' else (2.0 if lm == 'night' else 0.0)
-        self.prog.setUniformValue1f(self.prog.uniformLocation('lightMode'), lmode_val)
-        self.prog.setUniformValue(self.prog.uniformLocation('adj'), QVector4D(*self.adj))
-        for i, part in ((1, 'scalp'), (2, 'brow'), (3, 'beard'), (4, 'beard3d')):
-            self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}'), QVector3D(*self.cols[part][0]))
-            self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}b'), QVector2D(*self.cols[part][1]))
-            self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}d'), QVector4D(*self.cols[part][2]))
-        for pass_ in (0, 1, 2):
-            if pass_ == 2:
-                f.glEnable(GL_BLEND)
-                # Keep opaque framebuffer alpha at 1.0 (Porter-Duff over): plain glBlendFunc reduced dst_a to
-                # a^2+(1-a)<1.0 so Qt's premultiplied compositor brightened semi-transparent head-shell fringes 1.33x!
-                f.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-                f.glDepthMask(False)
-            self.prog.setUniformValue1f(self.prog.uniformLocation('pass_'), float(pass_))
-            for g in self.gpu:
-                if g['opaque'] != (pass_ == 0):
-                    continue
-                g['tex'].bind(0)
-                if g['skin'] and self.hair_w_tex is not None:
-                    self.hair_w_tex.bind(1)
-                use_nrm = g['skin'] and getattr(self, 'nrm_tex', None) is not None
-                use_srm = use_nrm and getattr(self, 'srm_tex', None) is not None
-                if use_nrm:
-                    self.nrm_tex.bind(2)
-                if use_srm:
-                    self.srm_tex.bind(3)
-                self.prog.setUniformValue1f(self.prog.uniformLocation('hasNrm'), 1.0 if use_nrm else 0.0)
-                self.prog.setUniformValue1f(self.prog.uniformLocation('hasSrm'), 1.0 if use_srm else 0.0)
-                recolor_skin = g['skin'] and 'face_bsm_alp.ftex' not in getattr(self, 'final_tex', set())
-                self.prog.setUniformValue1f(self.prog.uniformLocation('skinTex'), 1.0 if recolor_skin else 0.0)
-                recolor = g['hair'] and g['name'] not in getattr(self, 'final_tex', set())
-                self.prog.setUniformValue1f(self.prog.uniformLocation('hairTex'), 1.0 if recolor else 0.0)
-                self.prog.setUniformValue1f(self.prog.uniformLocation('splitTex'), 1.0 if g['split'] else 0.0)
-                self.prog.setUniformValue(self.prog.uniformLocation('h0'), QVector3D(*self.cols[g['part']][0]))
-                self.prog.setUniformValue(self.prog.uniformLocation('h0b'), QVector2D(*self.cols[g['part']][1]))
-                self.prog.setUniformValue(self.prog.uniformLocation('h0d'), QVector4D(*self.cols[g['part']][2]))
-                g['vbo'].bind()
-                locs = []
-                for name, off, size in (('pos', 0, 3), ('nrm', 12, 3), ('tan', 24, 4), ('uv', 40, 2)):
-                    loc = self.prog.attributeLocation(name)
-                    if loc >= 0:
-                        self.prog.enableAttributeArray(loc)
-                        self.prog.setAttributeBuffer(loc, GL_FLOAT, off, size, 48)
-                        locs.append(loc)
-                f.glDrawArrays(GL_TRIANGLES, 0, g['count'])
-                for loc in locs:
-                    self.prog.disableAttributeArray(loc)
-                g['vbo'].release()
-        f.glDepthMask(True)
-        f.glDisable(GL_BLEND)
-        self.prog.release()
+
+        def _draw_passes(use_orig=False):
+            adj_u = self.orig_adj if use_orig else self.adj
+            cols_u = self.orig_cols if use_orig else self.cols
+            omb_u = self.orig_ombre if use_orig else self.ombre
+            osp_u = self.orig_ombre_split if use_orig else self.ombre_split
+            self.prog.bind()
+            self.prog.setUniformValue('mvp', mvp)
+            self.prog.setUniformValue('mv', mv)
+            self.prog.setUniformValue1i(self.prog.uniformLocation('tex'), 0)
+            self.prog.setUniformValue1i(self.prog.uniformLocation('hairW'), 1)
+            self.prog.setUniformValue1i(self.prog.uniformLocation('nrmTex'), 2)
+            self.prog.setUniformValue1i(self.prog.uniformLocation('srmTex'), 3)
+            self.prog.setUniformValue1f(self.prog.uniformLocation('nrmIsAG'), 1.0 if getattr(self, 'nrm_is_ag', False) else 0.0)
+            self.prog.setUniformValue1f(self.prog.uniformLocation('lightMode'), lmode_val)
+            self.prog.setUniformValue(self.prog.uniformLocation('adj'), QVector4D(*adj_u))
+            self.prog.setUniformValue(self.prog.uniformLocation('hOmbre'), QVector4D(*omb_u))
+            self.prog.setUniformValue1f(self.prog.uniformLocation('hOmbreSplit'), float(osp_u))
+            for i, part in ((1, 'scalp'), (2, 'brow'), (3, 'beard'), (4, 'beard3d')):
+                self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}'), QVector3D(*cols_u[part][0]))
+                self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}b'), QVector2D(*cols_u[part][1]))
+                self.prog.setUniformValue(self.prog.uniformLocation(f'h{i}d'), QVector4D(*cols_u[part][2]))
+            for pass_ in (0, 1, 2):
+                if pass_ == 2:
+                    f.glEnable(GL_BLEND)
+                    f.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+                    f.glDepthMask(False)
+                self.prog.setUniformValue1f(self.prog.uniformLocation('pass_'), float(pass_))
+                for g in self.gpu:
+                    if g['opaque'] != (pass_ == 0):
+                        continue
+                    g['tex'].bind(0)
+                    if g['skin'] and self.hair_w_tex is not None:
+                        self.hair_w_tex.bind(1)
+                    use_nrm = g['skin'] and getattr(self, 'nrm_tex', None) is not None
+                    use_srm = use_nrm and getattr(self, 'srm_tex', None) is not None
+                    if use_nrm:
+                        self.nrm_tex.bind(2)
+                    if use_srm:
+                        self.srm_tex.bind(3)
+                    self.prog.setUniformValue1f(self.prog.uniformLocation('hasNrm'), 1.0 if use_nrm else 0.0)
+                    self.prog.setUniformValue1f(self.prog.uniformLocation('hasSrm'), 1.0 if use_srm else 0.0)
+                    recolor_skin = g['skin'] and 'face_bsm_alp.ftex' not in getattr(self, 'final_tex', set())
+                    self.prog.setUniformValue1f(self.prog.uniformLocation('skinTex'), 1.0 if recolor_skin else 0.0)
+                    recolor = g['hair'] and g['name'] not in getattr(self, 'final_tex', set())
+                    self.prog.setUniformValue1f(self.prog.uniformLocation('hairTex'), 1.0 if recolor else 0.0)
+                    self.prog.setUniformValue1f(self.prog.uniformLocation('splitTex'), 1.0 if g['split'] else 0.0)
+                    self.prog.setUniformValue(self.prog.uniformLocation('h0'), QVector3D(*cols_u[g['part']][0]))
+                    self.prog.setUniformValue(self.prog.uniformLocation('h0b'), QVector2D(*cols_u[g['part']][1]))
+                    self.prog.setUniformValue(self.prog.uniformLocation('h0d'), QVector4D(*cols_u[g['part']][2]))
+                    vb = g['orig_vbo'] if (use_orig and 'orig_vbo' in g) else g['vbo']
+                    vb.bind()
+                    locs = []
+                    for name, off, size in (('pos', 0, 3), ('nrm', 12, 3), ('tan', 24, 4), ('uv', 40, 2)):
+                        loc = self.prog.attributeLocation(name)
+                        if loc >= 0:
+                            self.prog.enableAttributeArray(loc)
+                            self.prog.setAttributeBuffer(loc, GL_FLOAT, off, size, 48)
+                            locs.append(loc)
+                    f.glDrawArrays(GL_TRIANGLES, 0, g['count'])
+                    for loc in locs:
+                        self.prog.disableAttributeArray(loc)
+                    vb.release()
+            f.glDepthMask(True)
+            f.glDisable(GL_BLEND)
+            self.prog.release()
+
+        split_ba = bool(getattr(self, 'before_after', False)) and not compare
+        if split_ba:
+            dpr_s = self.devicePixelRatioF()
+            W_px = max(1, int(round(self.width() * dpr_s)))
+            H_px = max(1, int(round(self.height() * dpr_s)))
+            sx_px = int(np.clip(round(self.split_x * W_px), 1, max(1, W_px - 1)))
+            f.glEnable(GL_SCISSOR_TEST)
+            f.glScissor(0, 0, sx_px, H_px)
+            f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+            _draw_passes(use_orig=True)
+            f.glScissor(sx_px, 0, max(1, W_px - sx_px), H_px)
+            f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+            _draw_passes(use_orig=False)
+            f.glDisable(GL_SCISSOR_TEST)
+            f.glScissor(0, 0, W_px, H_px)
+        else:
+            _draw_passes(use_orig=False)
         # Blender-style wireframe mesh overlay pass (GL_LINES, depth-tested against solid surface!)
         wire_active = bool(self.show_wireframe or (self.brush and self.brush.get('wireframe', False)))
         if wire_active and not compare and getattr(self, 'wire_prog', None) is not None:
@@ -846,6 +923,34 @@ class Viewport(QOpenGLWidget):
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.setOpacity(self.photo_alpha if self.mode == 'overlay' else 1.0)
             p.drawImage(photo_rect, self.photo)
+            p.end()
+        if split_ba:
+            from PySide6.QtCore import QPointF, QRectF
+            from PySide6.QtGui import QColor, QFont, QPainter, QPen
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            sx = float(self.split_x * self.width())
+            p.setPen(QPen(QColor(240, 244, 252, 235), 2.0))
+            p.drawLine(QPointF(sx, 0), QPointF(sx, float(self.height())))
+            cy = self.height() * 0.5
+            pill = QRectF(sx - 19, cy - 13, 38, 26)
+            p.setBrush(QColor(20, 24, 34, 230))
+            p.setPen(QPen(QColor(96, 165, 250), 1.6))
+            p.drawRoundedRect(pill, 12, 12)
+            ft = QFont(p.font())
+            ft.setBold(True)
+            ft.setPointSize(8)
+            p.setFont(ft)
+            p.setPen(QColor(240, 244, 252))
+            p.drawText(pill, Qt.AlignCenter, '< >')
+            import lang as _lang
+            for txt, rx in ((_lang.T('SEBELUM'), 12), (_lang.T('SESUDAH'), self.width() - 94)):
+                r = QRectF(rx, 10, 82, 24)
+                p.setBrush(QColor(15, 18, 26, 200))
+                p.setPen(QPen(QColor(80, 92, 118), 1.0))
+                p.drawRoundedRect(r, 6, 6)
+                p.setPen(QColor(240, 244, 252))
+                p.drawText(r, Qt.AlignCenter, txt)
             p.end()
         if self.brush and not compare:
             from PySide6.QtCore import QPointF
@@ -898,6 +1003,12 @@ class Viewport(QOpenGLWidget):
         self.last = e.position()
         self.press, self.dragged, self.button = e.position(), 0.0, e.button()
         self._grab = None
+        if self.before_after and self.mode == 'free' and e.button() == Qt.LeftButton:
+            sx = self.split_x * self.width()
+            if abs(e.position().x() - sx) <= 16:
+                self._drag_split = True
+                self.setCursor(Qt.SplitHCursor)
+                return
         if self.brush and e.button() == Qt.LeftButton and not (e.modifiers() & Qt.AltModifier):
             self._grab = self._brush_weights(e.position().x(), e.position().y())
             if self._grab:
@@ -1060,6 +1171,16 @@ class Viewport(QOpenGLWidget):
         super().keyPressEvent(e)
 
     def mouseMoveEvent(self, e):
+        if getattr(self, '_drag_split', False):
+            self.split_x = float(np.clip(e.position().x() / max(self.width(), 1), 0.05, 0.95))
+            self.update()
+            return
+        if self.before_after and self.mode == 'free' and self.last is None:
+            sx = self.split_x * self.width()
+            if abs(e.position().x() - sx) <= 16:
+                self.setCursor(Qt.SplitHCursor)
+            elif not self.brush:
+                self.setCursor(Qt.ArrowCursor)
         if self.brush:
             self._cursor = e.position()
             self.update()
@@ -1111,6 +1232,10 @@ class Viewport(QOpenGLWidget):
             self.hovered.emit('', 0.0, 0.0)
 
     def mouseReleaseEvent(self, e):
+        if getattr(self, '_drag_split', False):
+            self._drag_split = False
+            self.last = None
+            return
         self.last = None
         if self._grab:
             self._grab = None

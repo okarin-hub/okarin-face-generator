@@ -23,6 +23,9 @@ SLIDERS = {
     'hair_sweep':  ('Sisir ke depan / belakang', -20, 20),
     'hair_back':   ('Belakang menonjol', -10, 20),
     'hair_messy':  ('Berantakan / acak', 0, 15),
+    'hair_ear_clear': ('Buka telinga', 0, 30),
+    'hair_nape_drop': ('Tengkuk belakang', -15, 25),
+    'hair_fringe_tight': ('Kerapatan poni', -15, 20),
     'hair_side_fwd': ('Samping maju/mundur', -20, 20),
     'hair_temple': ('Pelipis maju & turun (tutup lukisan rambut)', 0, 25),
     'hair_x':      ('Geser kiri / kanan', -15, 15),
@@ -40,11 +43,12 @@ BEARD = {
 ALL = {**SLIDERS, **BEARD}
 # Curated non-redundant GUI sliders (older keys remain in SLIDERS / ALL for hairfit.py and saved projects)
 GUI_SLIDERS = {k: SLIDERS[k] for k in (
-    'hair_volume', 'hair_top', 'hair_sides', 'hair_fringe', 'hair_back_len', 'hair_side_len',
+    'hair_volume', 'hair_top', 'hair_sides', 'hair_fringe', 'hair_fringe_tight', 'hair_ear_clear',
+    'hair_nape_drop', 'hair_back_len', 'hair_side_len',
     'hair_y', 'hair_z', 'hair_x', 'hair_scale', 'hair_part', 'hair_sweep', 'hair_back', 'hair_messy',
 )}
-ESSENTIAL_HAIR = {'hair_volume', 'hair_top', 'hair_sides', 'hair_fringe', 'hair_back_len',
-                  'hair_side_len', 'hair_y', 'hair_z'}
+ESSENTIAL_HAIR = {'hair_volume', 'hair_top', 'hair_sides', 'hair_fringe', 'hair_ear_clear',
+                  'hair_nape_drop', 'hair_back_len', 'hair_side_len', 'hair_y', 'hair_z'}
 
 
 def skin_hair(material, tex):
@@ -183,6 +187,28 @@ def _hair(pts, material, s, p, tex, d):
     d[:, 1] -= s['hair_back_len'] / 1000 * fall * back
     d[:, 1] -= s['hair_side_len'] / 1000 * fall * sides * (1 - front) * (1 - back)
     d[:, 2] += s['hair_side_fwd'] / 1000 * sides * (1 - front) * (1 - back) * tip[:, 0]
+    if s['hair_ear_clear']:
+        # Smoothly lift & tuck side locks draped over/in front of both ears up behind the ear arch!
+        ear_x = _smooth(p['half'] * 0.65, p['half'] * 0.92, np.abs(x - p['c'][0]))
+        ear_y = (1.0 - _smooth(p['top'] - 0.145, p['top'] - 0.085, y)) * _smooth(p['top'] - 0.25, p['top'] - 0.20, y)
+        ear_z = _smooth(p['c'][2] - 0.055, p['c'][2] - 0.015, z) * (1.0 - _smooth(p['front'] - 0.055, p['front'] - 0.020, z))
+        ec = ear_x * ear_y * ear_z * np.maximum(tip[:, 0], 0.35)
+        amt = s['hair_ear_clear'] / 1000.0
+        d[:, 1] += amt * 0.85 * ec
+        d[:, 2] -= amt * 0.38 * ec
+        d[:, 0] -= np.sign(x - p['c'][0]) * amt * 0.18 * ec
+    if s['hair_nape_drop']:
+        # Drop (+) or raise (-) ONLY the lower rear nape hair tips cleanly without dragging upper crown!
+        nape_z = _smooth(p['c'][2] - 0.005, p['c'][2] - 0.042, z)
+        nape_y = (1.0 - _smooth(p['top'] - 0.155, p['top'] - 0.090, y))
+        nape_w = nape_z * nape_y * np.maximum(hang, tip[:, 0])
+        d[:, 1] -= s['hair_nape_drop'] / 1000.0 * nape_w
+    if s['hair_fringe_tight']:
+        # Pull (+) front bangs snugly closer to the forehead or lift (-) away from forehead
+        ft_y = (1.0 - _smooth(p['top'] - 0.065, p['top'] - 0.020, y)) * _smooth(p['top'] - 0.19, p['top'] - 0.13, y)
+        ft_w = front * ft_y * tip[:, 0]
+        d[:, 2] -= s['hair_fringe_tight'] / 1000.0 * ft_w
+        d[:, 1] -= s['hair_fringe_tight'] / 1000.0 * 0.28 * ft_w
     if s['hair_temple']:  # the hair over the temples brought forward and down over the painted hairline there
         temple = (_smooth(p['half'] * 0.45, p['half'] * 0.75, np.abs(x - p['c'][0]))
                   * _smooth(p['top'] - 0.20, p['top'] - 0.14, y) * (1 - _smooth(p['top'] - 0.07, p['top'] - 0.03, y))

@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Gelombang 2 — Studio Editor Pro (Before/After, Undo Terpadu, Blender `.obj` Bridge, Multi-Layer Tab 04), Multi-Sudut v2, Two-Tone Ombre & Kontrol Telinga/Tengkuk** *(AI Hair tetap 100% terkunci — 0 perubahan pada `hairsculpt.py`, `hairmatch.py`, `peshair.py`)*:
+  - **Poin 7 — Studio Editor Pro (`viewport.py`, `objbridge.py`, `texedit.py`, `tex_editor.py`, `gui.py`, `icons.py`, `lang.py`, `packaging/facebuilder.spec`)**:
+    - **Tab 03 Belah Layar Sebelum / Sesudah (`B/A`) & Undo/Redo Terpadu (`Ctrl+Z`/`Ctrl+Y`)**: *split-screen* OpenGL `GL_SCISSOR_TEST` dengan garis pemisah yang dapat diseret langsung di viewport 3D (`SEBELUM` baseline awal vs `SESUDAH` editan *live* bentuk + warna + sculpt), serta riwayat Undo/Redo 40 tingkat yang mencakup *sculpt*, seluruh slider bentuk/rambut, maupun warna.
+    - **Blender Bridge (`.obj` Export & Import — `objbridge.py`)**: tombol **`Blender`** di Tab 03 untuk mengekspor `face_high.fmdl` + `hair_high.fmdl` + `.mtl` + seluruh tekstur PNG siap buka di Blender, serta mengimpor balik `.obj` hasil sculpt Blender dengan validasi jumlah & urutan vertex ketat + hitung ulang normal mulus (`fmdl.set_normals`).
+    - **Tab 04 Multi-Layer Non-Destruktif (`texedit.py`, `tex_editor.py`, `gui.py`)**: panel **`LAYER EDITAN`** ala Photoshop (bawaan 3 layer siap pakai untuk wajah: `Kulit / Retouch`, `Jenggot`, `Tato / Bekas Luka`, ditambah `+ Layer`, Duplikat, Urutan `▲/▼`, Ganti Nama 2× klik, Hapus, sakelar tampil/sembunyi, dan slider `Opacity layer` 0–100%) — tersimpan utuh di dalam `.npz` yang sama sambil tetap 100% kompatibel mundur dengan proyek lama & `fit.py`/`texedit.py bake`.
+  - **Poin 4 — Multi-Sudut v2 (`fit.py`, `texproj.py`, `gui.py`, `batch.py`, `lang.py`)**:
+    - Menambahkan opsi *opt-in* (**MATI bawaan**, 0% mengubah kalibrasi 1-foto & multi-sudut bawaan) **`Ikuti siluet rambut foto samping/belakang (gondrong/mullet)`** di Tab 02 & Batch untuk mengaktifkan pahatan rambut 3D dari foto samping 90° serta penyelarasan panjang rambut belakang dari foto 180° (`fit.sculpt_back_hair_180`).
+  - **Poin 5 & Poles Castiello — Two-Tone Ombre, Buka Telinga & Tengkuk Alami (`texproj.py`, `hairshape.py`, `viewport.py`, `fit.py`, `gui.py`, `lang.py`)**:
+    - **Warna 2-Tone / Ombre (Akar → Ujung)** *live* di shader OpenGL Tab 03 maupun bake `hair_parts_bsm_alp.ftex` (`Warna ujung`, `Kuat ombre`, `Batas akar/ujung`).
+    - Menambahkan 3 slider bentuk rambut langsung di Tab 03 (`hairshape.py`): **`Buka telinga (angkat rambut samping)`**, **`Garis rambut belakang (turun/naik)`**, dan **`Kerapatan poni ke dahi`**.
+    - Menambahkan `fit.clear_exposed_ears()` (otomatis mengangkat helai rambut samping yang menutupi telinga apabila kedua telinga terlihat terbuka jelas di foto depan) & `fit.soften_high_nape_hairline()` (menurunkan garis rambut belakang secara alami ~8–10 mm pada potongan non-high-fade agar menyatu natural di belakang daun telinga).
+
 - **Perbaikan Cacat *In-Game* PES 2021 — Tengkuk Belakang Rambut & "Mata Ganda" (`fmdl.py`, `fit.py`, `texproj.py`, `portrait.py`, `facediff.py`)** *(AI Hair tetap 100% terkunci — 0 perubahan pada `hairsculpt.py`, `hairmatch.py`, `peshair.py`)*:
   - **Fix Garis Lipatan & Tonjolan Tengkuk Belakang (`fmdl.py`, `fit.py`)**:
     - Menambahkan `fmdl.normals()` & `fmdl.set_normals()` (`dtype == 2`, *half4* `<4e` / *float3* `<3f`, teruji *round-trip* identik bit-per-bit) agar normal vertex tengkuk selalu ikut diperbarui saat geometri tengkuk dirapikan.

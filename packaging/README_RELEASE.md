@@ -1,8 +1,8 @@
-# Okarin Face Generator 1.0.0 — foto → face PES 2021
+# Okarin Face Generator 1.0.1 — foto → face PES 2021
 
 Membuat face pemain PES 2021 dari foto secara **offline**: memilih base yang paling mirip, membentuk wajah 3D mengikuti foto (1 foto depan maupun multi-sudut 2–4 foto), memproyeksikan tekstur resolusi tinggi dengan pori/normal 3D dan pencahayaan PBR, membentuk rambut dengan **AI Hair Hybrid 3D + Barber Skin-Fade**, hingga memasangnya ke game lewat Sider.
 
-> **Rilis Utama `v1.0.0`**: berjalan **100% offline** di CPU komputer Anda (foto tidak dikirim ke mana pun).
+> **Rilis `v1.0.1`**: berjalan **100% offline** di CPU komputer Anda (foto tidak dikirim ke mana pun). Dilengkapi ikon vector SVG modern (*Tabler Crisp Thin*), pencarian ID opsional dari `Player.bin` patch Anda, perbaikan *Compare: side by side*, serta perbaikan anti-duplikat mata di kelopak atas.
 > Face lama di game selalu dicadangkan (`<ID>.bak`) dan dapat dikembalikan kapan saja lewat tombol **Kembalikan backup**.
 > *English: see the short guide at the bottom; the app UI can be switched to English anytime in tab 07.*
 
@@ -38,13 +38,13 @@ Menu navigasi kiri bisa disembunyikan/ditampilkan kapan saja (`◧ / ☰` atau p
 
 | Tab | Yang dilakukan |
 |---|---|
-| **01 FOTO & PROFIL** | Tarik foto wajah ke kotak (`jpg`/`png`/`webp`). Mendukung **1 foto depan** maupun **multi-sudut 2–4 foto** (depan + samping 90° kanan/kiri + belakang 180°), atau **satu lembar *contact sheet* 2×2** (dipotong otomatis dengan proporsi 4:3 bersih). Foto paling lurus otomatis jadi foto utama ★. Isi **Nama pemain** dan **Face ID / Player ID**. Mendukung **Simpan / Buka proyek** (`proyek\`) serta **Generate Batch** untuk banyak pemain sekaligus. |
-| **02 GENERATE** | Pilih mode rambut: **Donor Library**, **AI Adaptif**, atau **AI Hybrid 3D ★** (default — memilih topologi Konami terbaik lintas 12.186 variasi, menyelaraskan *hairline*, membentuk volume & *barber skin-fade* otomatis). Klik **⚡ BUAT FACE OTOMATIS**, atau coba kandidat berikutnya lewat **NEXT** / strip kandidat cepat / **Pilih manual…**. |
-| **03 BENTUK & TEKSTUR** | **Live PBR 3D Viewport** (normal map pori 1024px + specular/roughness *real-time*), **3D Sculpt ala Blender** (*Grab / Draw / Smooth / Inflate* dengan kunci **Front Faces Only 180°** + overlay **Wireframe** + tombol kamera cepat & pintasan `[ ]`), 62 slider anatomi dengan pencarian & filter **Esensial / Semua**, kartu **Kumis & Jenggot** (4 sakelar independen 2D/3D + tombol **Cukur Bersih Semua**), kontrol warna/fade rambut (*swatch* cepat + `Fade samping: Otomatis/Mati/Low/Mid/High`), serta mode **Bandingkan foto**. Klik **TERAPKAN** untuk menyimpan perubahan ke file final. |
+| **01 FOTO & PROFIL** | Tarik foto wajah ke kotak (`jpg`/`png`/`webp`). Mendukung **1 foto depan** maupun **multi-sudut 2–4 foto** (depan + samping 90° kanan/kiri + belakang 180°), atau **satu lembar *contact sheet* 2×2** (dipotong otomatis dengan proporsi 4:3 bersih). Foto paling lurus otomatis jadi foto utama ★. Isi **Nama pemain** dan **Face ID / Player ID** secara manual atau lewat tombol **Cari ID dari Player.bin…** (opsional sesuai patch di Tab 07). Mendukung **Simpan / Buka proyek** (`proyek\`) serta **Generate Massal** untuk banyak pemain sekaligus. |
+| **02 GENERATE** | Pilih mode rambut: **Donor Library**, **AI Adaptif**, atau **AI Hybrid 3D ★** (default — memilih topologi Konami terbaik lintas 12.186 variasi, menyelaraskan *hairline*, membentuk volume & *barber skin-fade* otomatis). Klik **BUAT FACE OTOMATIS**, atau coba kandidat berikutnya lewat **NEXT** / strip kandidat cepat / **Pilih manual…**. |
+| **03 BENTUK & TEKSTUR** | **Live PBR 3D Viewport** (normal map pori 1024px + specular/roughness *real-time*), **3D Sculpt ala Blender** (*Grab / Draw / Smooth / Inflate* dengan kunci **Front Faces Only 180°** + overlay **Wireframe** + tombol kamera cepat & pintasan `[ ]`), 62 slider anatomi dengan pencarian & filter **Esensial / Semua**, kartu **Kumis & Jenggot** (4 sakelar independen 2D/3D + tombol **Cukur Bersih Semua**), kontrol warna/fade rambut (*swatch* cepat + `Fade samping: Otomatis/Mati/Low/Mid/High`), serta mode **Bandingkan foto** (*side by side* & *overlay*). Klik **TERAPKAN** untuk menyimpan perubahan ke file final. |
 | **04 EDIT TEKSTUR** | Editor tekstur gaya **Photoshop** untuk wajah, rambut, lengan (`arm_bsm`), dan paha (`thigh_bsm`): 10 alat (*Stamp `S`*, *Haluskan `R`*, *Kuas `B`*, *Pipet `I`*, *Kulit Base `E`*, *Kembalikan `H`*, *Tato `T`*, *Janggut `G`*, *Pan*, *Zoom*), galeri preset janggut, serta **Tato** klik langsung di 2D atau 3D (otomatis hapus latar & membungkus leher/lengan/kaki). `Ctrl+Z` / `Ctrl+Y`, lalu **SIMPAN EDITAN**. |
 | **05 PREVIEW 3D** | Turnaround tampak depan / ¾ / samping plus lengan & paha. Pilih **Miniface**: render 3D sistem atau potongan foto asli (latar dihapus otomatis). |
 | **06 PASANG KE GAME** | **EXPORT** ke folder `HASIL\` (+ ZIP). Centang *Install langsung ke game* untuk memasang ke Sider; face lama dicadangkan sebagai `<ID>.bak` dan bisa dibatalkan lewat **Kembalikan backup**. Setiap export otomatis tersimpan sebagai proyek (`proyek\<Nama> (<ID>)`). |
-| **07 PENGATURAN** | Bahasa (Indonesia / English), tema warna studio (5 tema), folder library, sumber base, dan **Folder Data game** + *Ambil model lengan & paha* (dibaca lokal dari game/patch, tidak ikut distribusi rilis). |
+| **07 PENGATURAN** | Bahasa (Indonesia / English), tema warna studio (5 tema dengan ikon vector auto-tint), **Database pemain PES (`Player.bin` — opsional sesuai patch)**, folder library, sumber base, dan **Folder Data game** + *Ambil model lengan & paha* (dibaca lokal dari game/patch, tidak ikut distribusi rilis). |
 
 **Kontrol Preview 3D**: klik kiri + seret = putar, klik tengah + seret = putar bebas, klik kanan + seret = geser, roda = zoom, klik ganda = reset kamera.
 
@@ -64,9 +64,9 @@ Menu navigasi kiri bisa disembunyikan/ditampilkan kapan saja (`◧ / ☰` atau p
 | `HASIL\` | hasil export (struktur cpk + ZIP + preview) |
 | `gui_settings.json` | pengaturan lokal (berisi path lengkap folder ini) |
 
-**Update dari versi lama (`0.2.0-beta` atau lebih lama)**:
-- Ekstrak `v1.0.0` ke folder baru, lalu salin **`library\`, `work\` dan `proyek\` saja** dari versi lama.
-- **Jangan salin `gui_settings.json`** — atur ulang tab 06/07 sekali saja agar path mengarah ke folder `v1.0.0`.
+**Update dari versi sebelumnya (`v1.0.0` / `0.2.0-beta`)**:
+- Ekstrak `v1.0.1` ke folder baru, lalu salin **`library\`, `work\` dan `proyek\` saja** dari versi lama.
+- **Jangan salin `gui_settings.json`** — atur ulang tab 06/07 sekali saja agar path mengarah ke folder `v1.0.1`.
 - Jika `library\` berasal dari versi `0.2.0-beta`, langsung bisa dipakai; klik **Bangun / perbarui library** sekali jika Anda menambah folder face baru atau upgrade dari `0.1.x-beta`.
 
 ---

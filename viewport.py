@@ -734,12 +734,16 @@ class Viewport(QOpenGLWidget):
                 self.prog.setUniformValue(self.prog.uniformLocation('h0b'), QVector2D(*self.cols[g['part']][1]))
                 self.prog.setUniformValue(self.prog.uniformLocation('h0d'), QVector4D(*self.cols[g['part']][2]))
                 g['vbo'].bind()
+                locs = []
                 for name, off, size in (('pos', 0, 3), ('nrm', 12, 3), ('tan', 24, 4), ('uv', 40, 2)):
                     loc = self.prog.attributeLocation(name)
                     if loc >= 0:
                         self.prog.enableAttributeArray(loc)
                         self.prog.setAttributeBuffer(loc, GL_FLOAT, off, size, 48)
+                        locs.append(loc)
                 f.glDrawArrays(GL_TRIANGLES, 0, g['count'])
+                for loc in locs:
+                    self.prog.disableAttributeArray(loc)
                 g['vbo'].release()
         f.glDepthMask(True)
         f.glDisable(GL_BLEND)
@@ -768,13 +772,17 @@ class Viewport(QOpenGLWidget):
                 self.wire_prog.enableAttributeArray(pos_loc)
                 self.wire_prog.setAttributeBuffer(pos_loc, GL_FLOAT, 0, 3, 12)
                 f.glDrawArrays(GL_LINES, 0, g['wire_count'])
+                self.wire_prog.disableAttributeArray(pos_loc)
                 g['wire_vbo'].release()
             self.wire_prog.release()
             f.glDepthMask(True)
             f.glDisable(GL_BLEND)
-        # hair_w_tex.bind(1) leaves texture unit 1 active: QPainter then put the photo there but sampled unit 0
-        # (the face texture), so the side-by-side view showed the UV texture in place of the photo
+        # Restore full-widget OpenGL state before QPainter: leaving GL_DEPTH_TEST on, glViewport clipped to
+        # model_rect (right half in side-by-side mode), or active texture unit != 0 hid the photo in Tab 03 Compare!
+        f.glDisable(GL_DEPTH_TEST)
         f.glActiveTexture(GL_TEXTURE0)
+        dpr = self.devicePixelRatioF()
+        f.glViewport(0, 0, int(self.width() * dpr), int(self.height() * dpr))
         if compare:  # the photo itself, on top (overlay, with transparency) or on the left
             from PySide6.QtGui import QPainter
             p = QPainter(self)

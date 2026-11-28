@@ -410,12 +410,15 @@ def v100_overhaul_checks():
     import numpy as np
     import shape
     from version import VERSION
-    assert VERSION == '1.0.0', VERSION
-    # 1. Collapsible left navigation sidebar
+    assert VERSION == '1.0.1', VERSION
+    # 1. Collapsible left navigation sidebar + Tabler Crisp Thin SVG icons
+    assert all(not b.icon().isNull() for b in win.nav_btns), 'all 7 sidebar tabs must have vector SVG icons'
+    assert all(not b.icon().isNull() for b in win.sculpt_rail_btns.values()), 'sculpt rail icons missing'
+    assert all(not b.icon().isNull() for b in win.tool_buttons.values()), 'texture rail icons missing'
     win._toggle_sidebar(False, save=False)
-    assert win.sidebar.isHidden() and win.side_toggle_btn.text() == '☰'
+    assert win.sidebar.isHidden() and win.side_toggle_btn.property('icon_name') == 'sidebar_expand' and not win.side_toggle_btn.icon().isNull()
     win._toggle_sidebar(True, save=False)
-    assert not win.sidebar.isHidden() and win.side_toggle_btn.text() == '◧'
+    assert not win.sidebar.isHidden() and win.side_toggle_btn.property('icon_name') == 'sidebar_collapse' and not win.side_toggle_btn.icon().isNull()
     # 2. Blender Sculpt 180-deg Front Faces Only lock + Wireframe overlay + Camera presets
     assert win.sculpt_front_only.isChecked(), 'front_only must default ON to block 180-deg accidental grabs'
     win.sculpt_wireframe.setChecked(True)

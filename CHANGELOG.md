@@ -6,7 +6,24 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
-*(Belum ada perubahan baru pasca-rilis `v1.0.0`.)*
+*(Belum ada perubahan)*
+
+## `v1.0.1` (2026-11-28) — Patch Perbaikan & Modernisasi Ikon UI (*Tabler Crisp Thin*)
+
+- **Modernisasi Ikon UI ke Vector SVG *Tabler Crisp Thin* (`icons.py`, `gui.py`, `picker.py`, `lang.py`, `packaging/facebuilder.spec`, `packaging/THIRD_PARTY_NOTICES.txt`, `dev/smoke_gui.py`)**:
+  - Menambahkan modul `icons.py` (53 ikon vector SVG 24×24 bergaya **Tabler Crisp Thin** 1,5px *MIT License*, dirender 2× HiDPI lewat `PySide6.QtSvg` dengan *LRU cache*, 0 dependensi tambahan).
+  - Mengganti seluruh emoticon lama di tombol aksi (Tab 01–07, Header Bar, Log Drawer, dialog `picker.py`), **Tab 03 Sculpt Rail ala Blender** (`QToolButton` ikon di atas label pintasan `G/D/I/S/180°/WIRE/SYM/PTS`), **Tab 04 Photoshop Texture Rail** (`S/R/B/I/E/H/T/G`, Pan, Zoom, Link W/H), *slider reset*, serta memasang ikon vector monokrom modern pada seluruh **7 menu Sidebar navigasi kiri**.
+  - **Auto-tint 5 Tema Okarin**: seluruh ikon (termasuk status aktif, hover, checked, dan disabled) otomatis menyesuaikan warna kontras ke-5 tema (*Cobalt Blue, Emerald Studio, Crimson Red, Amber Pro, Monochrome*) secara *real-time*.
+  - Menambahkan `'icons'` & `'PySide6.QtSvg'` ke `packaging/facebuilder.spec` serta kredit lisensi `Tabler Icons (MIT)` ke `packaging/THIRD_PARTY_NOTICES.txt`.
+- **Patch Pasca-`v1.0.0` (Pemilihan Player ID Opsional dari `Player.bin`, Fix Tab 03 `Compare: side by side`, & Fix Duplikat Mata di Kelopak Atas — `roster.py`, `gui.py`, `batch.py`, `lang.py`, `viewport.py`, `texproj.py`, `catatan.md`)**:
+  - **Pemilihan ID Otomatis Opsional dari `Player.bin` PES 2021 (`roster.py`, `gui.py`, `batch.py`, `lang.py`)**:
+    - Menambahkan pembaca `Player.bin` PES 2021 (`WESYS` *zlib* maupun *uncompressed* 312-byte/pemain; teruji membaca **135.094 pemain** dalam `~0,5 dtk` dengan pencarian instan **`~28 ms`** lewat ID, Nama Pemain, atau Nama Punggung).
+    - **100% Opsional sesuai patch**: pengguna tetap bebas mengisi Nama & Face ID secara manual di Tab 01, atau mengatur file `Player.bin` patch masing-masing di **Tab 07 Pengaturan** (`Database pemain PES (Player.bin — opsional)`) lalu memakai tombol **`🔍 Cari ID dari Player.bin…`** (plus *auto-fill* otomatis bila nama file foto cocok persis dengan nama pemain & kolom ID masih kosong). `Generate Massal` (`batch.py`) juga otomatis mendukung `.bin`.
+  - **Fix Bug Visual Tab 03 `Compare: side by side` Tidak Menampilkan Foto Asli (`viewport.py`)**:
+    - Mengembalikan state OpenGL penuh sebelum `QPainter(self)` (`disableAttributeArray` seluruh 4 atribut termasuk `tan`/`uv`, `glDisable(GL_DEPTH_TEST)`, `glActiveTexture(GL_TEXTURE0)`, dan `glViewport` penuh) sehingga foto asli kembali tampil penuh dan tajam pada mode **Bandingkan: berdampingan** maupun **tumpuk foto**.
+  - **Fix Duplikat Mata / Rembesan Sklera-Iris pada Tekstur Kelopak Atas (`texproj.py`)**:
+    - Menambahkan `erase_eye_openings(rgb, lm)` lokal sebelum proyeksi `cv2.remap` untuk mengganti piksel sklera putih, iris/pupil gelap, dan pantulan cahaya (*catchlight*) **khusus di dalam bukaan mata foto** (`facediff.EYE_CONTOURS`) dengan warna kulit kelopak atas–bawah yang diekstrapolasi halus dari tepi kelopak pemain itu sendiri — menghilangkan total garis putih/pupil ganda di kelopak atas (*bearded* & *blonde*) tanpa menyentuh fitur wajah lain, arah tatapan iris, maupun rambut AI.
+  - **Dokumentasi Roadmap (`catatan.md`)**: mencatat seluruh rencana penyempurnaan pasca-`v1.0.0` (`v1.0.1` / `v1.1.0` / `v1.2.0`).
 
 ## `v1.0.0` (2026-11-28) — Rilis Utama (Studio Editor, AI Hair Hybrid 3D, Pori PBR 1024px, & Tekstur Multi-Sudut 2–4 Sudut)
 

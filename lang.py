@@ -589,6 +589,66 @@ EN = {
     'High Taper Fade': 'High Taper Fade',
     'Atur tingkat potongan taper fade di sisi kiri/kanan & tengkuk (AI Hybrid 3D). Klik TERAPKAN untuk menerapkan.':
         'Adjust side & nape taper fade intensity (AI Hybrid 3D). Click APPLY to rebuild.',
+    '🔍 Cari ID dari Player.bin…': '🔍 Lookup ID from Player.bin…',
+    'Opsional: cari & isi otomatis Nama + Face ID dari file Player.bin patch Anda (atur path Player.bin di Tab 07 Pengaturan, atau tetap isi manual di atas).':
+        'Optional: search & auto-fill Name + Face ID from your patch Player.bin (configure path in Tab 07 Settings, or keep typing manually above).',
+    'Isi manual Nama & Face ID, atau pilih otomatis dari Player.bin patch (Tab 07).':
+        'Enter Name & Face ID manually, or pick automatically from your patch Player.bin (Tab 07).',
+    'Database pemain PES (Player.bin — opsional, sesuai patch)': 'PES player database (Player.bin — optional, per patch)',
+    'Kosong = isi Face ID manual di Tab 01 (atau pilih Player.bin patch Anda)':
+        'Empty = manual Face ID entry in Tab 01 (or select your patch Player.bin)',
+    'Bersihkan': 'Clear',
+    'Kosongkan Player.bin (kembali ke input Face ID manual saja).': 'Clear Player.bin (revert to manual Face ID entry only).',
+    'Kosong = isi Nama & Face ID secara manual di Tab 01.': 'Empty = enter Name & Face ID manually in Tab 01.',
+    'File Player.bin tidak ditemukan — cek kembali path di atas.': 'Player.bin file not found — check the path above.',
+    'File Player.bin tidak ditemukan:': 'Player.bin file not found:',
+    'Player.bin tidak bisa dibaca:': 'Could not read Player.bin:',
+    'Pilih file Player.bin / daftar pemain': 'Choose Player.bin / player list',
+    'Pilih Player.bin': 'Select Player.bin',
+    'File Player.bin belum diatur di Tab 07 Pengaturan.\nMau pilih file Player.bin patch Anda sekarang?':
+        'No Player.bin file is set in Tab 07 Settings yet.\nWould you like to select your patch Player.bin now?',
+    'Cari Player ID dari Player.bin': 'Lookup Player ID from Player.bin',
+    'Ketik nama pemain, nama punggung, atau Face ID…': 'Type player name, shirt name, or Face ID…',
+    '{n} pemain': '{n} players',
+    '{n} pemain siap dicari dari Player.bin (bisa ganti kapan saja sesuai patch).':
+        '{n} players ready to search from Player.bin (switch anytime per patch).',
+    'Ganti file…': 'Change file…',
+    'Nama punggung': 'Shirt name',
+    'Pilih Pemain': 'Select Player',
+    'Pemain dipilih dari Player.bin:': 'Player selected from Player.bin:',
+    'ID otomatis dari Player.bin:': 'Auto ID from Player.bin:',
+    'Daftar pemain (Player.bin / Excel / CSV)': 'Player list (Player.bin / Excel / CSV)',
+    # Tabler Crisp Thin SVG icon overhaul (clean icon-paired labels without emoji prefixes)
+    'Belum ada foto utama': 'No main photo yet',
+    'Tambah Foto…': 'Add Photo…',
+    'Jadikan Utama': 'Set as Main',
+    'Titik Samping 90°…': 'Mark 90° Side Points…',
+    'Buka Proyek…': 'Open Project…',
+    'Simpan Proyek': 'Save Project',
+    'Cari ID dari Player.bin…': 'Lookup ID from Player.bin…',
+    'Lanjut ke Generate': 'Continue to Generate',
+    'BUAT FACE OTOMATIS': 'AUTO GENERATE FACE',
+    'Generate Massal…': 'Batch Generate…',
+    'Front Faces Only ON (180° terkunci)': 'Front Faces Only ON (180° locked)',
+    'Tembus 180° AKTIF (sisi berlawanan ikut bergerak)': '180° Through-Sculpt ON (back side moves too)',
+    'KUMIS & JENGGOT (ON / OFF)': 'MOUSTACHE & BEARD (ON / OFF)',
+    'Cukur Bersih Semua (2D & 3D)': 'Clean Shave All (2D & 3D)',
+    'Pengaturan Penempelan Foto (Lanjutan)': 'Photo Projection Settings (Advanced)',
+    'Warna sinkron': 'Synced Color',
+    'Warna kustom aktif': 'Custom Dye Active',
+    'Warna kustom (klik TERAPKAN)': 'Custom Dye (click APPLY)',
+    'Muat Tato…': 'Load Tattoo…',
+    'Tanpa Jenggot (Kulit Bersih)': 'Clean Shave (Bare Skin)',
+    'Warna sinkron dengan Tab 03': 'Color synced with Tab 03',
+    'EXPORT & PASANG KE GAME': 'EXPORT & INSTALL TO GAME',
+    'Tampilkan Log': 'Show Log',
+    'Sembunyikan Log': 'Hide Log',
+    'Naikkan prioritas': 'Move priority up',
+    'Turunkan prioritas': 'Move priority down',
+    'Undo': 'Undo',
+    'Redo': 'Redo',
+    'List': 'List',
+    'Grid': 'Grid',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)
@@ -617,6 +677,8 @@ PATTERNS = [
     (r'Rambut: (.+)', 'Hair: {1}'),
     (r'Menyimpan editan tekstur rambut (.+)', 'Saving hair texture edits {1}'),
     (r'Menyimpan tato (.+)', 'Saving tattoos {1}'),
+    (r'([\d,\.]+) pemain siap dicari dari Player\.bin \(bisa ganti kapan saja sesuai patch\)\.', '{1} players ready to search from Player.bin (switch anytime per patch).'),
+    (r'([\d,\.]+) pemain', '{1} players'),
 ]
 _PATTERNS = [(re.compile(p, re.S), t) for p, t in PATTERNS]
 

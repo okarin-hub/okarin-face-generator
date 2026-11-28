@@ -8,6 +8,7 @@ from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                                QVBoxLayout)
+import icons
 
 ICON = 112
 LOADED = Qt.UserRole + 1  # item already shows its real thumbnail
@@ -113,8 +114,10 @@ class Picker(QDialog):
 
         self.search = QLineEdit(placeholderText=f'cari ID… ({len(records)} tersedia)')
         self.search.textChanged.connect(self._filter)
-        self.btn_list = QPushButton('☰  List', checkable=True)
-        self.btn_grid = QPushButton('▦  Grid', checkable=True)
+        self.btn_list = QPushButton('List', checkable=True)
+        icons.set_icon(self.btn_list, 'list_view', role='checkable', size=15)
+        self.btn_grid = QPushButton('Grid', checkable=True)
+        icons.set_icon(self.btn_grid, 'grid_view', role='checkable', size=15)
         group = QButtonGroup(self)
         for b in (self.btn_list, self.btn_grid):
             group.addButton(b)

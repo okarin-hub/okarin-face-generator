@@ -9,13 +9,14 @@ import os
 import re
 import sys
 from pathlib import Path
-from PySide6.QtCore import QProcess, Qt, QTimer
+from PySide6.QtCore import QProcess, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QIntValidator, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider,
                                QSplitter, QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 import hairshape
+import icons
 import lang
 import shape  # slider definitions + live re-solve (numpy); MediaPipe work runs in the pipeline Python
 import texproj  # option defaults only (imports cv2, present in both environments)
@@ -164,18 +165,23 @@ QLabel#statusOk {{ background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border:
 QLabel#statusWarn {{ background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.5);
     border-radius: 6px; padding: 2px 8px; font-size: 8pt; font-weight: 600; }}
 QPushButton#sideToggle {{ background: #1c2029; color: #cbd2e0; border: 1px solid #2b3140; border-radius: 6px;
-    padding: 3px 8px; font-size: 11pt; min-width: 32px; max-width: 34px; }}
-QPushButton#sideToggle:hover {{ border-color: {accent}; color: #ffffff; }}
-QPushButton#toolBtn {{ background: transparent; color: #9aa3b5; border: 1px solid transparent; border-radius: 7px;
-    padding: 2px; font-size: 9pt; min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; }}
-QPushButton#toolBtn:hover {{ background: #1e2433; color: #ffffff; border-color: #2e374a; }}
-QPushButton#toolBtn:checked {{ background: {accent}; color: {on_acc}; border: 1px solid {accent}; font-weight: 700; }}
-QPushButton#toolBtnSafe {{ background: rgba(245, 158, 11, 0.20); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.55);
-    border-radius: 7px; padding: 2px; font-size: 8pt; font-weight: 700; min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; }}
-QPushButton#toolBtnSafe:checked {{ background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.65); }}
+    padding: 4px; min-width: 32px; max-width: 34px; min-height: 26px; }}
+QPushButton#sideToggle:hover {{ border-color: {accent}; color: #ffffff; background: #232834; }}
+QPushButton#toolBtn, QToolButton#toolBtn {{ background: transparent; color: #9aa3b5; border: 1px solid transparent; border-radius: 7px;
+    padding: 3px 1px 2px 1px; font-size: 7pt; font-weight: 700; min-width: 38px; max-width: 38px; min-height: 40px; max-height: 40px; }}
+QPushButton#toolBtn:hover, QToolButton#toolBtn:hover {{ background: #1e2433; color: #ffffff; border-color: #2e374a; }}
+QPushButton#toolBtn:checked, QToolButton#toolBtn:checked {{ background: {accent}; color: {on_acc}; border: 1px solid {accent}; font-weight: 700; }}
+QToolButton#toolBtnIcon {{ background: transparent; color: #9aa3b5; border: 1px solid transparent; border-radius: 7px;
+    padding: 2px; min-width: 38px; max-width: 38px; min-height: 34px; max-height: 34px; }}
+QToolButton#toolBtnIcon:hover {{ background: #1e2433; color: #ffffff; border-color: #2e374a; }}
+QToolButton#toolBtnIcon:checked {{ background: {accent}; color: {on_acc}; border: 1px solid {accent}; }}
+QPushButton#toolBtnSafe, QToolButton#toolBtnSafe {{ background: rgba(245, 158, 11, 0.20); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.55);
+    border-radius: 7px; padding: 3px 1px 2px 1px; font-size: 7pt; font-weight: 700; min-width: 38px; max-width: 38px; min-height: 40px; max-height: 40px; }}
+QPushButton#toolBtnSafe:checked, QToolButton#toolBtnSafe:checked {{ background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.65); }}
 QPushButton#camBtn {{ background: #1b202b; color: #9aa3b5; border: 1px solid #293040; border-radius: 6px;
     padding: 3px 7px; font-size: 8.5pt; }}
 QPushButton#camBtn:hover {{ color: #ffffff; border-color: {accent}; background: #232a3a; }}
+QPushButton#camBtn:checked {{ background: {accent}; color: {on_acc}; border-color: {accent}; font-weight: 600; }}
 QPushButton#segBtn {{ background: #141821; color: #9aa3b5; border: 1px solid #282f3f; border-radius: 6px;
     padding: 5px 10px; font-size: 8.5pt; }}
 QPushButton#segBtn:hover {{ color: #ffffff; border-color: {accent}; }}
@@ -452,6 +458,15 @@ class Main(QMainWindow):
         ('06   Pasang ke Game',   '06 · Export & Pasang ke PES 2021', 'workflow'),
         ('07   Pengaturan',       '07 · Pengaturan & Library',     'system'),
     )
+    NAV_ICONS = (
+        'nav_photo',
+        'nav_generate',
+        'nav_shape',
+        'nav_editor',
+        'nav_preview',
+        'nav_install',
+        'nav_settings',
+    )
 
     def __init__(self):
         super().__init__()
@@ -509,7 +524,8 @@ class Main(QMainWindow):
         self.setCentralWidget(root)
 
         self._build_menubar()
-        self.log_toggle_btn = QPushButton('▲ Tampilkan Log', objectName='logToggle')
+        self.log_toggle_btn = QPushButton('Tampilkan Log', objectName='logToggle')
+        icons.set_icon(self.log_toggle_btn, 'chevron_up', role='muted', size=14)
         self.log_toggle_btn.clicked.connect(lambda: self._toggle_log())
         self.statusBar().addPermanentWidget(self.log_toggle_btn)
 
@@ -525,7 +541,7 @@ class Main(QMainWindow):
     def _build_sidebar(self):
         from PySide6.QtWidgets import QButtonGroup
         side = QWidget(objectName='sidebar')
-        side.setFixedWidth(206)
+        side.setFixedWidth(220)
         lay = QVBoxLayout(side)
         lay.setContentsMargins(10, 12, 10, 12)
         lay.setSpacing(4)
@@ -565,6 +581,7 @@ class Main(QMainWindow):
                 sys_added = True
             b = QPushButton(label.replace('&', '&&'), objectName='navBtn')
             b.setCheckable(True)
+            icons.set_icon(b, self.NAV_ICONS[i], role='nav', size=16)
             b.clicked.connect(lambda _c=False, idx=i: self.tabs.setCurrentIndex(idx))
             self._nav_group.addButton(b, i)
             self.nav_btns.append(b)
@@ -590,7 +607,8 @@ class Main(QMainWindow):
         lay = QHBoxLayout(bar)
         lay.setContentsMargins(10, 6, 14, 6)
         lay.setSpacing(10)
-        self.side_toggle_btn = QPushButton('◧', objectName='sideToggle')
+        self.side_toggle_btn = QPushButton('', objectName='sideToggle')
+        icons.set_icon(self.side_toggle_btn, 'sidebar_collapse', role='default', size=16)
         self.side_toggle_btn.setToolTip('Sembunyikan / tampilkan menu navigasi kiri (Ctrl+\\)')
         self.side_toggle_btn.clicked.connect(lambda: self._toggle_sidebar())
         lay.addWidget(self.side_toggle_btn)
@@ -600,9 +618,11 @@ class Main(QMainWindow):
         self.player_pill = QLabel('●  Belum ada foto', objectName='playerPill')
         lay.addWidget(self.player_pill)
         btn_save = QPushButton('Simpan')
+        icons.set_icon(btn_save, 'save', role='default', size=15)
         btn_save.setToolTip('Simpan proyek face saat ini (Ctrl+S)')
         btn_save.clicked.connect(lambda: self.save_project())
         btn_exp = QPushButton('Export Face', objectName='primary')
+        icons.set_icon(btn_exp, 'export', role='primary', size=15)
         btn_exp.setToolTip('Buka halaman Export & Pasang ke Game')
         btn_exp.clicked.connect(lambda: self.tabs.setCurrentIndex(5))
         lay.addWidget(btn_save)
@@ -717,7 +737,7 @@ class Main(QMainWindow):
         vis = (not self.sidebar.isVisible()) if show is None else bool(show)
         self.sidebar.setVisible(vis)
         if hasattr(self, 'side_toggle_btn'):
-            self.side_toggle_btn.setText('◧' if vis else '☰')
+            icons.set_icon(self.side_toggle_btn, 'sidebar_collapse' if vis else 'sidebar_expand', role='default', size=16)
             self.side_toggle_btn.setToolTip(lang.T('Sembunyikan menu navigasi kiri (Ctrl+\\)' if vis else
                                                    'Tampilkan menu navigasi kiri (Ctrl+\\)'))
         if hasattr(self, 'act_sidebar'):
@@ -733,14 +753,17 @@ class Main(QMainWindow):
         if hasattr(self, 'act_log'):
             self.act_log.setChecked(vis)
         if hasattr(self, 'log_toggle_btn'):
-            self.log_toggle_btn.setText(lang.T('▼ Sembunyikan Log' if vis else '▲ Tampilkan Log'))
+            icons.set_icon(self.log_toggle_btn, 'chevron_down' if vis else 'chevron_up', role='muted', size=14)
+            self.log_toggle_btn.setText(lang.T('Sembunyikan Log' if vis else 'Tampilkan Log'))
 
     def _apply_theme(self, key, save=True):
         if key not in THEMES:
             key = 'cobalt'
+        _, accent, _hover, on_acc, *_ = THEMES[key]
         app = QApplication.instance()
         if app is not None:
             app.setStyleSheet(build_style(key))
+        icons.apply_theme(accent, on_acc)
         if hasattr(self, 'theme_actions') and key in self.theme_actions:
             self.theme_actions[key].setChecked(True)
         if hasattr(self, 'theme_box'):
@@ -771,19 +794,23 @@ class Main(QMainWindow):
         sl.setSpacing(8)
         top_bar = QHBoxLayout()
         top_bar.setSpacing(6)
-        self.photo_stage_badge = QLabel('★  Belum ada foto utama', objectName='playerPill')
+        self.photo_stage_badge = QLabel('Belum ada foto utama', objectName='playerPill')
         top_bar.addWidget(self.photo_stage_badge)
         top_bar.addStretch()
-        pick = QPushButton('+ Tambah Foto…', objectName='primary')
+        pick = QPushButton('Tambah Foto…', objectName='primary')
+        icons.set_icon(pick, 'photo_plus', role='primary', size=15)
         pick.clicked.connect(self.pick_photo)
-        main_btn = QPushButton('★ Jadikan Utama')
+        main_btn = QPushButton('Jadikan Utama')
+        icons.set_icon(main_btn, 'star', role='default', size=15)
         main_btn.clicked.connect(self.make_main_photo)
-        side_pts_btn = QPushButton('📍 Titik Samping 90°…')
+        side_pts_btn = QPushButton('Titik Samping 90°…')
+        icons.set_icon(side_pts_btn, 'target', role='default', size=15)
         side_pts_btn.setToolTip('Untuk foto samping 90°: klik ujung hidung, sudut luar mata, bawah dagu dan depan lubang '
                                 'telinga (urutan bebas). Sudut kamera foto samping (miring kepala, skala) jadi pasti, '
                                 'dan garis profilnya ikut membentuk wajah. Tanpa titik, kamera foto samping dicari otomatis.')
         side_pts_btn.clicked.connect(self.mark_side_points)
         rm = QPushButton('Hapus', objectName='dangerBtn')
+        icons.set_icon(rm, 'trash', role='danger', size=14)
         rm.clicked.connect(self.remove_photo)
         for b in (pick, main_btn, side_pts_btn, rm):
             top_bar.addWidget(b)
@@ -824,11 +851,13 @@ class Main(QMainWindow):
         pl = QHBoxLayout(proj_card)
         pl.setContentsMargins(10, 8, 10, 8)
         pl.setSpacing(8)
-        opn = QPushButton('📂 Buka Proyek…')
+        opn = QPushButton('Buka Proyek…')
+        icons.set_icon(opn, 'folder_open', role='default', size=15)
         opn.setToolTip('Buka face yang pernah disimpan (otomatis tiap export, atau lewat Simpan proyek) untuk diedit lagi.')
         opn.clicked.connect(lambda: self.open_project())
         self.btn_open_project = opn
-        sav = QPushButton('💾 Simpan Proyek')
+        sav = QPushButton('Simpan Proyek')
+        icons.set_icon(sav, 'save', role='default', size=15)
         sav.setToolTip('Simpan face ini (foto, pilihan, slider, warna, editan tekstur) ke folder proyek.')
         sav.clicked.connect(lambda: self.save_project())
         pl.addWidget(opn, 1)
@@ -848,7 +877,13 @@ class Main(QMainWindow):
         form.addRow('Nama', self.name)
         form.addRow('Face ID', self.pid)
         il.addLayout(form)
-        id_hint = QLabel('Face ID = ID pemain di PES 2021 yang wajahnya akan diganti.')
+        self.btn_pick_pid = QPushButton('Cari ID dari Player.bin…')
+        icons.set_icon(self.btn_pick_pid, 'database_search', role='default', size=15)
+        self.btn_pick_pid.setToolTip('Opsional: cari & isi otomatis Nama + Face ID dari file Player.bin patch Anda '
+                                     '(atur path Player.bin di Tab 07 Pengaturan, atau tetap isi manual di atas).')
+        self.btn_pick_pid.clicked.connect(self._open_player_bin_picker)
+        il.addWidget(self.btn_pick_pid)
+        id_hint = QLabel('Isi manual Nama & Face ID, atau pilih otomatis dari Player.bin patch (Tab 07).')
         id_hint.setObjectName('hint')
         id_hint.setWordWrap(True)
         il.addWidget(id_hint)
@@ -865,7 +900,8 @@ class Main(QMainWindow):
         side.addWidget(solver_card)
 
         side.addStretch()
-        nxt = QPushButton('Lanjut ke Generate  →', objectName='primary')
+        nxt = QPushButton('Lanjut ke Generate', objectName='primary')
+        icons.set_icon(nxt, 'arrow_right', role='primary', size=16)
         nxt.setMinimumHeight(40)
         nxt.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
         side.addWidget(nxt)
@@ -894,16 +930,19 @@ class Main(QMainWindow):
         cmd = QHBoxLayout(cmd_card)
         cmd.setContentsMargins(10, 8, 10, 8)
         cmd.setSpacing(8)
-        self.btn_auto = QPushButton('⚡  BUAT FACE OTOMATIS', objectName='primary')
+        self.btn_auto = QPushButton('BUAT FACE OTOMATIS', objectName='primary')
+        icons.set_icon(self.btn_auto, 'bolt', role='primary', size=16)
         self.btn_auto.setMinimumHeight(36)
         self.btn_auto.setToolTip('Satu klik: memilih base & rambut paling mirip, membentuk mesh 3D FLAME, '
                                  'memproyeksikan foto, memproses jenggot & bola mata, lalu merender preview.')
         self.btn_auto.clicked.connect(self.auto)
         self.btn_regen = QPushButton('Generate Ulang Pilihan')
+        icons.set_icon(self.btn_regen, 'refresh', role='default', size=15)
         self.btn_regen.clicked.connect(self.generate)
         self.btn_next = QPushButton('Next Base ›')
         self.btn_next.clicked.connect(self.next_base)
-        self.btn_batch = QPushButton('📦 Generate Massal…')
+        self.btn_batch = QPushButton('Generate Massal…')
+        icons.set_icon(self.btn_batch, 'batch', role='default', size=15)
         self.btn_batch.setToolTip('Banyak pemain sekaligus, satu foto depan per pemain; nama & Face ID bisa dari '
                                   'daftar Excel / CSV. Tiap face disimpan sebagai proyek.')
         self.btn_batch.clicked.connect(self.open_batch)
@@ -1339,25 +1378,29 @@ class Main(QMainWindow):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
 
-        # Left Vertical Blender Sculpt Tool Rail (48px)
+        # Left Vertical Blender Sculpt Tool Rail (52px)
         rail = QWidget(objectName='toolRail')
-        rail.setFixedWidth(50)
+        rail.setFixedWidth(52)
         rl = QVBoxLayout(rail)
         rl.setContentsMargins(6, 8, 6, 8)
         rl.setSpacing(5)
         self._sculpt_rail_group = QButtonGroup(self)
         self._sculpt_rail_group.setExclusive(True)
         self.sculpt_rail_btns = {}
-        for key, glyph, tip in (
-            ('orbit',   '🖱',    'Mode Orbit Kamera (Putar & Lihat 3D)'),
-            ('grab',    '✋\nG', 'Sculpt Grab — Geser / Tarik Mesh'),
-            ('draw',    '🖌\nD', 'Sculpt Draw — Timbul / Cekung (Shift = masuk)'),
-            ('inflate', '🫧\nI', 'Sculpt Inflate — Kembungkan / Kempiskan (Shift)'),
-            ('smooth',  '✨\nS', 'Sculpt Smooth — Haluskan Permukaan'),
+        for key, ico_name, lbl, tip in (
+            ('orbit',   'orbit',   '',  'Mode Orbit Kamera (Putar & Lihat 3D)'),
+            ('grab',    'grab',    'G', 'Sculpt Grab — Geser / Tarik Mesh'),
+            ('draw',    'draw',    'D', 'Sculpt Draw — Timbul / Cekung (Shift = masuk)'),
+            ('inflate', 'inflate', 'I', 'Sculpt Inflate — Kembungkan / Kempiskan (Shift)'),
+            ('smooth',  'smooth',  'S', 'Sculpt Smooth — Haluskan Permukaan'),
         ):
-            b = QPushButton(glyph, objectName='toolBtn')
+            b = QToolButton(objectName='toolBtn' if lbl else 'toolBtnIcon')
             b.setCheckable(True)
             b.setChecked(key == 'orbit')
+            b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon if lbl else Qt.ToolButtonIconOnly)
+            if lbl:
+                b.setText(lbl)
+            icons.set_icon(b, ico_name, role='rail', size=17 if lbl else 18)
             b.setToolTip(tip)
             self._sculpt_rail_group.addButton(b)
             self.sculpt_rail_btns[key] = b
@@ -1374,30 +1417,46 @@ class Main(QMainWindow):
         rl.addWidget(sp_t)
 
         # Safety & Blender Overlay Toggles: Front Faces Only (180° lock), Wireframe Mesh, Mirror X, Vertex Dots!
-        self.sculpt_front_only = QPushButton('🛡\n180°', objectName='toolBtnSafe')
+        self.sculpt_front_only = QToolButton(objectName='toolBtnSafe')
+        self.sculpt_front_only.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        self.sculpt_front_only.setText('180°')
         self.sculpt_front_only.setCheckable(True)
         self.sculpt_front_only.setChecked(True)
+        icons.set_icon(self.sculpt_front_only, 'shield_open', role='rail_safe', size=17, checked_name='shield_lock')
         self.sculpt_front_only.setToolTip('Front Faces Only (AKTIF): Mengunci titik di sisi berlawanan 180° agar tidak ikut tergeser.\n'
                                           'Klik untuk mematikan jika ingin menggeser sisi depan & belakang (180°) sekaligus.')
-        self.sculpt_wireframe = QPushButton('🕸\nWIRE', objectName='toolBtn')
+        self.sculpt_wireframe = QToolButton(objectName='toolBtn')
+        self.sculpt_wireframe.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        self.sculpt_wireframe.setText('WIRE')
         self.sculpt_wireframe.setCheckable(True)
         self.sculpt_wireframe.setChecked(False)
+        icons.set_icon(self.sculpt_wireframe, 'wireframe', role='rail', size=17)
         self.sculpt_wireframe.setToolTip('Tampilkan Jaring Mesh (Wireframe ala Blender)')
-        self.sculpt_mirror_btn = QPushButton('◫\nSYM', objectName='toolBtn')
+        self.sculpt_mirror_btn = QToolButton(objectName='toolBtn')
+        self.sculpt_mirror_btn.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        self.sculpt_mirror_btn.setText('SYM')
         self.sculpt_mirror_btn.setCheckable(True)
+        icons.set_icon(self.sculpt_mirror_btn, 'symmetry', role='rail', size=17)
         self.sculpt_mirror_btn.setToolTip('Simetri Kiri-Kanan (Mirror X)')
-        self.sculpt_points_btn = QPushButton('•\nPTS', objectName='toolBtn')
+        self.sculpt_points_btn = QToolButton(objectName='toolBtn')
+        self.sculpt_points_btn.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        self.sculpt_points_btn.setText('PTS')
         self.sculpt_points_btn.setCheckable(True)
         self.sculpt_points_btn.setChecked(True)
+        icons.set_icon(self.sculpt_points_btn, 'vertices', role='rail', size=17)
         self.sculpt_points_btn.setToolTip('Tampilkan Titik Vertex saat Sculpt')
         for b in (self.sculpt_front_only, self.sculpt_wireframe, self.sculpt_mirror_btn, self.sculpt_points_btn):
             rl.addWidget(b, 0, Qt.AlignHCenter)
 
         rl.addStretch()
-        b_undo = QPushButton('↶', objectName='toolBtn')
+        b_undo = QToolButton(objectName='toolBtnIcon')
+        b_undo.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        icons.set_icon(b_undo, 'undo', role='rail', size=17)
         b_undo.setToolTip('Undo Sculpt (Ctrl+Z)')
         b_undo.clicked.connect(lambda: self.view.undo_sculpt())
-        b_redo = QPushButton('↷', objectName='toolBtn')
+        b_redo = QToolButton(objectName='toolBtnIcon')
+        b_redo.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        icons.set_icon(b_redo, 'redo', role='rail', size=17)
         b_redo.setToolTip('Redo Sculpt (Ctrl+Y)')
         b_redo.clicked.connect(lambda: self.view.redo_sculpt())
         rl.addWidget(b_undo, 0, Qt.AlignHCenter)
@@ -1412,8 +1471,13 @@ class Main(QMainWindow):
         vp_bar = QWidget(objectName='logBar')
         vbl = QHBoxLayout(vp_bar)
         vbl.setContentsMargins(10, 4, 10, 4)
-        vbl.setSpacing(8)
-        self.sculpt_status_pill = QLabel('🛡 Front Faces Only ON (180° terkunci)', objectName='statusOk')
+        vbl.setSpacing(6)
+        self.sculpt_status_ico = QLabel()
+        self.sculpt_status_ico.setFixedSize(16, 16)
+        self.sculpt_status_ico.setAlignment(Qt.AlignCenter)
+        icons.set_icon(self.sculpt_status_ico, 'shield_lock', role='ok', size=15)
+        vbl.addWidget(self.sculpt_status_ico)
+        self.sculpt_status_pill = QLabel('Front Faces Only ON (180° terkunci)', objectName='statusOk')
         vbl.addWidget(self.sculpt_status_pill)
         hint = QLabel('Putar: seret (Sculpt: Alt+seret/tengah) · Geser: klik kanan · Zoom: roda · [ ] = radius · 2× klik = depan')
         hint.setObjectName('hint')
@@ -1428,9 +1492,11 @@ class Main(QMainWindow):
             fo = self.sculpt_front_only.isChecked()
             wire = self.sculpt_wireframe.isChecked()
             self.view.set_wireframe(wire)
+            icons.set_icon(self.sculpt_status_ico, 'shield_lock' if fo else 'shield_open',
+                           role='ok' if fo else 'warn', size=15)
             self.sculpt_status_pill.setText(
-                lang.T('🛡 Front Faces Only ON (180° terkunci)') if fo else
-                lang.T('🔓 Tembus 180° AKTIF (sisi berlawanan ikut bergerak)')
+                lang.T('Front Faces Only ON (180° terkunci)') if fo else
+                lang.T('Tembus 180° AKTIF (sisi berlawanan ikut bergerak)')
             )
             self.sculpt_status_pill.setObjectName('statusOk' if fo else 'statusWarn')
             self.sculpt_status_pill.style().unpolish(self.sculpt_status_pill)
@@ -1735,7 +1801,8 @@ class Main(QMainWindow):
         tl1 = QHBoxLayout(self.tat_box)
         tl1.setContentsMargins(0, 0, 0, 0)
         tl1.setSpacing(6)
-        load = QPushButton('📂 Muat Tato…', objectName='camBtn')
+        load = QPushButton('Muat Tato…', objectName='camBtn')
+        icons.set_icon(load, 'folder_open', role='default', size=14)
 
         def load_tattoo():
             f, _ = QFileDialog.getOpenFileName(self, 'Gambar tato', '', 'Gambar (*.png *.jpg *.jpeg *.webp *.bmp)')
@@ -1762,7 +1829,8 @@ class Main(QMainWindow):
             tl1.addWidget(QLabel(label))
             tl1.addWidget(row_t)
             self.tat_sliders[attr] = s
-        self.tat_chain = QPushButton('🔗', checkable=True, checked=True, objectName='camBtn')
+        self.tat_chain = QPushButton('', checkable=True, checked=True, objectName='camBtn')
+        icons.set_icon(self.tat_chain, 'unlink', role='checkable', size=14, checked_name='link')
         self.tat_chain.setFixedWidth(32)
         self.tat_chain.setToolTip('Terkunci: lebar & tinggi proporsional')
         tl1.addWidget(self.tat_chain)
@@ -1798,7 +1866,8 @@ class Main(QMainWindow):
         self._beard_timer = QTimer(self, singleShot=True, interval=150)
         self._beard_timer.timeout.connect(lambda: self._beard_apply(None))
         self.beard_thick.valueChanged.connect(lambda _x: self._beard_timer.start())
-        bare = QPushButton('✨ Tanpa Jenggot (Kulit Bersih)', objectName='dangerBtn')
+        bare = QPushButton('Tanpa Jenggot (Kulit Bersih)', objectName='dangerBtn')
+        icons.set_icon(bare, 'clean_shave', role='danger', size=14)
         bare.clicked.connect(lambda: self._beard_apply(''))
         bb2.addWidget(bare)
         bb2.addStretch()
@@ -1821,13 +1890,16 @@ class Main(QMainWindow):
         guide.toggled.connect(lambda on: (setattr(self.canvas, 'show_labels', on), self.canvas.update()))
         b_fit = QPushButton('Fit', objectName='camBtn')
         b_fit.clicked.connect(self.canvas.fit)
-        b_u = QPushButton('↶', objectName='camBtn')
+        b_u = QPushButton('', objectName='camBtn')
+        icons.set_icon(b_u, 'undo', role='default', size=15)
         b_u.setToolTip('Undo (Ctrl+Z)')
         b_u.clicked.connect(self.canvas.do_undo)
-        b_r = QPushButton('↷', objectName='camBtn')
+        b_r = QPushButton('', objectName='camBtn')
+        icons.set_icon(b_r, 'redo', role='default', size=15)
         b_r.setToolTip('Redo (Ctrl+Y)')
         b_r.clicked.connect(self.canvas.do_redo)
         self.btn_save_edit = QPushButton('SIMPAN EDITAN', objectName='primary')
+        icons.set_icon(self.btn_save_edit, 'save', role='primary', size=15)
         self.btn_save_edit.clicked.connect(self.save_edits)
         for b in (guide, b_fit, b_u, b_r, self.btn_save_edit):
             tl_top.addWidget(b)
@@ -1838,9 +1910,9 @@ class Main(QMainWindow):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
 
-        # Left Vertical Photoshop Icon Toolbar (50px)
+        # Left Vertical Photoshop Icon Toolbar (52px)
         ps_rail = QWidget(objectName='toolRail')
-        ps_rail.setFixedWidth(50)
+        ps_rail.setFixedWidth(52)
         prl = QVBoxLayout(ps_rail)
         prl.setContentsMargins(6, 8, 6, 8)
         prl.setSpacing(4)
@@ -1848,22 +1920,26 @@ class Main(QMainWindow):
         group.setExclusive(True)
         self.tool_buttons = {}
         ps_icons = {
-            'clone':   ('🩹\nS', 'Stamp / Clone (S) — Alt+Klik titik sumber lalu sapukan'),
-            'smooth':  ('💧\nR', 'Haluskan / Smooth (R)'),
-            'color':   ('🖌\nB', 'Kuas Warna (B) — Alt+Klik = Pipet'),
-            'eyedrop': ('💉\nI', 'Pipet Warna / Eyedropper (I)'),
-            'base':    ('🧽\nE', 'Kulit Base / Hapus Foto (E)'),
-            'restore': ('↺\nH',  'Kembalikan Asli / Hapus Editan (H)'),
-            'tattoo':  ('🐉\nT', 'Tempel Gambar / Tato (T)'),
-            'beard':   ('🧔\nG', 'Preset Janggut Library (G)'),
-            'pan':     ('✋',    'Geser Kanvas (Space)'),
-            'zoom':    ('🔍',    'Zoom Kanvas (Z)'),
+            'clone':   ('clone',      'S', 'Stamp / Clone (S) — Alt+Klik titik sumber lalu sapukan'),
+            'smooth':  ('blur_drop',  'R', 'Haluskan / Smooth (R)'),
+            'color':   ('draw',       'B', 'Kuas Warna (B) — Alt+Klik = Pipet'),
+            'eyedrop': ('eyedropper', 'I', 'Pipet Warna / Eyedropper (I)'),
+            'base':    ('eraser',     'E', 'Kulit Base / Hapus Foto (E)'),
+            'restore': ('history',    'H', 'Kembalikan Asli / Hapus Editan (H)'),
+            'tattoo':  ('tattoo',     'T', 'Tempel Gambar / Tato (T)'),
+            'beard':   ('beard',      'G', 'Preset Janggut Library (G)'),
+            'pan':     ('grab',       '',  'Geser Kanvas (Space)'),
+            'zoom':    ('zoom_in',    '',  'Zoom Kanvas (Z)'),
         }
         for i, (key, label) in enumerate(tex_editor.TOOLS.items()):
-            glyph, tip = ps_icons.get(key, (label[:2], label))
-            b = QPushButton(glyph, objectName='toolBtn')
+            ico_name, lbl, tip = ps_icons.get(key, ('draw', label[:2], label))
+            b = QToolButton(objectName='toolBtn' if lbl else 'toolBtnIcon')
             b.setCheckable(True)
             b.setChecked(i == 0)
+            b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon if lbl else Qt.ToolButtonIconOnly)
+            if lbl:
+                b.setText(lbl)
+            icons.set_icon(b, ico_name, role='rail', size=17 if lbl else 18)
             b.setToolTip(tip)
             b.clicked.connect(lambda _c=False, key=key: self._set_tool(key))
             self.tool_buttons[key] = b
@@ -2481,7 +2557,12 @@ class Main(QMainWindow):
         bcl.setContentsMargins(10, 10, 10, 10)
         bcl.setSpacing(6)
         bhdr = QHBoxLayout()
-        bhdr.addWidget(QLabel('🧔  KUMIS & JENGGOT (ON / OFF)', objectName='sectionTag'))
+        bhdr.setSpacing(6)
+        b_ico = QLabel()
+        b_ico.setFixedSize(16, 16)
+        icons.set_icon(b_ico, 'beard', role='accent', size=15)
+        bhdr.addWidget(b_ico)
+        bhdr.addWidget(QLabel('KUMIS & JENGGOT (ON / OFF)', objectName='sectionTag'))
         bhdr.addStretch()
         self.beard_status_lbl = QLabel('Auto dari foto', objectName='statusOk')
         bhdr.addWidget(self.beard_status_lbl)
@@ -2525,7 +2606,8 @@ class Main(QMainWindow):
         bcl.addWidget(bp)
         self.tex['beard_preset'] = bp
 
-        btn_shave = QPushButton('✨ Cukur Bersih Semua (2D & 3D)', objectName='dangerBtn')
+        btn_shave = QPushButton('Cukur Bersih Semua (2D & 3D)', objectName='dangerBtn')
+        icons.set_icon(btn_shave, 'clean_shave', role='danger', size=14)
         btn_shave.setToolTip('Mematikan seluruh kumis & jenggot (2D maupun 3D). Klik TERAPKAN untuk menyimpan.')
         def _clean_shave():
             for k in ('show_beard_2d', 'show_moustache_2d', 'show_beard_3d', 'show_moustache_3d'):
@@ -2591,9 +2673,9 @@ class Main(QMainWindow):
         adv_form.addRow(bf)
         self.tex['beard_force'] = bf
 
-        adv_btn = QPushButton('▸  Pengaturan Penempelan Foto (Lanjutan)', objectName='collapseBtn', checkable=True)
-        adv_btn.toggled.connect(lambda on: (adv_box.setVisible(on), adv_btn.setText(
-            lang.T('▾  Pengaturan Penempelan Foto (Lanjutan)' if on else '▸  Pengaturan Penempelan Foto (Lanjutan)'))))
+        adv_btn = QPushButton('Pengaturan Penempelan Foto (Lanjutan)', objectName='collapseBtn', checkable=True)
+        icons.set_icon(adv_btn, 'chevron_right', role='muted', size=14, checked_name='chevron_down')
+        adv_btn.toggled.connect(adv_box.setVisible)
         col.addWidget(adv_btn)
         col.addWidget(adv_box)
 
@@ -2687,8 +2769,10 @@ class Main(QMainWindow):
             if mark_user and not getattr(self, '_syncing_hair_col', False):
                 if 'hair_color_user' in self.tex:
                     self.tex['hair_color_user'].setValue(1)
+                if hasattr(self, 'hair_sync_ico'):
+                    icons.set_icon(self.hair_sync_ico, 'palette', role='warn', size=14)
                 if hasattr(self, 'hair_sync_badge'):
-                    self.hair_sync_badge.setText(lang.T('🎨 Warna kustom (klik TERAPKAN)'))
+                    self.hair_sync_badge.setText(lang.T('Warna kustom (klik TERAPKAN)'))
                     self.hair_sync_badge.setObjectName('statusWarn')
                     self.hair_sync_badge.style().unpolish(self.hair_sync_badge)
                     self.hair_sync_badge.style().polish(self.hair_sync_badge)
@@ -2702,9 +2786,14 @@ class Main(QMainWindow):
         swl.setContentsMargins(10, 8, 10, 8)
         swl.setSpacing(6)
         sw_hdr = QHBoxLayout()
+        sw_hdr.setSpacing(5)
         sw_hdr.addWidget(QLabel('WARNA CEPAT RAMBUT 3D', objectName='sectionTag'))
         sw_hdr.addStretch()
-        self.hair_sync_badge = QLabel('✔ Warna sinkron', objectName='statusOk')
+        self.hair_sync_ico = QLabel()
+        self.hair_sync_ico.setFixedSize(15, 15)
+        icons.set_icon(self.hair_sync_ico, 'check_circle', role='ok', size=14)
+        sw_hdr.addWidget(self.hair_sync_ico)
+        self.hair_sync_badge = QLabel('Warna sinkron', objectName='statusOk')
         sw_hdr.addWidget(self.hair_sync_badge)
         swl.addLayout(sw_hdr)
         sw_row = QHBoxLayout()
@@ -2813,8 +2902,10 @@ class Main(QMainWindow):
                 self.tex['hair_fade'].setValue(texproj.DEFAULTS['hair_fade'])
         finally:
             self._syncing_hair_col = False
+        if hasattr(self, 'hair_sync_ico'):
+            icons.set_icon(self.hair_sync_ico, 'check_circle', role='ok', size=14)
         if hasattr(self, 'hair_sync_badge'):
-            self.hair_sync_badge.setText(lang.T('✔ Warna sinkron'))
+            self.hair_sync_badge.setText(lang.T('Warna sinkron'))
             self.hair_sync_badge.setObjectName('statusOk')
             self.hair_sync_badge.style().unpolish(self.hair_sync_badge)
             self.hair_sync_badge.style().polish(self.hair_sync_badge)
@@ -2865,7 +2956,9 @@ class Main(QMainWindow):
         form.addRow(self.sculpt_points)
         lay.addLayout(form)
         acts = QHBoxLayout()
-        undo, redo = QPushButton('↶  Undo'), QPushButton('↷  Redo')
+        undo, redo = QPushButton('Undo'), QPushButton('Redo')
+        icons.set_icon(undo, 'undo', role='default', size=14)
+        icons.set_icon(redo, 'redo', role='default', size=14)
         reset, reset_all = QPushButton('Reset sasaran ini'), QPushButton('Reset semua sculpt')
         for b in (undo, redo, reset, reset_all):
             acts.addWidget(b)
@@ -2951,10 +3044,11 @@ class Main(QMainWindow):
 
     @staticmethod
     def _reset_btn(slider, default):
-        """Small ↺ button resetting one slider to its default."""
-        b = QToolButton(text='↺')
+        """Small vector reset button resetting one slider to its default."""
+        b = QToolButton()
+        icons.set_icon(b, 'reset_ccw', role='muted', size=13)
         b.setToolTip('Reset slider ini')
-        b.setFixedWidth(26)
+        b.setFixedSize(24, 24)
         b.clicked.connect(lambda: slider.setValue(default))
         return b
 
@@ -2982,9 +3076,14 @@ class Main(QMainWindow):
         hcl.setContentsMargins(10, 8, 10, 10)
         hcl.setSpacing(6)
         hh = QHBoxLayout()
+        hh.setSpacing(5)
         hh.addWidget(QLabel('TURNAROUND KEPALA (DEPAN · ¾ · SAMPING 90°)', objectName='sectionTag'))
         hh.addStretch()
-        self.preview_sync_pill = QLabel('✔ Warna sinkron dengan Tab 03', objectName='statusOk')
+        p_ico = QLabel()
+        p_ico.setFixedSize(15, 15)
+        icons.set_icon(p_ico, 'check_circle', role='ok', size=14)
+        hh.addWidget(p_ico)
+        self.preview_sync_pill = QLabel('Warna sinkron dengan Tab 03', objectName='statusOk')
         hh.addWidget(self.preview_sync_pill)
         hcl.addLayout(hh)
         self.preview = FitLabel('Belum ada face. Jalankan Generate dulu.')
@@ -3033,7 +3132,8 @@ class Main(QMainWindow):
         box.addStretch()
         right.addWidget(mcard, 1)
 
-        btn_go_exp = QPushButton('🚀  EXPORT & PASANG KE GAME  →', objectName='primary')
+        btn_go_exp = QPushButton('EXPORT & PASANG KE GAME', objectName='primary')
+        icons.set_icon(btn_go_exp, 'export', role='primary', size=16)
         btn_go_exp.setMinimumHeight(40)
         btn_go_exp.clicked.connect(lambda: self.tabs.setCurrentIndex(5))
         right.addWidget(btn_go_exp)
@@ -3128,6 +3228,26 @@ class Main(QMainWindow):
                          'karena itu yang digambar game; hanya bila tidak ada, dari CPK di folder Data.')
         fetch.clicked.connect(self._fetch_body_models)
         cl.addWidget(fetch)
+        cl.addWidget(QLabel('Database pemain PES (Player.bin — opsional, sesuai patch)'))
+        pb_row = QHBoxLayout()
+        self.player_bin = QLineEdit(self.s.get('player_bin', ''))
+        self.player_bin.setPlaceholderText('Kosong = isi Face ID manual di Tab 01 (atau pilih Player.bin patch Anda)')
+        self.player_bin.editingFinished.connect(lambda: self._set_player_bin(self.player_bin.text()))
+        pb_browse = QPushButton('…')
+        pb_browse.setFixedWidth(40)
+        pb_browse.clicked.connect(self._browse_player_bin)
+        pb_clear = QPushButton('Bersihkan')
+        pb_clear.setToolTip('Kosongkan Player.bin (kembali ke input Face ID manual saja).')
+        pb_clear.clicked.connect(lambda: self._set_player_bin(''))
+        pb_row.addWidget(self.player_bin, 1)
+        pb_row.addWidget(pb_browse)
+        pb_row.addWidget(pb_clear)
+        cl.addLayout(pb_row)
+        self.player_bin_info = QLabel('')
+        self.player_bin_info.setObjectName('hint')
+        self.player_bin_info.setWordWrap(True)
+        cl.addWidget(self.player_bin_info)
+        self._refresh_player_bin_status()
         cl.addWidget(QLabel('Tema warna aksen'))
         self.theme_box = QComboBox()
         for code, (tname, *_rest) in THEMES.items():
@@ -3174,6 +3294,159 @@ class Main(QMainWindow):
         if self.edit_target in self.BODY:
             self._show_edit(self.edit_target)
 
+    # ---- optional PES Player.bin ID lookup ---------------------------------------------
+    def _browse_player_bin(self):
+        p = QFileDialog.getOpenFileName(
+            self, lang.T('Pilih file Player.bin / daftar pemain'), self.player_bin.text(),
+            'PES Player.bin (*.bin);;Daftar pemain (*.bin *.csv *.xlsx *.txt);;Semua (*.*)',
+        )[0]
+        if p:
+            self._set_player_bin(p)
+
+    def _set_player_bin(self, path):
+        path = (path or '').strip()
+        self.player_bin.setText(path)
+        self._save('player_bin', path)
+        self._refresh_player_bin_status()
+
+    def _load_player_db(self, silent=True):
+        import roster
+        p = (self.player_bin.text() if hasattr(self, 'player_bin') else self.s.get('player_bin', '')).strip()
+        if not p:
+            return None
+        if not Path(p).is_file():
+            if not silent:
+                QMessageBox.warning(self, 'Player.bin', lang.T('File Player.bin tidak ditemukan:') + f'\n{p}')
+            return None
+        try:
+            return roster.read(p)
+        except Exception as e:  # noqa: BLE001
+            if not silent:
+                QMessageBox.warning(self, 'Player.bin', lang.T('Daftar tidak bisa dibaca:') + f'\n{e}')
+            return None
+
+    def _refresh_player_bin_status(self):
+        if not hasattr(self, 'player_bin_info'):
+            return
+        p = self.player_bin.text().strip()
+        if not p:
+            self.player_bin_info.setText(lang.T('Kosong = isi Nama & Face ID secara manual di Tab 01.'))
+            return
+        if not Path(p).is_file():
+            self.player_bin_info.setText(lang.T('File Player.bin tidak ditemukan — cek kembali path di atas.'))
+            return
+        try:
+            import roster
+            n = len(roster.read(p))
+            self.player_bin_info.setText(lang.T('{n} pemain siap dicari dari Player.bin (bisa ganti kapan saja sesuai patch).').format(n=f'{n:,}'))
+        except Exception as e:  # noqa: BLE001
+            self.player_bin_info.setText(lang.T('Player.bin tidak bisa dibaca:') + f' {e}')
+
+    def _open_player_bin_picker(self):
+        from PySide6.QtWidgets import QAbstractItemView, QDialog, QHeaderView, QTableWidget, QTableWidgetItem
+        import roster
+        players = self._load_player_db(silent=False)
+        if players is None:
+            if not self.player_bin.text().strip():
+                if QMessageBox.question(
+                        self, lang.T('Pilih Player.bin'),
+                        lang.T('File Player.bin belum diatur di Tab 07 Pengaturan.\n'
+                               'Mau pilih file Player.bin patch Anda sekarang?')) == QMessageBox.Yes:
+                    self._browse_player_bin()
+                    players = self._load_player_db(silent=False)
+            if players is None:
+                return
+        dlg = QDialog(self)
+        dlg.setWindowTitle(lang.T('Cari Player ID dari Player.bin'))
+        dlg.resize(620, 480)
+        lay = QVBoxLayout(dlg)
+        top = QHBoxLayout()
+        q_edit = QLineEdit()
+        q_edit.setPlaceholderText(lang.T('Ketik nama pemain, nama punggung, atau Face ID…'))
+        cnt = QLabel(lang.T('{n} pemain').format(n=f'{len(players):,}'))
+        cnt.setObjectName('hint')
+        chg = QPushButton(lang.T('Ganti file…'))
+        top.addWidget(q_edit, 1)
+        top.addWidget(cnt)
+        top.addWidget(chg)
+        lay.addLayout(top)
+        tbl = QTableWidget(0, 3)
+        tbl.setHorizontalHeaderLabels([lang.T('Face ID'), lang.T('Nama pemain'), lang.T('Nama punggung')])
+        tbl.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
+        tbl.setSelectionMode(QAbstractItemView.SingleSelection)
+        tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        tbl.verticalHeader().hide()
+        lay.addWidget(tbl, 1)
+        foot = QHBoxLayout()
+        foot.addStretch()
+        btn_cancel = QPushButton(lang.T('Batal'))
+        btn_pick = QPushButton(lang.T('Pilih Pemain'), objectName='primary')
+        btn_cancel.clicked.connect(dlg.reject)
+        foot.addWidget(btn_cancel)
+        foot.addWidget(btn_pick)
+        lay.addLayout(foot)
+
+        state = {'players': players, 'rows': []}
+
+        def fill():
+            res = roster.search(state['players'], q_edit.text(), limit=150)
+            state['rows'] = res
+            tbl.setRowCount(len(res))
+            for i, pl in enumerate(res):
+                tbl.setItem(i, 0, QTableWidgetItem(pl['id']))
+                tbl.setItem(i, 1, QTableWidgetItem(pl['name']))
+                tbl.setItem(i, 2, QTableWidgetItem(pl.get('shirt', '')))
+            if res:
+                tbl.selectRow(0)
+            btn_pick.setEnabled(bool(res))
+
+        def pick_selected():
+            r = tbl.currentRow()
+            if 0 <= r < len(state['rows']):
+                pl = state['rows'][r]
+                self.name.setText(pl['name'])
+                self.pid.setText(pl['id'])
+                self.statusBar().showMessage(lang.T('Pemain dipilih dari Player.bin:') + f" {pl['name']} ({pl['id']})")
+                dlg.accept()
+
+        def change_file():
+            self._browse_player_bin()
+            new_p = self._load_player_db(silent=False)
+            if new_p is not None:
+                state['players'] = new_p
+                cnt.setText(lang.T('{n} pemain').format(n=f'{len(new_p):,}'))
+                fill()
+
+        q_edit.textChanged.connect(lambda _t: fill())
+        tbl.cellDoubleClicked.connect(lambda _r, _c: pick_selected())
+        btn_pick.clicked.connect(pick_selected)
+        chg.clicked.connect(change_file)
+        seed = self.name.text().strip() or (Path(self.photo).stem if self.photo else '')
+        if seed and not seed.lower().startswith(('front', 'depan', 'img', 'photo', 'foto', 'media')):
+            q_edit.setText(seed)
+        else:
+            fill()
+        q_edit.setFocus()
+        q_edit.selectAll()
+        dlg.exec()
+
+    def _try_autofill_from_player_bin(self, paths):
+        if not paths or self.pid.text().strip():
+            return
+        players = self._load_player_db(silent=True)
+        if not players:
+            return
+        import roster
+        for p in paths:
+            pl = roster.best_match_one(players, p)
+            if pl:
+                if not self.name.text().strip():
+                    self.name.setText(pl['name'])
+                self.pid.setText(pl['id'])
+                self.statusBar().showMessage(lang.T('ID otomatis dari Player.bin:') + f" {pl['name']} ({pl['id']})")
+                return
+
     # ---- base sources -----------------------------------------------------------------
     def _sources_box(self):
         """Folders the bases are read from (library.sources.json): tick = used, order = priority
@@ -3193,14 +3466,27 @@ class Main(QMainWindow):
         self.src_list.itemChanged.connect(lambda *_: self._save_sources())
         col.addWidget(self.src_list)
         row = QHBoxLayout()
-        buttons = [('Tambah folder…', self._add_source), ('Hapus', self._remove_source),
-                   ('▲', lambda: self._move_source(-1)), ('▼', lambda: self._move_source(1))]
-        for text, fn in buttons:
-            b = QPushButton(text)
-            b.clicked.connect(fn)
+        b_add = QPushButton('Tambah folder…')
+        icons.set_icon(b_add, 'folder_open', role='default', size=14)
+        b_add.clicked.connect(self._add_source)
+        b_rm = QPushButton('Hapus')
+        icons.set_icon(b_rm, 'trash', role='default', size=14)
+        b_rm.clicked.connect(self._remove_source)
+        b_up = QPushButton('')
+        icons.set_icon(b_up, 'chevron_up', role='default', size=14)
+        b_up.setToolTip('Naikkan prioritas')
+        b_up.setFixedWidth(34)
+        b_up.clicked.connect(lambda: self._move_source(-1))
+        b_dn = QPushButton('')
+        icons.set_icon(b_dn, 'chevron_down', role='default', size=14)
+        b_dn.setToolTip('Turunkan prioritas')
+        b_dn.setFixedWidth(34)
+        b_dn.clicked.connect(lambda: self._move_source(1))
+        for b in (b_add, b_rm, b_up, b_dn):
             row.addWidget(b)
         row.addStretch()
         self.btn_index = QPushButton('Bangun / perbarui library')
+        icons.set_icon(self.btn_index, 'refresh', role='default', size=14)
         self.btn_index.clicked.connect(self.build_library)
         row.addWidget(self.btn_index)
         col.addLayout(row)
@@ -3377,6 +3663,7 @@ class Main(QMainWindow):
         self._sync_photos()
         self.photo_list.setCurrentRow(self.photo_list.count() - 1)
         if new:
+            self._try_autofill_from_player_bin(new)
             step = ('Membaca foto', ['fit.py', 'prep', WORK / 'photos', *new], self._prepped)
             if self.queue or (self.proc and self.proc.state() != QProcess.NotRunning):
                 self.queue.append(step)
@@ -3461,7 +3748,7 @@ class Main(QMainWindow):
         if hasattr(self, 'photo_stage_badge'):
             cur = self.photo_list.currentRow()
             it = self.photo_list.item(cur) if 0 <= cur < self.photo_list.count() else (self.photo_list.item(0) if paths else None)
-            self.photo_stage_badge.setText(it.text() if it is not None else lang.T('★  Belum ada foto utama'))
+            self.photo_stage_badge.setText(it.text() if it is not None else lang.T('Belum ada foto utama'))
         warn = (self.photo_list.item(0).data(self.WARN) or []) if paths else []
         self.statusBar().showMessage((f'{len(paths)} foto · utama: {Path(self.photo).name}' +
                                       (' · ⚠ ' + ', '.join(lang.T(self.WARN_TEXT[w]) for w in warn) if warn else ''))
@@ -3713,9 +4000,11 @@ class Main(QMainWindow):
                         w.blockSignals(False)
             finally:
                 self._syncing_hair_col = False
+            if hasattr(self, 'hair_sync_ico'):
+                icons.set_icon(self.hair_sync_ico, 'check_circle', role='ok', size=14)
             if hasattr(self, 'hair_sync_badge'):
                 is_usr = bool(built_tex.get('hair_color_user', 0))
-                self.hair_sync_badge.setText(lang.T('✔ Warna kustom aktif' if is_usr else '✔ Warna sinkron'))
+                self.hair_sync_badge.setText(lang.T('Warna kustom aktif' if is_usr else 'Warna sinkron'))
                 self.hair_sync_badge.setObjectName('statusOk')
                 self.hair_sync_badge.style().unpolish(self.hair_sync_badge)
                 self.hair_sync_badge.style().polish(self.hair_sync_badge)

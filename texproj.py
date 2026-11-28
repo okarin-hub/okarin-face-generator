@@ -1395,6 +1395,77 @@ FEATURES = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 2
             263, 249, 390, 373, 374, 380, 381, 382, 362, 466, 388, 387, 386, 385, 384, 398]
 
 
+def erase_eye_openings(rgb, lm):
+    """Replace white sclera, iris, pupil, and catchlight strictly INSIDE the photo's eye openings
+    (`facediff.EYE_CONTOURS`) with clean upper/lower eyelid skin extrapolated from just outside each lid rim.
+    PES 2021 renders separate 3D eyeballs behind the eyelid opening; without this, any 1-3 px vertical
+    eyelid-mesh overhang (or inner blinking fold) projects a duplicate white sclera / dark iris strip onto
+    the upper eyelid UV skin above the real 3D eyeball. Leaves every pixel outside the eye opening untouched!"""
+    if lm is None:
+        return rgb
+    import facediff
+    h, w = rgb.shape[:2]
+    out = rgb.astype(np.float32).copy()
+    mask_all = np.zeros((h, w), np.float32)
+    fill_all = out.copy()
+    for contour in facediff.EYE_CONTOURS:
+        pts = lm[contour, :2]
+        if np.isnan(pts).any():
+            continue
+        eye_w = float(pts[:, 0].max() - pts[:, 0].min())
+        eye_h = float(pts[:, 1].max() - pts[:, 1].min())
+        if eye_w < 6.0 or eye_h < 2.0:
+            continue
+        poly = np.zeros((h, w), np.uint8)
+        cv2.fillPoly(poly, [np.round(pts).astype(np.int32)], 1)
+        # Tiny vertical-only expansion (~5.5% of eye width, min 2 px) catches the bright anti-aliased sclera edge
+        # right along the lash line (even on small low-res photos!) without trimming horizontally into eye corners.
+        pad_v = max(2, int(round(eye_w * 0.055)))
+        k_v = np.ones((2 * pad_v + 1, 3), np.uint8)
+        em = cv2.dilate(poly, k_v)
+        xs = np.nonzero(em.any(0))[0]
+        if len(xs) < 3:
+            continue
+        s_top = max(3, int(round(eye_h * 0.55)))
+        g_top = max(1, int(round(eye_h * 0.12)))
+        s_bot = max(3, int(round(eye_h * 0.50)))
+        g_bot = max(1, int(round(eye_h * 0.10)))
+        top_cols = np.zeros((len(xs), 3), np.float32)
+        bot_cols = np.zeros((len(xs), 3), np.float32)
+        y_bounds = []
+        for idx_x, x in enumerate(xs):
+            ys = np.nonzero(em[:, x])[0]
+            y0, y1 = int(ys[0]), int(ys[-1])
+            y_bounds.append((x, y0, y1))
+            ta, tb = max(0, y0 - s_top), max(1, y0 - g_top)
+            if tb <= ta:
+                ta, tb = max(0, y0 - 2), max(1, y0)
+            ba, bb = min(h - 1, y1 + 1 + g_bot), min(h, y1 + 1 + s_bot)
+            if bb <= ba:
+                ba, bb = min(h - 1, y1 + 1), min(h, y1 + 3)
+            top_cols[idx_x] = np.median(out[ta:tb, x], axis=0)
+            bot_cols[idx_x] = np.median(out[ba:bb, x], axis=0)
+        # Smooth eyelid colors horizontally so stray eyelashes/highlights never create vertical streaks
+        sig_x = max(1.2, eye_w * 0.08)
+        top_cols = cv2.GaussianBlur(top_cols[None, :, :], (0, 0), sig_x, borderType=cv2.BORDER_REPLICATE)[0]
+        bot_cols = cv2.GaussianBlur(bot_cols[None, :, :], (0, 0), sig_x, borderType=cv2.BORDER_REPLICATE)[0]
+        for idx_x, (x, y0, y1) in enumerate(y_bounds):
+            tc, bc = top_cols[idx_x], bot_cols[idx_x]
+            span = max(y1 - y0, 1)
+            t = np.linspace(0.0, 1.0, span + 1, dtype=np.float32)[:, None]
+            # Subtle natural inner-lid shadow (~90%) near the upper lash fold, matching Konami's native eyelid rim
+            rim_shade = 1.0 - 0.10 * np.sin(np.pi * t)
+            fill_all[y0:y1 + 1, x] = (tc * (1.0 - t) + bc * t) * rim_shade
+        # Soft feather right at the eyelid rim so transition to real outer eyelid skin is invisible
+        fe = cv2.GaussianBlur(em.astype(np.float32), (0, 0), max(1.0, eye_w * 0.025))
+        fe = np.maximum(fe, poly.astype(np.float32))
+        mask_all = np.maximum(mask_all, np.clip(fe, 0.0, 1.0))
+    if not (mask_all > 0.01).any():
+        return rgb
+    res = out * (1.0 - mask_all[..., None]) + fill_all * mask_all[..., None]
+    return np.clip(res + 0.5, 0, 255).astype(np.uint8)
+
+
 def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, ears=None, side_out=None):
     """photos: [{'rgb', 'lm' (all 468), 'vis' (bool 468), 'points' (mesh points of lm[vis])}] or,
     for side views, [{'rgb', 'lm': None, 'M' (2x4 camera), 'toward'}]; the first is the main frontal
@@ -1480,7 +1551,8 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
         mx = np.full((size, size), -1, np.float32)
         my = np.full((size, size), -1, np.float32)
         mx[ys, xs], my[ys, xs] = pix[:, 0], pix[:, 1]
-        photo = cv2.remap(rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
+        proj_rgb = erase_eye_openings(rgb, lm) if (lm is not None and not is_side and not is_back) else rgb
+        photo = cv2.remap(proj_rgb.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
         if is_back:
             pm = back_photo_mask(rgb)
         elif is_side:

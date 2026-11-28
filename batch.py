@@ -90,14 +90,15 @@ class BatchDialog(QDialog):
                 self.table.removeRow(r)
 
     def load_list(self):
-        f = QFileDialog.getOpenFileName(self, lang.T('Daftar pemain (Excel / CSV)'), '',
-                                        'Daftar (*.xlsx *.csv *.txt)')[0]
+        start_dir = self.main.s.get('player_bin', '') if hasattr(self.main, 's') else ''
+        f = QFileDialog.getOpenFileName(self, lang.T('Daftar pemain (Player.bin / Excel / CSV)'), start_dir,
+                                        'Daftar (*.bin *.xlsx *.csv *.txt)')[0]
         if not f:
             return
         try:
             players = roster.read(f)
         except (OSError, ValueError, KeyError, IndexError) as e:
-            QMessageBox.warning(self, 'Excel / CSV', lang.T('Daftar tidak bisa dibaca:') + f'\n{e}')
+            QMessageBox.warning(self, 'Player.bin / Excel / CSV', lang.T('Daftar tidak bisa dibaca:') + f'\n{e}')
             return
         found = roster.match(players, self.photos())
         for r in range(self.table.rowCount()):
@@ -105,7 +106,7 @@ class BatchDialog(QDialog):
             if pl:
                 self.table.item(r, NAME).setText(pl['name'])
                 self.table.item(r, PID).setText(pl['id'])
-        QMessageBox.information(self, 'Excel / CSV', lang.T('{n} pemain di daftar, {m} dari {k} foto cocok (nama & ID terisi).')
+        QMessageBox.information(self, 'Player.bin / Excel / CSV', lang.T('{n} pemain di daftar, {m} dari {k} foto cocok (nama & ID terisi).')
                                 .format(n=len(players), m=len(found), k=self.table.rowCount()))
 
     # ---- run ----------------------------------------------------------------------------

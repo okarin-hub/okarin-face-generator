@@ -194,3 +194,27 @@ Waktu: ±40–70 detik per face (CPU).
 - Harus jalan di CPU Windows biasa, offline, sebagai exe. Model di `models/` (±160 MB).
 - Lisensi model harus mengizinkan distribusi (FLAME CC-BY-4.0, Depth Anything V2 Small Apache-2.0, DINOv2 Apache-2.0, MediaPipe Apache-2.0).
 - Format PES 2021 (FMDL/FTEX) dan UV template Konami: hanya base ber-UV template yang bisa menerima cangkok rambut.
+
+
+---
+
+## 9. Roadmap Penyempurnaan Pasca-Rilis `v1.0.0` (Dicatat 2026-11-28)
+
+### Patch Segera (`v1.0.1` — Laporan Pengguna Pasca-Rilis `v1.0.0`)
+1. **Pemilihan Player ID Opsional dari `Player.bin` PES 2021 (`roster.py`, `gui.py`, `lang.py`)**: pengguna tetap bisa mengisi ID manual, atau memilih file `Player.bin` patch masing-masing di Tab 07 Pengaturan lalu mencari & memilih pemain otomatis (ID + Nama terisi langsung di Tab 01).
+2. **Fix Bug Visual Tab 03 `Compare: side by side` (`viewport.py`)**: foto asli di sisi kiri tidak tampil karena state OpenGL (`glViewport` terpotong, `GL_DEPTH_TEST`, dan *attribute array* `tan`/`uv`) belum dikembalikan sebelum `QPainter(self)`.
+3. **Fix Duplikat Mata / Rembesan Sklera-Iris di Kelopak Atas (`texproj.py`)**: mencegah proyeksi foto dari bagian dalam bukaan mata (sklera putih / iris gelap) merembes ke UV kulit kelopak atas di atas bola mata 3D.
+
+### Prioritas 1 — Kualitas Visual *In-Game* & Foto Sulit (`v1.1.0`)
+- **Kalibrasi *In-Game* Fox Engine PES 2021** + **preset pencahayaan stadion (`Studio / Siang / Malam`)** di 3D Viewport Tab 03 & Tab 05.
+- **Penanganan Foto Sulit**: AI Face Upscale/Restore ringan (ONNX offline, opsional) untuk foto kecil/buram (`< 350 px`), penetral bayangan rongga mata & bawah hidung tanpa *waxy*, serta relaksasi pipi/kerut mata ringan pada foto tersenyum.
+- **Penyempurnaan Jenggot *Stubble* Tipis & Jenggot 3D**: deteksi *stubble* tipis lebih akurat, pratinjau kandidat jenggot 3D langsung di Tab 02/03, dan kontrol bentuk/warna jenggot 3D yang lebih halus.
+
+### Prioritas 2 — Multi-Sudut & AI Hair Lanjutan (`v1.1.0`)
+- **Multi-Sudut v2**: penyelarasan profil 3D dari foto ¾ & 90° + opsi terpisah (**OFF default**) untuk membaca siluet rambut belakang 180°/samping pada rambut gondrong/*mullet*/*ponytail*.
+- **AI Hair Ekstrem & *Two-Tone***: polesan gaya *pulled-back/bun*, kepang panjang, *buzz cut* tipis, pewarnaan 2-warna (*root-to-tip / ombre*) di Tab 03, serta slider langsung *hairline* & kerapatan poni.
+
+### Prioritas 3 — Produktivitas *Facemaker* & Studio Editor (`v1.1.0` / `v1.2.0`)
+- **Batch Generator Pro**: impor folder 1 klub / CSV / `Player.bin`, grid pratinjau hasil *batch*, ulang per pemain, dan 1-klik Export All ke Sider.
+- **Studio Editor Pro**: perbandingan *Before/After* split-screen & undo/redo bertingkat di Tab 03, multi-layer (Tato / Bekas Luka / Retouch + *opacity*) di Tab 04, serta **Blender Bridge (`.obj` Export/Import)**.
+- **Performa**: akselerasi GPU opsional (`DirectML` ONNX, fallback CPU otomatis) & percepatan pembaruan library.

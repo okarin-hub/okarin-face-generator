@@ -27,7 +27,8 @@ a = Analysis(
     pathex=[ROOT],
     binaries=mp_bins + ort_bins,
     datas=mp_datas + ort_datas + [(os.path.join(ROOT, 'models'), 'models')] + LOGO_DATAS,
-    hiddenimports=mp_hidden + ort_hidden + PIPELINE + ['gui', 'batch', 'roster', 'picker', 'tex_editor', 'viewport'],
+    hiddenimports=mp_hidden + ort_hidden + PIPELINE + ['gui', 'icons', 'batch', 'roster', 'picker', 'tex_editor',
+                                                        'viewport', 'PySide6.QtSvg'],
     excludes=['tkinter', 'IPython', 'pytest'],  # matplotlib stays: beard.py uses matplotlib.path
     noarchive=False,
 )

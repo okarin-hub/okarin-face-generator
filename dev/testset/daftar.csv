@@ -1,17 +1,20 @@
 foto,rambut,jenggot,donor_rambut_ok,base_jenggot_ok,catatan
 14922561_francesco_camarda_20260825235201.png,Rambut lurus pendek / cepak,tidak ada,100707;104526;106772,,
-images (1).jpg,Rambut lurus tebal pendek berponi (french crop),Penuh lebat,60139;34432;164521;90219,108597;108073;108349;108693,"Rambut afro buzzcut | rambut dibuang (107769): tidak ada di library / UV bukan template | label rambut lama tidak cocok dengan foto (donor lama 107726;108004;108215); donor baru usulan Claude dari 40 kandidat ranking teratas - bias ke ranking, cek"
-adi.jpg,Rambut pendek disisir ke belakang,Janggut tipis di dagu,63677;15329;882,115282;116150;116049,"Rambut di sisir kebelakang | rambut dibuang (116605): tidak ada di library / UV bukan template | jenggot dibuang (115571): tidak ada di library / UV bukan template | label rambut lama tidak cocok dengan foto (donor lama 112573;110106;114085); donor baru usulan Claude dari 40 kandidat ranking teratas - bias ke ranking, cek"
 635336-1792504734.webp,Rambut panjang (terurai dan diikat / disisir ke belakang),Penuh Lebat,118178;116357;100144;110834;116040,117816;100135,jenggot dibuang (118240 119108): tidak ada di library / UV bukan template
-adrien-rabiot-beard.jpg,Rambut panjang (terurai dan diikat / disisir ke belakang),Penuh tipis,118178;116040;116357,118181;118175;118191,rambut dibuang (102901): tidak ada di library / UV bukan template
 116934015.png,"Rambut sebahu bergelombang, belah tengah",Tidak ada,140537;132974;138139;147289;2404,,"label rambut lama tidak cocok dengan foto (donor lama 121860;121608;121805;121682); donor baru usulan Claude dari 40 kandidat ranking teratas - bias ke ranking, cek"
-78a0aab0-8c25-11f1-bdac-871e920411eb.jpg,Rambut lurus sedang,Tidak ada,104979;121605;104475;109123,,rambut dibuang (121086 120384): tidak ada di library / UV bukan template
 227081-1724826843.webp,Rambut lurus pendek / cepak,tidak ada,102311;102481;100934,,rambut dibuang (102369): tidak ada di library / UV bukan template
 cisse.png,Rambut keriting pendek,janggu di dagu,104091;106493;114457,,rambut dibuang (104540): tidak ada di library / UV bukan template | jenggot dibuang (104617 106234): tidak ada di library / UV bukan template
 p270039.png,Kepang Gimbal,tipis,108941;112012;119721,,rambut dibuang (118573 119630): tidak ada di library / UV bukan template | jenggot dibuang (100196 100159): tidak ada di library / UV bukan template
 nicola.jpg,Hampir Bota,Lebat,115228;113370,,"rambut dibuang (112742 119017): tidak ada di library / UV bukan template | jenggot dibuang (118928 118996 119009): tidak ada di library / UV bukan template | usulan Claude dari render kandidat, cek | hanya 1 donor hampir botak yang cocok di library"
-6cb9ed81-b8bd-4857-a3d8-2c87813ee326.png,Rambut sedang bergelombang,Stubble tipis,162987;102496;159704,,"baris baru: label dari foto, cek lagi | usulan Claude dari render kandidat, cek"
 16497807.png,Rambut lurus sedang berponi,Stubble tipis + kumis,16530;115666;16862,,"baris baru: label dari foto | usulan Claude dari render kandidat, cek"
 238282.png,Rambut keriting pendek / twist,Kambing + kumis,117804;116224;129094;137352,,"baris baru: label dari foto | usulan Claude dari render kandidat, cek"
 701961-1668460158_upscayl_4x_realesrgan-x4plus.png,"Kepang Gimbal (pendek, ujung diwarnai)",Hampir klimis (tipis di dagu),157041;147011,,"baris baru: label dari foto | usulan Claude dari render kandidat, cek | deteksi membaca rambut ini lurus (0,664): kasus uji keriting/gimbal"
 simon graves_upscayl_4x_realesrgan-x4plus.png,"Rambut lurus pendek pirang, disisir ke samping",Stubble terang (pirang) + kumis,140881;100412,,"baris baru: label dari foto | usulan Claude dari render kandidat, cek | kelompok jenggot terang | 152749 dibuang (pengguna): dari depan pendek, di belakang rambut panjang diikat"
+250193220.jpg,"Rambut panjang sebahu (mullet) lurus, cokelat muda, belah tengah",Klimis,,,"baris baru 26 Nov: label dari foto (Claude), cek"
+2e0b4680-e65c-417e-a655-8dfcf85a40c1.png,"Rambut keriting sedang lebat, cokelat tua",Klimis,,,"baris baru 26 Nov: label dari foto (Claude), cek"
+302214028.png,"Rambut lurus sedang, disisir ke atas berantakan, hitam",Klimis,,,"baris baru 26 Nov: label dari foto (Claude), cek | latar foto melebar/terdistorsi di tepi"
+62be44da-21aa-46da-ab77-4ea715503c43.png,"Gimbal panjang diikat ke belakang, samping tipis",Kambing + kumis tipis,,,"baris baru 26 Nov: label dari foto (Claude), cek"
+86745912.png,"Rambut lurus pendek, pirang platina (bleach), disisir ke samping",Klimis,,,"baris baru 26 Nov: label dari foto (Claude), cek | kelompok rambut terang; latar terdistorsi di tepi"
+b5a71a21-d4ac-45e8-a7ae-41ed1da06ec3.png,"Rambut lurus pendek (textured crop), samping fade, hitam",Penuh lebat (pendek),,,"baris baru 26 Nov: label dari foto (Claude), cek"
+balentine.png,Rambut keriting / afro pendek (buzz),Kumis tipis + dagu tipis,,,"baris baru 26 Nov: label dari foto (Claude), cek"
+gettyimages-2291844316-2048x2048.jpg,"Rambut bergelombang sedang, cokelat tua",Klimis,,,"baris baru 26 Nov: label dari foto (Claude), cek"

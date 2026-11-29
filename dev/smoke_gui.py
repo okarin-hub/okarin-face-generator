@@ -499,7 +499,7 @@ def v100_overhaul_checks():
     import numpy as np
     import shape
     from version import VERSION
-    assert VERSION == '1.0.1', VERSION
+    assert VERSION in win.windowTitle(), (VERSION, win.windowTitle())
     # 1. Collapsible left navigation sidebar + Tabler Crisp Thin SVG icons
     assert all(not b.icon().isNull() for b in win.nav_btns), 'all 7 sidebar tabs must have vector SVG icons'
     assert all(not b.icon().isNull() for b in win.sculpt_rail_btns.values()), 'sculpt rail icons missing'

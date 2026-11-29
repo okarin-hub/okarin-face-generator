@@ -1270,10 +1270,21 @@ class Main(QMainWindow):
         fixed = self._is_template(self.base_box.currentData()) is False
         ai = bool(self.hair_ai.value())
         self.hair_ai.setEnabled(not fixed)
-        self.hair_box.setEnabled(not fixed and not ai)
-        self.pick_btns['hair'].setEnabled(not fixed and not ai)
+        # AI hair: the first item means "the AI picks the topology"; any other donor is used as the
+        # topology the AI sculpts and colours to the photo (a better look-alike than the AI's own pick)
+        if self.hair_box.count():
+            self.hair_box.setItemText(0, lang.T('AI pilih otomatis (dari foto)') if ai and not fixed
+                                      else lang.T('Bawaan base (tidak dipindah)'))
+        if ai != getattr(self, '_hair_ai_was', None) and self.hair_box.count() > 1:
+            if ai and self.hair_box.currentIndex() == 1:
+                self.hair_box.setCurrentIndex(0)
+            elif not ai and self.hair_box.currentIndex() == 0 and getattr(self, '_hair_ai_was', None):
+                self.hair_box.setCurrentIndex(1)
+        self._hair_ai_was = ai
+        self.hair_box.setEnabled(not fixed)
+        self.pick_btns['hair'].setEnabled(not fixed)
         if hasattr(self, 'hair_strip'):
-            self.hair_strip.setEnabled(not fixed and not ai)
+            self.hair_strip.setEnabled(not fixed)
         self._pick_preview('hair')
 
     def _base_changed(self):
@@ -1293,7 +1304,8 @@ class Main(QMainWindow):
         background the first time). Hair "bawaan base" shows the base's own."""
         box = {'base': self.base_box, 'hair': self.hair_box, 'beard': self.beard_box}[kind]
         view = self.pick_views[kind]
-        if kind == 'hair' and hasattr(self, 'hair_ai') and self.hair_ai.isEnabled() and self.hair_ai.value():
+        if (kind == 'hair' and hasattr(self, 'hair_ai') and self.hair_ai.isEnabled() and self.hair_ai.value()
+                and not self.hair_box.currentData()):
             view.src = None
             view.setPixmap(QPixmap())
             view.setText(lang.T('Rambut AI (dari foto)'))
@@ -4421,7 +4433,9 @@ class Main(QMainWindow):
         for i, h in enumerate(self.ranks['hairs'], 1):
             self.hair_box.addItem(f"#{i}  rambut {h['id']}  ·  siluet {h['iou']}  ·  warna {h['color_dist']}", h['path'])
             self.hair_box.setItemData(i, h.get('recolor') or {}, RECOLOR_ROLE)
-        self.hair_box.setCurrentIndex(1 if self.ranks['hairs'] else 0)
+        ai_auto = self.hair_ai.isEnabled() and bool(self.hair_ai.value())   # AI hair: the AI's own pick first
+        self.hair_box.setCurrentIndex(1 if self.ranks['hairs'] and not ai_auto else 0)
+        self._sync_hair_mode()
         self.hair_hint.setVisible(self.ranks.get('hair_read') == 'unsure' and not self.hair_type.currentData())
         self._fill_hair_strip()
         self.beard_box.setCurrentIndex(0)  # a new face: the moustache / beard from its hair again
@@ -4437,11 +4451,10 @@ class Main(QMainWindow):
         self.queue[:0] = self._generate_steps()
 
     def _selected_hair(self):
-        """Hair donor path for fit.py: when AI hair-from-photo is checked and 'bawaan base' is selected,
-        supply a template donor / 'auto' so hairgen can run."""
+        """Hair donor path for fit.py; with AI hair, the first item ('') is 'auto' (the AI picks the topology)."""
         h = self.hair_box.currentData() or ''
         if not h and hasattr(self, 'hair_ai') and self.hair_ai.isEnabled() and self.hair_ai.value():
-            h = (self.hair_box.itemData(1) if self.hair_box.count() > 1 else '') or 'auto'
+            h = 'auto'
         return h
 
     def _generate_steps(self):

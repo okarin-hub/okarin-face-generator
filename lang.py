@@ -192,6 +192,7 @@ EN = {
     'AI Generatif 3D (Sintesis Rambut Penuh)': 'AI Generative 3D (Full Hair Synthesis)',
     'Otomatis (baca dari foto)': 'Automatic (read from photo)',
     'Rambut AI (dari foto)': 'AI Hair (from photo)',
+    'AI pilih otomatis (dari foto)': 'AI picks automatically (from the photo)',
     'Belah tengah': 'Centre parting',
     'Mode': 'Mode',
     'Centang untuk membuat rambut 3D otomatis mengikuti siluet foto (tanpa memilih model donor). Hapus centang untuk memakai model rambut donor dari library.':

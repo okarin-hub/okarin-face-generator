@@ -4,6 +4,16 @@ Semua pekerjaan dicatat di sini, terbaru di atas. Setiap rilis punya folder send
 `released\OkarinFaceGenerator-v<versi>\`; folder pengembangan (kode, `.venv`, `work\`, `library\`) tidak ikut berubah.
 Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah ke nomor versi saat rilis.
 
+## Belum dirilis
+
+- **Rambut AI Hybrid 3D (Mode 2): pemilihan topologi yang lebih tahan foto asli (`hairsculpt.py`, `fit.py`, `gui.py`, `lang.py`, `dev/smoke_gui.py`)**:
+  - Diukur pada 39 foto berlabel (19 set uji + 20 Arema): kepala jaringan PES-HairNet hampir tidak bisa membaca keriting pada foto asli (Betinho 0,08; 2e0b4680 0,04; Pablo 0,04) dan membaca kepala botak sebagai "ditarik ke belakang" 0,92.
+  - **Gerbang keriting lunak**: penalti -0,14 untuk topologi keriting kini sebanding dengan keyakinan (koherensi helai skala halus + kepala jaringan); foto yang ragu tidak lagi menghukum rambut keriting. Hasil visual: Walisson, Matheus, careca dan 62be44da lebih mirip; b5a71a21 memburuk (pilih manual).
+  - **Kategori botak**: tanpa rambut di atas, samping dan dahi → topologi Konami botak sungguhan (cakupan rambut < 2%), bukan cangkang buzz berbulu yang meninggalkan belang di samping/belakang kepala (botak.webp: 35113 → 919).
+  - **Pilih manual + pahat AI**: di Tab 02 daftar & strip rambut tetap aktif saat AI Hair menyala. Item pertama = "AI pilih otomatis"; donor lain dipakai sebagai topologi yang tetap dipahat & diwarnai AI ke foto (Betinho: 165035 seperti pilihan manual pengguna). Sebelumnya Mode 2 selalu menimpa pilihan manual.
+  - `pick_best_topology` mengembalikan `ranked` (60 kandidat), `p_curly`, `is_bald` dan angka fitur foto (`feat`) untuk audit.
+  - Checkpoint sebelum pekerjaan ini: tag `checkpoint-pra-opsi1`.
+
 ## `v1.0.2` (2026-11-28) — Percepatan ~3×, Batch Generate Pro, Studio Editor Pro, Multi-Sudut v2, Two-Tone Ombre & Perbaikan Anatomi In-Game
 
 - **Perbaikan Anatomi Tengkorak Belakang (*Occiput*), Donor Poni Gelap, Bulu Dagu Halus & Audit Bahasa Penuh (`fit.py`, `hairsculpt.py`, `beard3d.py`, `lang.py`, `viewport.py`, `gui.py`, `objbridge.py`)**:

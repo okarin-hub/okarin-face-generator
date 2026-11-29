@@ -157,8 +157,14 @@ def ai_hair_tab02():
     win.hair_ai.chk.setChecked(True)
     try:
         assert win.tex_values()['hair_gen'] == 1
-        assert not win.hair_box.isEnabled() and not win.pick_btns['hair'].isEnabled()
-        assert not win.hair_strip.isEnabled()
+        # AI hair keeps the donor picker: item 0 = the AI picks, any other donor = the topology the AI sculpts
+        assert win.hair_box.isEnabled() and win.pick_btns['hair'].isEnabled() and win.hair_strip.isEnabled()
+        if win.hair_box.count() > 1:
+            win.hair_box.setCurrentIndex(0)
+            assert win._selected_hair() == 'auto', win._selected_hair()
+            assert 'AI' in win.hair_box.itemText(0)
+            win.hair_box.setCurrentIndex(1)
+            assert win._selected_hair() == win.hair_box.itemData(1)
         assert win.hair_ai.opts.isVisible() or not win.hair_ai.opts.isHidden()
         win.hair_ai.mode.setCurrentIndex(1)
         assert win.tex_values()['hair_gen'] == 2

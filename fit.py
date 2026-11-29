@@ -954,15 +954,17 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     # custom-UV bases!), then sculpts its 3D volume/silhouette/fringe/taper-fade/color directly to the photo!
     ai_mat_dir, ai_flags, optb_pick, optb_tpl_uv = None, {}, None, True
     if use_opt_b:
-        if 'optb_pick' not in st:
+        force = Path(hair_dir).name if hair_dir != 'auto' else None   # a donor chosen in Tab 02: its topology
+        if 'optb_pick' not in st or st.get('optb_force') != force:
             import hairmatch as _hm
             import library as _lib
             _tpl_b = _hm.template_paths(lib)
             _non_tpl = bool(_tpl_b) and (_lib.norm(base_dir) not in _tpl_b)
             st['optb_pick'] = hairsculpt.pick_best_topology(
                 st.get('rgb_raw', rgb), fit['lm_photo'], lib or 'library', exclude={player_id},
-                prefer_card_rich=_non_tpl
+                prefer_card_rich=_non_tpl, force=force
             )
+            st['optb_force'] = force
         optb_pick = st['optb_pick']
         if optb_pick is None:
             use_opt_b = False

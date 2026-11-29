@@ -284,7 +284,18 @@ def _donor_is_shell_heavy(donor_dir):
         return False
 
 
-def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
+def _photo_strand_coherence(rgb, lm):
+    """Fine-scale strand coherence of the photo's hair (eye corners 220 px apart): straight ~0.62-0.89,
+    curls ~0.26-0.59. None: too little hair."""
+    k = 220 / max(float(np.linalg.norm(lm[33, :2] - lm[263, :2])), 1.0)
+    small = cv2.resize(rgb, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    m = cv2.erode((hairmatch.segment_hair(small) > 0.6).astype(np.uint8), np.ones((5, 5), np.uint8))
+    if m.sum() < 200:
+        return None
+    return hairmatch._coherence(cv2.cvtColor(small, cv2.COLOR_RGB2GRAY), m.astype(np.float32), 3.0)
+
+
+def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=None):
     """Stage 1 — Neural Multi-Modal Konami Hair Topology Retrieval (12,186 effective topologies in <15ms!).
     Returns dict with selected `path`, `pid`, `mirror`, `score`, `is_buzz`, `is_dreads`, `is_curly`,
     `is_pulled`, `is_long`, `two_tone`, and `top5` summary."""
@@ -341,6 +352,13 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
     is_curly_q = (not is_buzz_q) and (not is_pulled_q) and (not is_dreads_q) and (
         (float(st_pred[0]) > 0.45) or (pc > 0.50) or (top_area > 0.36 and pc > 0.34 and upper_side_q > 0.30)
     )
+    # Curl likelihood for the ranking only (soft gate): the net's curly head misses medium curls on real photos
+    # (Betinho 0.08, 2e0b4680 0.04), fine-scale strand coherence catches them; 39 labelled photos, see CHANGELOG.
+    coh_q = _photo_strand_coherence(rgb, lm)
+    p_curly = float(np.clip(max((0.64 - coh_q) / 0.14 if coh_q is not None else 0.0,
+                                (float(st_pred[0]) - 0.35) / 0.40), 0.0, 1.0))
+    # Bald: no hair on top, sides or forehead (botak.webp 0/0/0; nicola's stubble 0.10 stays a buzz cut)
+    is_bald_q = is_buzz_q and top_area < 0.03 and side_lo_q < 0.01 and fh_cov_q < 0.03
     # Tall-top quiff / side-swept / spiky fade detection (fh_cov_q < 0.28 strictly protects curtain bangs like 16497807!)
     pred_top_q = float(np.percentile(G_pred[10:22, 10:22, 2], 90))
     pred_los_q = float(np.percentile(
@@ -416,6 +434,8 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
 
     if is_buzz_q:
         st_pen += np.where(st_db[:, 2] > 0.5, 0.25, -0.35)
+        if is_bald_q:   # a real bald Konami head, not a buzz shell with stubble on the sides and back
+            st_pen += np.where(occ_area_db < 0.02, 0.30, -0.30)
     else:
         st_pen += np.where((st_db[:, 2] > 0.5) | (occ_area_db < 0.06), -0.45, 0.0)
 
@@ -442,8 +462,8 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
 
     if is_curly_q:
         st_pen += np.where(st_db[:, 0] > 0.5, 0.10, 0.0)
-    elif not is_dreads_q:
-        st_pen += np.where(st_db[:, 0] > 0.5, -0.14, 0.0)
+    elif not is_dreads_q:   # -0.14 when surely straight, 0 when unsure, +0.10 when surely curly
+        st_pen += np.where(st_db[:, 0] > 0.5, 0.24 * p_curly - 0.14, 0.0)
 
     # Detect photo barber skin-fade / taper-fade height above ears (strictly disabled on long/pulled/buzz/dreads!)
     _, face_skin_ph = peshair._segment_hair_and_face(rgb)
@@ -535,7 +555,12 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
     # Check top-8 candidates for headbands & shell-heavy meshes on non-template bases!
     cand_idx = np.argsort(sc_best)[::-1][:8]
     chosen = int(cand_idx[0])
-    if not is_buzz_q:
+    forced = np.where((pids == str(force)) & avail)[0] if force else []
+    if len(forced):   # the user's own pick (Tab 02): that topology, sculpted & coloured to the photo
+        chosen = int(forced[0])
+    elif force:
+        print(f'Option B: hair {force} is not in the topology bank, AI pick used instead')
+    if not is_buzz_q and not len(forced):
         best_sc = float(sc_best[chosen])
 
         def _bad_cand(idx_i):
@@ -568,6 +593,8 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         'G_pred': G_pred,
         'st_pred': st_pred,
         'is_buzz': bool(is_buzz_q),
+        'is_bald': bool(is_bald_q),
+        'p_curly': p_curly,
         'is_dreads': bool(is_dreads_q),
         'is_curly': bool(is_curly_q),
         'is_pulled': bool(is_pulled_q),
@@ -580,6 +607,12 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False):
         'side_lo': side_lo_q,
         'fade': fade_info,
         'donor_lo_side': float(lo_s_db[chosen]),
+        'ranked': [str(pids[int(i)]) for i in np.argsort(sc_best)[::-1][:60]],
+        'feat': {'top_area': top_area, 'side_lo': side_lo_q, 'fh_cov': fh_cov_q, 'upper_side': upper_side_q,
+                 'pc': pc, 'st_pred': [float(x) for x in st_pred],
+                 'knn': {k: float(st_db[np.argsort(sim_d0)[::-1][:40], j].mean()) for j, k in enumerate(('curly', 'dreads', 'buzz', 'pulled'))},
+                 'knn_occ': float(occ_area_db[np.argsort(sim_d0)[::-1][:40]].mean()),
+                 'knn_hang': float(hang_db[np.argsort(sim_d0)[::-1][:40]].mean())},
     }
 
 

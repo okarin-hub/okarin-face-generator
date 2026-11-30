@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Jenggot ganda di AI Hybrid 3D: head shell donor yang menutupi wajah dibuang (`fit.drop_face_shell`)**:
+  - Laporan pengguna (uji GUI hansamu): jenggot tampak dua lapis dari samping. Penyebabnya bukan rakit, karena build itu memakai rambut AI biasa (Kualitas tinggi mati, donor 68354).
+    - Head shell donor 68354 menutupi seluruh kepala, termasuk dagu. Di area wajah, shell masih berbentuk wajah donor: rata-rata 5 mm dari wajah kita, sampai 57 mm.
+    - Shell menggambar alpha tekstur wajah (termasuk bulu jenggot yang sengaja disisakan untuknya), sehingga jenggot tergambar kedua kali di permukaan yang bergeser.
+    - Geometri dan tekstur wajah build GUI identik dengan build lain; tanpa shell, jenggot tunggal.
+  - Segitiga shell di area wajah (di bawah titik telinga, di depannya) kini dibuang; bagian kulit kepala tetap.
+  - Mencoba menempelkan shell 1,2–4 mm di atas kulit memberi jenggot tebal seperti stiker dengan tepi kasar, jadi tidak dipakai.
+  - Uji: hansamu (68354) 721 segitiga dibuang, dagu bersih dari 4 sudut. Smoke test GUI 22/22.
 - **Rakit + bentuk dipasang ke aplikasi: opsi "Kualitas tinggi" (Tab 02 & Batch, AI Hybrid 3D, AI pilih otomatis) (`fit.py`, `rakit.py`, `gui.py`, `batch.py`, `lang.py`)**:
   - `fit.finish_hair_best`:
     - selain 6 kandidat teratas, kini juga membangun 2 spesialis poni (`ranked_cap`) dan 1 spesialis ekor (`ranked_low`);

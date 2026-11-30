@@ -322,6 +322,10 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **Terpasang di aplikasi (2026-11-30)**:
   - Kualitas tinggi = 6 kandidat + 2 spesialis poni + 1 spesialis ekor, lalu rakit (dipakai bila siluet ≥ tunggal terbaik − 0,005), lalu bentuk ke foto;
   - hansamu lewat aplikasi menghasilkan `face.fpk` yang identik dengan versi yang lolos game.
-- **Berikutnya**: uji di GUI oleh pengguna, lalu tahap 5 (foto samping/belakang, gimbal 3D).
+- **Uji GUI pengguna (2026-11-30)**:
+  - pewarnaan rambut berfungsi;
+  - "jenggot ganda" ternyata dari head shell donor yang menutupi wajah, bukan dari rakit. Diperbaiki dengan `fit.drop_face_shell` (Mode 2, setelah `clear_exposed_ears`);
+  - Kualitas tinggi masih bawaan MATI, jadi harus dicentang untuk rakit + bentuk.
+- **Berikutnya**: uji GUI dengan Kualitas tinggi menyala, lalu tahap 5 (foto samping/belakang, gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

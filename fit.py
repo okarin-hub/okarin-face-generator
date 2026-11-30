@@ -1357,6 +1357,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         conform_nape_to_base(out, base_dir, field, Pf_h)
         if use_opt_b:
             clear_exposed_ears(out, st.get('rgb_raw', rgb), fit, Pf_h, pick=optb_pick)
+            drop_face_shell(out, Pf_h)
             if int(texproj.options(tex_opts).get('hair_multi_view', 0)) and st.get('back_photos'):
                 sculpt_back_hair_180(out, st['back_photos'][0], Pf_h)
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
@@ -2180,6 +2181,35 @@ def clear_exposed_ears(out, rgb, fit, Pf, pick=None, max_hair=0.16, min_skin=0.2
         fpk_path.write_bytes(fpk.replace(raw_fpk, {'hair_high.fmdl': bytes(hm.data)}))
         print(f'exposed ears cleared cleanly ({moved_total} hair card verts lifted around ears; '
               f'photo ear hair={[round(x, 2) for x in h_fracs]})', flush=True)
+
+
+def drop_face_shell(out, Pf):
+    """Head-shell triangles over the face (centre below the ear points and in front of them) dropped. Some donors'
+    shells cover the whole head; ours keeps the donor's face shape there, millimetres to centimetres off our face
+    (hansamu on donor 68354: median 5 mm, up to 57 mm), and draws the face texture's alpha, the beard stubble kept for
+    it included, a second time: a doubled beard from any angle but the front. Laid onto our skin instead, it read as
+    a thick pasted-on beard with ragged edges. The scalp part of the shell stays. -> triangles dropped."""
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    raw = fpk_path.read_bytes()
+    hm = Fmdl(fpk.files(raw)['hair_high.fmdl'])
+    if np.isnan(Pf[[EAR_L, EAR_R]]).any():
+        return 0
+    ear_y, ear_z = float(np.nanmean(Pf[[EAR_L, EAR_R], 1])), float(np.nanmin(Pf[[EAR_L, EAR_R], 2]))
+    dropped = 0
+    for m in hm.meshes:
+        if not m['material'].startswith('fox_head_shell'):
+            continue
+        v, f = np.array(hm.positions(m), float), np.array(hm.faces(m), np.int64)
+        c = v[f].mean(1)
+        face = (c[:, 1] < ear_y - 0.01) & (c[:, 2] > ear_z - 0.01) & ~((f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2]))
+        if face.any():
+            f[face] = f[face][:, :1]   # degenerate: not drawn, buffers keep their size
+            hm.set_faces(m, f)
+            dropped += int(face.sum())
+    if dropped:
+        fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hm.data)}))
+        print(f'head shell over the face dropped ({dropped} triangles)', flush=True)
+    return dropped
 
 
 def sculpt_back_hair_180(out, back_ph, Pf):

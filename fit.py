@@ -912,10 +912,19 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
 
 
 def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, k=6, **kw):
-    """finish_hair; with AI Hybrid 3D "high quality" (tex hair_rb) on the AI's own pick ('auto'), the next k-1 hair
-    candidates are built too, each in a scratch folder, and the one whose rendered hair silhouette is closest to the
-    photo is kept. On 9 hard photos this choice matched a human's 6 times, the AI's first choice once. A candidate
-    whose hair looks patterned from behind loses 0.10 on a photo without curls or dreads (hairgen.rendered_back_busyness)."""
+    """finish_hair; with AI Hybrid 3D "high quality" (tex hair_rb) on the AI's own pick ('auto'):
+    - the next k-1 hair candidates and the picker's cap and tail specialists (2 ranked_cap, 1 ranked_low: hansamu's
+      first cap specialist was a curly donor the bank does not label curly, the right one second) are built too,
+      each in a scratch folder (on 9 hard photos the best rendered silhouette matched a human's choice 6 times, the
+      AI's first choice once);
+    - an assembled hair joins them when the head regions disagree (rakit.assemble: cap, sides, back each from the
+      candidate whose render matches the photo there, built only when a zone's winner beats the best single there by
+      0.03); it is kept when its whole silhouette is not worse than the best single's by more than 0.005 (hansamu's,
+      approved in game, ties at 0.520 vs 0.519);
+    - the one whose rendered hair silhouette is closest to the photo is kept; a candidate whose hair looks patterned
+      from behind loses 0.10 on a photo without curls or dreads (hairgen.rendered_back_busyness);
+    - the kept hair's cards are shaped to the photo (rakit.shape_to_photo: blunt bangs, volume, tails, each step
+      kept only when its render holds)."""
     finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
     opts = texproj.options(tex_opts)
     pick = st.get('optb_pick')
@@ -925,6 +934,7 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     import tempfile
     import hairgen
     import hairsculpt
+    import rakit
     rgb = st.get('rgb_raw', st['rgb'])
     lib_map = hairsculpt._lib_pid_map(lib or 'library')
     # a busy surface from behind (drawn cornrows, braids, curls) on a photo without curls or dreads costs 0.10 of
@@ -933,28 +943,70 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     busy_max = 0.05 + 0.03 * float(pick.get('p_curly') or 0.0)
 
     def score(face):
-        s, busy = float(hairgen.rendered_seg_iou(face, rgb)), hairgen.rendered_back_busyness(face)
+        s, busy = float(hairgen.rendered_seg_iou(str(face), rgb)), hairgen.rendered_back_busyness(str(face))
         return s - (0.10 if plain and busy > busy_max else 0.0), f'silhouette {s:.3f} pattern {busy:.3f}'
 
+    out_face = Path(out_root) / player_id
     first = best_pid = pick['pid']
-    best, info = score(str(Path(out_root) / player_id))
+    best, info = score(out_face)
     print(f'high quality hair: {first} {info} -> {best:.3f}', flush=True)
     tmp = Path(tempfile.mkdtemp(prefix='hq_hair_', dir=out_root))
     try:
-        for pid in [p for p in (pick.get('ranked') or [])[:k] if p != first and p in lib_map]:
+        faces = {first: out_face}
+        pool = (pick.get('ranked') or [])[:k] + (pick.get('ranked_cap') or [])[:2] + (pick.get('ranked_low') or [])[:1]
+        for pid in [p for p in dict.fromkeys(pool) if p != first and p in lib_map]:
             st_c = dict(st)   # own fit cache: finish_hair stores the head height it fits (head_auto) there
             st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
             finish_hair(st_c, str(lib_map[pid]), lib, tex_opts, tex_edit, tmp / pid, player_id,
                         b=kw.get('b'), field=kw.get('field'), sliders=kw.get('sliders'))
-            s, info = score(str(tmp / pid / player_id))
+            faces[pid] = tmp / pid / player_id
+            s, info = score(faces[pid])
             print(f'high quality hair: {pid} {info} -> {s:.3f}', flush=True)
             if s > best + 0.01:   # a clear win only: near-equal silhouettes keep the AI's own pick
                 best_pid, best = pid, s
+        assembled, part, names = None, None, list(faces)
+        if len(faces) > 1:
+            try:
+                assembled, part = rakit.assemble(list(faces.values()), rgb, tmp / 'rakit' / player_id, st)
+            except Exception as e:  # noqa: BLE001 (an assembly that fails, e.g. its texture check, is never used)
+                print(f'high quality hair: assembly skipped ({e})', flush=True)
+        if assembled:
+            s, info = score(tmp / 'rakit' / player_id)
+            print(f'high quality hair: assembled (cap {names[part["cap"]]}, sides {names[part["sides"]]}, back '
+                  f'{names[part["back"]]}) {info} -> {s:.3f}', flush=True)
+            if s >= best - 0.005:
+                base = names[part['cap']]
+                if base != first:   # the base donor's own build in the work folder: its raw strand images, state
+                    finish_hair(st, str(lib_map[base]), lib, tex_opts, tex_edit, out_root, player_id, **kw)
+                shutil.rmtree(out_face)
+                shutil.copytree(tmp / 'rakit' / player_id, out_face)
+                _assembled_raw_strands(assembled, out_root, player_id)
+                best_pid = None
+                print(f'high quality hair: assembled hair kept ({s:.3f})', flush=True)
+        if best_pid not in (first, None):
+            print(f'high quality hair: {best_pid} kept ({best:.3f})', flush=True)
+            finish_hair(st, str(lib_map[best_pid]), lib, tex_opts, tex_edit, out_root, player_id, **kw)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    if best_pid != first:
-        print(f'high quality hair: {best_pid} kept ({best:.3f})', flush=True)
-        finish_hair(st, str(lib_map[best_pid]), lib, tex_opts, tex_edit, out_root, player_id, **kw)
+    try:
+        rakit.shape_to_photo(out_face, rgb, st['P'], log=lambda m: print(f'high quality hair: {m}', flush=True))
+    except Exception as e:  # noqa: BLE001 (shaping is a refinement: the built hair stays as it is)
+        print(f'high quality hair: shaping skipped ({e})', flush=True)
+
+
+def _assembled_raw_strands(assembled, out_root, player_id):
+    """Raw strand images (hairraw_<id>_<name>.png: the GUI's live colour preview and texture editor) for the textures
+    an assembled hair took from its other donors: that donor build's own raw image, colour-matched to the base's
+    like the texture itself (rakit.merge)."""
+    import rakit
+    from PIL import Image
+    out_root = Path(out_root)
+    ref = next((Image.open(f).convert('RGBA') for f in sorted(out_root.glob(f'hairraw_{player_id}_*.png'))), None)
+    for new, (d, old) in assembled['renamed'].items():
+        src = Path(assembled['faces'][d]).parent / f'hairraw_{player_id}_{Path(old).stem}.png'
+        if src.exists():
+            im = Image.open(src).convert('RGBA')
+            (rakit.match_colour(im, ref) if ref is not None else im).save(out_root / f'hairraw_{player_id}_{Path(new).stem}.png')
 
 
 def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=None, field=None, fit=None,

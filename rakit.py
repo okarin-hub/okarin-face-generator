@@ -16,6 +16,8 @@ triangles there back.
 Card modification (stage 4, shape_to_photo): blunt bangs cut, hair height, tail length to the photo, each step kept
 only when the rendered silhouette holds.
 
+In the app: fit.finish_hair_best (AI Hybrid 3D, "Kualitas tinggi").
+
 usage: python rakit.py <out root> <player id> <photo> <candidate face root (glob)> ...   (pick per region, merge, shape)
        python rakit.py - <player id> <photo> <one face root>                            (shape that face in place)
        face roots as fit.py writes them: <root>/<id>/#Win/face.fpk and <root>/prehair_<id>.pkl"""
@@ -180,21 +182,21 @@ def match_colour(im, ref):
     return Image.fromarray(a)
 
 
-def merge(roots, dst, pid, owners=(0, 1, 1)):
-    """roots[0]'s face (its skin, head shells, scalp paint) with the hair cards of every root: owners[r] is the root
-    of region r (cap, sides, back and low), the seams from choose_triangles. Transfer-material cards are drawn
-    with the plain strand material, so none takes its colour from a face texture painted for another donor. Raises if
-    any texture of the result would not load. -> summary dict."""
-    roots, dst, pid = [Path(r) for r in roots], Path(dst), str(pid)
+def merge(faces, dst, P, owners=(0, 1, 1)):
+    """faces[0]'s face (its skin, head shells, scalp paint) with the hair cards of every face (folders <root>/<player
+    id>, all built for that ID): owners[r] is the face of region r (cap, sides, back and low), the seams from
+    choose_triangles, the regions from the head's landmarks P. Transfer-material cards are drawn with the plain strand
+    material, so none takes its colour from a face texture painted for another donor. dst: the face folder written.
+    Raises if any texture of the result would not load. -> summary dict."""
+    faces, dst = [Path(f) for f in faces], Path(dst)
     if dst.exists():
         shutil.rmtree(dst)
-    shutil.copytree(roots[0], dst)
-    with open(dst / f'prehair_{pid}.pkl', 'rb') as f:   # our own file: fit.py wrote it next to the face
-        region, cell = head_regions(pickle.load(f)['P'])
-    fa = dst / pid / '#Win' / 'face.fpk'
+    shutil.copytree(faces[0], dst)
+    region, cell = head_regions(P)
+    fa = dst / '#Win' / 'face.fpk'
     raw = fa.read_bytes()
     fms = [Fmdl(fpk.files(raw)['hair_high.fmdl'])]
-    fms += [Fmdl(fpk.files((r / pid / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl']) for r in roots[1:]]
+    fms += [Fmdl(fpk.files((f / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl']) for f in faces[1:]]
     keep, filled, bare = choose_triangles([hair_triangles(fm) for fm in fms], list(owners), region, cell)
     ids = [keep_triangles(fm, k) for fm, k in zip(fms, keep)]
     plain = []
@@ -202,12 +204,12 @@ def merge(roots, dst, pid, owners=(0, 1, 1)):
         tr = [m['index'] for m in fm.meshes if m['index'] in i and 'transfer' in m['material']]
         plain.append(Fmdl(plain_hair_material(bytes(fm.data), tr)) if tr else fm)
     data = bytes(plain[0].data)
-    si = [r / pid / 'sourceimages' / '#windx11' for r in roots]
-    si_d = dst / pid / 'sourceimages' / '#windx11'
+    si = [f / 'sourceimages' / '#windx11' for f in faces]
+    si_d = dst / 'sourceimages' / '#windx11'
     ref = next((ftex.to_image((si[0] / (Path(m['textures']['Base_Tex_SRGB']).stem + '.ftex')).read_bytes())
                 for m in plain[0].meshes if m['index'] in ids[0] and m['textures'].get('Base_Tex_SRGB')), None)
     renamed = {}
-    for d in range(1, len(roots)):
+    for d in range(1, len(faces)):
         if not ids[d]:
             continue
         fm = plain[d]
@@ -227,20 +229,21 @@ def merge(roots, dst, pid, owners=(0, 1, 1)):
                 out.write_bytes(ftex.write_like(raw_t, match_colour(ftex.to_image(raw_t), ref), convert=True))
             else:
                 shutil.copy(src, out)
-        renamed.update(rename)
+        renamed.update({new: (d, old) for old, new in rename.items()})
     fa.write_bytes(fpk.replace(raw, {'hair_high.fmdl': data}))
-    bad = missing_textures(dst / pid, pid)
+    bad = missing_textures(dst, dst.name)
     if bad:
         raise RuntimeError('rakit: textures that would not load in game:\n  ' + '\n  '.join(bad))
-    return {'triangles': [int(sum(m.sum() for m in k.values())) for k in keep], 'filled_cells': filled, 'bare_cells': bare,
-            'renamed': renamed}
+    return {'faces': [str(f) for f in faces], 'triangles': [int(sum(m.sum() for m in k.values())) for k in keep],
+            'filled_cells': filled, 'bare_cells': bare, 'renamed': renamed}   # renamed: {new name: (face index, old)}
 
 
-def _canon_hair(rgb):
+def _canon_hair(rgb, lm=None):
+    """Hair mask of a front image (photo or render) in the canonical frame; lm: its landmarks if already read."""
     import hairmatch
     import landmarks
-    A = hairmatch.to_canonical(landmarks.detect(rgb)) * 4
-    return cv2.warpAffine(hairmatch.segment_hair(rgb).astype(np.float32), A, (hairmatch.W * 4, hairmatch.H * 4)) > 0.5
+    lm = landmarks.detect(rgb) if lm is None else lm
+    return _canon(hairmatch.segment_hair(rgb), hairmatch.to_canonical(lm)) > 0.5
 
 
 def zone_scores(photo_hair, render_hair):
@@ -260,20 +263,20 @@ def zone_scores(photo_hair, render_hair):
     return out
 
 
-def assemble(cands, rgb, pid, dst, margin=0.03):
-    """Built candidates (face roots, same player ID) -> the hair assembled per region in dst, or None when the best
-    single candidate (by whole silhouette) is not beaten by more than margin in any zone. cap <- zone cap, sides <-
-    zone sides, back and low <- zone neck (else the sides donor: the photo shows no back). -> (merge summary or None,
-    pick)."""
+def assemble(faces, rgb, dst, st, margin=0.03):
+    """Built candidate faces (folders <root>/<player id>, same ID) -> the hair assembled per region in the face folder
+    dst, or None when the best single candidate (by whole silhouette) is not beaten by more than margin in any zone.
+    cap <- zone cap, sides <- zone sides, back and low <- zone neck (else the sides donor: the photo shows no back).
+    st: fit.py's saved state (P, fit, sliders). -> (merge summary or None, pick)."""
     import portrait
     ph = _canon_hair(rgb)
-    sc = [zone_scores(ph, _canon_hair(np.ascontiguousarray(portrait.as_photo(str(Path(c) / str(pid)))))) for c in cands]
-    single = max(range(len(cands)), key=lambda i: sc[i]['all'])
+    sc = [zone_scores(ph, _canon_hair(np.ascontiguousarray(portrait.as_photo(str(f))))) for f in faces]
+    single = max(range(len(faces)), key=lambda i: sc[i]['all'])
 
     def winner(zone, fallback):
         if all(s[zone] is None for s in sc):
             return fallback
-        w = max(range(len(cands)), key=lambda i: sc[i][zone] or 0)
+        w = max(range(len(faces)), key=lambda i: sc[i][zone] or 0)
         return w if (sc[w][zone] or 0) > (sc[single][zone] or 0) + margin else fallback
     cap, sides = winner('cap', single), winner('sides', single)
     back = winner('neck', sides)
@@ -281,24 +284,23 @@ def assemble(cands, rgb, pid, dst, margin=0.03):
     if cap == sides == back:
         return None, pick
     order = list(dict.fromkeys([cap, sides, back]))   # the cap's donor first: its face carries the hairline paint
-    info = merge([cands[i] for i in order], dst, pid, owners=(order.index(cap), order.index(sides), order.index(back)))
-    info['ears_tucked'] = tuck_ears(dst, pid, rgb)
+    info = merge([faces[i] for i in order], dst, st['P'], owners=(order.index(cap), order.index(sides), order.index(back)))
+    info['ears_tucked'] = tuck_ears(dst, rgb, st)
     return info, pick
 
 
-def tuck_ears(root, pid, rgb):
+def tuck_ears(face, rgb, st):
     """Locks hanging over the ears lifted and tucked behind them (fit.clear_exposed_ears) when the photo shows the
     ears: bare skin over half of both ear boxes. The app's own gate also wants under 16% hair there, which a mullet's
-    hair behind the ears never meets (hansamu: 23-34% hair, 61-63% skin), so its ears stayed covered in game."""
+    hair behind the ears never meets (hansamu: 23-34% hair, 61-63% skin), so its ears stayed covered in game. st: fit.py's saved state (P, fit, sliders)."""
     import fit
     import shape
-    with open(Path(root) / f'prehair_{pid}.pkl', 'rb') as f:   # our own file: fit.py wrote it next to the face
-        st = pickle.load(f)
     field, _ = shape.build_field(st['fit']['cache'], st['sliders'])
     Pf = st['P'] + field(np.nan_to_num(st['P']))
-    before = (Path(root) / pid / '#Win' / 'face.fpk').read_bytes()
-    fit.clear_exposed_ears(Path(root) / pid, rgb, st['fit'], Pf, max_hair=1.0, min_skin=0.5)
-    return (Path(root) / pid / '#Win' / 'face.fpk').read_bytes() != before
+    fp = Path(face) / '#Win' / 'face.fpk'
+    before = fp.read_bytes()
+    fit.clear_exposed_ears(Path(face), rgb, st['fit'], Pf, max_hair=1.0, min_skin=0.5)
+    return fp.read_bytes() != before
 
 
 # ---- card modification to the photo (stage 4): each step rendered, kept only when the silhouette holds ----
@@ -388,8 +390,9 @@ def _scale_tails(hm, P, k):
         hm.set_positions(m, [tuple(v) for v in p])
 
 
-def shape_to_photo(root, pid, rgb, log=print):
-    """Card modification to the photo on a built or assembled face root (as fit.py writes it): blunt bangs cut at the
+def shape_to_photo(face, rgb, P, log=print):
+    """Card modification to the photo on a built or assembled face folder (<root>/<player id>), P the head's
+    landmarks: blunt bangs cut at the
     photo's bangs line, hair height on the crown and at the temples, tails lengthened or shortened to where the
     photo's hang beside the neck. Photo and render are measured in one space, hairmatch's eye-aligned canonical
     frame. Each step is rendered against the photo (zone_scores 'all'): volume and tails are kept only when the
@@ -399,12 +402,10 @@ def shape_to_photo(root, pid, rgb, log=print):
     import hairmatch
     import landmarks
     import portrait
-    root, pid = Path(root), str(pid)
-    face, fp = root / pid, root / pid / '#Win' / 'face.fpk'
-    with open(root / f'prehair_{pid}.pkl', 'rb') as f:   # our own file: fit.py wrote it next to the face
-        P = pickle.load(f)['P']
+    face = Path(face)
+    fp = face / '#Win' / 'face.fpk'
     lm = landmarks.detect(rgb)
-    hp = _canon(hairmatch.segment_hair(rgb), hairmatch.to_canonical(lm)) > 0.5
+    hp = _canon_hair(rgb, lm)
     tp, wp, lp = _measures(hp)
 
     def render():
@@ -471,12 +472,14 @@ def shape_to_photo(root, pid, rgb, log=print):
 if __name__ == '__main__':
     from glob import glob
     out, pid, photo = sys.argv[1:4]
-    cands = [c for g in sys.argv[4:] for c in sorted(glob(g))]
+    roots = [Path(c) for g in sys.argv[4:] for c in sorted(glob(g))]
+    with open(roots[0] / f'prehair_{pid}.pkl', 'rb') as f:   # our own file: fit.py wrote it next to the face
+        st = pickle.load(f)
     rgb = np.asarray(Image.open(photo).convert('RGB'))
-    if len(cands) == 1:   # one face: shape it in place
-        print(shape_to_photo(cands[0], pid, rgb))
+    if len(roots) == 1:   # one face: shape it in place
+        print(shape_to_photo(roots[0] / pid, rgb, st['P']))
     else:
-        info, pick = assemble(cands, rgb, pid, out)
+        info, pick = assemble([r / pid for r in roots], rgb, Path(out) / pid, st)
         print({k: v for k, v in pick.items() if k != 'scores'}, info)
         if info:
-            print(shape_to_photo(out, pid, rgb))
+            print(shape_to_photo(Path(out) / pid, rgb, st['P']))

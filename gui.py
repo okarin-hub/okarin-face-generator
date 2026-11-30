@@ -1136,11 +1136,13 @@ class Main(QMainWindow):
         )
         self.tex['hair_multi_view'] = self.hair_multi_view
         hl.addWidget(self.hair_multi_view)
-        self.hair_rb = CheckValue('Kualitas tinggi: bandingkan 6 rambut teratas (+±2 menit)')
+        self.hair_rb = CheckValue('Kualitas tinggi: bandingkan rambut teratas, rakit & bentuk ke foto (+±3 menit)')
         self.hair_rb.setValue(texproj.DEFAULTS['hair_rb'])
         self.hair_rb.setToolTip(
-            'AI Hybrid 3D: 6 kandidat rambut teratas dibuat semua, lalu yang siluet rambutnya paling mirip foto '
-            'dipakai. Hanya saat "AI pilih otomatis"; pilihan manual tetap dipakai apa adanya.'
+            'AI Hybrid 3D: 6 kandidat rambut teratas + spesialis poni & ekor dibuat semua, juga rambut rakitan '
+            '(atas, samping, belakang dari kandidat yang paling cocok di sana); yang siluetnya paling mirip foto '
+            'dipakai, lalu poni, volume & ekornya dibentuk ke foto (tiap langkah dicek lewat render). '
+            'Hanya saat "AI pilih otomatis"; pilihan manual tetap dipakai apa adanya.'
         )
         self.tex['hair_rb'] = self.hair_rb
         hl.addWidget(self.hair_rb)

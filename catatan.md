@@ -277,7 +277,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 
 ### Tahap 3 — yang berubah
 
-- **`rakit.merge(roots, out_root, pid, owners=(0, 1, 1))`**:
+- **`rakit.merge(faces, dst, P, owners=(0, 1, 1))`**: `faces` = folder wajah `<root>/<id>`; `P` = landmark kepala (st['P']); `dst` = folder wajah hasil. Sejak integrasi aplikasi tidak lagi membaca `prehair_<id>.pkl`.
   - `roots[0]` = wajah dasar (kulit, cangkang kepala, cat garis rambut);
   - `owners[r]` = indeks root pemilik wilayah r: 0 atas, 1 samping, 2 belakang & bawah.
 - **`head_regions(P)`**:
@@ -286,7 +286,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **`choose_triangles` / `keep_triangles`** (per segitiga):
   - versi per kartu (majority) sempat dicoba lalu dibuang, karena kartu panjang berakar di ubun-ubun membawa lapisan ganda;
   - lubang diisi dari segitiga yang dibuang, milik pemilik sel lebih dulu.
-- **`assemble(cands, rgb, pid, dst, margin=0.03)`** + `zone_scores`: pemilihan donor per wilayah dari foto depan (zona kanonik hairmatch ×4). Baris perintah: `python rakit.py <out> <id> <foto> <glob kandidat>...`.
+- **`assemble(faces, rgb, dst, st, margin=0.03)`** + `zone_scores` (`st` = state tersimpan fit.py: P, fit, sliders): pemilihan donor per wilayah dari foto depan (zona kanonik hairmatch ×4). Baris perintah: `python rakit.py <out> <id> <foto> <glob kandidat>...`.
 - **`hairsculpt.pick_best_topology`**:
   - `ranked_cap` = 0,5·IoU atas + 0,5·IoU dahi + 0,5·IoU kulit dahi + gerbang gaya;
   - `ranked_low` = IoU zona samping leher (m32 baris 22–29, kolom 7–12 / 19–24) + gerbang gaya, hanya bila `neck > 0,04`.
@@ -303,7 +303,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - pipi bersih;
   - telinga tertutup, karena donor ekor 4614 menutupi telinga (rambut di kotak telinga render 0,8 vs foto 0,29), dan gerbang `clear_exposed_ears` (rambut < 16%) tidak pernah lolos untuk mullet;
   - helai masuk kulit di bawah telinga.
-- **Perbaikan telinga**: `rakit.tuck_ears` memakai gerbang kulit telinga ≥ 50%.
+- **Perbaikan telinga**: `rakit.tuck_ears(face, rgb, st)` memakai gerbang kulit telinga ≥ 50%.
 - **Belum dipahami**: helai yang masuk kulit. Ukuran jarak-ke-kulit tidak bisa dipakai, karena akar Konami memang ditanam di bawah kulit kepala, jadi hampir semua titik terbaca "di dalam". Kulit `face_high` semua kandidat identik (0 mm); kulit kepala di `hair_high` berbeda tinggi ubun-ubunnya (sampai 1,5 cm) karena `head_auto` dipas per rambut. Dugaan lain: leher model badan di game lebih tebal dari leher model wajah.
 - **Ide pilihan donor sadar telinga**: bandingkan rambut di kotak telinga render dengan foto. Kandidat hansamu: 176004 0,09; 157232 0,14; 68354 0,36; 1733 0,52; 171613 0,60; 4614 0,79. Belum dipasang, karena donor yang tidak menutup telinga tidak punya ekor.
 - **Uji game 3**: telinga lebih terlihat tapi masih sedikit tertutup, dan helai masuk kulit di bawah telinga tidak terlihat lagi. Pengguna memutuskan lanjut ke tahap 4. Telinga yang sepenuhnya terbuka butuh potong/tekuk kartu di telinga (tahap 4) atau donor ekor yang tidak menutup telinga.
@@ -311,7 +311,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 
 ### Tahap 4 — yang berubah
 
-- **`rakit.shape_to_photo(root, pid, rgb, log=print)`**:
+- **`rakit.shape_to_photo(face, rgb, P, log=print)`**:
   - langkah berurutan `bangs`, `volume`, `tails`, masing-masing (kept, sebelum, sesudah, keterangan) atau None;
   - wajah ditulis di tempat (salin dulu bila perlu versi asli);
   - pembantu: `bangs_line`, `_cut_bangs`, `_scale_volume`, `_scale_tails`, `_measures` (puncak, setengah lebar pelipis, terendah di samping leher, dalam jarak mata kanonik), `_canon`.
@@ -319,6 +319,9 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **Baris perintah**: `python rakit.py - <id> <foto> <root>` membentuk satu wajah di tempat. Dengan banyak kandidat: rakit, lalu bentuk.
 - **Yang tidak bisa dibuktikan render depan** (bagian belakang, tengkuk) tidak diubah. Butuh foto samping/belakang (tahap 5).
 - **Dikonfirmasi di game (2026-11-30)**: `Hansamu (tahap 4)` (poni rata, mullet) dan `Betinho (tahap 4 satu donor)` tampil baik.
-- **Berikutnya**: pasang rakit + bentuk ke aplikasi (Kualitas tinggi), atau tahap 5 (foto samping/belakang, gimbal 3D).
+- **Terpasang di aplikasi (2026-11-30)**:
+  - Kualitas tinggi = 6 kandidat + 2 spesialis poni + 1 spesialis ekor, lalu rakit (dipakai bila siluet ≥ tunggal terbaik − 0,005), lalu bentuk ke foto;
+  - hansamu lewat aplikasi menghasilkan `face.fpk` yang identik dengan versi yang lolos game.
+- **Berikutnya**: uji di GUI oleh pengguna, lalu tahap 5 (foto samping/belakang, gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Rakit + bentuk dipasang ke aplikasi: opsi "Kualitas tinggi" (Tab 02 & Batch, AI Hybrid 3D, AI pilih otomatis) (`fit.py`, `rakit.py`, `gui.py`, `batch.py`, `lang.py`)**:
+  - `fit.finish_hair_best`:
+    - selain 6 kandidat teratas, kini juga membangun 2 spesialis poni (`ranked_cap`) dan 1 spesialis ekor (`ranked_low`);
+    - mencoba rambut rakitan (`rakit.assemble` + rapikan telinga), yang dipakai bila siluetnya tidak lebih buruk dari rambut tunggal terbaik (toleransi 0,005);
+    - rambut terpilih lalu dibentuk ke foto (`rakit.shape_to_photo`).
+  - Gambar mentah helai (`hairraw_<id>_rakit*_*.png`) ikut ditulis, agar pratinjau warna live dan editor Tab 04 juga mengenali kartu donor kedua dan ketiga.
+  - API `rakit` kini memakai folder wajah dan state di memori (tidak lagi membaca pkl), karena folder kerja aplikasi juga berisi folder sementara kandidat.
+  - Teks opsi: "Kualitas tinggi: bandingkan rambut teratas, rakit & bentuk ke foto (+±3 menit)".
+  - Uji ujung-ke-ujung lewat `fit.py`:
+    - **hansamu**: 3 menit 55 detik. Rakitan 1733 + 171613 + 4614 dipilih (siluet 0,524 vs tunggal 0,519) lalu dibentuk. `face.fpk` identik dengan versi yang lolos game.
+    - **Luiz**: 114721 (bebas motif cornrow); volume dibatalkan karena siluet turun.
+    - Smoke test GUI 22/22.
+  - Versi pertama hanya mengambil 1 spesialis poni (68001, keriting tapi tidak berlabel keriting) dan meminta rakitan unggul +0,02, sehingga hansamu jatuh ke rambut tunggal dengan poni terbelah.
 - **Tahap 4 rencana rambut: modifikasi kartu ke foto, setiap langkah dicek lewat render (`rakit.shape_to_photo`, `dev/test_rakit.py`)**:
   - Dari prototipe yang lolos game (hansamu v2) ke aplikasi; berlaku untuk rambut hasil rakit maupun satu donor. Foto dan render diukur di satu ruang, yaitu bingkai kanonik hairmatch (sejajar mata, ×4).
     - **Potong poni rata**: gerbang `bangs_line` (tepi poni < 0,40 jarak mata di atas alis, tepi rata, helai lurus). Helai depan di bawah garis diangkat ke garis itu, melunak ke pelipis.

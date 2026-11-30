@@ -111,8 +111,12 @@ def photo_features(rgb, lm):
         # Guard thick blonde/light-brown hair with sunlit highlights (e.g. simon graves p25=58/p50=97/p75=136,
         # 116934015 p25=49/p50=74/p75=103): only sample the darkest 30% on thick hair when p25 is genuinely
         # dark stubble (<34) mixed with bright bare scalp (p75>95), never on golden/dirty blonde highlights!
-        if top_area < 1050 or (p75 - p25 > 36.0 and p25 < 34.0 and p75 > 95.0):
-            pct = 15 if top_area < 1050 else 30
+        # short hair takes the darkest pixels only when it is stubble over scalp: even its darkest 15% read light
+        # (nicola 67). Short solid hair's median is its colour: Camarda's brown read as black (darkest 15% L 25,
+        # buzz darkening -> 11) while its median is 58 with chroma 12; Luiz 29 -> 4, Julian 19 -> 1
+        buzz_mix = top_area < 1050 and float(np.percentile(lab[:, 0], 15)) > 45.0
+        if buzz_mix or (p75 - p25 > 36.0 and p25 < 34.0 and p75 > 95.0):
+            pct = 15 if buzz_mix else 30
             cut = float(np.percentile(lab[:, 0], pct))
             dark = lab[lab[:, 0] <= cut]
             color = np.median(dark, axis=0) if len(dark) >= 30 else np.median(lab, axis=0)
@@ -120,7 +124,7 @@ def photo_features(rgb, lm):
             # are a ~50/50 blend of skin + black stubble (L~60, cool bluish bokeh cast), which previously
             # triggered bright +100 / purple or silver-white recoloring on dark buzz donors. Compensate
             # luminance & neutralise cool cast so dark buzz reads cleanly as dark charcoal/black.
-            if top_area < 1050 and (p75 - p25 > 25.0) and color[0] < 95.0 and np.hypot(color[1] - 128.0, color[2] - 128.0) < 8.0:
+            if buzz_mix and (p75 - p25 > 25.0) and color[0] < 95.0 and np.hypot(color[1] - 128.0, color[2] - 128.0) < 8.0:
                 color = np.array([
                     min(color[0] * 0.56, 38.0),
                     128.0 + (color[1] - 128.0) * 0.25,

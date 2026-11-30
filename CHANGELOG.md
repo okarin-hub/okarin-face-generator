@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Rambut cokelat pendek tidak lagi terbaca hitam (`hairmatch.photo_features`)**:
+  - Untuk rambut pendek (area rambut di atas kepala kecil), warna diambil dari 15% piksel tergelap, lalu untuk pola buzz digelapkan lagi (L × 0,56, warna dinetralkan). Rumus itu dibuat untuk stubble di atas kulit kepala (nicola), tapi ikut kena pada rambut pendek padat:
+    - Camarda: L median 58 dengan kroma 12 (cokelat tua) terbaca L 11, lalu cabang "hitam pekat" mengecatnya hitam;
+    - Luiz: 29 → 4; Julian: 19 → 1.
+  - Kini cara tergelap hanya dipakai bila rambutnya campuran stubble dan kulit, yaitu 15% tergelapnya pun terang (> L 45; nicola 67). Rambut pendek padat memakai median.
+  - Hasil: Camarda 58 cokelat, Luiz 29, Julian 19 / Dedik 16 / Dwiki 24 (tetap hitam), nicola 32 (tidak berubah).
+  - Render Mode 2: Camarda cokelat (L 48 vs foto 58); Luiz cokelat sangat gelap (L 17 vs 29).
+- **Uji Pablo (4 Sisi, Kualitas tinggi)**: foto samping membaca fade low (8 mm di atas telinga, −20 mm di belakang), terpilih 154077, ekor ×1,32 dari foto belakang (rambut berakhir 27 mm lebih rendah); siluet 0,762 → 0,771. Smoke test GUI 22/22.
 - **Kulit kepala botak tanpa bintik (`fit.photo_hair_on_top`, `fit.clean_bald_scalp`)**:
   - Laporan pengguna (Boaz, ID 31753, Donor Library): kepala botak licin di foto, tapi di hasil kulit kepalanya berbintik.
     - Donor rambut terpilih 59560 adalah kepala buzz cut dengan cat stubble halus di kulit kepala, tanpa kartu rambut.

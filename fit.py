@@ -1132,6 +1132,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                                                                       nrm, cover=weight, bearded=bearded)
                 if not gen_proc and texture_ok('hair transplant', tex, moved, 0.75):  # AI Mode 2 paints its own scalp undercoat!
                     tex, nrm = moved, nrm_h
+                    if photo_hair_on_top(st.get('rgb_raw', rgb), st['fit']['lm_photo']) < 0.05:
+                        tex, nrm = clean_bald_scalp(tex, nrm, new_verts, b['uvs'], b['tris'], P)
                 fpk_files['hair_high.fmdl'] = hair_bytes
             except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
                 print(f'hair transplant skipped ({e}); keeping the base hair')
@@ -2365,6 +2367,54 @@ def sculpt_hair(hair_m, out_root, player_id):
         np.savez_compressed(built, **used)
         print(f'hand sculpt on {len(used)} hair meshes')
     return len(used)
+
+
+def photo_hair_on_top(rgb, lm):
+    """Share of hair (vs skin) on the head above the forehead in a front photo: 0.000 on a shaved head (Boaz,
+    botak.webp), 0.65-0.68 on a buzz cut or a short fade (nicola, Matheus)."""
+    import hairmatch
+    lm = np.asarray(lm, float)
+    hair = hairmatch.segment_hair(rgb) > 0.5
+    skin = hairmatch.segment(rgb, 3) > 0.4
+    eye = float(np.linalg.norm(lm[33, :2] - lm[263, :2]))
+    rows = slice(0, max(1, int(float(np.mean(lm[[105, 334], 1])) - 0.45 * eye)))
+    x0, x1 = sorted((int(lm[234, 0]), int(lm[454, 0])))
+    h, s = int(hair[rows, x0:x1].sum()), int(skin[rows, x0:x1].sum())
+    return h / max(h + s, 1)
+
+
+def clean_bald_scalp(tex, nrm, verts, uvs, tris, P):
+    """A shaved head's scalp and back of the head as clean skin: the fine grain there smoothed out of the colour
+    and the normal map, broad colour and shading kept; brows, ears and the face untouched. The hair transplant
+    carries the donor's painted buzz stubble over (Boaz got donor 59560's as dark speckles on a bald head).
+    Texels the face mesh does not use are hair_high's back-of-head piece (hair.hair_zone). -> (tex, nrm)."""
+    import beard
+    size = tex.shape[0]
+    ys, xs, pos = beard.texel_positions(verts, uvs, tris, size)
+    brow_y = float(np.nanmean(P[[105, 334], 1]))
+    ear_y, ear_z = float(np.nanmean(P[[EAR_L, EAR_R], 1])), float(np.nanmin(P[[EAR_L, EAR_R], 2]))
+    cx = float(np.nanmean(P[[EAR_L, EAR_R], 0]))
+    ear = ((pos[:, 1] > ear_y - 0.045) & (pos[:, 1] < ear_y + 0.035) & (pos[:, 2] > ear_z - 0.065)
+           & (np.abs(pos[:, 0] - cx) > 0.06))
+    scalp = ((pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.035) & (pos[:, 1] > ear_y - 0.07))) & ~ear
+    zone = np.ones((size, size), np.float32)   # unused by the face mesh: the back-of-head piece
+    zone[ys, xs] = scalp.astype(np.float32)
+    pad = max(size // 16, 16)
+
+    def wrap_blur(a, sigma):   # u = 0 meets u = 1 at the back of the head
+        p = cv2.copyMakeBorder(a, pad, pad, pad, pad, cv2.BORDER_WRAP)
+        return cv2.GaussianBlur(p, (0, 0), sigma)[pad:-pad, pad:-pad]
+    zone = np.clip(wrap_blur(zone, size / 128), 0, 1)[..., None]
+    rgb = tex[..., :3].astype(np.float32)
+    tex = tex.copy()
+    tex[..., :3] = np.clip(rgb * (1 - zone) + wrap_blur(rgb, size / 170) * zone + 0.5, 0, 255).astype(np.uint8)
+    if nrm is not None:
+        zn = cv2.resize(zone[..., 0], nrm.shape[1::-1])[..., None]
+        n = nrm[..., :3].astype(np.float32)
+        nrm = nrm.copy()
+        nrm[..., :3] = np.clip(n * (1 - zn) + wrap_blur(n, nrm.shape[0] / 170) * zn + 0.5, 0, 255).astype(np.uint8)
+    print('bald photo: scalp grain smoothed', flush=True)
+    return tex, nrm
 
 
 def weld_skin_normals(out, tol=0.0005):

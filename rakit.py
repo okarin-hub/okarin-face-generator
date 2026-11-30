@@ -1,15 +1,20 @@
-"""Rakit rambut (hair assembly): one hair from the cards of two faces built for the same player ID, e.g. the top and
-fringe of one Konami donor with the sides and back of another, for styles the library lacks (a blunt-fringe mullet).
+"""Rakit rambut (hair assembly): one hair from the cards of several faces built for the same player ID, each head
+region (cap = top + fringe, sides, back) from the Konami donor whose render matches the photo best there, for styles
+the library lacks (a blunt-fringe mullet).
 
-Stage 2 of the hair plan, the safe foundation:
-- B's card textures get names no donor uses (PREFIX), so they never land on A's own files. The prototype renamed
-  only `hair_parts*`; a donor with its own `hair2_parts` / `hair3_parts` then pointed at files the face did not have,
-  and its cards showed grey in game (Betinho 30908). The app's renderer skips missing textures, so it never showed.
+Safe foundation (stage 2):
+- each extra donor's card textures get names no donor uses (`rakit2_`, `rakit3_` ...), so they never land on the
+  base's own files. The prototype renamed only `hair_parts*`; a donor with its own `hair2_parts` / `hair3_parts` then
+  pointed at files the face did not have, and its cards showed grey in game (Betinho 30908). The app's renderer skips
+  missing textures, so it never showed.
 - every texture the result's models point at is checked (`missing_textures`), and merge raises if one would not load.
-- B's strand colour is moved onto A's (alpha-weighted LAB mean / spread), so the two halves match.
+- the extra donors' strand colour is moved onto the base's (alpha-weighted LAB mean / spread).
+Seams (stage 3): each donor keeps its hair triangles in the regions it owns, borders moved out by an overlap band, so
+cards are cut at the seams; scalp cells the region's owner had hair on but nothing kept covers get the dropped
+triangles there back.
 
-usage: python rakit.py <A face root> <B face root> <out root> <player id>
-       (face roots as fit.py writes them: <root>/<id>/#Win/face.fpk and <root>/prehair_<id>.pkl)"""
+usage: python rakit.py <out root> <player id> <photo> <candidate face root (glob)> ...   (pick per region + merge)
+       face roots as fit.py writes them: <root>/<id>/#Win/face.fpk and <root>/prehair_<id>.pkl"""
 import pickle
 import re
 import shutil
@@ -21,10 +26,9 @@ import numpy as np
 from PIL import Image
 import fpk
 import ftex
-import hair
 from fmdl import Fmdl, append_meshes, plain_hair_material
 
-PREFIX = 'rakit2_'   # no texture of the 12,956 Garuda donor faces starts with it, so B never clashes with A
+PREFIX = 'rakit{}_'   # no texture of the 12,956 Garuda donor faces starts with 'rakit': never clashes with a donor
 FACE_FOLDER = re.compile(r'/face/real/(\d+)/sourceimages/')
 
 
@@ -50,40 +54,92 @@ def missing_textures(face_dir, pid):
     return sorted(set(bad))
 
 
-def front_back_rules(P):
-    """Card-centroid rules from the head's landmarks P (metres): A keeps the cap (above the ears + the fringe),
-    B the sides, back and nape, with a 2.5 cm overlap band so no scalp shows at the seam. The split that worked
-    in game (hansamu yama 30916); coverage-based seams are stage 3."""
+def head_regions(P):
+    """From the head's landmarks P (metres): region(points, favour) -> 0 cap (above the ears + 5.5 cm, or the fringe
+    over the forehead), 1 sides, 2 back and low (more than 110 degrees round from the face, or 5 cm below the ear
+    points: the tails a front photo shows beside the neck). favour: the regions the asking donor owns; their borders
+    move out by the overlap band (the cap line 2.5 cm down; the back 10 degrees forward and 2 cm up), so seams overlap
+    and no scalp shows between donors. cell(points) -> scalp cell, 5-degree azimuth x elevation bins round the head's
+    centre (72 x 36). The cap line is the split that worked in game (hansamu 30916)."""
     ear_y, ear_z = float(np.nanmean(P[[234, 454], 1])), float(np.nanmean(P[[234, 454], 2]))
     brow = float(np.nanmean(P[[105, 334], 1]))
     cx = float(0.5 * (P[105, 0] + P[334, 0]))
     half = 0.5 * abs(float(P[70, 0] - P[300, 0])) * 1.3
+    centre = np.array([float(np.nanmean(P[[234, 454], 0])), ear_y, ear_z - 0.02])
 
-    def fringe(c):
-        return (c[:, 2] > ear_z + 0.03) & (c[:, 1] > brow - 0.02) & (np.abs(c[:, 0] - cx) < half)
-    return (lambda c: (c[:, 1] > ear_y + 0.055) | fringe(c),
-            lambda c: (c[:, 1] < ear_y + 0.080) & ~fringe(c))
+    def angles(p):
+        d = p - centre
+        return np.degrees(np.arctan2(d[:, 0], d[:, 2])), np.degrees(np.arctan2(d[:, 1], np.hypot(d[:, 0], d[:, 2])))
+
+    def region(p, favour=()):
+        cap_line = ear_y + 0.055 - (0.025 if 0 in favour else 0.0)
+        az_lim, low_line = (100, ear_y - 0.03) if 2 in favour else (110, ear_y - 0.05)
+        fringe = (p[:, 2] > ear_z + 0.03) & (p[:, 1] > brow - 0.02) & (np.abs(p[:, 0] - cx) < half)
+        return np.where((p[:, 1] > cap_line) | fringe, 0,
+                        np.where((np.abs(angles(p)[0]) > az_lim) | (p[:, 1] < low_line), 2, 1))
+
+    def cell(p):
+        az, el = angles(p)
+        return (np.clip((az + 180) // 5, 0, 71) * 36 + np.clip((el + 90) // 5, 0, 35)).astype(np.int64)
+    return region, cell
 
 
-def keep_cards(fm, rule):
-    """Collapse every hair card (connected piece of a fox_hair mesh) whose centroid fails rule; -> ids of the
-    hair meshes that keep at least one card. Face counts stay (dropped triangles become degenerate)."""
-    ids = []
+def hair_triangles(fm):
+    """{mesh index: (live triangle mask, triangle centres)} for every fox_hair mesh of fm."""
+    out = {}
     for m in fm.meshes:
-        if not m['material'].startswith('fox_hair'):
-            continue
-        p, f = np.array(fm.positions(m), float), np.array(fm.faces(m), np.int64)
-        live = ~((f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2]))
-        cid = hair.card_ids(f, len(p))
-        drop = np.zeros(len(f), bool)
-        for c in np.unique(cid):
-            sel = (cid == c) & live
-            if sel.any() and not bool(rule(p[np.unique(f[sel])].mean(0, keepdims=True))[0]):
-                drop |= cid == c
-        f[drop] = f[drop][:, :1]
+        if m['material'].startswith('fox_hair'):
+            p, f = np.array(fm.positions(m), float), np.array(fm.faces(m), np.int64)
+            out[m['index']] = (~((f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2])), p[f].mean(1))
+    return out
+
+
+def choose_triangles(tris, owners, region, cell, n_cells=72 * 36):
+    """tris[d]: donor d's hair_triangles; owners[r]: the donor of region r. Each donor keeps its triangles in the
+    regions it owns (borders moved out by the overlap band), so cards are cut at the seams: Konami cards are rooted
+    high and hang, and whole cards brought a second and third layer over the crown (hansamu: a spike on top). Then
+    scalp cells whose region's owner had hair there but which nothing kept covers get the dropped triangles there
+    back, the owner's first. -> ({mesh: keep mask} per donor, cells filled, cells still bare)."""
+    owned = [{r for r, o in enumerate(owners) if o == d} for d in range(len(tris))]
+    keep = [{mi: live & np.isin(region(c, owned[d]), sorted(owned[d])) for mi, (live, c) in t.items()}
+            for d, t in enumerate(tris)]
+    cells = [{mi: cell(c) for mi, (_, c) in t.items()} for t in tris]
+    votes = np.zeros((n_cells, 3), int)
+    had = np.zeros((len(tris), n_cells), bool)
+    for d, t in enumerate(tris):
+        for mi, (live, c) in t.items():
+            np.add.at(votes, (cells[d][mi][live], region(c[live])), 1)
+            had[d, cells[d][mi][live]] = True
+    cell_owner = np.asarray(owners)[votes.argmax(1)]
+
+    def bare():
+        cov = np.zeros(n_cells, bool)
+        for d, k in enumerate(keep):
+            for mi, m in k.items():
+                cov[cells[d][mi][m]] = True
+        return ~cov & had[cell_owner, np.arange(n_cells)]
+    holes = bare()
+    n0 = int(holes.sum())
+    for first in (True, False):
+        for d, t in enumerate(tris):
+            for mi, (live, _) in t.items():
+                add = live & holes[cells[d][mi]]
+                keep[d][mi] |= add & (cell_owner[cells[d][mi]] == d) if first else add
+            holes = bare()
+    return keep, n0 - int(holes.sum()), int(holes.sum())
+
+
+def keep_triangles(fm, keep):
+    """Collapse the hair triangles of fm not in keep ({mesh: mask}); -> ids of the hair meshes with triangles left.
+    Face counts stay (dropped triangles become degenerate)."""
+    ids = []
+    for mi, mask in keep.items():
+        m = fm.meshes[mi]
+        f = np.array(fm.faces(m), np.int64)
+        f[~mask] = f[~mask][:, :1]
         fm.set_faces(m, f)
-        if (~drop & live).any():
-            ids.append(m['index'])
+        if mask.any():
+            ids.append(mi)
     return ids
 
 
@@ -107,49 +163,114 @@ def match_colour(im, ref):
     return Image.fromarray(a)
 
 
-def merge(a_root, b_root, dst, pid, rules=None):
-    """A's face with B's hair cards added: A keeps rules[0]'s cards, B gives rules[1]'s (default front_back_rules).
-    Both transfer-material card sets are drawn with the plain strand material, so neither takes its colour from a
-    face texture painted for the other donor. Raises if any texture of the result would not load."""
-    a_root, b_root, dst, pid = Path(a_root), Path(b_root), Path(dst), str(pid)
+def merge(roots, dst, pid, owners=(0, 1, 1)):
+    """roots[0]'s face (its skin, head shells, scalp paint) with the hair cards of every root: owners[r] is the root
+    of region r (cap, sides, back and low), the seams from choose_triangles. Transfer-material cards are drawn
+    with the plain strand material, so none takes its colour from a face texture painted for another donor. Raises if
+    any texture of the result would not load. -> summary dict."""
+    roots, dst, pid = [Path(r) for r in roots], Path(dst), str(pid)
     if dst.exists():
         shutil.rmtree(dst)
-    shutil.copytree(a_root, dst)
-    if rules is None:
-        with open(dst / f'prehair_{pid}.pkl', 'rb') as f:   # our own file: fit.py wrote it next to the face
-            rules = front_back_rules(pickle.load(f)['P'])
-    fa, fb = dst / pid / '#Win' / 'face.fpk', b_root / pid / '#Win' / 'face.fpk'
+    shutil.copytree(roots[0], dst)
+    with open(dst / f'prehair_{pid}.pkl', 'rb') as f:   # our own file: fit.py wrote it next to the face
+        region, cell = head_regions(pickle.load(f)['P'])
+    fa = dst / pid / '#Win' / 'face.fpk'
     raw = fa.read_bytes()
-    hm_a, hm_b = Fmdl(fpk.files(raw)['hair_high.fmdl']), Fmdl(fpk.files(fb.read_bytes())['hair_high.fmdl'])
-    ids_a, ids_b = keep_cards(hm_a, rules[0]), keep_cards(hm_b, rules[1])
-    tr_a = [m['index'] for m in hm_a.meshes if m['index'] in ids_a and 'transfer' in m['material']]
-    tr_b = [m['index'] for m in hm_b.meshes if m['index'] in ids_b and 'transfer' in m['material']]
-    da = plain_hair_material(bytes(hm_a.data), tr_a) if tr_a else bytes(hm_a.data)
-    hm_b = Fmdl(plain_hair_material(bytes(hm_b.data), tr_b)) if tr_b else hm_b
-    # every texture of B's kept cards in the player's own folder gets a new name; face_* stay A's (same ID)
-    own = {n for m in hm_b.meshes if m['index'] in ids_b for n in m['textures'].values()}
-    own = {n for n, folder in texture_files(hm_b) if n in own and FACE_FOLDER.search(folder) and not n.startswith('face_')}
-    rename = {n: PREFIX + n for n in own}
-    fa.write_bytes(fpk.replace(raw, {'hair_high.fmdl': append_meshes(da, bytes(hm_b.data), ids_b, rename)}))
-    si_a, si_b, si_d = (r / pid / 'sourceimages' / '#windx11' for r in (a_root, b_root, dst))
-    ref = next((ftex.to_image((si_a / (Path(m['textures']['Base_Tex_SRGB']).stem + '.ftex')).read_bytes())
-                for m in hm_a.meshes if m['index'] in ids_a and m['textures'].get('Base_Tex_SRGB')), None)
-    base_b = {m['textures'].get('Base_Tex_SRGB') for m in hm_b.meshes if m['index'] in ids_b}
-    for old, new in rename.items():
-        src = si_b / (Path(old).stem + '.ftex')
-        if not src.exists():
-            continue   # reported by missing_textures below
-        out = si_d / (Path(new).stem + '.ftex')
-        if old in base_b and ref is not None:
-            raw_b = src.read_bytes()
-            out.write_bytes(ftex.write_like(raw_b, match_colour(ftex.to_image(raw_b), ref), convert=True))
-        else:
-            shutil.copy(src, out)
+    fms = [Fmdl(fpk.files(raw)['hair_high.fmdl'])]
+    fms += [Fmdl(fpk.files((r / pid / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl']) for r in roots[1:]]
+    keep, filled, bare = choose_triangles([hair_triangles(fm) for fm in fms], list(owners), region, cell)
+    ids = [keep_triangles(fm, k) for fm, k in zip(fms, keep)]
+    plain = []
+    for fm, i in zip(fms, ids):
+        tr = [m['index'] for m in fm.meshes if m['index'] in i and 'transfer' in m['material']]
+        plain.append(Fmdl(plain_hair_material(bytes(fm.data), tr)) if tr else fm)
+    data = bytes(plain[0].data)
+    si = [r / pid / 'sourceimages' / '#windx11' for r in roots]
+    si_d = dst / pid / 'sourceimages' / '#windx11'
+    ref = next((ftex.to_image((si[0] / (Path(m['textures']['Base_Tex_SRGB']).stem + '.ftex')).read_bytes())
+                for m in plain[0].meshes if m['index'] in ids[0] and m['textures'].get('Base_Tex_SRGB')), None)
+    renamed = {}
+    for d in range(1, len(roots)):
+        if not ids[d]:
+            continue
+        fm = plain[d]
+        used = {n for m in fm.meshes if m['index'] in ids[d] for n in m['textures'].values()}
+        # every texture of the kept cards in the player's own folder gets a new name; face_* stay the base's (same ID)
+        rename = {n: PREFIX.format(d + 1) + n for n, folder in texture_files(fm)
+                  if n in used and FACE_FOLDER.search(folder) and not n.startswith('face_')}
+        data = append_meshes(data, bytes(fm.data), ids[d], rename)
+        base_tex = {m['textures'].get('Base_Tex_SRGB') for m in fm.meshes if m['index'] in ids[d]}
+        for old, new in rename.items():
+            src = si[d] / (Path(old).stem + '.ftex')
+            if not src.exists():
+                continue   # reported by missing_textures below
+            out = si_d / (Path(new).stem + '.ftex')
+            if old in base_tex and ref is not None:
+                raw_t = src.read_bytes()
+                out.write_bytes(ftex.write_like(raw_t, match_colour(ftex.to_image(raw_t), ref), convert=True))
+            else:
+                shutil.copy(src, out)
+        renamed.update(rename)
+    fa.write_bytes(fpk.replace(raw, {'hair_high.fmdl': data}))
     bad = missing_textures(dst / pid, pid)
     if bad:
         raise RuntimeError('rakit: textures that would not load in game:\n  ' + '\n  '.join(bad))
-    return {'a_meshes': ids_a, 'b_meshes': ids_b, 'renamed': rename}
+    return {'triangles': [int(sum(m.sum() for m in k.values())) for k in keep], 'filled_cells': filled, 'bare_cells': bare,
+            'renamed': renamed}
+
+
+def _canon_hair(rgb):
+    import hairmatch
+    import landmarks
+    A = hairmatch.to_canonical(landmarks.detect(rgb)) * 4
+    return cv2.warpAffine(hairmatch.segment_hair(rgb).astype(np.float32), A, (hairmatch.W * 4, hairmatch.H * 4)) > 0.5
+
+
+def zone_scores(photo_hair, render_hair):
+    """Hair-mask IoU of photo vs render in the canonical frame, per zone seen from the front: cap (above the brows),
+    sides (temples and beside the ears), neck (beside the neck, where mullet tails show); None where neither has
+    hair. 'all' = the whole mask."""
+    import hairmatch
+    G, cx, brow = hairmatch.EYE_GAP * 4, hairmatch.EYE_MID[0] * 4, hairmatch.BROW_Y * 4
+    yy, xx = np.mgrid[0:photo_hair.shape[0], 0:photo_hair.shape[1]]
+    dx = np.abs(xx - cx)
+    zones = {'cap': (yy < brow - 0.05 * G) & (dx < 1.6 * G),
+             'sides': (yy >= brow - 0.6 * G) & (yy < brow + 1.6 * G) & (dx > 1.0 * G),
+             'neck': (yy >= brow + 1.6 * G) & (dx > 0.6 * G)}
+    out = {k: float((photo_hair & render_hair & z).sum() / ((photo_hair | render_hair) & z).sum())
+           if ((photo_hair | render_hair) & z).sum() > 50 else None for k, z in zones.items()}
+    out['all'] = float((photo_hair & render_hair).sum() / max((photo_hair | render_hair).sum(), 1))
+    return out
+
+
+def assemble(cands, rgb, pid, dst, margin=0.03):
+    """Built candidates (face roots, same player ID) -> the hair assembled per region in dst, or None when the best
+    single candidate (by whole silhouette) is not beaten by more than margin in any zone. cap <- zone cap, sides <-
+    zone sides, back and low <- zone neck (else the sides donor: the photo shows no back). -> (merge summary or None,
+    pick)."""
+    import portrait
+    ph = _canon_hair(rgb)
+    sc = [zone_scores(ph, _canon_hair(np.ascontiguousarray(portrait.as_photo(str(Path(c) / str(pid)))))) for c in cands]
+    single = max(range(len(cands)), key=lambda i: sc[i]['all'])
+
+    def winner(zone, fallback):
+        if all(s[zone] is None for s in sc):
+            return fallback
+        w = max(range(len(cands)), key=lambda i: sc[i][zone] or 0)
+        return w if (sc[w][zone] or 0) > (sc[single][zone] or 0) + margin else fallback
+    cap, sides = winner('cap', single), winner('sides', single)
+    back = winner('neck', sides)
+    pick = {'scores': sc, 'single': single, 'cap': cap, 'sides': sides, 'back': back}
+    if cap == sides == back:
+        return None, pick
+    order = list(dict.fromkeys([cap, sides, back]))   # the cap's donor first: its face carries the hairline paint
+    info = merge([cands[i] for i in order], dst, pid, owners=(order.index(cap), order.index(sides), order.index(back)))
+    return info, pick
 
 
 if __name__ == '__main__':
-    print(merge(*sys.argv[1:5]))
+    from glob import glob
+    out, pid, photo = sys.argv[1:4]
+    cands = [c for g in sys.argv[4:] for c in sorted(glob(g))]
+    info, pick = assemble(cands, np.asarray(Image.open(photo).convert('RGB')), pid, out)
+    print({k: v for k, v in pick.items() if k != 'scores'}, info)

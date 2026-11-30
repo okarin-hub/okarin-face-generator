@@ -6,6 +6,23 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap 3 rencana rambut: rakit multi-bagian, sambungan dipotong per segitiga, donor dipilih per wilayah (`rakit.py`, `hairsculpt.py`, `dev/test_rakit.py`)**:
+  - `rakit.merge(roots, hasil, id, owners)`: 2–3 donor. Wilayahnya: atas (di atas telinga +5,5 cm, ditambah poni), samping, serta belakang & bawah (lebih dari 110° dari wajah, atau 5 cm di bawah titik telinga, tempat ekor yang di foto depan terlihat di samping leher). Donor ke-2 dan ke-3 memakai nama tekstur `rakit2_` dan `rakit3_`.
+  - **Sambungan dipotong per segitiga**, bukan per kartu utuh:
+    - Kartu Konami berakar tinggi lalu menjuntai, sehingga memilih kartu utuh membuat donor samping/belakang ikut membawa lapisan ke-2 dan ke-3 di ubun-ubun. Pada hansamu ini memunculkan jambul mencuat.
+    - Kini setiap donor hanya menyimpan segitiga di wilayahnya, dengan pita tumpang (garis atas turun 2,5 cm untuk donor atas; belakang maju 10° dan naik 2 cm untuk donor belakang).
+    - Sel kulit kepala yang jadi bolong diisi kembali dari segitiga yang dibuang (uji: 0 sel bolong).
+  - `rakit.assemble(kandidat, foto, id, hasil)`:
+    - nilai IoU rambut per zona foto depan (atas, samping, leher) untuk tiap kandidat yang sudah dibangun;
+    - donor per wilayah = pemenang zona, hanya bila unggul > 0,03 atas kandidat tunggal terbaik;
+    - kalau tidak ada yang unggul, tidak dirakit.
+  - `pick_best_topology` kini juga mengembalikan `ranked_cap` (spesialis atas + poni + dahi terbuka) dan `ranked_low` (spesialis ekor di samping leher, hanya bila foto menunjukkannya). Peringkat seluruh kepala bisa melewatkan keduanya; hansamu: 1733 (poni + mullet) tidak masuk 4 besar. Pilihan AI tidak berubah.
+  - **Hasil uji 6 pemain Arema (4 kandidat teratas)**:
+    - Betinho, Dedik, Dwiki, Luiz, Oluwasegun: kandidat tunggal terbaik sudah menang di semua zona, jadi tidak dirakit.
+    - hansamu: dengan spesialis atas 1733, dirakit 3 bagian (1733 atas + 171613 samping + 4614 belakang). Siluet 0,517, setara kandidat tunggal terbaik (0,517–0,519). Tampilan: poni berantakan, samping menutup telinga, ekor mullet.
+    - Versi manual v2 (poni rata + volume) tetap lebih mirip; itu pekerjaan tahap 4.
+    - Ekspor uji game: `HASIL/_prototipe_rakit/Hansamu (tahap 3 otomatis)`.
+  - Belum dipasang ke Kualitas tinggi: siluet depan belum bisa membedakan hasil rakit dari kandidat tunggal, dan 5 dari 6 pemain tidak perlu dirakit.
 - **Tahap 2 rencana rambut: fondasi rakit rambut yang aman (`rakit.py` baru, `dev/test_rakit.py`)**:
   - `rakit.merge(A, B, hasil, id)`: rambut dari dua wajah yang dibangun dengan ID pemain yang sama. Kartu atas dan poni diambil dari A, kartu samping, belakang dan tengkuk dari B, dengan pita tumpang 2,5 cm. Pembagian ini sama dengan prototipe yang lolos di game (hansamu 30916); sambungan berbasis cakupan kartu menyusul di tahap 3.
   - **Nama tekstur bebas bentrok**: semua tekstur kartu B (selain `face_*`) diberi awalan `rakit2_`. Awalan ini tidak dipakai satu pun dari 12.956 wajah donor Garuda.

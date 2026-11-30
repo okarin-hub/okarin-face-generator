@@ -591,6 +591,21 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
                     chosen = int(ci)
                     break
 
+    # Region specialists for hair assembly (rakit.py): best cap (top + fringe hair, bare forehead) and, when the photo
+    # shows hair beside the neck, best tails, each with the same style gates; the whole-head ranking can miss both
+    # (hansamu: blunt fringe 176004 and mullet tails 68354 are not in its top 4)
+    z_low = ((yy32 >= 22) & (yy32 < 30) & (((xx32 >= 7) & (xx32 < 13)) | ((xx32 >= 19) & (xx32 < 25)))).astype(np.float32)
+
+    def ziou(m_db, m_q, w):
+        a, b = m_db * w[None], (m_q * w)[None]
+        return np.minimum(a, b).sum(axis=(1, 2)) / np.maximum(np.maximum(a, b).sum(axis=(1, 2)), 1.0)
+    cap_sc = np.maximum(0.5 * ziou(bank['m32'], m32_q, z_top) + 0.5 * ziou(bank['m32'], m32_q, z_fh) + 0.5 * iou_f0,
+                        0.5 * ziou(bank['m32_flip'], m32_q, z_top) + 0.5 * ziou(bank['m32_flip'], m32_q, z_fh) + 0.5 * iou_f1)
+    low_sc = np.maximum(ziou(bank['m32'], m32_q, z_low), ziou(bank['m32_flip'], m32_q, z_low))
+    ranked_cap = [str(pids[int(i)]) for i in np.argsort(np.where(avail, cap_sc + st_pen, -999.0))[::-1][:5]]
+    ranked_low = ([str(pids[int(i)]) for i in np.argsort(np.where(avail, low_sc + st_pen, -999.0))[::-1][:5]]
+                  if neck_q > 0.04 else [])
+
     top5 = [(pids[int(i)], bool(is_mir[int(i)]), round(float(sc_best[int(i)]), 3)) for i in cand_idx[:5]]
     pid = str(pids[chosen])
     return {
@@ -617,6 +632,8 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         'fade': fade_info,
         'donor_lo_side': float(lo_s_db[chosen]),
         'ranked': [str(pids[int(i)]) for i in np.argsort(sc_best)[::-1][:60]],
+        'ranked_cap': ranked_cap,
+        'ranked_low': ranked_low,
         'feat': {'top_area': top_area, 'side_lo': side_lo_q, 'fh_cov': fh_cov_q, 'upper_side': upper_side_q,
                  'pc': pc, 'st_pred': [float(x) for x in st_pred],
                  'knn': {k: float(st_db[np.argsort(sim_d0)[::-1][:40], j].mean()) for j, k in enumerate(('curly', 'dreads', 'buzz', 'pulled'))},

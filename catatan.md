@@ -275,4 +275,27 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **Tes**: `.venv/Scripts/python.exe dev/test_rakit.py`.
 - **Dikonfirmasi di game (2026-11-30)**: Betinho (tahap 2) normal dari depan, samping dan belakang, tidak abu-abu. Nama `rakit2_` dimuat game.
 
+### Tahap 3 — yang berubah
+
+- **`rakit.merge(roots, out_root, pid, owners=(0, 1, 1))`**:
+  - `roots[0]` = wajah dasar (kulit, cangkang kepala, cat garis rambut);
+  - `owners[r]` = indeks root pemilik wilayah r: 0 atas, 1 samping, 2 belakang & bawah.
+- **`head_regions(P)`**:
+  - `region(titik, favour)` dengan pita tumpang untuk wilayah milik donor yang bertanya;
+  - `cell(titik)` = sel kulit kepala 5°×5° (72×36).
+- **`choose_triangles` / `keep_triangles`** (per segitiga):
+  - versi per kartu (majority) sempat dicoba lalu dibuang, karena kartu panjang berakar di ubun-ubun membawa lapisan ganda;
+  - lubang diisi dari segitiga yang dibuang, milik pemilik sel lebih dulu.
+- **`assemble(cands, rgb, pid, dst, margin=0.03)`** + `zone_scores`: pemilihan donor per wilayah dari foto depan (zona kanonik hairmatch ×4). Baris perintah: `python rakit.py <out> <id> <foto> <glob kandidat>...`.
+- **`hairsculpt.pick_best_topology`**:
+  - `ranked_cap` = 0,5·IoU atas + 0,5·IoU dahi + 0,5·IoU kulit dahi + gerbang gaya;
+  - `ranked_low` = IoU zona samping leher (m32 baris 22–29, kolom 7–12 / 19–24) + gerbang gaya, hanya bila `neck > 0,04`.
+  - Catatan: spesialis bisa salah gaya bila label bank kurang (68001 keriting tidak berlabel keriting).
+- **Temuan jujur**:
+  - rakit otomatis jarang terpicu (1 dari 6), dan nilainya setara kandidat tunggal;
+  - yang membuat versi manual hansamu bagus adalah poni rata + volume, yaitu tahap 4;
+  - karena itu rakit belum dipasang di Kualitas tinggi.
+- **Menunggu**: penilaian pengguna di game untuk `Hansamu (tahap 3 otomatis)`, terutama apakah potongan kartu di sambungan terlihat.
+- **Data uji**: `work/_rakit_t3` (6 pemain × 4 kandidat + 1733 + 176004 untuk hansamu); daftar kandidat ada di `meta.json` tiap pemain.
+
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

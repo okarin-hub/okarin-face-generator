@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap 1 rencana rambut: Kualitas tinggi kini menilai pola rambut dari belakang, AI Adaptif dihapus dari UI (`hairgen.py`, `fit.py`, `gui.py`, `batch.py`, `dev/smoke_gui.py`)**:
+  - Masalah: render-banding hanya membandingkan siluet depan, jadi buta tekstur. Luiz Gustavo mendapat 129075 (siluet 0,821, terbaik), padahal dari samping/belakang bermotif kepang/cornrow. Motif itu datang dari susunan kartu, bukan dari tekstur helai donor, sehingga harus diukur dari render.
+  - Baru `hairgen.rendered_back_busyness`: kontras terang-gelap skala menengah di piksel rambut pada render tampak belakang, relatif terhadap kecerahannya. Rambut polos 0,02–0,04; keriting, gimbal dan kepang 0,05–0,09.
+  - `fit.finish_hair_best`: bila foto tidak terbaca keriting/gimbal, kandidat dengan pola belakang > 0,05 + 0,03·p_curly kehilangan 0,10 skor siluet. Log mencetak `silhouette … pattern … -> skor`.
+  - Uji Kualitas tinggi 7 foto:
+    - Luiz: 129075 → 114721 (rambut pendek polos, tanpa motif);
+    - Betinho, Oluwasegun (gimbal, tanpa penalti), cisse dan 238282 (keriting), serta 86745912 dan simon graves (pirang, pola 0,027–0,046): tidak ada penalti yang mengubah pilihan.
+  - **AI Adaptif (Mode 1) dihapus dari Tab 02 dan Batch**; pilihan tinggal Donor Library dan AI Hybrid 3D. Proyek lama bermode AI Adaptif dibuka sebagai AI Hybrid 3D. Baris "Arah sisiran AI" disembunyikan (hanya dipakai jalur cadangan from-scratch). Kode Mode 1 tetap ada untuk baris perintah lama.
+  - Smoke test GUI 22/22.
 - **Rambut AI Hybrid 3D (Mode 2): pemilihan topologi yang lebih tahan foto asli (`hairsculpt.py`, `fit.py`, `gui.py`, `lang.py`, `dev/smoke_gui.py`)**:
   - Diukur pada 39 foto berlabel (19 set uji + 20 Arema): kepala jaringan PES-HairNet hampir tidak bisa membaca keriting pada foto asli (Betinho 0,08; 2e0b4680 0,04; Pablo 0,04) dan membaca kepala botak sebagai "ditarik ke belakang" 0,92.
   - **Gerbang keriting lunak**: penalti -0,14 untuk topologi keriting kini sebanding dengan keyakinan (koherensi helai skala halus + kepala jaringan); foto yang ragu tidak lagi menghukum rambut keriting. Hasil visual: Walisson, Matheus, careca dan 62be44da lebih mirip; b5a71a21 memburuk (pilih manual).

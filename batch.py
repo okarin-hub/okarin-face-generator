@@ -6,7 +6,7 @@ Supports:
 - Drag-and-drop of photos or player folders directly onto the table.
 - Optional PES 2021 Player.bin (from Tab 07 Settings) + Excel / CSV / TXT auto-matching AND per-row
   instant searchable Player.bin ID lookup (while manual typing stays 100% available).
-- Full Studio pipeline options: Hair Mode (Donor Library / AI Adaptif / AI Hybrid 3D), Side Fade,
+- Full Studio pipeline options: Hair Mode (Donor Library / AI Hybrid 3D), Side Fade,
   Automatic 3D Beard (--beard auto), 3D Engine (AI Depth + FLAME 2023 + 90 deg Side Solver),
   Own Eyeballs, Miniface source (3D Render vs Photo Crop), and Output mode (Project only / Export ZIP /
   Export + Install to Sider).
@@ -328,7 +328,7 @@ class BatchDialog(QDialog):
         row1.setSpacing(8)
         row1.addWidget(QLabel(lang.T('Mode rambut:')))
         self.hair_mode_box = QComboBox()
-        for label, val in (('Donor Library', 0), ('AI Adaptif', 1), ('AI Hybrid 3D ★', 2)):
+        for label, val in (('Donor Library', 0), ('AI Hybrid 3D ★', 2)):
             self.hair_mode_box.addItem(lang.T(label), val)
         init_hg = main.tex['hair_gen'].value() if hasattr(main, 'tex') and 'hair_gen' in main.tex else 2
         self.hair_mode_box.setCurrentIndex(max(0, self.hair_mode_box.findData(init_hg)))

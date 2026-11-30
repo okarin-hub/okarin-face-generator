@@ -156,7 +156,7 @@ def ai_hair_tab02():
     assert win.tex['hair_gen'].value() == 0 and win.hair_box.isEnabled()
     win.hair_ai.chk.setChecked(True)
     try:
-        assert win.tex_values()['hair_gen'] == 1
+        assert win.tex_values()['hair_gen'] == 2   # AI Adaptif (1) is gone: AI means AI Hybrid 3D
         # AI hair keeps the donor picker: item 0 = the AI picks, any other donor = the topology the AI sculpts
         assert win.hair_box.isEnabled() and win.pick_btns['hair'].isEnabled() and win.hair_strip.isEnabled()
         if win.hair_box.count() > 1:
@@ -165,10 +165,8 @@ def ai_hair_tab02():
             assert 'AI' in win.hair_box.itemText(0)
             win.hair_box.setCurrentIndex(1)
             assert win._selected_hair() == win.hair_box.itemData(1)
-        assert win.hair_ai.opts.isVisible() or not win.hair_ai.opts.isHidden()
-        win.hair_ai.mode.setCurrentIndex(1)
-        assert win.tex_values()['hair_gen'] == 2
-        win.hair_ai.mode.setCurrentIndex(0)
+        win.hair_ai.setValue(1)   # an old project's AI Adaptif opens as AI Hybrid 3D
+        assert win.tex_values()['hair_gen'] == 2 and 1 not in win.hair_ai.seg_btns
         win.hair_ai.dir_box.setValue(5)
         assert win.tex_values()['hair_gen_dir'] == 5
         win.hair_rb.setValue(1)   # high quality: the top hair candidates are each built (fit.finish_hair_best)

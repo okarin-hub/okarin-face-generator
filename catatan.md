@@ -218,3 +218,45 @@ Waktu: ±40–70 detik per face (CPU).
 - **Batch Generator Pro**: impor folder 1 klub / CSV / `Player.bin`, grid pratinjau hasil *batch*, ulang per pemain, dan 1-klik Export All ke Sider.
 - **Studio Editor Pro**: perbandingan *Before/After* split-screen & undo/redo bertingkat di Tab 03, multi-layer (Tato / Bekas Luka / Retouch + *opacity*) di Tab 04, serta **Blender Bridge (`.obj` Export/Import)**.
 - **Performa**: akselerasi GPU opsional (`DirectML` ONNX, fallback CPU otomatis) & percepatan pembaruan library.
+
+## 10. Catatan Pengembangan Rambut (dicatat 2026-11-30)
+
+- **Dreadlock / kepang belum 3D**: kartu gimbal Konami berupa bidang datar (billboard), jadi saat di-zoom tampak 2D, tidak melingkar seperti tabung (contoh: Oluwasegun Otusanya, ID 30901). Ide: ganti tiap kartu gimbal dengan mesh tabung di sepanjang garis tengah kartu, memakai tekstur gimbal yang sama. Perlu dicek batas vertex per mesh (65.535) dan beban poligon di game.
+- **Prototipe "rakit rambut"** (kartu depan dari satu donor + kartu belakang dari donor lain, tekstur kedua `hair2_parts`, poni dipotong rata, volume disesuaikan) **berhasil di game untuk hansamu yama (ID 30916)**: gaya mullet + poni rata yang tidak ada di library.
+  - Pelajaran 1: wajah harus dibangun dengan ID tujuan (path di dalam file memuat ID).
+  - Pelajaran 2: donor yang sudah punya `hair2_parts` sendiri membuat tekstur bentrok, sehingga kartu tampil abu-abu di game (Betinho). Renderer aplikasi tidak menggambar kartu bertekstur hilang, jadi bug ini tidak terlihat di preview.
+- **Pemilih berbasis siluet buta tekstur**: Luiz Gustavo mendapat topologi 129075 yang dari depan mirip, tapi dari samping/belakang bermotif kepang, padahal tidak berlabel kepang di bank. Mode Kualitas tinggi perlu penilaian tekstur. **Ditangani di Tahap 1** (lihat di bawah).
+
+### Rencana rambut 5 tahap (disetujui pengguna 2026-11-30)
+
+Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit model rambut baru dari kartu Konami yang sudah ada lalu dibentuk AI agar mirip foto.
+
+1. **Pemilih sadar tekstur + hapus AI Adaptif** (selesai, lihat di bawah).
+2. **Fondasi rakit yang aman**:
+   - nama tekstur tanpa bentrok (donor yang sudah punya `hair2_parts` → slot berikutnya);
+   - cek file tekstur benar-benar tersalin, karena renderer aplikasi diam-diam melewati kartu bertekstur hilang;
+   - satukan warna antar-donor.
+3. **Rakit multi-bagian**: batas sambungan dipilih dari cakupan kartu, bukan garis tetap.
+4. **Modifikasi kartu** (panjangkan, pangkas, tekuk) dengan render-in-loop terhadap foto.
+5. **Foto samping/belakang dan gimbal 3D** (kartu gimbal → mesh tabung).
+
+### Tahap 1 — yang berubah (untuk kolaborasi dengan Gemini)
+
+- **`hairgen.rendered_back_busyness(face_dir)`** (baru): render belakang wajah jadi, lalu rata-rata kontras terang-gelap skala menengah (DoG σ 1,5/5 px pada render 480 px) di piksel kepala berwarna rambut, dibagi kecerahannya.
+  - Rambut polos pendek ~0,02–0,04.
+  - Keriting, gimbal dan motif kepang/cornrow 0,05–0,09.
+  - Luiz: 129075 = 0,067, lima kandidat lain 0,023–0,039.
+  - Catatan: motif cornrow 129075 tidak ada di tekstur helai donor (`hair_parts` polos), tapi muncul dari susunan kartu, jadi harus diukur dari render.
+- **`fit.finish_hair_best`** (Kualitas tinggi): skor kandidat = SegIoU siluet depan − 0,10 bila pola belakang > `0,05 + 0,03·p_curly` dan foto tidak terbaca keriting/gimbal. Log kini mencetak `silhouette … pattern … -> skor`.
+- **AI Adaptif (Mode 1) disembunyikan**:
+  - `gui.HairGenValue` hanya punya Donor Library (0) dan AI Hybrid 3D (2);
+  - nilai 1 dari proyek lama dibuka sebagai 2;
+  - baris "Arah sisiran AI" disembunyikan (hanya dipakai jalur cadangan from-scratch);
+  - Batch juga tanpa AI Adaptif.
+  - Kode Mode 1 di `fit.py` (`fit_hair_shape` + `hairgen.adapt_to_photo`) **masih ada** untuk baris perintah lama, dan boleh dihapus nanti bila tidak ada yang memakai.
+- **Uji**: `python dev/smoke_gui.py` (Python global) 22/22. Uji Kualitas tinggi 7 foto: lihat CHANGELOG "Belum dirilis".
+- **Batasan yang diketahui**:
+  - ambang 0,05 diukur dari 18 kandidat (Luiz, Betinho, Oluwasegun);
+  - rambut pirang/terang belum diuji luas (normalisasi kecerahan bisa meleset);
+  - penilaian hanya berlaku di Kualitas tinggi, pilihan pertama AI tanpa Kualitas tinggi tetap buta tekstur.
+- **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

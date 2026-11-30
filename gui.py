@@ -372,8 +372,9 @@ class ComboValue(QComboBox):
 
 
 class HairGenValue(QWidget):
-    """Segmented Hair Mode selector (Donor Library | AI Adaptive | AI Hybrid 3D) with comb direction.
-    Keeps `chk`, `opts`, `mode`, `dir_box` attributes synced for full compatibility."""
+    """Segmented Hair Mode selector (Donor Library | AI Hybrid 3D): value 0 or 2. AI Adaptif (1) is gone from the
+    UI; an old project's 1 opens as AI Hybrid 3D. `chk` and the hidden `dir_box` (comb direction, used only by the
+    from-scratch fallback) stay for the option dicts."""
     from PySide6.QtCore import Signal
     changed = Signal()
 
@@ -384,70 +385,47 @@ class HairGenValue(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        # Segmented 3-mode studio bar
         seg = QHBoxLayout()
         seg.setSpacing(4)
         self._seg_group = QButtonGroup(self)
         self._seg_group.setExclusive(True)
-        self.seg_btns = []
-        for idx, (label, tip) in enumerate((
-            ('Donor Library', 'Pakai model rambut donor langsung dari library sesuai kandidat.'),
-            ('AI Adaptif', 'Bentuk ulang siluet rambut donor & garis dahi mengikuti foto.'),
-            ('AI Hybrid 3D ★', 'Pilih topologi Konami terbaik (12.186 varian), lepas headband, sculpt 3D & warna sinkron.')
-        )):
+        self.seg_btns = {}
+        for val, label, tip in (
+            (0, 'Donor Library', 'Pakai model rambut donor langsung dari library sesuai kandidat.'),
+            (2, 'AI Hybrid 3D ★', 'Pilih topologi Konami terbaik (12.186 varian), lepas headband, sculpt 3D & warna sinkron.')
+        ):
             b = QPushButton(label, objectName='segBtn')
             b.setCheckable(True)
-            b.setChecked(idx == 0)
+            b.setChecked(val == 0)
             b.setToolTip(tip)
-            b.clicked.connect(lambda _c=False, i=idx: self.setValue(i))
-            self._seg_group.addButton(b, idx)
-            self.seg_btns.append(b)
+            b.clicked.connect(lambda _c=False, v=val: self.setValue(v))
+            self._seg_group.addButton(b, val)
+            self.seg_btns[val] = b
             seg.addWidget(b, 1)
         lay.addLayout(seg)
-        # Underlying chk & mode kept synchronized (used by tests / internal code)
         self.chk = QCheckBox('Generate rambut dengan AI (dari foto)')
         self.chk.hide()
-        self.opts = QWidget()
-        row = QHBoxLayout(self.opts)
-        row.setContentsMargins(0, 2, 0, 0)
-        row.setSpacing(6)
-        self.mode = QComboBox()
-        for label in ('AI Adaptif (3D Sculpt + Hairline)', 'AI Hybrid 3D (Option B · Penuh)'):
-            self.mode.addItem(label)
-        self.mode.hide()
         self.dir_box = ComboValue()
         for label in hairgen.DIRS:
             self.dir_box.addItem(label)
-        self.dir_box.setToolTip('Arah sisiran rambut AI (otomatis membaca alur helai foto, atau pilih arah manual).')
-        row.addWidget(QLabel('Arah sisiran AI:'))
-        row.addWidget(self.dir_box, 1)
-        lay.addWidget(self.opts)
-        self.opts.setVisible(False)
+        self.dir_box.hide()
         self.chk.toggled.connect(self._on_change)
-        self.mode.currentIndexChanged.connect(self._on_change)
 
     def _on_change(self, *_):
         v = self.value()
-        for i, b in enumerate(self.seg_btns):
+        for val, b in self.seg_btns.items():
             b.blockSignals(True)
-            b.setChecked(i == v)
+            b.setChecked(val == v)
             b.blockSignals(False)
-        self.opts.setVisible(v > 0)
-        self.dir_box.setEnabled(v > 0)
         self.changed.emit()
 
     def value(self):
-        return (self.mode.currentIndex() + 1) if self.chk.isChecked() else 0
+        return 2 if self.chk.isChecked() else 0
 
     def setValue(self, v):
-        v = int(v)
         self.chk.blockSignals(True)
-        self.mode.blockSignals(True)
-        self.chk.setChecked(v > 0)
-        if v in (1, 2):
-            self.mode.setCurrentIndex(v - 1)
+        self.chk.setChecked(int(v) > 0)
         self.chk.blockSignals(False)
-        self.mode.blockSignals(False)
         self._on_change()
 
 

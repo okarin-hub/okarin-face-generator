@@ -521,6 +521,40 @@ def rendered_seg_iou(face_dir, rgb, return_lab=False):
         return (0.0, None, None) if return_lab else 0.0
 
 
+def rendered_back_busyness(face_dir, size=480):
+    """How busy a built face's hair surface is from behind: mean mid-scale light/dark contrast over the hair-coloured
+    head pixels of a back render, relative to their lightness. Plain short hair ~0.02-0.04; curls, dreads and drawn
+    rows (cornrows, braids) 0.05-0.09. The front render cannot show these, the photo is front only."""
+    import portrait
+
+    def rot(deg):
+        y = np.radians(deg)
+        return np.array([[np.cos(y), 0, np.sin(y)], [0, 1, 0], [-np.sin(y), 0, np.cos(y)]])
+    try:
+        parts = portrait.load_scene(face_dir)
+        _, frame = portrait.render(parts, size=size)
+        skin_only = [p for p in parts if p.get('fmdl') != 'hair_high.fmdl' or p['opaque']]
+        img, _ = portrait.render(skin_only, size=size, frame=frame)
+        a = img[..., 3]
+        ys, xs = np.nonzero(a > 0.9)
+        cy, cx = int(np.median(ys)), int(np.median(xs))
+        cheek = (img[..., :3] / np.maximum(a[..., None], 1e-6))[cy - size // 20:cy + size // 20, cx - size // 8:cx + size // 8]
+        skin = cv2.cvtColor(np.median(cheek.reshape(-1, 3), 0).reshape(1, 1, 3).astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0]
+        img, _ = portrait.render(parts, rot(180), size=size, frame=frame)
+        a = img[..., 3]
+        lab = cv2.cvtColor(np.clip(img[..., :3] / np.maximum(a[..., None], 1e-6), 0, 1).astype(np.float32), cv2.COLOR_RGB2LAB)
+        hairish = ((np.linalg.norm(lab - skin, axis=2) > 25) & (a > 0.95)).astype(np.uint8)
+        inner = cv2.erode(cv2.morphologyEx(hairish, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)), np.ones((13, 13), np.uint8)) > 0
+        inner[int(size * 0.62):] = False   # the head, not the shirt
+        if inner.sum() < 300:
+            return 0.0
+        L = lab[..., 0]
+        band = np.abs(cv2.GaussianBlur(L, (0, 0), 1.5) - cv2.GaussianBlur(L, (0, 0), 5.0))
+        return float(band[inner].mean() / (L[inner].mean() + 8.0))
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
 def _photo_flow_2d(rgb, photo_hair):
     """Estimate dominant 2D hair-strand orientation field (fx, fy) in image pixels via structure tensor."""
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0

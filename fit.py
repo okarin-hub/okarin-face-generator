@@ -914,7 +914,8 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
 def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, k=6, **kw):
     """finish_hair; with AI Hybrid 3D "high quality" (tex hair_rb) on the AI's own pick ('auto'), the next k-1 hair
     candidates are built too, each in a scratch folder, and the one whose rendered hair silhouette is closest to the
-    photo is kept. On 9 hard photos this choice matched a human's 6 times, the AI's first choice once."""
+    photo is kept. On 9 hard photos this choice matched a human's 6 times, the AI's first choice once. A candidate
+    whose hair looks patterned from behind loses 0.10 on a photo without curls or dreads (hairgen.rendered_back_busyness)."""
     finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
     opts = texproj.options(tex_opts)
     pick = st.get('optb_pick')
@@ -926,9 +927,18 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     import hairsculpt
     rgb = st.get('rgb_raw', st['rgb'])
     lib_map = hairsculpt._lib_pid_map(lib or 'library')
+    # a busy surface from behind (drawn cornrows, braids, curls) on a photo without curls or dreads costs 0.10 of
+    # silhouette: the front-only silhouette cannot see it (Luiz Gustavo got cornrows 129075 for plain short hair)
+    plain = not (pick.get('is_curly') or pick.get('is_dreads'))
+    busy_max = 0.05 + 0.03 * float(pick.get('p_curly') or 0.0)
+
+    def score(face):
+        s, busy = float(hairgen.rendered_seg_iou(face, rgb)), hairgen.rendered_back_busyness(face)
+        return s - (0.10 if plain and busy > busy_max else 0.0), f'silhouette {s:.3f} pattern {busy:.3f}'
+
     first = best_pid = pick['pid']
-    best = float(hairgen.rendered_seg_iou(str(Path(out_root) / player_id), rgb))
-    print(f'high quality hair: {first} silhouette {best:.3f}', flush=True)
+    best, info = score(str(Path(out_root) / player_id))
+    print(f'high quality hair: {first} {info} -> {best:.3f}', flush=True)
     tmp = Path(tempfile.mkdtemp(prefix='hq_hair_', dir=out_root))
     try:
         for pid in [p for p in (pick.get('ranked') or [])[:k] if p != first and p in lib_map]:
@@ -936,14 +946,14 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
             st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
             finish_hair(st_c, str(lib_map[pid]), lib, tex_opts, tex_edit, tmp / pid, player_id,
                         b=kw.get('b'), field=kw.get('field'), sliders=kw.get('sliders'))
-            s = float(hairgen.rendered_seg_iou(str(tmp / pid / player_id), rgb))
-            print(f'high quality hair: {pid} silhouette {s:.3f}', flush=True)
+            s, info = score(str(tmp / pid / player_id))
+            print(f'high quality hair: {pid} {info} -> {s:.3f}', flush=True)
             if s > best + 0.01:   # a clear win only: near-equal silhouettes keep the AI's own pick
                 best_pid, best = pid, s
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if best_pid != first:
-        print(f'high quality hair: {best_pid} kept (silhouette {best:.3f})', flush=True)
+        print(f'high quality hair: {best_pid} kept ({best:.3f})', flush=True)
         finish_hair(st, str(lib_map[best_pid]), lib, tex_opts, tex_edit, out_root, player_id, **kw)
 
 

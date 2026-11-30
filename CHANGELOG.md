@@ -6,6 +6,9 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Rakit tidak lagi batal karena tekstur base yang hilang (`rakit.merge`)**:
+  - Base 174692 di library merujuk `eye_srm.dds` yang tidak ada di foldernya, jadi pemeriksaan tekstur menolak rakitan untuk foto 302214028, padahal wajah satu-donor membawa celah yang sama.
+  - Kini hanya tekstur yang rusak *karena* rakitan yang dihitung (dibandingkan dengan wajah pertama). Hasil foto 302214028: rakitan 109237 + 111428 (0,786 lawan 0,784), lalu volume dibentuk (0,856).
 - **Kualitas tinggi lebih cepat: Hanif 171 → ±105–115 detik, hasil sama (`rakit.build_candidates`, `hairsculpt.pick_for`)**:
   - Waktu terbanyak ada di 8 kandidat rambut tambahan yang dibangun satu per satu (124 detik), dan tiap build membaca ulang foto untuk memilih topologi (3 detik × 9).
   - Kini kandidat dibangun berdampingan di maksimal 4 proses (`ProcessPoolExecutor`, spawn; benang dibagi per proses; bila batch menjalankan 2 worker, jatah CPU dari `OKARIN_WORKER_THREADS`). Pick tiap kandidat diambil dari pick pertama (`'cand'` di hasil `pick_best_topology`), dan skor dihitung begitu satu build selesai.

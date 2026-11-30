@@ -372,4 +372,21 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - Kini: kandidat dibangun paralel (`rakit.build_candidates`, maksimal 4 proses) dengan pick dari `hairsculpt.pick_for`, total ±105–115 detik, hasil sama.
   - Saringan awal dari donor mentah ditolak: 140987 mentah 0,635, padahal hasil build 0,188.
   - Sisa waktu: build pick pertama ±20 detik (kandidat baru bisa mulai setelahnya), rakit ±12 detik, tulis rakitan ±14 detik, bentuk ke foto ±8 detik.
+- **QC rakit 10 foto baru (2026-11-30)**, dari testset dan Project Face Mod Studion; belum pernah dicoba rakit. Hasil di `HASIL/_uji_rambut/QC rakit` (lembar `lembar_QC_1/2.jpg`).
+  - Dipakai rakitan (6 foto):
+    - keriting 2e0b4680 (0,696 → 0,843);
+    - berantakan 302214028;
+    - Borsani 181481;
+    - Marukawa 31030;
+    - Witan 156324;
+    - MV 30898.
+  - Satu donor menang (4 foto): rambut panjang 116934015 (168322), mullet 250193220 (1750), poni 16497807 (127744), Rumakiek 31752 (111730).
+  - Waktu per foto 109–198 detik dengan 2 foto jalan bersamaan; MV 351 detik (belum dicek sebabnya).
+  - Temuan untuk dicek:
+    - Marukawa: foto belah tengah menutupi telinga, hasil jambul dengan samping tipis.
+    - 302214028: samping di foto menutupi telinga, hasil fade.
+    - 116934015: bercak cokelat di pipi/hidung kiri (tekstur kulit, bukan rambut).
+    - 2e0b4680: iris kuning terang.
+    - Base 174692 merujuk `eye_srm.dds` yang tidak ada.
+  - Donor kembar di library: 1741, 134848 dan 139987 dibangun tiga kali dengan skor persis sama. Bisa dilewati untuk mempercepat Kualitas tinggi.
 

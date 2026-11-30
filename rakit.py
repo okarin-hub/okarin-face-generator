@@ -278,7 +278,8 @@ def merge(faces, dst, P, owners=(0, 1, 1)):
                 shutil.copy(src, out)
         renamed.update({new: (d, old) for old, new in rename.items()})
     fa.write_bytes(fpk.replace(raw, {'hair_high.fmdl': data}))
-    bad = missing_textures(dst, dst.name)
+    # only what the assembly broke: a gap the first face already has (base 174692's eye_srm) is there without it too
+    bad = sorted(set(missing_textures(dst, dst.name)) - set(missing_textures(faces[0], dst.name)))
     if bad:
         raise RuntimeError('rakit: textures that would not load in game:\n  ' + '\n  '.join(bad))
     return {'faces': [str(f) for f in faces], 'triangles': [int(sum(m.sum() for m in k.values())) for k in keep],

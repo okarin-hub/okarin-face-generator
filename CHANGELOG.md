@@ -6,6 +6,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Kualitas tinggi melewati donor kembar (`rakit.hair_key`)**:
+  - Library punya rambut yang sama di bawah ID lain: model rambut (titik, UV, segitiga, material, nama tekstur) dan tekstur rambutnya identik, hanya ID di folder tekstur yang beda. Contoh: mullet 1741 / 134848 / 139987 dibangun tiga kali dengan skor persis sama.
+  - Kini kandidat yang sidik rambutnya sama dengan pick pertama atau kandidat sebelumnya dilewati ("skipped (same hair as …)"). Satu sidik ±0,01 detik.
+  - Mullet 250193220: 7 → 5 build, hasil sama (1750, 0,666).
+  - Library: 61 kembar dalam 52 kelompok dari 12.176 donor, jadi penghematannya hanya sesekali. Pool Hanif tidak punya kembar, jadi hasilnya tidak berubah.
 - **Rakit tidak lagi batal karena tekstur base yang hilang (`rakit.merge`)**:
   - Base 174692 di library merujuk `eye_srm.dds` yang tidak ada di foldernya, jadi pemeriksaan tekstur menolak rakitan untuk foto 302214028, padahal wajah satu-donor membawa celah yang sama.
   - Kini hanya tekstur yang rusak *karena* rakitan yang dihitung (dibandingkan dengan wajah pertama). Hasil foto 302214028: rakitan 109237 + 111428 (0,786 lawan 0,784), lalu volume dibentuk (0,856).

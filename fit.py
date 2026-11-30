@@ -975,7 +975,14 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     try:
         faces = {first: out_face}
         pool = (pick.get('ranked') or [])[:k] + (pick.get('ranked_cap') or [])[:2] + (pick.get('ranked_low') or [])[:1]
-        todo = [p for p in dict.fromkeys(pool) if p != first and p in lib_map]
+        todo, seen = [], {rakit.hair_key(lib_map[first]): first} if first in lib_map else {}
+        for p in [p for p in dict.fromkeys(pool) if p != first and p in lib_map]:
+            key = rakit.hair_key(lib_map[p])
+            if key in seen:   # a library twin builds the same face again: no new candidate
+                print(f'high quality hair: {p} skipped (same hair as {seen[key]})', flush=True)
+            else:
+                seen[key] = p
+                todo.append(p)
         built = {}
         for pid, face in rakit.build_candidates(st, todo, lib_map, lib, tex_opts, tex_edit, tmp, player_id,
                                                 sliders=kw.get('sliders'), b=kw.get('b'), field=kw.get('field')):

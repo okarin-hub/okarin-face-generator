@@ -389,4 +389,5 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
     - 2e0b4680: iris kuning terang.
     - Base 174692 merujuk `eye_srm.dds` yang tidak ada.
   - Donor kembar di library: 1741, 134848 dan 139987 dibangun tiga kali dengan skor persis sama. Bisa dilewati untuk mempercepat Kualitas tinggi.
+- **Donor kembar dilewati (2026-11-30)**: `rakit.hair_key` (model rambut + tekstur rambut, tanpa ID). Library 12.176 donor: 61 kembar dalam 52 kelompok (terbesar 3, mis. 1741/134848/139987, 1624/134453/141590). Kandidat kembar tidak menambah pilihan baru, jadi dilewati tanpa diganti kandidat lain.
 

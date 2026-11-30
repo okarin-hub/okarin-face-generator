@@ -111,3 +111,18 @@ try:
 finally:
     concurrent.futures.ProcessPoolExecutor, fit.finish_hair, hairsculpt.pick_for = real_pool, real_finish, real_pick
 print('rakit candidate builds without a pool ok')
+
+# hair_key: the same donor under another folder (player ID) is a twin; a changed hair texture is not
+with tempfile.TemporaryDirectory() as tmp:
+    a, b = Path(tmp) / pid, Path(tmp) / ('1' + pid)
+    for d in (a, b):
+        for sub in ('#Win', 'sourceimages'):
+            shutil.copytree(Path(src) / sub, d / sub)
+    assert rakit.hair_key(a) == rakit.hair_key(b)
+    t = b / 'sourceimages' / '#windx11' / 'hair_parts_bsm_alp.ftex'
+    raw = bytearray(t.read_bytes())
+    raw[-1] ^= 1
+    t.write_bytes(bytes(raw))
+    assert rakit.hair_key(a) != rakit.hair_key(b)
+    assert rakit.hair_key(Path(tmp) / 'none') == str(Path(tmp) / 'none')   # unreadable: its own key
+print('rakit twin hair key ok')

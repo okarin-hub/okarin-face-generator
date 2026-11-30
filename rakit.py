@@ -45,6 +45,26 @@ def texture_files(fm):
     return [(fm.strings[a], fm.strings[b]) for a, b in (struct.unpack('<HH', r) for r in fm.s0.get(6, []))]
 
 
+def hair_key(face_dir):
+    """What a donor's hair is, without the player ID its texture folders carry: the hair model's meshes (points, UVs,
+    triangles, material, texture names) and the bytes of its hair textures. Library twins share it (1741, 134848 and
+    139987: one mullet, built three times with the same score). A face that cannot be read is its own key."""
+    import hashlib
+    face_dir = Path(face_dir)
+    h = hashlib.md5()
+    try:
+        fm = Fmdl(fpk.files((face_dir / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+        for m in fm.meshes:
+            for a in (fm.positions(m), fm.uvs(m), fm.faces(m)):
+                h.update(np.asarray(a, np.float64).tobytes())
+            h.update(repr((m['material'], sorted(m['textures'].items()))).encode())
+        for t in sorted((face_dir / 'sourceimages' / '#windx11').glob('hair*.ftex')):
+            h.update(t.name.encode() + t.read_bytes())
+    except Exception:  # noqa: BLE001 (unreadable: never a twin)
+        return str(face_dir)
+    return h.hexdigest()
+
+
 def missing_textures(face_dir, pid):
     """Textures the face's models point at that would not load in game: in a player's sourceimages folder but not
     this player's (built for another ID), or in this player's folder but absent from <face_dir>/sourceimages.

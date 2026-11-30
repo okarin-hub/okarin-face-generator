@@ -1090,6 +1090,116 @@ def _warp_forehead_hairline(rgba, verts, uvs, tris, pos, nrm, ys, xs, uv_sz, pho
     return np.clip(out + 0.5, 0, 255).astype(np.uint8)
 
 
+def _face_skin_bake(face_m, uv_sz):
+    """(verts, uvs, tris, ys, xs, pos, nrm) of EVERY face skin mesh baked to uv_sz texels, or None.
+    The first skin mesh alone is the neck ring (face_high #0); the forehead is in #2."""
+    import raster
+    skin = [m for m in face_m.meshes if m['material'].startswith('fox_skin_mat') and m['uv']]
+    if not skin:
+        return None
+    v_parts, uv_parts, t_parts, off = [], [], [], 0
+    for m in skin:
+        vp = np.array(face_m.positions(m))
+        v_parts.append(vp)
+        uv_parts.append(np.array(face_m.uvs(m)))
+        t_parts.append(np.array(face_m.faces(m)) + off)
+        off += len(vp)
+    verts, uvs, tris = np.vstack(v_parts), np.vstack(uv_parts), np.vstack(t_parts)
+    ti, ba = raster.uv_bake(uvs, tris, uv_sz)
+    ys, xs = np.nonzero(ti >= 0)
+    if not len(ys):
+        return None
+    t_idx = ti[ys, xs]
+    pos = (ba[ys, xs][:, :, None] * verts[tris[t_idx]]).sum(1)
+    fn = np.cross(verts[tris[:, 1]] - verts[tris[:, 0]], verts[tris[:, 2]] - verts[tris[:, 0]])
+    fn /= np.linalg.norm(fn, axis=1, keepdims=True) + 1e-12
+    return verts, uvs, tris, ys, xs, pos, fn[t_idx]
+
+
+def _clear_uncovered_hairline_paint(out, face_m, hair_m, photo_hair, M, toward, P):
+    """After the sculpt moved the 3D cards: the donor's painted hair on the forehead / hairline rim that no
+    card covers any more (seen from the photo's camera) where the photo shows no hair is erased to skin
+    (Luiz / 144167: a painted lock stayed on the skin under a raised fringe). -> erased texel count."""
+    import raster
+    from texedit import push_pull
+    f_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+    if not f_tex.exists() or photo_hair is None:
+        return 0
+    raw_ft = f_tex.read_bytes()
+    rgba = np.asarray(ftex.to_image(raw_ft).convert('RGBA')).copy()
+    size = rgba.shape[0]
+    uv_sz = min(size, 512)
+    baked = _face_skin_bake(face_m, uv_sz)
+    if baked is None:
+        return 0
+    _v, _uv, _t, ys, xs, pos, _n = baked
+    h_p, w_p = photo_hair.shape
+    k = 512.0 / max(h_p, w_p)   # card coverage drawn at 512 px over the photo frame
+
+    def to_px(p):
+        pix = np.hstack([p, np.ones((len(p), 1))]) @ M.T
+        return pix[:, 0], pix[:, 1], p @ toward
+
+    cv, ct = [], []
+    off = 0
+    for m in hair_m.meshes:
+        if not m['material'].startswith('fox_hair'):
+            continue
+        p = np.array(hair_m.positions(m), dtype=np.float64)
+        f = np.array(hair_m.faces(m), dtype=np.int64)
+        if not len(p) or not len(f):
+            continue
+        f = f[~((f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2]))]   # collapsed (trimmed) cards drop out
+        cv.append(p)
+        ct.append(f + off)
+        off += len(p)
+    if not cv:
+        return 0
+    cv, ct = np.vstack(cv), np.vstack(ct)
+    cx, cy, cd = to_px(cv)
+    tid, bary = raster.rasterize(cx * k, cy * k, cd, ct, 512)
+    card_d = np.where(tid >= 0, (bary * cd[ct[np.maximum(tid, 0)]]).sum(-1), -np.inf)
+
+    px, py, pd = to_px(pos)
+    gx = np.clip((px * k).astype(int), 0, 511)
+    gy = np.clip((py * k).astype(int), 0, 511)
+    inb = (px >= 0) & (px < w_p) & (py >= 0) & (py < h_p)
+    covered = card_d[gy, gx] >= pd - 0.004   # a card in front of (or at) the skin point
+    ph_h = photo_hair[np.clip(py.astype(int), 0, h_p - 1), np.clip(px.astype(int), 0, w_p - 1)]
+    brow_y = float(np.nanmean(P[[105, 334], 1]))
+    ear_z = float(np.nanmin(P[[234, 454], 2]))
+    cx_fh = float(0.5 * (P[105, 0] + P[334, 0]))
+    fh_half = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
+    zone = (inb & ~covered & (ph_h < 0.35) & (pos[:, 1] > brow_y + 0.008) & (pos[:, 2] > ear_z + 0.02)
+            & (np.abs(pos[:, 0] - cx_fh) < 1.15 * fh_half))
+    if int(zone.sum()) < 25:
+        return 0
+    rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
+    cur_h = texproj.hair_mask(rgba_sm)
+    zmap = np.zeros((uv_sz, uv_sz), bool)
+    zmap[ys[zone], xs[zone]] = True
+    stain = zmap & ((cur_h > 0.35) | (rgba_sm[..., :3].mean(2) < 75.0))
+    if int(stain.sum()) < 25:
+        return 0
+    on_f = np.zeros((uv_sz, uv_sz), bool)
+    on_f[ys, xs] = True
+    clean_s = on_f & (cur_h < 0.12) & (~stain) & (rgba_sm[..., :3].mean(2) > 85.0) & (
+        cv2.dilate(zmap.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0)
+    if int(clean_s.sum()) < 100:
+        return 0
+    fill_rgb = cv2.resize(push_pull(rgba_sm[..., :3].astype(np.float32), clean_s.astype(np.float32)),
+                          (size, size), interpolation=cv2.INTER_LINEAR)
+    w = cv2.GaussianBlur(cv2.dilate(stain.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(np.float32),
+                         (0, 0), max(uv_sz / 200.0, 1.5))
+    w = np.clip(cv2.resize(w, (size, size), interpolation=cv2.INTER_LINEAR) * 1.3, 0.0, 1.0)
+    out_r = rgba.astype(np.float32)
+    out_r[..., :3] = out_r[..., :3] * (1.0 - w[..., None]) + fill_rgb * w[..., None]
+    out_r[..., 3] = out_r[..., 3] * (1.0 - w)
+    f_tex.write_bytes(ftex.write_like(raw_ft, Image.fromarray(np.clip(out_r + 0.5, 0, 255).astype(np.uint8)),
+                                      convert=True))
+    return int(stain.sum())
+
+
 def _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P, lm=None):
     """Align donor scalp hairline contour to the user's photo hairline (32-col warp) AND ensure
     painted donor headbands or excess low scalp paint NEVER overwrite bare forehead skin!"""
@@ -1104,23 +1214,10 @@ def _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P, lm=N
     uv_sz = min(size, 512)
     import raster
     from texedit import push_pull
-    m0 = next((m for m in face_m.meshes if m['material'].startswith('fox_skin_mat') and m['uv']), None)
-    if m0 is None:
+    baked = _face_skin_bake(face_m, uv_sz)
+    if baked is None:
         return
-    verts = np.array(face_m.positions(m0))
-    uvs = np.array(face_m.uvs(m0))
-    tris = np.array(face_m.faces(m0))
-    ti, ba = raster.uv_bake(uvs, tris, uv_sz)
-    ys, xs = np.nonzero(ti >= 0)
-    if not len(ys):
-        return
-    t_idx = ti[ys, xs]
-    W = ba[ys, xs]
-    pos = (W[:, :, None] * verts[tris[t_idx]]).sum(1)
-    v0, v1, v2 = verts[tris[:, 0]], verts[tris[:, 1]], verts[tris[:, 2]]
-    fn = np.cross(v1 - v0, v2 - v0)
-    fn /= np.linalg.norm(fn, axis=1, keepdims=True) + 1e-12
-    nrm = fn[t_idx]
+    verts, uvs, tris, ys, xs, pos, nrm = baked
     brow_y = float(np.nanmean(P[[105, 334], 1]))
     top_y = float(verts[:, 1].max())
     ear_z = float(np.nanmin(P[[234, 454], 2]))
@@ -2021,6 +2118,10 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
                     hair_m.set_faces(m, f_sh)
                     fade_collapsed += int(drop_s.sum())
     fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
+    if used_template_uv:   # the cards are final now: painted hair they left uncovered on the forehead
+        n_clr = _clear_uncovered_hairline_paint(out, face_m, hair_m, photo_hair, M, toward, P)
+        if n_clr:
+            print(f'Option B forehead: painted hair no card covers erased ({n_clr} uv texels)', flush=True)
     print(f'Option B 3D Cage Sculptor: sculpted {total_tris} Konami tris '
           f'(side_views={n_side_sculpt}, fade={fade_info.get("level", "none")}, fade_trim={fade_collapsed})', flush=True)
     return max(total_tris, 1)

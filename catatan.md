@@ -348,6 +348,10 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - Betinho baik.
   - Julian: skin fade tinggi belum tertiru, dan fade terbaca "low" dari depan. Multi-Sudut v2 (pahat profil Gemini, Pillar 3) merusak siluet depan, jadi bukan solusinya.
   - Ide berikutnya: baca tinggi fade dari foto samping lewat `render_from` (garis awal rambut di atas telinga, foto vs render, dalam mm), lalu set `hair_fade` override (2/3/4) untuk build kandidat.
-- **Berikutnya**: fade dari foto samping (Julian), Pablo belum diuji, lalu tahap 5b (gimbal 3D).
+- **Fade dari foto samping** (`rakit.fade_from_sides`, `_dense_hair_from`): terpasang di Kualitas tinggi (lihat CHANGELOG). Ambang dikalibrasi dari 3 pemain saja (Betinho, Matheus, Julian), jadi perlu data lebih banyak.
+- **Sisa Julian**:
+  - tinggi atas (jambul) di foto lebih tinggi; volume dari foto depan tidak menaikkannya;
+  - cat rambut di kulit kepala samping masih terbaca rambut di render samping.
+- **Berikutnya**: uji GUI Julian dan Pablo dengan Kualitas tinggi, lalu tahap 5b (gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

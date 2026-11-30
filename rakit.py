@@ -317,6 +317,44 @@ def render_from(face, ph, parts=None):
     return np.clip(rgb * 255 + 0.5, 0, 255).astype(np.uint8)
 
 
+def _dense_hair_from(ph, P, z0, z1):
+    """Height (m, from the ear points) where dense hair starts on the side of the head in a side photo, sampled
+    through its camera on a band of depths ear_z + z0 .. z1; None when no dense hair is found."""
+    import hairmatch
+    M = np.asarray(ph['M'], float)
+    ear_y, ear_z = float(np.nanmean(P[[234, 454], 1])), float(np.nanmin(P[[234, 454], 2]))
+    ez = np.cross(M[0, :3], -M[1, :3])
+    x = float(0.5 * (P[234, 0] + P[454, 0])) + max(float(0.5 * abs(P[234, 0] - P[454, 0])), 0.068) * np.sign(ez[0])
+    hair = hairmatch.segment_hair(ph['rgb']) > 0.5
+    h, w = hair.shape
+    ys = ear_y + np.arange(-0.04, 0.10, 0.004)
+    zs = np.linspace(ear_z + z0, ear_z + z1, 10)
+    prof = []
+    for y in ys:
+        q = np.c_[np.full(len(zs), x), np.full(len(zs), y), zs, np.ones(len(zs))] @ M.T
+        ok = (q[:, 0] >= 0) & (q[:, 0] < w) & (q[:, 1] >= 0) & (q[:, 1] < h)
+        prof.append(float(hair[q[ok, 1].astype(int), q[ok, 0].astype(int)].mean()) if ok.any() else 0.0)
+    prof = np.array(prof)
+    start = next((i for i in range(len(prof)) if (prof[i:i + 3] >= 0.6).all() and i + 3 <= len(prof)), None)
+    return None if start is None else float(ys[start] - ear_y)
+
+
+def fade_from_sides(side_photos, P):
+    """Barber fade level from side photos (cameras from fit.solve), as the hair_fade override (texproj): where dense
+    hair starts above the ear (the band over the pinna, which hides the lower part) and behind it. Behind the ear
+    the hair reaching 25 mm below the ear points or lower: no fade, keep the front photo's reading (0); over the ear
+    from 50 mm up: high (4); else mid (3) when nothing grows below the ear points behind it, low (2) otherwise.
+    Read on Betinho (behind -40 mm: 0), Matheus (over 38, behind -6: low), Julian (over 54-66, behind 0-16: high).
+    -> (override, readings in mm)"""
+    over = [v for v in (_dense_hair_from(ph, P, -0.055, -0.010) for ph in side_photos) if v is not None]
+    behind = [v for v in (_dense_hair_from(ph, P, -0.10, -0.07) for ph in side_photos) if v is not None]
+    if not over or not behind:
+        return 0, None
+    a, b = float(np.median(over)), float(np.median(behind))
+    lvl = 0 if b <= -0.025 else 4 if a >= 0.050 else 3 if b >= 0.0 else 2
+    return lvl, {'over_ear_mm': round(a * 1000), 'behind_ear_mm': round(b * 1000)}
+
+
 def view_scores(face, photos, parts=None):
     """Hair-mask IoU of each side / back photo vs the face rendered through that photo's camera (render_from):
     what the front silhouette cannot see (sides over the ears, temples, tails, the back). -> list of floats."""

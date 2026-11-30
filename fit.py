@@ -929,7 +929,8 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     - with side / back photos (Tab 01 multi-angle; their cameras from fit.solve) every score is half the front
       silhouette, half the mean silhouette of the face rendered through each of those cameras (rakit.view_scores),
       so hair too low over the ears, seams at the temples and the back count (Matheus: the best front, 144737,
-      grew hair low on faded sides: 0.72 front, 0.61 sides)."""
+      grew hair low on faded sides: 0.72 front, 0.61 sides); with side photos and the fade on auto, the fade level
+      is read from them (rakit.fade_from_sides) and every hair is built with it."""
     finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
     opts = texproj.options(tex_opts)
     pick = st.get('optb_pick')
@@ -947,6 +948,16 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     plain = not (pick.get('is_curly') or pick.get('is_dreads'))
     busy_max = 0.05 + 0.03 * float(pick.get('p_curly') or 0.0)
     views = list(st.get('side_photos') or []) + list(st.get('back_photos') or [])
+    # a fade the side photos show (the front one read Julian's high skin fade as low): every hair built with it,
+    # unless the user set the fade (Tab 02) or the cut has none to show (long, pulled back, dreads, buzz)
+    if (st.get('side_photos') and int(opts.get('hair_fade', 0)) == 0
+            and not any(pick.get(k) for k in ('is_long', 'is_pulled', 'is_dreads', 'is_buzz'))):
+        lvl, read = rakit.fade_from_sides(st['side_photos'], st['P'])
+        if lvl:
+            print(f'high quality hair: side photos show a {("low", "mid", "high")[lvl - 2]} fade {read}', flush=True)
+            tex_opts = {**(tex_opts or {}), 'hair_fade': lvl}
+            finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
+            pick = st.get('optb_pick') or pick
 
     def score(face):
         s, busy = float(hairgen.rendered_seg_iou(str(face), rgb)), hairgen.rendered_back_busyness(str(face))

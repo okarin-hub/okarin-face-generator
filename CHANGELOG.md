@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Kualitas tinggi: tingkat fade dibaca dari foto samping (`rakit.fade_from_sides`, `fit.finish_hair_best`)**:
+  - Foto depan membaca skin fade tinggi Julian (4 Sisi) sebagai "low". Pembacaan fade Gemini dari foto samping hanya aktif bersama pahat Multi-Sudut, yang merusak siluet depan.
+  - Lewat kamera tiap foto samping, rambut padat dicari pada tiap ketinggian di dua pita kedalaman: di atas telinga (bagian bawahnya tertutup daun telinga) dan di belakang telinga. Pita di depan telinga tidak dipakai, karena garis rambut pelipis memang tinggi pada semua orang.
+    - Belakang telinga ≤ −25 mm: tidak ada fade, bacaan foto depan dipakai.
+    - Di atas telinga ≥ 50 mm: high.
+    - Selain itu: mid bila belakang ≥ 0, low bila di bawahnya.
+    - Hasil: Betinho tetap (−40 mm), Matheus low (atas 40, belakang −6), Julian high (atas 58, belakang 8).
+  - Berlaku hanya di Kualitas tinggi, dengan foto samping dan fade "Otomatis". Gaya panjang, ditarik ke belakang, gimbal dan buzz dikecualikan. Rambut pilihan pertama dibangun ulang dengan fade itu, dan semua kandidat memakainya.
+  - Julian ujung-ke-ujung:
+    - siluet depan kandidat naik (contoh 161181: 0,751 → 0,789);
+    - terpilih 161181, skor gabungan 0,701 (sebelumnya 0,688); samping lebih bersih dan potongan lebih rapi dari depan.
+    - Masih kurang: atas rambut di foto lebih tinggi, dan sisa cat rambut di samping.
+  - Smoke test GUI 22/22.
 - **Rakit: jenggot 3D selalu dari wajah dasar (`rakit._beard_triangles`, `rakit.merge`)**:
   - Uji GUI Julian (4 Sisi, ID 30899): jenggot 3D wajah dasar terbuang karena berada di wilayah "samping", lalu salinan jenggot dari donor samping yang dipakai, dengan material plain dan warna disamakan ke rambut.
   - Kini mesh bertekstur jenggot (jenggot 3D yang ditanam, `beard_*`) dari wajah dasar disimpan utuh dan tidak diubah materialnya; dari donor lain dibuang.

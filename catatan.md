@@ -417,4 +417,8 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - Hasil 2e0b4680 (148586) dan Borsani (132398) sudah ikal di depan/atas, tetapi belum sempurna: ikal 148586 lebih rapat dan sampingnya lebih pendek dari foto; poni 132398 lebih pendek.
   - Bobot potongan 1,0 cukup dominan untuk foto ikal rapat (Pablo: render 0,73–1,03 vs foto 0,61), sehingga siluet hampir tidak ikut menentukan. Bobot 0,5 akan membuat 2e0b4680 kembali ke 126867 (AI biasa, bergelombang) dan Pablo tetap 154077. Perlu QC pengguna untuk memilih.
   - Belum: Marukawa (belah tengah/comma), bentuk muka dan telinga.
+- **Cek ujung ke ujung (generate penuh dari foto, 2026-12-01)**: keriting 2e0b4680 (148586, ikal; 173 detik), Borsani (132398, ikal; 161 detik), MV (rakitan 173264 dicerminkan, arah ke kiri; 224 detik).
+  - Ekspor dan lembar sebelum/sesudah di `HASIL/_uji_rambut/QC rakit 2`. Tekstur lengkap.
+  - Sisa: samping 148586 lebih pendek dari foto (telinga terbuka); MV masih pirang keemasan, bukan platinum dengan samping gelap.
+  - Folder kerja `work/_qc_rakit`, `_qc_rakit2`, `_qc_biasa` (±1,3 GB) masih disimpan; disk I sisa 5,7 GB.
 

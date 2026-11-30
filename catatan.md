@@ -424,3 +424,10 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **Koreksi klaim arah dan ikal (2026-12-01)**: skala 512 px, `SWEEP_MIN`, `CURL_RATIO_MAX` dan bobot ikal 1,0 semuanya dipilih setelah melihat hasil di foto yang sama, jadi angka kecocokannya bukan bukti untuk foto baru. Rincian ada di CHANGELOG dan komentar kode. Nilainya belum diubah.
   - Untuk menyetel ulang: pakai label dari pengguna, pisahkan foto penyetel dan foto uji, lalu coba mask rambut yang dierosi (arah jadi lebih kuat, tetapi ikal jadi lebih rapuh).
 - **Ukuran belah tengah "Λ" ditolak (2026-12-01)**: selisih sin 2θ kiri/kanan tinggi di hampir semua kepala (careca cepak 0,70, Marukawa 0,69). Tanpa tepi rambut pun 116934015, oluwasegun dan beckham tetap di atas Marukawa (0,62).
+- **Marukawa, belah tengah / comma hair (2026-12-01): kode aplikasi tidak diubah**
+  - Penyebab: terbaca `is_short_quiff` dan fade sedang (0,84; `dh_mid` 0,55, `dh_lo` 0,07). Aturan jambul dan fade di `pick_best_topology` lalu mengangkat donor beratasan tinggi dan bersamping tipis.
+  - Tanpa kedua aturan itu (hanya di skrip uji), peringkat teratas menjadi rambut belah / comma: 162713, 126861, 61322, 16100, 128892. Jadi donornya ada di library.
+  - Siluet donor paksa (fade otomatis / mati): 162713 0,701 / 0,701; 126861 0,772 / 0,768; 61322 0,625 / 0,636; 128892 0,746 / 0,717. Kualitas tinggi lama (jambul) 0,802, AI biasa 0,654. Menambahkan donor tanpa aturan sebagai kandidat tidak akan mengubah pilihan Marukawa, karena siluet tidak melihat belahan.
+  - Ambang belah tengah otomatis tidak dibuat: dari foto yang terbaca jambul, hanya Marukawa yang belah tengah, jadi ambang apa pun hanya pas untuk foto itu. Perlu lebih banyak foto belah tengah / comma berlabel pengguna, dengan foto uji yang dipisah.
+  - Ekspor (ID 31030) di `HASIL/_uji_rambut/Marukawa belah tengah`: A 126861 (comma, rapi) dan B 128892 (belah tengah, tetapi tepi belakang terpotong keras dan ada celah kulit di atas telinga; trim fade 2410 segitiga). Keduanya belum dites di game. Cara membuatnya di aplikasi: Tab 02, pilih donor manual, mode AI Hybrid 3D.
+

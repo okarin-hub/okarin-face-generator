@@ -363,7 +363,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - Hanif: diperbaiki (`neck_q` < 0,06 untuk "ditarik");
   - Pablo diuji (fade low, ekor dari foto belakang);
   - jambul Julian: tidak terpecahkan. Bacaan tinggi samping bertentangan dengan foto depan; kemungkinan kalibrasi vertikal kamera samping. Perlu dicek dulu sebelum dipakai untuk tinggi rambut.
-  - Keputusan zip rilis lama: masih menunggu pengguna.
+  - Zip rilis lama: atas persetujuan pengguna (2026-11-30), `released/` v0.0.6–v0.2.0 (11 zip) dan folder ekstrak v1.0.0/v1.0.1 dihapus (3,7 GB). Zip v1.0.0–v1.0.2 dan folder v1.0.2 tetap ada. Disk I kosong 7,3 GB.
 - **Berikutnya**: tahap 5b (gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

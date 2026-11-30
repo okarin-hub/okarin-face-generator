@@ -177,6 +177,14 @@ def tuck_cut_ends(fm, keep, skull, reach=0.02, depth=0.9):
     return moved
 
 
+def _beard_triangles(fm):
+    """{mesh index: all True} for the 3D beard / moustache meshes of a hair model: those on a beard texture (the
+    grafted beard_* atlases). Not hair.beard_faces: by nearness to the skin below the ears it also takes a fade
+    donor's short side hair (Julian: 147442's whole side went)."""
+    return {m['index']: np.ones(len(fm.faces(m)), bool) for m in fm.meshes
+            if m['material'].startswith('fox_hair') and 'beard' in m['textures'].get('Base_Tex_SRGB', '').lower()}
+
+
 def keep_triangles(fm, keep):
     """Collapse the hair triangles of fm not in keep ({mesh: mask}); -> ids of the hair meshes with triangles left.
     Face counts stay (dropped triangles become degenerate)."""
@@ -229,11 +237,18 @@ def merge(faces, dst, P, owners=(0, 1, 1)):
     keep, filled, bare = choose_triangles([hair_triangles(fm) for fm in fms], list(owners), region, cell)
     skull = np.vstack([np.array(o.positions(m)) for o in (Fmdl(fpk.files(raw)['face_high.fmdl']), fms[0])
                        for m in o.meshes if m['material'].startswith('fox_skin_mat')])
+    # a 3D beard is the face's, not the hair's: the base's whole and as built, every other donor's dropped (Julian:
+    # the base's beard sat in the sides region, so the sides donor's copy came in, re-materialled and recoloured)
+    beards = [_beard_triangles(fm) for fm in fms]
+    for d, (k, b) in enumerate(zip(keep, beards)):
+        for mi, bm in b.items():
+            f = np.array(fms[d].faces(fms[d].meshes[mi]), np.int64)
+            k[mi] = (k[mi] | (bm & ~((f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2])))) if d == 0 else (k[mi] & ~bm)
     tucked = sum(tuck_cut_ends(fm, k, skull) for fm, k in zip(fms, keep))
     ids = [keep_triangles(fm, k) for fm, k in zip(fms, keep)]
     plain = []
-    for fm, i in zip(fms, ids):
-        tr = [m['index'] for m in fm.meshes if m['index'] in i and 'transfer' in m['material']]
+    for fm, i, b in zip(fms, ids, beards):
+        tr = [m['index'] for m in fm.meshes if m['index'] in i and 'transfer' in m['material'] and not b.get(m['index'], np.zeros(1, bool)).all()]
         plain.append(Fmdl(plain_hair_material(bytes(fm.data), tr)) if tr else fm)
     data = bytes(plain[0].data)
     si = [f / 'sourceimages' / '#windx11' for f in faces]

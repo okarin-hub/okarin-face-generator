@@ -344,6 +344,10 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - `fit.finish_hair_best`: skor = 0,5·depan + 0,5·rata-rata samping/belakang bila ada foto. `rakit.shape_to_photo(..., views=)` memakai skor yang sama. Ekor dari foto belakang: `_tails_from_back`, kamera di belakang dikenali oleh `_looks_from_behind`.
 - Data uji: `work/_sisi` (Matheus 99999, Betinho 30908; base + 4 kandidat + hasil hq).
 - Belum: ide memilih donor per zona dari foto samping; gerbang poni untuk foto yang keritingnya tidak terbaca.
-- **Berikutnya**: uji GUI dengan lembar 4 Sisi (Julian, Pablo belum diuji), lalu tahap 5b (gimbal 3D).
+- **Uji GUI 4 Sisi**:
+  - Betinho baik.
+  - Julian: skin fade tinggi belum tertiru, dan fade terbaca "low" dari depan. Multi-Sudut v2 (pahat profil Gemini, Pillar 3) merusak siluet depan, jadi bukan solusinya.
+  - Ide berikutnya: baca tinggi fade dari foto samping lewat `render_from` (garis awal rambut di atas telinga, foto vs render, dalam mm), lalu set `hair_fade` override (2/3/4) untuk build kandidat.
+- **Berikutnya**: fade dari foto samping (Julian), Pablo belum diuji, lalu tahap 5b (gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Rakit: jenggot 3D selalu dari wajah dasar (`rakit._beard_triangles`, `rakit.merge`)**:
+  - Uji GUI Julian (4 Sisi, ID 30899): jenggot 3D wajah dasar terbuang karena berada di wilayah "samping", lalu salinan jenggot dari donor samping yang dipakai, dengan material plain dan warna disamakan ke rambut.
+  - Kini mesh bertekstur jenggot (jenggot 3D yang ditanam, `beard_*`) dari wajah dasar disimpan utuh dan tidak diubah materialnya; dari donor lain dibuang.
+  - `hair.beard_faces` (berdasar jarak ke kulit) tidak dipakai, karena juga menangkap rambut samping pendek donor fade (147442 terbuang seluruh sampingnya).
+  - hansamu tidak berubah.
+- **Catatan uji 4 Sisi di GUI**:
+  - Betinho cocok dari 4 sudut (165035).
+  - Julian: fade samping yang tinggi (hampir botak) belum tertiru. Semua kandidat hanya 0,55–0,63 di siluet samping, dan fade terbaca "low" dari foto depan.
+  - Opsi Multi-Sudut v2 (`hair_multi_view`) dicoba: siluet samping naik (0,64–0,71) tapi siluet depan turun jauh (0,49–0,66), dan skor gabungan lebih rendah. Opsi itu tetap bawaan mati.
 - **Tahap 5a rencana rambut: foto samping/belakang ikut menilai dan membentuk rambut di Kualitas tinggi (`rakit.render_from`, `rakit.view_scores`, `fit.finish_hair_best`, `rakit.shape_to_photo`)**:
   - Foto multi-sudut dari Tab 01 (lembar 2×2 "4 Sisi" dipecah otomatis oleh `fit.py prep`) sudah punya kamera hasil `fit.solve` (matriks afin 2×4 per foto).
   - `rakit.render_from` merender wajah lewat kamera itu, sehingga render sejajar per piksel dengan foto samping/belakang. `view_scores` = IoU rambut foto vs render untuk tiap foto.

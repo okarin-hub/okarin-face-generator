@@ -273,6 +273,6 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - untuk rakit 3+ bagian (tahap 3) pakai `rakit3_` dan seterusnya.
 - **Cek wajib sebelum ekspor**: `missing_textures` harus kosong. Renderer aplikasi (`portrait.load_scene`) diam-diam melewati mesh bertekstur hilang, jadi preview tidak bisa dipercaya untuk ini.
 - **Tes**: `.venv/Scripts/python.exe dev/test_rakit.py`.
-- **Menunggu**: konfirmasi pengguna di game bahwa Betinho (tahap 2) tidak abu-abu, sekaligus bukti nama `rakit2_` dimuat game.
+- **Dikonfirmasi di game (2026-11-30)**: Betinho (tahap 2) normal dari depan, samping dan belakang, tidak abu-abu. Nama `rakit2_` dimuat game.
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

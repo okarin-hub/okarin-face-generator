@@ -19,6 +19,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
     - Area mulai 3 cm di atas alis dengan peralihan lebar, sehingga batas foto-dahi melebur.
     - Boaz Mode 2: butiran 2,11 → 0,44.
     - Catatan: foto Boaz terbaca buzz, bukan botak, di pemilih Mode 2 (kelas botaknya tidak terpicu).
+  - Uji GUI ketiga: bercak hilang, tapi kulit kepala jadi polos tanpa tekstur, dan batas dengan dahi berpori terlihat jelas. Diganti:
+    - **Kulit kepala yang dicat foto dilindungi**: bobot cat foto dari `texproj.project`; kubah kepala yang terlihat di foto adalah kulit asli pemain.
+    - **Di sisanya**: warna dasar halus (blur 1/80) ditambah detail pori dari dahi foto sendiri (petak 1–3,5 cm di atas alis, tengah), yang diulang dengan pencerminan.
+    - Hanya skala pori (< ±2,5 piksel di 1024) dengan amplitudo dibatasi ±8. Versi pertama ikut mengulang kerut dahi menjadi garis-garis di belakang kepala.
+    - Berlaku untuk warna dan normal map. Boaz (Donor Library dan AI Hybrid 3D): bercak hilang, pori halus menyambung, tanpa batas di dahi.
 - **Garis di belakang telinga sampai leher (normal kulit di sambungan mesh) dilas (`fit.weld_skin_normals`, `portrait.skin_seams` / `welded`, `viewport.py`)**:
   - Laporan pengguna (Julian 4 Sisi, sama seperti Boaz sebelumnya): ada garis di belakang kepala, dari belakang telinga turun ke leher, yang juga terlihat di game.
     - Bagian belakang kepala dan leher ada di potongan kulit `hair_high`, bukan di `face_high`. Tekstur di sambungan identik (UV sama), tapi normal tersimpan kedua mesh di titik sambungan berbeda: median 6,7°, sampai 21,3° (donor Konami aslinya 1,7°, maks 8,3°).

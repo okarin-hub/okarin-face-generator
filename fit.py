@@ -1133,7 +1133,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                 if not gen_proc and texture_ok('hair transplant', tex, moved, 0.75):  # AI Mode 2 paints its own scalp undercoat!
                     tex, nrm = moved, nrm_h
                     if photo_hair_on_top(st.get('rgb_raw', rgb), st['fit']['lm_photo']) < 0.05:
-                        tex, nrm = clean_bald_scalp(tex, nrm, new_verts, b['uvs'], b['tris'], P)
+                        tex, nrm = clean_bald_scalp(tex, nrm, new_verts, b['uvs'], b['tris'], P, cover=weight)
                 fpk_files['hair_high.fmdl'] = hair_bytes
             except AssertionError as e:  # non-template head (custom mesh): keep the base's own hair
                 print(f'hair transplant skipped ({e}); keeping the base hair')
@@ -1347,7 +1347,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                 f_t, f_n = tdir / 'face_bsm_alp.ftex', tdir / 'face_nrm.ftex'
                 t_b, n_b = clean_bald_scalp(np.asarray(ftex.to_image(f_t.read_bytes()).convert('RGBA')),
                                             np.asarray(ftex.to_image(f_n.read_bytes()).convert('RGBA')) if f_n.exists() else None,
-                                            new_verts, b['uvs'], b['tris'], P)
+                                            new_verts, b['uvs'], b['tris'], P, cover=weight)
                 f_t.write_bytes(ftex.write_like(f_t.read_bytes(), Image.fromarray(t_b), convert=True))
                 if n_b is not None:
                     f_n.write_bytes(ftex.write_like(f_n.read_bytes(), Image.fromarray(n_b), convert=True))
@@ -2392,13 +2392,14 @@ def photo_hair_on_top(rgb, lm):
     return h / max(h + s, 1)
 
 
-def clean_bald_scalp(tex, nrm, verts, uvs, tris, P):
-    """A shaved head's scalp and back of the head as clean skin: the fine grain there smoothed out of the colour
-    and the normal map, broad colour and shading kept; brows, ears and the face untouched. The hair transplant
-    carries the donor's painted buzz stubble over (Boaz got donor 59560's as dark speckles on a bald head); in AI
-    Hybrid 3D the donor's scalp paint and the undercoat did the same, with a patch where the photo's forehead met
-    it. Blur 1/80 of the texture: speckles and small patches go, the head's broad shading stays.
-    Texels the face mesh does not use are hair_high's back-of-head piece (hair.hair_zone). -> (tex, nrm)."""
+def clean_bald_scalp(tex, nrm, verts, uvs, tris, P, cover=None):
+    """A shaved head's scalp and back of the head as clean skin: where the front photo does not paint, the colour and
+    the normal map keep their broad shading (blur 1/80 of the texture) and get the photo's own forehead skin detail
+    on top, tiled; brows, ears, the face and what the photo painted stay. The hair transplant carries the donor's
+    painted buzz stubble over (Boaz got donor 59560's as dark speckles on a bald head), and in AI Hybrid 3D the
+    donor's scalp paint and the undercoat did the same. Blurring alone left a plastic scalp with a hard edge where
+    the photo's pored forehead met it. cover: the photo's paint weight per texel (texproj.project). Texels the face
+    mesh does not use are hair_high's back-of-head piece (hair.hair_zone). -> (tex, nrm)."""
     import beard
     size = tex.shape[0]
     ys, xs, pos = beard.texel_positions(verts, uvs, tris, size)
@@ -2410,21 +2411,38 @@ def clean_bald_scalp(tex, nrm, verts, uvs, tris, P):
     scalp = ((pos[:, 1] > brow_y + 0.03) | ((pos[:, 2] < ear_z - 0.035) & (pos[:, 1] > ear_y - 0.07))) & ~ear
     zone = np.ones((size, size), np.float32)   # unused by the face mesh: the back-of-head piece
     zone[ys, xs] = scalp.astype(np.float32)
+    if cover is not None:   # what the photo painted is the player's own scalp: kept
+        zone *= 1.0 - np.clip((cv2.resize(cover.astype(np.float32), (size, size)) - 0.3) / 0.4, 0.0, 1.0)
     pad = max(size // 16, 16)
 
     def wrap_blur(a, sigma):   # u = 0 meets u = 1 at the back of the head
         p = cv2.copyMakeBorder(a, pad, pad, pad, pad, cv2.BORDER_WRAP)
         return cv2.GaussianBlur(p, (0, 0), sigma)[pad:-pad, pad:-pad]
-    zone = np.clip(wrap_blur(zone, size / 90), 0, 1)[..., None]   # a wide feather: the photo's forehead edge melts in
-    rgb = tex[..., :3].astype(np.float32)
-    tex = tex.copy()
-    tex[..., :3] = np.clip(rgb * (1 - zone) + wrap_blur(rgb, size / 80) * zone + 0.5, 0, 255).astype(np.uint8)
-    if nrm is not None:
-        zn = cv2.resize(zone[..., 0], nrm.shape[1::-1])[..., None]
-        n = nrm[..., :3].astype(np.float32)
-        nrm = nrm.copy()
-        nrm[..., :3] = np.clip(n * (1 - zn) + wrap_blur(n, nrm.shape[0] / 80) * zn + 0.5, 0, 255).astype(np.uint8)
-    print('bald photo: scalp grain smoothed', flush=True)
+    zone = np.clip(wrap_blur(zone, size / 90), 0, 1)
+    # the photo's skin detail: a patch of the middle forehead, 1-3.5 cm above the brows
+    fh = (pos[:, 1] > brow_y + 0.01) & (pos[:, 1] < brow_y + 0.035) & (np.abs(pos[:, 0] - cx) < 0.035)
+    box = (ys[fh].min(), ys[fh].max() + 1, xs[fh].min(), xs[fh].max() + 1) if fh.sum() > 400 else None
+
+    def clean(img):
+        a = img[..., :3].astype(np.float32)
+        n = a.shape[0]
+        z = cv2.resize(zone, (n, n))[..., None]
+        low = wrap_blur(a, n / 80)
+        if box is not None:
+            k = n / size
+            y0, y1, x0, x1 = (int(v * k) for v in box)
+            # pores only (finer than ~2.5 texels at 1024), clipped: the forehead's creases tiled over the scalp
+            # read as wrinkles on the back of the head
+            hf = np.clip(cv2.GaussianBlur(a, (0, 0), 0.6) - cv2.GaussianBlur(a, (0, 0), max(n / 400, 1.0)), -8, 8)[y0:y1, x0:x1]
+            tile = np.vstack([np.hstack([hf, hf[:, ::-1]]), np.hstack([hf[::-1], hf[::-1, ::-1]])])
+            reps = (n // tile.shape[0] + 1, n // tile.shape[1] + 1, 1)
+            low = low + np.tile(tile, reps)[:n, :n]
+        out = img.copy()
+        out[..., :3] = np.clip(a * (1 - z) + low * z + 0.5, 0, 255).astype(np.uint8)
+        return out
+    tex = clean(tex)
+    nrm = clean(nrm) if nrm is not None else None
+    print('bald photo: scalp stubble replaced by the forehead skin detail', flush=True)
     return tex, nrm
 
 

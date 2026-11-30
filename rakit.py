@@ -26,10 +26,12 @@ import numpy as np
 from PIL import Image
 import fpk
 import ftex
+import hair
 from fmdl import Fmdl, append_meshes, plain_hair_material
 
 PREFIX = 'rakit{}_'   # no texture of the 12,956 Garuda donor faces starts with 'rakit': never clashes with a donor
 FACE_FOLDER = re.compile(r'/face/real/(\d+)/sourceimages/')
+FRAGMENT = 0.25   # a card cut to less than this share of its triangles is dropped whole
 
 
 def texture_files(fm):
@@ -57,7 +59,7 @@ def missing_textures(face_dir, pid):
 def head_regions(P):
     """From the head's landmarks P (metres): region(points, favour) -> 0 cap (above the ears + 5.5 cm, or the fringe
     over the forehead), 1 sides, 2 back and low (more than 110 degrees round from the face, or 5 cm below the ear
-    points: the tails a front photo shows beside the neck). favour: the regions the asking donor owns; their borders
+    points beside or behind the neck, not over the cheek: the tails a front photo shows beside the neck). favour: the regions the asking donor owns; their borders
     move out by the overlap band (the cap line 2.5 cm down; the back 10 degrees forward and 2 cm up), so seams overlap
     and no scalp shows between donors. cell(points) -> scalp cell, 5-degree azimuth x elevation bins round the head's
     centre (72 x 36). The cap line is the split that worked in game (hansamu 30916)."""
@@ -75,8 +77,9 @@ def head_regions(P):
         cap_line = ear_y + 0.055 - (0.025 if 0 in favour else 0.0)
         az_lim, low_line = (100, ear_y - 0.03) if 2 in favour else (110, ear_y - 0.05)
         fringe = (p[:, 2] > ear_z + 0.03) & (p[:, 1] > brow - 0.02) & (np.abs(p[:, 0] - cx) < half)
+        az = angles(p)[0]
         return np.where((p[:, 1] > cap_line) | fringe, 0,
-                        np.where((np.abs(angles(p)[0]) > az_lim) | (p[:, 1] < low_line), 2, 1))
+                        np.where((np.abs(az) > az_lim) | ((p[:, 1] < low_line) & (np.abs(az) > 75)), 2, 1))
 
     def cell(p):
         az, el = angles(p)
@@ -85,12 +88,12 @@ def head_regions(P):
 
 
 def hair_triangles(fm):
-    """{mesh index: (live triangle mask, triangle centres)} for every fox_hair mesh of fm."""
+    """{mesh index: (live triangle mask, triangle centres, card id per triangle)} for every fox_hair mesh of fm."""
     out = {}
     for m in fm.meshes:
         if m['material'].startswith('fox_hair'):
             p, f = np.array(fm.positions(m), float), np.array(fm.faces(m), np.int64)
-            out[m['index']] = (~((f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2])), p[f].mean(1))
+            out[m['index']] = (~((f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2])), p[f].mean(1), hair.card_ids(f, len(p)))
     return out
 
 
@@ -99,17 +102,27 @@ def choose_triangles(tris, owners, region, cell, n_cells=72 * 36):
     regions it owns (borders moved out by the overlap band), so cards are cut at the seams: Konami cards are rooted
     high and hang, and whole cards brought a second and third layer over the crown (hansamu: a spike on top). Then
     scalp cells whose region's owner had hair there but which nothing kept covers get the dropped triangles there
-    back, the owner's first. -> ({mesh: keep mask} per donor, cells filled, cells still bare)."""
+    back, the owner's first. A card cut to under FRAGMENT of itself is dropped whole: the tip of a lock whose top went
+    to another donor floated on the cheek in game (hansamu 30916).
+    -> ({mesh: keep mask} per donor, cells filled, cells still bare)."""
     owned = [{r for r, o in enumerate(owners) if o == d} for d in range(len(tris))]
-    keep = [{mi: live & np.isin(region(c, owned[d]), sorted(owned[d])) for mi, (live, c) in t.items()}
-            for d, t in enumerate(tris)]
-    cells = [{mi: cell(c) for mi, (_, c) in t.items()} for t in tris]
+    keep, usable = [], []   # usable: triangles of cards not cut to a fragment, the only ones the fill may bring back
+    for d, t in enumerate(tris):
+        keep.append({})
+        usable.append({})
+        for mi, (live, c, cid) in t.items():
+            k = live & np.isin(region(c, owned[d]), sorted(owned[d]))
+            n = cid.max() + 1
+            share = np.bincount(cid, weights=k, minlength=n) / np.maximum(np.bincount(cid, weights=live, minlength=n), 1)
+            usable[d][mi] = live & (share[cid] >= FRAGMENT)
+            keep[d][mi] = k & usable[d][mi]
+    cells = [{mi: cell(c) for mi, (_, c, _) in t.items()} for t in tris]
     votes = np.zeros((n_cells, 3), int)
     had = np.zeros((len(tris), n_cells), bool)
     for d, t in enumerate(tris):
-        for mi, (live, c) in t.items():
+        for mi, (live, c, _) in t.items():
             np.add.at(votes, (cells[d][mi][live], region(c[live])), 1)
-            had[d, cells[d][mi][live]] = True
+            had[d, cells[d][mi][usable[d][mi]]] = True
     cell_owner = np.asarray(owners)[votes.argmax(1)]
 
     def bare():
@@ -122,8 +135,8 @@ def choose_triangles(tris, owners, region, cell, n_cells=72 * 36):
     n0 = int(holes.sum())
     for first in (True, False):
         for d, t in enumerate(tris):
-            for mi, (live, _) in t.items():
-                add = live & holes[cells[d][mi]]
+            for mi in t:
+                add = usable[d][mi] & holes[cells[d][mi]]
                 keep[d][mi] |= add & (cell_owner[cells[d][mi]] == d) if first else add
             holes = bare()
     return keep, n0 - int(holes.sum()), int(holes.sum())

@@ -295,7 +295,11 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - rakit otomatis jarang terpicu (1 dari 6), dan nilainya setara kandidat tunggal;
   - yang membuat versi manual hansamu bagus adalah poni rata + volume, yaitu tahap 4;
   - karena itu rakit belum dipasang di Kualitas tinggi.
-- **Menunggu**: penilaian pengguna di game untuk `Hansamu (tahap 3 otomatis)`, terutama apakah potongan kartu di sambungan terlihat.
+- **Uji game 1 (2026-11-30)**:
+  - hasil tampil, tetapi serpihan rambut menembus pipi/rahang. Asalnya ujung kartu donor samping (171613) dan belakang (4614) yang bagian atasnya dipotong.
+  - Perbaikan: `FRAGMENT = 0.25` (kartu tersisa < 25% dibuang utuh, dan tidak boleh dikembalikan penambal) dan wilayah bawah dibatasi azimut > 75°.
+  - Ujung ekor menyentuh kerah baju di tampak belakang; itu soal panjang ekor (tahap 4: pangkas).
+- **Menunggu**: uji game `Hansamu (tahap 3 perbaikan)`.
 - **Data uji**: `work/_rakit_t3` (6 pemain × 4 kandidat + 1733 + 176004 untuk hansamu); daftar kandidat ada di `meta.json` tiap pemain.
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

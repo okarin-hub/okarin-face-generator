@@ -29,8 +29,15 @@ print(f'rakit texture check ok (donor {pid})')
 reg = lambda c, favour=(): np.where(c[:, 0] < (1.2 if 0 in favour else 1.0), 0, 1)   # noqa: E731
 cel = lambda c: np.floor(c[:, 0] * 2 + 0.5).astype(np.int64)                           # noqa: E731
 pts = lambda *x: np.array([[v, 0.0, 0.0] for v in x])                                  # noqa: E731
-tris = [{0: (np.ones(3, bool), pts(0.2, 0.5, 1.22))}, {0: (np.ones(3, bool), pts(0.8, 0.85, 1.6))}]
+one = lambda n: (np.ones(n, bool),)                                                     # noqa: E731
+tris = [{0: one(3) + (pts(0.2, 0.5, 1.22), np.zeros(3, int))}, {0: one(3) + (pts(0.8, 0.85, 1.6), np.zeros(3, int))}]
 keep, filled, bare = rakit.choose_triangles(tris, [0, 1, 1], reg, cel, n_cells=8)
 assert keep[0][0].tolist() == [True, True, True] and keep[1][0].tolist() == [False, False, True], keep
 assert filled == 1 and bare == 0, (filled, bare)
 print('rakit seam choice ok')
+
+# a card cut down to a small tip is dropped whole (the tip floated on the cheek in game)
+tris = [{0: one(3) + (pts(0.2, 0.5, 0.6), np.zeros(3, int))}, {0: one(5) + (pts(0.3, 0.4, 0.5, 0.6, 1.5), np.zeros(5, int))}]
+keep, _, _ = rakit.choose_triangles(tris, [0, 1, 1], reg, cel, n_cells=8)
+assert keep[1][0].tolist() == [False] * 5, keep
+print('rakit fragment drop ok')

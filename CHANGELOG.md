@@ -21,7 +21,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
     - Betinho, Dedik, Dwiki, Luiz, Oluwasegun: kandidat tunggal terbaik sudah menang di semua zona, jadi tidak dirakit.
     - hansamu: dengan spesialis atas 1733, dirakit 3 bagian (1733 atas + 171613 samping + 4614 belakang). Siluet 0,517, setara kandidat tunggal terbaik (0,517–0,519). Tampilan: poni berantakan, samping menutup telinga, ekor mullet.
     - Versi manual v2 (poni rata + volume) tetap lebih mirip; itu pekerjaan tahap 4.
-    - Ekspor uji game: `HASIL/_prototipe_rakit/Hansamu (tahap 3 otomatis)`.
+    - Uji game pertama (pengguna): rambut tampil, tapi ada serpihan rambut menembus pipi/rahang. Penyebabnya ujung kartu yang bagian atasnya masuk wilayah donor lain, plus wilayah bawah yang ikut mencakup pipi. Diperbaiki:
+      - kartu yang tersisa < 25% (`FRAGMENT`) dibuang utuh, dan tidak dipakai penambal lubang;
+      - wilayah bawah hanya di samping/belakang leher (azimut > 75°).
+    - Ekspor uji game: `HASIL/_prototipe_rakit/Hansamu (tahap 3 perbaikan)`.
   - Belum dipasang ke Kualitas tinggi: siluet depan belum bisa membedakan hasil rakit dari kandidat tunggal, dan 5 dari 6 pemain tidak perlu dirakit.
 - **Tahap 2 rencana rambut: fondasi rakit rambut yang aman (`rakit.py` baru, `dev/test_rakit.py`)**:
   - `rakit.merge(A, B, hasil, id)`: rambut dari dua wajah yang dibangun dengan ID pemain yang sama. Kartu atas dan poni diambil dari A, kartu samping, belakang dan tengkuk dari B, dengan pita tumpang 2,5 cm. Pembagian ini sama dengan prototipe yang lolos di game (hansamu 30916); sambungan berbasis cakupan kartu menyusul di tahap 3.

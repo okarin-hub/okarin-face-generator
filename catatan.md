@@ -390,4 +390,22 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
     - Base 174692 merujuk `eye_srm.dds` yang tidak ada.
   - Donor kembar di library: 1741, 134848 dan 139987 dibangun tiga kali dengan skor persis sama. Bisa dilewati untuk mempercepat Kualitas tinggi.
 - **Donor kembar dilewati (2026-11-30)**: `rakit.hair_key` (model rambut + tekstur rambut, tanpa ID). Library 12.176 donor: 61 kembar dalam 52 kelompok (terbesar 3, mis. 1741/134848/139987, 1624/134453/141590). Kandidat kembar tidak menambah pilihan baru, jadi dilewati tanpa diganti kandidat lain.
+- **QC in-game 10 foto rakit (pengguna, 2026-12-01)**:
+  - Semua muncul di game.
+  - Rambut bagus: mullet (Comotto), poni 16497807, Rumakiek, ketiganya satu donor. Yang masih perlu di ketiganya: bentuk muka, terutama telinga.
+  - Sisanya (semua yang dirakit, plus rambut panjang 116934015) kurang mirip.
+  - Banding AI biasa vs Kualitas tinggi (`HASIL/_uji_rambut/QC rakit/banding_*.jpg`): pilihan AI biasa lebih mirip untuk keriting 2e0b4680 (ikal hilang di rakitan), Witan (jambul tegak jadi disisir) dan MV (dua warna jadi pirang rata). Berantakan dan Borsani hampir sama; Marukawa dua-duanya meleset.
+  - Penyebab: skor Kualitas tinggi hanya siluet depan, jadi gaya (ikal, tegak, dua warna) tidak dihitung.
+  - Kemiripan gaya DINOv2 (fitur pick AI sendiri) foto vs render setuju dengan mata di keriting, Witan, mullet dan poni; MV tidak (warna).
+- **Penjaga gaya Kualitas tinggi: dicoba, TIDAK dipasang (2026-12-01)**. Uji ulang lewat hair swap.
+  - *DINOv2 foto vs render* (fitur pick AI sendiri), tolak bila gaya < pilihan AI − 0,01:
+    - Gagal di yang perlu diperbaiki: keriting 2e0b4680 tetap rakitan (DINOv2 menilai poni lurus 115657 0,855 > 126867 0,843), MV tetap rakitan, Witan pindah ke 57340 alih-alih kembali ke 37531.
+    - Hanif, mullet dan poni tetap.
+    - Gaya rakitan keriting turun 0,862 → 0,819 setelah dibentuk (volume ×1,2).
+  - *Skor pick AI (sc)*, tolak bila sc < AI#1 − 0,018: cocok di 8/9 QC (gagal Witan, beda 0,002), tetapi menolak rakitan Hanif yang dikonfirmasi bagus (837 1,008 vs 164830 0,982). Tidak dipakai.
+  - Witan: pick AI 37531 kena hukuman pola belakang ramai (0,055 > 0,05), jadi kandidat mana pun mengalahkannya. Rambut berduri memang ramai dari belakang.
+- **Pembaca gaya yang perlu dibuat dulu (2026-12-01)**:
+  - *Ikal longgar/sedang* (`p_curly`): Borsani 0,06, 2e0b4680 0,38, Betinho 0,36. Beberapa foto lurus justru lebih tinggi: Luiz 0,06, Julian 0,12, mullet 250193220 0,56, macros 0,60, careca 0,78, b5a71a21 1,0. Ambang tidak bisa digeser; butuh fitur ikal baru.
+  - *Belah tengah / comma hair*: Marukawa terbaca `is_short_quiff` + fade sedang, sehingga dapat donor jambul.
+  - *Arah sisiran*: MV tidak dicerminkan (0/60 kandidat); arahnya terbalik karena donor 173264 sendiri. Rata-rata sin 2θ berbobot koherensi dari peta orientasi kanonik (peshair maps) tidak konsisten, termasuk menilai MV searah. Usul pengguna: cerminkan donor yang cocok bila arahnya berlawanan dengan foto. Butuh pembaca arah yang andal dan foto berlabel arah.
 

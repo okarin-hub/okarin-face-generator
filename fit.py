@@ -1993,23 +1993,18 @@ def soften_high_nape_hairline(out, Pf, pick=None, fade_override=0):
     print(f'nape hairline lowered naturally by {drop_m * 1000:.1f} mm ({dv_px:.1f} px)', flush=True)
 
 
-def clear_exposed_ears(out, rgb, fit, Pf, pick=None):
-    """When the player's frontal photo clearly shows BOTH ears bare/exposed (e.g. Castiello) yet the
-    transplanted medium/shaggy hair donor drapes side locks over the 3D ear pinnae, gently lift & tuck
-    ONLY the ear-draping card tips up/back onto the ear arch so the ears stay cleanly visible!
-    Leaves long/curly/dreads/buzz haircuts and photos where hair genuinely covers the ears 100% untouched."""
-    if rgb is None or fit is None or 'lm_photo' not in fit or np.isnan(Pf[[EAR_L, EAR_R]]).any():
-        return
-    if pick and (pick.get('is_long') or pick.get('is_curly') or pick.get('is_dreads') or pick.get('is_buzz')):
-        return
-    lm = np.asarray(fit['lm_photo'], dtype=np.float64)
+def ear_hair(rgb, lm):
+    """Hair and skin share right outside both ear landmarks (234, 454) between eye and mouth height in a front
+    image (photo or render) and its landmarks: ([hair left, hair right], [skin left, skin right]), or None when
+    the face is too small or the boxes fall off the image."""
+    import hairmatch
+    lm = np.asarray(lm, dtype=np.float64)
     if len(lm) < 460:
-        return
+        return None
     h_im, w_im = rgb.shape[:2]
     span = abs(float(lm[454, 0] - lm[234, 0]))
     if span < 35.0:
-        return
-    import hairmatch
+        return None
     ph_h = hairmatch.segment_hair(rgb) > 0.45
     ph_sk = hairmatch.segment(rgb, 3) > 0.40
     eye_y_px = float(0.5 * (lm[33, 1] + lm[263, 1]))
@@ -2017,7 +2012,7 @@ def clear_exposed_ears(out, rgb, fit, Pf, pick=None):
     y0_e = max(0, int(round(eye_y_px - 0.02 * span)))
     y1_e = min(h_im, int(round(mouth_y_px - 0.02 * span)))
     if y1_e - y0_e < 10:
-        return
+        return None
 
     # Measure hair coverage vs bare ear skin right outside left & right ear landmarks (234, 454)
     xl_min, xr_max = sorted([float(lm[234, 0]), float(lm[454, 0])])
@@ -2029,11 +2024,28 @@ def clear_exposed_ears(out, rgb, fit, Pf, pick=None):
     h_fracs, s_fracs = [], []
     for x0_b, x1_b in boxes:
         if x1_b - x0_b < 4:
-            return
+            return None
         h_fracs.append(float(ph_h[y0_e:y1_e, x0_b:x1_b].mean()))
         s_fracs.append(float(ph_sk[y0_e:y1_e, x0_b:x1_b].mean()))
+    return h_fracs, s_fracs
+
+
+def clear_exposed_ears(out, rgb, fit, Pf, pick=None, max_hair=0.16, min_skin=0.20):
+    """When the player's frontal photo clearly shows BOTH ears bare/exposed (e.g. Castiello) yet the
+    transplanted medium/shaggy hair donor drapes side locks over the 3D ear pinnae, gently lift & tuck
+    ONLY the ear-draping card tips up/back onto the ear arch so the ears stay cleanly visible!
+    Leaves long/curly/dreads/buzz haircuts and photos where hair genuinely covers the ears 100% untouched.
+    max_hair / min_skin: the photo gate (hair share at most, mean bare-skin share at least, beside the ears)."""
+    if rgb is None or fit is None or 'lm_photo' not in fit or np.isnan(Pf[[EAR_L, EAR_R]]).any():
+        return
+    if pick and (pick.get('is_long') or pick.get('is_curly') or pick.get('is_dreads') or pick.get('is_buzz')):
+        return
+    ears = ear_hair(rgb, np.asarray(fit['lm_photo'], dtype=np.float64))
+    if ears is None:
+        return
+    h_fracs, s_fracs = ears
     # Require BOTH ears clearly hair-free (<16% hair) and visibly bare skin (>20% skin) in the frontal photo!
-    if max(h_fracs) > 0.16 or (0.5 * sum(s_fracs)) < 0.20:
+    if max(h_fracs) > max_hair or (0.5 * sum(s_fracs)) < min_skin:
         return
 
     fpk_path = Path(out) / '#Win' / 'face.fpk'

@@ -278,7 +278,23 @@ def assemble(cands, rgb, pid, dst, margin=0.03):
         return None, pick
     order = list(dict.fromkeys([cap, sides, back]))   # the cap's donor first: its face carries the hairline paint
     info = merge([cands[i] for i in order], dst, pid, owners=(order.index(cap), order.index(sides), order.index(back)))
+    info['ears_tucked'] = tuck_ears(dst, pid, rgb)
     return info, pick
+
+
+def tuck_ears(root, pid, rgb):
+    """Locks hanging over the ears lifted and tucked behind them (fit.clear_exposed_ears) when the photo shows the
+    ears: bare skin over half of both ear boxes. The app's own gate also wants under 16% hair there, which a mullet's
+    hair behind the ears never meets (hansamu: 23-34% hair, 61-63% skin), so its ears stayed covered in game."""
+    import fit
+    import shape
+    with open(Path(root) / f'prehair_{pid}.pkl', 'rb') as f:   # our own file: fit.py wrote it next to the face
+        st = pickle.load(f)
+    field, _ = shape.build_field(st['fit']['cache'], st['sliders'])
+    Pf = st['P'] + field(np.nan_to_num(st['P']))
+    before = (Path(root) / pid / '#Win' / 'face.fpk').read_bytes()
+    fit.clear_exposed_ears(Path(root) / pid, rgb, st['fit'], Pf, max_hair=1.0, min_skin=0.5)
+    return (Path(root) / pid / '#Win' / 'face.fpk').read_bytes() != before
 
 
 if __name__ == '__main__':

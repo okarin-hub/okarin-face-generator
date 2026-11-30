@@ -24,7 +24,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
     - Uji game pertama (pengguna): rambut tampil, tapi ada serpihan rambut menembus pipi/rahang. Penyebabnya ujung kartu yang bagian atasnya masuk wilayah donor lain, plus wilayah bawah yang ikut mencakup pipi. Diperbaiki:
       - kartu yang tersisa < 25% (`FRAGMENT`) dibuang utuh, dan tidak dipakai penambal lubang;
       - wilayah bawah hanya di samping/belakang leher (azimut > 75°).
-    - Ekspor uji game: `HASIL/_prototipe_rakit/Hansamu (tahap 3 perbaikan)`.
+    - Uji game kedua: pipi bersih, tetapi telinga tertutup (di foto terlihat) dan ada helai yang masuk kulit di bawah telinga.
+      - `fit.clear_exposed_ears` (rapikan telinga) tidak pernah aktif untuk mullet: gerbangnya meminta rambut < 16% di samping telinga, sedangkan rambut di belakang telinga hansamu terbaca 23–34% (kulit 61–63%).
+      - Hasil rakit kini memanggilnya dengan gerbang kulit telinga ≥ 50% (`rakit.tuck_ears`; parameter baru `max_hair` / `min_skin`, bawaan tidak berubah). Hansamu: 657 titik kartu diangkat dan diselipkan ke belakang telinga.
+      - Pengukur telinga di foto dipisah menjadi `fit.ear_hair(rgb, lm)`.
+    - Ekspor uji game: `HASIL/_prototipe_rakit/Hansamu (tahap 3 telinga)`.
   - Belum dipasang ke Kualitas tinggi: siluet depan belum bisa membedakan hasil rakit dari kandidat tunggal, dan 5 dari 6 pemain tidak perlu dirakit.
 - **Tahap 2 rencana rambut: fondasi rakit rambut yang aman (`rakit.py` baru, `dev/test_rakit.py`)**:
   - `rakit.merge(A, B, hasil, id)`: rambut dari dua wajah yang dibangun dengan ID pemain yang sama. Kartu atas dan poni diambil dari A, kartu samping, belakang dan tengkuk dari B, dengan pita tumpang 2,5 cm. Pembagian ini sama dengan prototipe yang lolos di game (hansamu 30916); sambungan berbasis cakupan kartu menyusul di tahap 3.

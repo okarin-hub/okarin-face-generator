@@ -411,6 +411,9 @@ class Viewport(QOpenGLWidget):
         self.shaper = shape.LiveShaper(cache, pts)
         self.base_disp = self.shaper.displacement(self.built_with)
         self.parts = parts
+        # skin seams (face_high's pieces, hair_high's back of the head): normals welded there, as in the files
+        self._seams = {id(parts[i]): [(a, parts[j], b) for a, j, b in links]
+                       for i, links in portrait.skin_seams(parts).items()}
         self._follow_map = None
         # Load face_nrm & face_srm for live Fox-Engine-style PBR micro-pore & specular preview!
         import ftex
@@ -651,7 +654,7 @@ class Viewport(QOpenGLWidget):
         v = (p['nosc'] + self._sculpt_delta(p)).astype(np.float32)
         p['cur'] = v  # as drawn: picking (tattoo placing) hits what is on screen
         g['vbo'].bind()
-        g['vbo'].write(0, self._interleave(v, p).tobytes(), g['size'])
+        g['vbo'].write(0, self._interleave(v, p, self._normals(p, v)).tobytes(), g['size'])
         g['vbo'].release()
         if 'wire_vbo' in g and 'edges' in p:
             wdata = np.ascontiguousarray(v[p['edges']], dtype=np.float32).tobytes()
@@ -679,11 +682,23 @@ class Viewport(QOpenGLWidget):
         self.doneCurrent()
         self.update()
 
-    @staticmethod
-    def _interleave(v, p):
-        """Un-indexed (3 vertices per triangle) pos/normal/tangent/uv: PySide6's glDrawElements rejects a
-        buffer offset, so everything is drawn with glDrawArrays."""
+    def _normals(self, p, v):
+        """Vertex normals of part p at positions v, welded at the skin seams with the parts it meets (normals per
+        part alone broke the light into a line behind the ears)."""
         n = normals(v, p['t'])
+        links = (getattr(self, '_seams', None) or {}).get(id(p))
+        if links:
+            n = n.copy()
+            for a, q, b in links:
+                n[a] += normals(np.asarray(q.get('cur', q.get('nosc', q['v'])), np.float32), q['t'])[b]
+            n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-20
+        return n
+
+    @staticmethod
+    def _interleave(v, p, n=None):
+        """Un-indexed (3 vertices per triangle) pos/normal/tangent/uv: PySide6's glDrawElements rejects a
+        buffer offset, so everything is drawn with glDrawArrays. n: the vertex normals (else per part)."""
+        n = normals(v, p['t']) if n is None else n
         uv = p['uv'].astype(np.float32)
         tan = tangents(v, uv, p['t'], n)
         data = np.hstack([v, n, tan, uv]).astype(np.float32)
@@ -701,7 +716,7 @@ class Viewport(QOpenGLWidget):
             key = id(p['tex'])
             if key not in textures:
                 textures[key] = self._make_texture(p['tex'])
-            data = self._interleave(p['v'].astype(np.float32), p).tobytes()
+            data = self._interleave(p['v'].astype(np.float32), p, self._normals(p, p['v'].astype(np.float32))).tobytes()
             vbo = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
             vbo.create(); vbo.setUsagePattern(QOpenGLBuffer.DynamicDraw); vbo.bind(); vbo.allocate(data, len(data)); vbo.release()
             orig_vbo = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)

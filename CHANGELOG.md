@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Garis di belakang telinga sampai leher (normal kulit di sambungan mesh) dilas (`fit.weld_skin_normals`, `portrait.skin_seams` / `welded`, `viewport.py`)**:
+  - Laporan pengguna (Julian 4 Sisi, sama seperti Boaz sebelumnya): ada garis di belakang kepala, dari belakang telinga turun ke leher, yang juga terlihat di game.
+    - Bagian belakang kepala dan leher ada di potongan kulit `hair_high`, bukan di `face_high`. Tekstur di sambungan identik (UV sama), tapi normal tersimpan kedua mesh di titik sambungan berbeda: median 6,7°, sampai 21,3° (donor Konami aslinya 1,7°, maks 8,3°).
+    - Setelah kepala dibentuk ke foto dan tengkuk disesuaikan, normal tiap mesh diatur sendiri-sendiri, sehingga cahaya patah tepat di sambungan.
+  - **File game**: di akhir build (setelah `sculpt_head`), titik berimpit (< 0,5 mm) antar-mesh kulit `fox_skin_mat` di `face_high` dan `hair_high` diberi rata-rata normal satuannya. Julian: 221 titik, selisih 21,3° → 0,00°. Berlaku untuk semua mode.
+  - **Preview**: renderer aplikasi (`portrait.render`, dipakai Tab 05, miniface, dan penilaian rambut) dan viewport Tab 03 menghitung normal per mesh dari geometri, jadi garis itu juga tampak di sana. Keduanya kini menyamakan normal di titik sambungan kulit.
+  - Smoke test GUI 22/22.
 - **Kualitas tinggi: tingkat fade dibaca dari foto samping (`rakit.fade_from_sides`, `fit.finish_hair_best`)**:
   - Foto depan membaca skin fade tinggi Julian (4 Sisi) sebagai "low". Pembacaan fade Gemini dari foto samping hanya aktif bersama pahat Multi-Sudut, yang merusak siluet depan.
   - Lewat kamera tiap foto samping, rambut padat dicari pada tiap ketinggian di dua pita kedalaman: di atas telinga (bagian bawahnya tertutup daun telinga) dan di belakang telinga. Pita di depan telinga tidak dipakai, karena garis rambut pelipis memang tinggi pada semua orang.

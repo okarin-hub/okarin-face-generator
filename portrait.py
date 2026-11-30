@@ -112,6 +112,39 @@ def vertex_normals(v, t):
     return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-20)
 
 
+def skin_seams(parts, tol=0.0005):
+    """{part index: [(its vertex ids, other part index, that part's vertex ids)]} where vertices of two opaque parts
+    coincide within tol m: the skin seams (face_high's pieces, hair_high's back of the head and neck), where normals
+    computed per part break the light into a line (fit.weld_skin_normals does the same to the files' normals)."""
+    groups = {}
+    for i, p in enumerate(parts):
+        if p['opaque']:
+            for vi, key in enumerate(map(tuple, np.round(p['v'] / tol).astype(np.int64))):
+                groups.setdefault(key, []).append((i, vi))
+    pairs = {}
+    for members in groups.values():
+        if len({i for i, _ in members}) > 1:
+            for i, vi in members:
+                for j, vj in members:
+                    if j != i:
+                        a, b = pairs.setdefault((i, j), ([], []))
+                        a.append(vi)
+                        b.append(vj)
+    out = {}
+    for (i, j), (a, b) in pairs.items():
+        out.setdefault(i, []).append((np.array(a), j, np.array(b)))
+    return out
+
+
+def welded(normals, seams):
+    """Per-part vertex normals (list, unit) with every seam vertex given the mean over the parts meeting there."""
+    out = [n.copy() for n in normals]
+    for i, links in seams.items():
+        for a, j, b in links:
+            out[i][a] += normals[j][b]
+    return [n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-20) for n in out]
+
+
 def _scan(px, py, a, b, c, size):
     """Pixels inside one 2D triangle -> (ys, xs, w0, w1, w2) or None."""
     x0, x1 = int(max(min(px[[a, b, c]]), 0)), int(min(max(px[[a, b, c]]) + 1, size - 1))
@@ -152,7 +185,9 @@ def render(parts, rot=np.eye(3), size=720, frame=None):
     def project(v):
         return (v[:, 0] - cx) * scale + size / 2, (cy - v[:, 1]) * scale
 
-    for p in [p for p in parts if p['opaque']]:
+    opaque = [p for p in parts if p['opaque']]
+    vns = welded([vertex_normals(p['v'], p['t']) for p in opaque], skin_seams(opaque))
+    for p, vn in zip(opaque, vns):
         px, py = project(p['v'])
         n = raster.tri_normals(p['v'], p['t'])
         tid, bary = raster.rasterize(px, py, p['v'][:, 2], p['t'], size, keep=n[:, 2] > 0)
@@ -162,7 +197,6 @@ def render(parts, rot=np.eye(3), size=720, frame=None):
         z = (W * p['v'][p['t'][tt], 2]).sum(1)
         front = z > zbuf[ys, xs]
         ys, xs, tt, W, z = ys[front], xs[front], tt[front], W[front], z[front]
-        vn = vertex_normals(p['v'], p['t'])
         nrm = (W[:, :, None] * vn[p['t'][tt]]).sum(1)
         shade = 0.6 + 0.6 * np.clip(nrm @ LIGHT, 0, None)
         uv = (W[:, :, None] * p['uv'][p['t'][tt]]).sum(1)

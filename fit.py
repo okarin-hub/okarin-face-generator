@@ -1394,6 +1394,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             lids['R' if pts[:, 0].mean() < 0 else 'L'] = pts
         owneye.graft(out, (lids['R'], lids['L']), o['eye_color'], o['eye_amount'], lib)
     sculpt_head(out, out_root, player_id)   # last: everything on the skin, the own eyeballs too, follows it
+    weld_skin_normals(out)
     import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
     b_src, b_skin = body.prepare(out, tex, out_root, player_id, lib,
                                  prev_skin=st.get('body_skin_lab'), prev_src=st.get('body_src_map'))
@@ -2364,6 +2365,48 @@ def sculpt_hair(hair_m, out_root, player_id):
         np.savez_compressed(built, **used)
         print(f'hand sculpt on {len(used)} hair meshes')
     return len(used)
+
+
+def weld_skin_normals(out, tol=0.0005):
+    """One normal per point where skin meshes meet (face_high's fox_skin_mat pieces and hair_high's, which holds
+    the back of the head and neck): each mesh's normals were reshaped on their own after the head was fitted, so
+    at the seam they parted by up to 21 degrees and the light broke along a line behind the ears, in game too
+    (Julian 30899: median 6.7, max 21.3 degrees; the Konami donor's own seam 1.7 / 8.3). Points closer than tol m
+    on different meshes get the mean of their unit normals. -> points welded."""
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    raw = fpk_path.read_bytes()
+    files = fpk.files(raw)
+    fms = {n: Fmdl(files[n]) for n in ('face_high.fmdl', 'hair_high.fmdl') if n in files}
+    recs = [(n, m) for n, fm in fms.items() for m in fm.meshes if m['material'].startswith('fox_skin_mat') and m.get('nrm')]
+    if len(recs) < 2:
+        return 0
+    pos = [np.array(fms[n].positions(m), float) for n, m in recs]
+    nrm = [np.array(fms[n].normals(m), float) for n, m in recs]
+    unit = np.vstack([v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9) for v in nrm])
+    owner = np.concatenate([np.full(len(p), i) for i, p in enumerate(pos)])
+    _, grp = np.unique(np.round(np.vstack(pos) / tol).astype(np.int64), axis=0, return_inverse=True)
+    grp = grp.ravel()
+    first = np.full(grp.max() + 1, -1)
+    multi = np.zeros(grp.max() + 1, bool)
+    for k, (g, o) in enumerate(zip(grp, owner)):
+        if first[g] < 0:
+            first[g] = o
+        elif first[g] != o:
+            multi[g] = True
+    sums = np.zeros((grp.max() + 1, 3))
+    np.add.at(sums, grp, unit)
+    mean = sums / np.maximum(np.linalg.norm(sums, axis=1, keepdims=True), 1e-9)
+    sel = multi[grp]
+    if not sel.any():
+        return 0
+    unit[sel] = mean[grp[sel]]
+    at = 0
+    for (n, m), p in zip(recs, pos):
+        fms[n].set_normals(m, [tuple(v) for v in unit[at:at + len(p)]])
+        at += len(p)
+    fpk_path.write_bytes(fpk.replace(raw, {n: bytes(fm.data) for n, fm in fms.items()}))
+    print(f'skin seam normals welded ({int(sel.sum())} points)', flush=True)
+    return int(sel.sum())
 
 
 def sculpt_head(out, out_root, player_id):

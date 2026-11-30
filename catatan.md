@@ -352,6 +352,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **Sisa Julian**:
   - tinggi atas (jambul) di foto lebih tinggi; volume dari foto depan tidak menaikkannya;
   - cat rambut di kulit kepala samping masih terbaca rambut di render samping.
-- **Berikutnya**: uji GUI Julian dan Pablo dengan Kualitas tinggi, lalu tahap 5b (gimbal 3D).
+- **Julian di GUI**: fade bagus, rambut oke. Garis di belakang telinga (juga di game, kasus Boaz) ternyata dari normal kulit yang tidak sama di sambungan `face_high` / `hair_high`, bukan dari tekstur. Diperbaiki: `fit.weld_skin_normals`, ditambah pengelasan di preview.
+- **Berikutnya**: uji game Julian (normal dilas), Pablo, lalu tahap 5b (gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

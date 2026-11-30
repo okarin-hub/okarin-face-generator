@@ -13,6 +13,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   - **File game**: di akhir build (setelah `sculpt_head`), titik berimpit (< 0,5 mm) antar-mesh kulit `fox_skin_mat` di `face_high` dan `hair_high` diberi rata-rata normal satuannya. Julian: 221 titik, selisih 21,3° → 0,00°. Berlaku untuk semua mode.
   - **Preview**: renderer aplikasi (`portrait.render`, dipakai Tab 05, miniface, dan penilaian rambut) dan viewport Tab 03 menghitung normal per mesh dari geometri, jadi garis itu juga tampak di sana. Keduanya kini menyamakan normal di titik sambungan kulit.
   - Smoke test GUI 22/22.
+  - Uji GUI pengguna: garis di samping hilang, tapi di belakang atas kepala masih ada lipatan melengkung (tidak membulat).
+    - Penyebabnya: potongan kulit belakang dibelah di garis tengah belakang untuk UV (u 0/1). Titik kembar di mesh yang sama juga punya normal berbeda, sedangkan pengelasan awal hanya antar-mesh.
+    - Kini titik berimpit di dalam satu mesh ikut dilas, di file game maupun di preview. Julian: 328 titik; lipatan hilang.
+    - Lipatan hingga 102° di pangkal daun telinga (tertutup telinga) dibiarkan: menghaluskannya menggeser titik sampai 15 mm.
 - **Kualitas tinggi: tingkat fade dibaca dari foto samping (`rakit.fade_from_sides`, `fit.finish_hair_best`)**:
   - Foto depan membaca skin fade tinggi Julian (4 Sisi) sebagai "low". Pembacaan fade Gemini dari foto samping hanya aktif bersama pahat Multi-Sudut, yang merusak siluet depan.
   - Lewat kamera tiap foto samping, rambut padat dicari pada tiap ketinggian di dua pita kedalaman: di atas telinga (bagian bawahnya tertutup daun telinga) dan di belakang telinga. Pita di depan telinga tidak dipakai, karena garis rambut pelipis memang tinggi pada semua orang.

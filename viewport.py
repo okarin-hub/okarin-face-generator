@@ -685,14 +685,14 @@ class Viewport(QOpenGLWidget):
     def _normals(self, p, v):
         """Vertex normals of part p at positions v, welded at the skin seams with the parts it meets (normals per
         part alone broke the light into a line behind the ears)."""
-        n = normals(v, p['t'])
+        n0 = normals(v, p['t'])
         links = (getattr(self, '_seams', None) or {}).get(id(p))
-        if links:
-            n = n.copy()
-            for a, q, b in links:
-                n[a] += normals(np.asarray(q.get('cur', q.get('nosc', q['v'])), np.float32), q['t'])[b]
-            n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-20
-        return n
+        if not links:
+            return n0
+        n = n0.copy()
+        for a, q, b in links:   # q may be p itself: split for its UVs (the back midline)
+            n[a] += n0[b] if q is p else normals(np.asarray(q.get('cur', q.get('nosc', q['v'])), np.float32), q['t'])[b]
+        return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-20)
 
     @staticmethod
     def _interleave(v, p, n=None):

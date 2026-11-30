@@ -2383,16 +2383,9 @@ def weld_skin_normals(out, tol=0.0005):
     pos = [np.array(fms[n].positions(m), float) for n, m in recs]
     nrm = [np.array(fms[n].normals(m), float) for n, m in recs]
     unit = np.vstack([v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9) for v in nrm])
-    owner = np.concatenate([np.full(len(p), i) for i, p in enumerate(pos)])
     _, grp = np.unique(np.round(np.vstack(pos) / tol).astype(np.int64), axis=0, return_inverse=True)
     grp = grp.ravel()
-    first = np.full(grp.max() + 1, -1)
-    multi = np.zeros(grp.max() + 1, bool)
-    for k, (g, o) in enumerate(zip(grp, owner)):
-        if first[g] < 0:
-            first[g] = o
-        elif first[g] != o:
-            multi[g] = True
+    multi = np.bincount(grp) > 1   # coincident points, on two meshes or split on one (a UV seam)
     sums = np.zeros((grp.max() + 1, 3))
     np.add.at(sums, grp, unit)
     mean = sums / np.maximum(np.linalg.norm(sums, axis=1, keepdims=True), 1e-9)

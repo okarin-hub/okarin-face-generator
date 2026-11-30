@@ -113,9 +113,10 @@ def vertex_normals(v, t):
 
 
 def skin_seams(parts, tol=0.0005):
-    """{part index: [(its vertex ids, other part index, that part's vertex ids)]} where vertices of two opaque parts
-    coincide within tol m: the skin seams (face_high's pieces, hair_high's back of the head and neck), where normals
-    computed per part break the light into a line (fit.weld_skin_normals does the same to the files' normals)."""
+    """{part index: [(its vertex ids, other part index, that part's vertex ids)]} where vertices of opaque parts
+    coincide within tol m, on two parts (face_high's pieces, hair_high's back of the head and neck) or split on one
+    for its UVs (the back midline): the skin seams, where normals computed per part break the light into a line
+    (fit.weld_skin_normals does the same to the files' normals). The other part may be the part itself."""
     groups = {}
     for i, p in enumerate(parts):
         if p['opaque']:
@@ -123,10 +124,10 @@ def skin_seams(parts, tol=0.0005):
                 groups.setdefault(key, []).append((i, vi))
     pairs = {}
     for members in groups.values():
-        if len({i for i, _ in members}) > 1:
+        if len(members) > 1:
             for i, vi in members:
                 for j, vj in members:
-                    if j != i:
+                    if (j, vj) != (i, vi):
                         a, b = pairs.setdefault((i, j), ([], []))
                         a.append(vi)
                         b.append(vj)

@@ -343,14 +343,17 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     pb_geo, upper_side_q, _lower_neck_q = _detect_pulled_back_from_photo(rgb, lm, photo_hair)
     is_buzz_q = (float(st_pred[2]) > 0.72 and top_area < 0.22) or (top_area < 0.085 and side_lo_q < 0.02)
     is_dreads_q = (not is_buzz_q) and ((float(st_pred[1]) > 0.45 and pc > 0.52) or (pc > 0.72 and side_lo_q > 0.07))
-    # Pulled-back hair ALWAYS has sleek tight upper sides (< 0.24), low top crown (< 0.32), open forehead
-    # (fh_cov_q < 0.22, never heavy forward bangs like tight-cropped 227081!), and actual hair behind the neck!
-    is_pulled_q = (not is_buzz_q) and (not is_dreads_q) and (upper_side_q < 0.24) and (top_area < 0.32) and (fh_cov_q < 0.22) and (
-        pb_geo or (float(st_pred[3]) > 0.38 and side_lo_q < 0.14 and (_lower_neck_q > 0.025 or side_lo_q > 0.015))
-    )
     # Hair beside the neck below the ears (canonical rows 44-60): only long cuts have any (39 labelled photos:
     # every short / medium one reads 0.000; hansamu's mullet 0.089, whose sides alone read short)
     neck_q = 0.5 * (float((m64[44:60, 14:26] > 0.4).mean()) + float((m64[44:60, 38:50] > 0.4).mean()))
+    # Pulled-back hair ALWAYS has sleek tight upper sides (< 0.24), low top crown (< 0.32), open forehead
+    # (fh_cov_q < 0.22, never heavy forward bangs like tight-cropped 227081!), and actual hair behind the neck!
+    # Tied back, nothing hangs beside the neck in front (635336 0.008, 62be44da 0.026); loose long hair does
+    # (Hanif 4cb434e7, labelled loose: 0.104, read as pulled back until this)
+    is_pulled_q = (not is_buzz_q) and (not is_dreads_q) and (upper_side_q < 0.24) and (top_area < 0.32) and (fh_cov_q < 0.22) and (
+        neck_q < 0.06) and (
+        pb_geo or (float(st_pred[3]) > 0.38 and side_lo_q < 0.14 and (_lower_neck_q > 0.025 or side_lo_q > 0.015))
+    )
     is_long_q = (not is_buzz_q) and (not is_pulled_q) and (side_lo_q > 0.12 or (neck_q > 0.04 and not is_dreads_q))
     is_curly_q = (not is_buzz_q) and (not is_pulled_q) and (not is_dreads_q) and (
         (float(st_pred[0]) > 0.45) or (pc > 0.50) or (top_area > 0.36 and pc > 0.34 and upper_side_q > 0.30)

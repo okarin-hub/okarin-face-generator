@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Rambut panjang terurai tidak lagi terbaca "ditarik ke belakang" (`hairsculpt.pick_best_topology`)**:
+  - Hanif (4cb434e7), berlabel lurus panjang terurai belah tengah, terbaca ditarik ke belakang, sehingga rambut panjang tidak dipertimbangkan dan hasilnya berponi menyamping. Salah satu bukti "ditarik" justru rambut di samping leher, padahal itu juga ciri rambut panjang terurai.
+  - Kini "ditarik" juga mensyaratkan tidak ada rambut menjuntai di samping leher dari depan (`neck_q` < 0,06): yang diikat 635336 0,008 dan 62be44da 0,026; Hanif 0,104.
+  - 39 foto berlabel: salah baca gaya 11 → 10 (Hanif benar; tidak ada salah baca baru).
+  - Hanif Kualitas tinggi: rakitan 164830 + 837 (0,730), rambut panjang belah tengah jatuh di kedua sisi, tanpa poni menyamping.
+- **Dicoba lalu dibatalkan: tinggi jambul dari foto samping (Julian)**:
+  - Foto samping membaca puncak rambut 29 mm di atas render, sedangkan foto depan cocok.
+  - Menskalakan tebal rambut atas (×1,6) maupun menarik ujung rambut ubun-ubun ke atas (+29 mm) sama-sama menurunkan skor gabungan (0,695 → 0,686 / 0,665), sehingga otomatis dibatalkan.
+  - Kemungkinan posisi vertikal kamera foto samping yang meleset, bukan rambutnya. Langkah ini tidak dipasang.
+- Smoke test GUI 22/22.
 - **Rambut cokelat pendek tidak lagi terbaca hitam (`hairmatch.photo_features`)**:
   - Untuk rambut pendek (area rambut di atas kepala kecil), warna diambil dari 15% piksel tergelap, lalu untuk pola buzz digelapkan lagi (L × 0,56, warna dinetralkan). Rumus itu dibuat untuk stubble di atas kulit kepala (nicola), tapi ikut kena pada rambut pendek padat:
     - Camarda: L median 58 dengan kroma 12 (cokelat tua) terbaca L 11, lalu cabang "hitam pekat" mengecatnya hitam;

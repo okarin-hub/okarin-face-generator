@@ -306,7 +306,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **Perbaikan telinga**: `rakit.tuck_ears` memakai gerbang kulit telinga ≥ 50%.
 - **Belum dipahami**: helai yang masuk kulit. Ukuran jarak-ke-kulit tidak bisa dipakai, karena akar Konami memang ditanam di bawah kulit kepala, jadi hampir semua titik terbaca "di dalam". Kulit `face_high` semua kandidat identik (0 mm); kulit kepala di `hair_high` berbeda tinggi ubun-ubunnya (sampai 1,5 cm) karena `head_auto` dipas per rambut. Dugaan lain: leher model badan di game lebih tebal dari leher model wajah.
 - **Ide pilihan donor sadar telinga**: bandingkan rambut di kotak telinga render dengan foto. Kandidat hansamu: 176004 0,09; 157232 0,14; 68354 0,36; 1733 0,52; 171613 0,60; 4614 0,79. Belum dipasang, karena donor yang tidak menutup telinga tidak punya ekor.
-- **Menunggu**: uji game `Hansamu (tahap 3 telinga)`.
+- **Uji game 3**: telinga lebih terlihat tapi masih sedikit tertutup, dan helai masuk kulit di bawah telinga tidak terlihat lagi. Pengguna memutuskan lanjut ke tahap 4. Telinga yang sepenuhnya terbuka butuh potong/tekuk kartu di telinga (tahap 4) atau donor ekor yang tidak menutup telinga.
 - **Data uji**: `work/_rakit_t3` (6 pemain × 4 kandidat + 1733 + 176004 untuk hansamu); daftar kandidat ada di `meta.json` tiap pemain.
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

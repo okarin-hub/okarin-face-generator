@@ -301,18 +301,17 @@ def _photo_strand_coherence(rgb, lm):
 SWEEP_MIN = 0.15
 
 
-def sweep(rgb, size=512):
-    """Which way the hair above the brows is combed across the head: coherence-weighted mean sin 2θ of the strands
-    (structure tensor on a size-px canonical head, between the cheek sides). The mirror image reads the negative, so
-    a photo and a render read the same sign when combed the same way. Fine strands need the 512 px: at 256 MV's
-    bleached crop read 0. None when no face is found."""
+def _strands(rgb, lm=None, size=512, sigmas=(4.0,)):
+    """Strand orientation of the hair above the brows, between the cheek sides, on a size-px canonical head (structure
+    tensor): ([(coherence, strand sin 2θ) per window sigma], region mask). None when no face is found."""
     import hairmatch
     import landmarks
     import peshair
-    try:
-        lm = landmarks.detect(rgb)
-    except ValueError:
-        return None
+    if lm is None:
+        try:
+            lm = landmarks.detect(rgb)
+        except ValueError:
+            return None
     A = peshair.canonical_square_affine(lm, size)
     img = cv2.warpAffine(np.ascontiguousarray(rgb[..., :3]), A, (size, size), flags=cv2.INTER_AREA,
                          borderValue=(128, 128, 128))
@@ -322,11 +321,41 @@ def sweep(rgb, size=512):
     xl, xr = sorted(P[[234, 454], 0])
     g = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32), (0, 0), 1.0)
     gx, gy = cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)
-    jxx, jyy, jxy = (cv2.GaussianBlur(a, (0, 0), 4.0) for a in (gx * gx, gy * gy, gx * gy))
-    lam = np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2)
+    out = []
+    for sig in sigmas:
+        jxx, jyy, jxy = (cv2.GaussianBlur(a, (0, 0), sig) for a in (gx * gx, gy * gy, gx * gy))
+        lam = np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2)
+        out.append((lam / (jxx + jyy + 1e-6), -2 * jxy / (lam + 1e-6)))
     yy, xx = np.mgrid[:size, :size]
-    w = lam / (jxx + jyy + 1e-6) * ((hair_m > 0.5) & (yy < brow - 0.02 * size) & (xx > xl) & (xx < xr))
-    return float((w * (-2 * jxy / (lam + 1e-6))).sum() / max(float(w.sum()), 1e-6))
+    return out, (hair_m > 0.5) & (yy < brow - 0.02 * size) & (xx > xl) & (xx < xr)
+
+
+def sweep(rgb, size=512):
+    """Which way the hair above the brows is combed across the head: coherence-weighted mean sin 2θ of the strands
+    (_strands). The mirror image reads the negative, so a photo and a render read the same sign when combed the same
+    way. Fine strands need the 512 px: at 256 MV's bleached crop read 0. None when no face is found."""
+    r = _strands(rgb, size=size)
+    if r is None:
+        return None
+    (coh, s2), = r[0]
+    w = coh * r[1]
+    return float((w * s2).sum() / max(float(w.sum()), 1e-6))
+
+
+# Loose curls: strands turn within a few mm, so their coherence drops from a 3 px to an 8 px window. 41 labelled
+# photos: every one under this curly (Pablo 0.63, Walisson 0.70, Borsani 0.78, 2e0b4680 0.78), the straight ones from
+# 0.84 (Luiz Gustavo). Tight short curls (afro, twists) read about 1 and are told by the net and the coherence probe.
+CURL_RATIO_MAX = 0.81
+
+
+def curl_ratio(rgb, lm=None):
+    """Mean strand coherence over the hair above the brows at an 8 px window / at a 3 px one (_strands); None when
+    no face or no hair there."""
+    r = _strands(rgb, lm, sigmas=(3.0, 8.0))
+    if r is None or not r[1].any():
+        return None
+    (c3, _), (c8, _) = r[0]
+    return float(c8[r[1]].mean() / max(float(c3[r[1]].mean()), 1e-6))
 
 
 def pick_for(pick, pid, lib_map):
@@ -410,6 +439,11 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     # 116934015: p_curly 0; textured 227081 at 0.17 still keeps its curly-looking Konami crops);
     # every truly curly labelled photo has p_curly >= 0.56
     is_curly_q = is_curly_q and p_curly >= 0.15
+    # loose curls the probes above miss (Borsani 0.06, 2e0b4680 0.38: straight-fringed and straight hair won): seen
+    # in the strands turning (curl_ratio); only the ranking's soft curl weight follows, the style flags stay as read
+    curl_r = curl_ratio(rgb, lm)
+    if curl_r is not None and curl_r < CURL_RATIO_MAX:
+        p_curly = max(p_curly, 0.8)
     # Bald: no hair on top, sides or forehead (botak.webp 0/0/0; nicola's stubble 0.10 stays a buzz cut)
     is_bald_q = is_buzz_q and top_area < 0.03 and side_lo_q < 0.01 and fh_cov_q < 0.03
     # Tall-top quiff / side-swept / spiky fade detection (fh_cov_q < 0.28 strictly protects curtain bangs like 16497807!)
@@ -665,6 +699,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         'is_buzz': bool(is_buzz_q),
         'is_bald': bool(is_bald_q),
         'p_curly': p_curly,
+        'curl_ratio': curl_r,
         'is_dreads': bool(is_dreads_q),
         'is_curly': bool(is_curly_q),
         'is_pulled': bool(is_pulled_q),

@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **AI Hybrid 3D: ikal longgar terbaca, dan Kualitas tinggi tidak lagi menukarnya dengan rambut lurus (`hairsculpt.curl_ratio`)**:
+  - Borsani (ikal di depan dan atas) dan 2e0b4680 (keriting sedang, poni Kualitas tinggi lurus) terbaca hampir tidak ikal (`p_curly` 0,06 / 0,38). Label ikal di bank juga 0 untuk semua donor teratasnya, termasuk 126867 yang di render ikal.
+  - Ukuran baru dari gambar: rata-rata kerapian serat di atas alis pada jendela 8 px dibagi 3 px (ikal longgar berbelok dalam beberapa mm). 41 foto berlabel: semua di bawah 0,81 keriting (Pablo 0,63, Walisson 0,70, Borsani 0,78, 2e0b4680 0,78); foto lurus mulai 0,84 (Luiz). Ikal rapat pendek (afro) tidak tertangkap di sini, tetapi sudah tertangkap pembaca lama.
+  - Pilihan AI: bila terbaca ikal longgar, `p_curly` dinaikkan ke ≥ 0,8, sehingga donor keriting naik peringkat. Flag gaya (`is_curly` dll.) tidak berubah.
+  - Kualitas tinggi: untuk foto ikal longgar, skor kandidat dan rakitan dikurangi selisih ikal render − foto (render yang lebih lurus kalah).
+  - Hasil: 2e0b4680 → 148586 (ikal di depan dan atas; sebelumnya rakitan berponi lurus 115657); Borsani → 132398 (atas ikal; sebelumnya 113409 lurus).
+  - Pablo (foto ikal, 0,61) berubah dari 154077 ke 46237, pilihan pertama AI, juga keriting dengan ikal lebih tegas.
+  - Hanif, hansamu, Betinho dan foto lurus tidak tersentuh (rasio di atas 0,81).
+  - Tes di `dev/test_sweep.py`.
 - **AI Hybrid 3D: arah sisiran rambut ikut foto (`hairsculpt.sweep`, `fit.finish_hair`)**:
   - MV: di foto rambut disisir ke kiri, tetapi hasil AI biasa (143428) maupun Kualitas tinggi (rakitan dari 173264) ke kanan. Tidak ada yang dicerminkan; donornya memang disisir ke arah sana, dan pilihan cermin AI hanya sedikit menimbang arah serat.
   - Kini setelah rambut dibangun, arah sisiran foto dan render depan dibaca: rata-rata sin 2θ serat (structure tensor, kepala kanonik 512 px, rambut di atas alis, di antara pipi), berbobot koherensi.

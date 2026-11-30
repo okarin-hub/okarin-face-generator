@@ -413,4 +413,8 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - Pembaca 512 px cocok dengan ketujuh label.
   - Tiga pasangan lain terbaca berlawanan tapi di bawah ambang 0,15 dan tidak bisa dipastikan dengan mata: poni AI biasa (+0,29 vs −0,13), Witan AI biasa (+0,29 vs −0,12), Syahrul (−0,14 vs +0,19). Ambang sengaja ketat.
   - Biaya: satu render + baca ±1–2 detik per build; satu build ulang ±15 detik bila terbalik.
+- **Ikal longgar (2026-12-01, malam, tanpa pengguna)**: `hairsculpt.curl_ratio` + potongan ikal di skor Kualitas tinggi (lihat CHANGELOG).
+  - Hasil 2e0b4680 (148586) dan Borsani (132398) sudah ikal di depan/atas, tetapi belum sempurna: ikal 148586 lebih rapat dan sampingnya lebih pendek dari foto; poni 132398 lebih pendek.
+  - Bobot potongan 1,0 cukup dominan untuk foto ikal rapat (Pablo: render 0,73–1,03 vs foto 0,61), sehingga siluet hampir tidak ikut menentukan. Bobot 0,5 akan membuat 2e0b4680 kembali ke 126867 (AI biasa, bergelombang) dan Pablo tetap 154077. Perlu QC pengguna untuk memilih.
+  - Belum: Marukawa (belah tengah/comma), bentuk muka dan telinga.
 

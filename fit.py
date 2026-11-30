@@ -959,12 +959,21 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
             finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
             pick = st.get('optb_pick') or pick
 
+    # loose curls in the photo (hairsculpt.curl_ratio): a hair whose render reads straighter loses the difference, or
+    # the silhouette swaps the AI's curly pick for a smooth one (2e0b4680: 144406 over the curly 126867)
+    curl_p = pick.get('curl_ratio')
+    curl_p = curl_p if curl_p is not None and curl_p < hairsculpt.CURL_RATIO_MAX else None
+
     def score(face):
         s, busy = float(hairgen.rendered_seg_iou(str(face), rgb)), hairgen.rendered_back_busyness(str(face))
         info = f'silhouette {s:.3f} pattern {busy:.3f}'
         if views:
             v = float(np.mean(rakit.view_scores(face, views)))
             s, info = 0.5 * s + 0.5 * v, info + f' sides/back {v:.3f}'
+        if curl_p is not None:
+            c = hairsculpt.curl_ratio(hairgen._render_fast_photo(str(face), size=800))
+            if c is not None:
+                s, info = s - max(0.0, c - curl_p), info + f' curl {c:.3f} (photo {curl_p:.3f})'
         return s - (0.10 if plain and busy > busy_max else 0.0), info
 
     out_face = Path(out_root) / player_id

@@ -148,6 +148,35 @@ def choose_triangles(tris, owners, region, cell, n_cells=72 * 36):
     return keep, n0 - int(holes.sum()), int(holes.sum())
 
 
+def tuck_cut_ends(fm, keep, skull, reach=0.02, depth=0.9):
+    """Cards cut at a seam (part kept, part dropped): the kept part's vertices near the cut lowered toward the nearest
+    skull point, by depth at the cut, fading over reach m along the card, so the cut end dives under the hair beside
+    it instead of standing off the head as a hard edge (Hanif on a pulled-back cap: the side donor's long locks, cut
+    at the cap line, showed their tops as black wedges at the temples). -> vertices moved."""
+    import hairgen
+    moved = 0
+    for mi, mask in keep.items():
+        m = fm.meshes[mi]
+        f = np.array(fm.faces(m), np.int64)
+        cut = ~((f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2])) & ~mask
+        if not cut.any() or not mask.any():
+            continue
+        p = np.array(fm.positions(m), float)
+        cid = hair.card_ids(f, len(p))
+        for c in np.intersect1d(cid[mask], cid[cut]):
+            kept_v = np.unique(f[mask & (cid == c)])
+            edge = np.intersect1d(kept_v, np.unique(f[cut & (cid == c)]))
+            if not len(edge):
+                continue
+            d = np.linalg.norm(p[kept_v, None] - p[None, edge], axis=2).min(1)
+            w = np.clip(1.0 - d / reach, 0.0, 1.0) * depth
+            q = skull[hairgen._nearest(p[kept_v], skull)]
+            p[kept_v] += (q - p[kept_v]) * w[:, None]
+            moved += int((w > 0).sum())
+        fm.set_positions(m, [tuple(v) for v in p])
+    return moved
+
+
 def keep_triangles(fm, keep):
     """Collapse the hair triangles of fm not in keep ({mesh: mask}); -> ids of the hair meshes with triangles left.
     Face counts stay (dropped triangles become degenerate)."""
@@ -198,6 +227,9 @@ def merge(faces, dst, P, owners=(0, 1, 1)):
     fms = [Fmdl(fpk.files(raw)['hair_high.fmdl'])]
     fms += [Fmdl(fpk.files((f / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl']) for f in faces[1:]]
     keep, filled, bare = choose_triangles([hair_triangles(fm) for fm in fms], list(owners), region, cell)
+    skull = np.vstack([np.array(o.positions(m)) for o in (Fmdl(fpk.files(raw)['face_high.fmdl']), fms[0])
+                       for m in o.meshes if m['material'].startswith('fox_skin_mat')])
+    tucked = sum(tuck_cut_ends(fm, k, skull) for fm, k in zip(fms, keep))
     ids = [keep_triangles(fm, k) for fm, k in zip(fms, keep)]
     plain = []
     for fm, i in zip(fms, ids):
@@ -235,7 +267,7 @@ def merge(faces, dst, P, owners=(0, 1, 1)):
     if bad:
         raise RuntimeError('rakit: textures that would not load in game:\n  ' + '\n  '.join(bad))
     return {'faces': [str(f) for f in faces], 'triangles': [int(sum(m.sum() for m in k.values())) for k in keep],
-            'filled_cells': filled, 'bare_cells': bare, 'renamed': renamed}   # renamed: {new name: (face index, old)}
+            'filled_cells': filled, 'bare_cells': bare, 'tucked_vertices': tucked, 'renamed': renamed}   # renamed: {new name: (face index, old)}
 
 
 def _canon_hair(rgb, lm=None):

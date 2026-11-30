@@ -919,8 +919,9 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
       AI's first choice once);
     - an assembled hair joins them when the head regions disagree (rakit.assemble: cap, sides, back each from the
       candidate whose render matches the photo there, built only when a zone's winner beats the best single there by
-      0.03); it is kept when its whole silhouette is not worse than the best single's by more than 0.005 (hansamu's,
-      approved in game, ties at 0.520 vs 0.519);
+      0.03); it is kept when its whole silhouette is not worse than the best single's (hansamu's, approved in game:
+      0.524 vs 0.519; Hanif's, with seams showing at the temples: 0.652 vs 0.654). Not tried on a pulled-back photo:
+      that hair flows unbroken from the hairline to the back, and a cut across it shows;
     - the one whose rendered hair silhouette is closest to the photo is kept; a candidate whose hair looks patterned
       from behind loses 0.10 on a photo without curls or dreads (hairgen.rendered_back_busyness);
     - the kept hair's cards are shaped to the photo (rakit.shape_to_photo: blunt bangs, volume, tails, each step
@@ -965,7 +966,7 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
             if s > best + 0.01:   # a clear win only: near-equal silhouettes keep the AI's own pick
                 best_pid, best = pid, s
         assembled, part, names = None, None, list(faces)
-        if len(faces) > 1:
+        if len(faces) > 1 and not pick.get('is_pulled'):
             try:
                 assembled, part = rakit.assemble(list(faces.values()), rgb, tmp / 'rakit' / player_id, st)
             except Exception as e:  # noqa: BLE001 (an assembly that fails, e.g. its texture check, is never used)
@@ -974,7 +975,7 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
             s, info = score(tmp / 'rakit' / player_id)
             print(f'high quality hair: assembled (cap {names[part["cap"]]}, sides {names[part["sides"]]}, back '
                   f'{names[part["back"]]}) {info} -> {s:.3f}', flush=True)
-            if s >= best - 0.005:
+            if s >= best:
                 base = names[part['cap']]
                 if base != first:   # the base donor's own build in the work folder: its raw strand images, state
                     finish_hair(st, str(lib_map[base]), lib, tex_opts, tex_edit, out_root, player_id, **kw)

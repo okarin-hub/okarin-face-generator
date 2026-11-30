@@ -6,6 +6,15 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Rakit: ujung kartu yang terpotong ditekuk ke kulit kepala; syarat rakit diperketat (`rakit.tuck_cut_ends`, `fit.finish_hair_best`)**:
+  - Uji GUI pengguna: Castiello dan hansamu bagus, Hanif Sjahbandi (ID 30920, foto 4cb434e7) jelek, dengan baji hitam tajam di pelipis.
+    - Rakitannya: atas 143661 (disisir ke belakang) + samping/belakang 16858 (rambut panjang).
+    - Helai panjang 16858 berakar di ubun-ubun dan dipotong di garis atas. Rambut dasar yang menempel rapat tidak menutupi tepi potongan, sehingga tepi itu berdiri dari kepala.
+  - **Tekuk ujung potongan**: pada kartu yang terpotong, titik di dekat garis potong diturunkan ke titik tengkorak terdekat (90% di garis potong, memudar sepanjang 2 cm), sehingga ujungnya masuk ke bawah rambut di sebelahnya. hansamu tetap setara versi yang lolos game (siluet rakitan naik 0,524 → 0,544).
+  - Di Hanif sisa bajinya masih terlihat, karena bagian tengah helai samping 16858 di pelipis tidak cocok dengan atas yang disisir ke belakang. Karena itu:
+    - rakitan kini hanya dipakai bila siluetnya **tidak lebih buruk** dari rambut tunggal terbaik (sebelumnya toleransi 0,005; Hanif 0,652 vs 0,654);
+    - **foto yang terbaca rambut ditarik ke belakang tidak dirakit**, karena alirannya menerus dari dahi ke belakang dan potongan di tengah alur selalu terlihat.
+  - Hasil lewat `fit.py`: Hanif memakai 16858 tunggal + bentuk (volume ×1,2), tanpa baji; hansamu tetap dirakit. `dev/test_rakit.py` + tes tekuk; smoke test GUI 22/22.
 - **Jenggot ganda di AI Hybrid 3D: head shell donor yang menutupi wajah dibuang (`fit.drop_face_shell`)**:
   - Laporan pengguna (uji GUI hansamu): jenggot tampak dua lapis dari samping. Penyebabnya bukan rakit, karena build itu memakai rambut AI biasa (Kualitas tinggi mati, donor 68354).
     - Head shell donor 68354 menutupi seluruh kepala, termasuk dagu. Di area wajah, shell masih berbentuk wajah donor: rata-rata 5 mm dari wajah kita, sampai 57 mm.

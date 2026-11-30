@@ -51,3 +51,30 @@ mask[int(brow):int(brow + 2.0 * G), int(cx + 1.2 * G):int(cx + 1.5 * G)] = True 
 top, half, low = rakit._measures(mask)
 assert abs(top - 1.0) < 0.02 and abs(half - 1.5) < 0.02 and abs(low - 2.0) < 0.02, (top, half, low)
 print('rakit measures ok')
+
+# a card cut at a seam: its kept end near the cut is lowered to the skull, the far end stays
+
+
+class _Fm:   # the few Fmdl calls tuck_cut_ends makes, one mesh
+    def __init__(self, p, f):
+        self.p, self.f, self.meshes = np.array(p, float), np.array(f), [{'index': 0}]
+
+    def faces(self, m):
+        return self.f.tolist()
+
+    def positions(self, m):
+        return self.p.tolist()
+
+    def set_positions(self, m, v):
+        self.p = np.array(v)
+
+
+strip = [(0, 0.10 + 0.01 * i, 0.05) for i in range(6) for _ in (0,)] + [(0.01, 0.10 + 0.01 * i, 0.05) for i in range(6)]
+tris = [(i, i + 1, i + 6) for i in range(5)] + [(i + 1, i + 7, i + 6) for i in range(5)]   # one card, 10 triangles
+fm = _Fm(strip, tris)
+keep = {0: np.array([True] * 2 + [False] * 3 + [True] * 2 + [False] * 3)}   # the low end kept, the top cut
+skull = np.array([[0.0, 0.10, 0.0], [0.0, 0.12, 0.0], [0.01, 0.10, 0.0], [0.01, 0.12, 0.0]])
+before = fm.p.copy()
+assert rakit.tuck_cut_ends(fm, keep, skull, reach=0.02) > 0
+assert fm.p[2, 2] < before[2, 2] - 0.03 and abs(fm.p[0, 2] - before[0, 2]) < 0.03, fm.p[:3]   # cut end dives, root moves less
+print('rakit cut-end tuck ok')

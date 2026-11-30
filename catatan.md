@@ -326,6 +326,11 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - pewarnaan rambut berfungsi;
   - "jenggot ganda" ternyata dari head shell donor yang menutupi wajah, bukan dari rakit. Diperbaiki dengan `fit.drop_face_shell` (Mode 2, setelah `clear_exposed_ears`);
   - Kualitas tinggi masih bawaan MATI, jadi harus dicentang untuk rakit + bentuk.
-- **Berikutnya**: uji GUI dengan Kualitas tinggi menyala, lalu tahap 5 (foto samping/belakang, gimbal 3D).
+- **Uji GUI Kualitas tinggi (2026-11-30)**:
+  - Castiello dan hansamu bagus;
+  - Hanif (30920) berbaji di pelipis, dari potongan helai panjang di atas rambut yang disisir ke belakang;
+  - perbaikan: `rakit.tuck_cut_ends` (di `merge`), syarat rakitan ≥ tunggal terbaik, tidak merakit foto `is_pulled`.
+- **Pelajaran**: siluet depan tidak bisa melihat sambungan di samping. Rakitan yang setara di siluet bisa jelek dari samping, jadi syaratnya harus konservatif.
+- **Berikutnya**: tahap 5 (foto samping/belakang bisa menilai sambungan, gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

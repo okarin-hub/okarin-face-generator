@@ -18,7 +18,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
     - hansamu (rakit): poni dipotong, volume ×0,60, ekor ×0,94; siluet 0,570 → 0,625.
     - Satu donor: Luiz 0,722 → 0,727 (pelipis dirapatkan), Betinho 0,834 → 0,850 (atas lebih tinggi), Dedik 0,884 → 0,893, Oluwasegun 0,726 → 0,748.
     - Dwiki: volume dibatalkan (siluet turun).
-  - Ekspor uji game: `HASIL/_prototipe_rakit/Hansamu (tahap 4)` dan `Betinho (tahap 4 satu donor)`.
+  - Ekspor uji game `HASIL/_prototipe_rakit/Hansamu (tahap 4)` dan `Betinho (tahap 4 satu donor)`: **dikonfirmasi tampil di game oleh pengguna**. Hansamu dengan poni rata + mullet; Betinho dengan atas keriting lebih tinggi dan telinga terlihat.
   - Belum dipasang ke Kualitas tinggi / GUI.
 - **Tahap 3 rencana rambut: rakit multi-bagian, sambungan dipotong per segitiga, donor dipilih per wilayah (`rakit.py`, `hairsculpt.py`, `dev/test_rakit.py`)**:
   - `rakit.merge(roots, hasil, id, owners)`: 2–3 donor. Wilayahnya: atas (di atas telinga +5,5 cm, ditambah poni), samping, serta belakang & bawah (lebih dari 110° dari wajah, atau 5 cm di bawah titik telinga, tempat ekor yang di foto depan terlihat di samping leher). Donor ke-2 dan ke-3 memakai nama tekstur `rakit2_` dan `rakit3_`.

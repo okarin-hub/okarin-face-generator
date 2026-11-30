@@ -318,6 +318,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **Ambang terima**: bangs ≥ sebelum − 0,02; volume dan ekor ≥ sebelum + 0,002. Gerbang ekor: foto `low` ≥ 1,2 (cambang rambut pendek terbaca 0,5–0,8).
 - **Baris perintah**: `python rakit.py - <id> <foto> <root>` membentuk satu wajah di tempat. Dengan banyak kandidat: rakit, lalu bentuk.
 - **Yang tidak bisa dibuktikan render depan** (bagian belakang, tengkuk) tidak diubah. Butuh foto samping/belakang (tahap 5).
-- **Menunggu**: uji game `Hansamu (tahap 4)` dan `Betinho (tahap 4 satu donor)`.
+- **Dikonfirmasi di game (2026-11-30)**: `Hansamu (tahap 4)` (poni rata, mullet) dan `Betinho (tahap 4 satu donor)` tampil baik.
+- **Berikutnya**: pasang rakit + bentuk ke aplikasi (Kualitas tinggi), atau tahap 5 (foto samping/belakang, gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

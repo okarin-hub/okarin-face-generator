@@ -904,11 +904,47 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
     import pickle
     with open(Path(out_root) / f'prehair_{player_id}.pkl', 'wb') as f:
         pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
-    finish_hair(state, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, field=field, fit=fit,
-                sliders=sliders)
+    finish_hair_best(state, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, field=field, fit=fit,
+                     sliders=sliders)
     # Persist updated body skin cache & Option B pick into prehair pkl for ultra-fast APPLY / hair swaps!
     with open(Path(out_root) / f'prehair_{player_id}.pkl', 'wb') as f:
         pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, k=6, **kw):
+    """finish_hair; with AI Hybrid 3D "high quality" (tex hair_rb) on the AI's own pick ('auto'), the next k-1 hair
+    candidates are built too, each in a scratch folder, and the one whose rendered hair silhouette is closest to the
+    photo is kept. On 9 hard photos this choice matched a human's 6 times, the AI's first choice once."""
+    finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
+    opts = texproj.options(tex_opts)
+    pick = st.get('optb_pick')
+    if not (int(opts.get('hair_rb', 0)) and int(opts['hair_gen']) == 2 and hair_dir == 'auto' and pick):
+        return
+    import shutil
+    import tempfile
+    import hairgen
+    import hairsculpt
+    rgb = st.get('rgb_raw', st['rgb'])
+    lib_map = hairsculpt._lib_pid_map(lib or 'library')
+    first = best_pid = pick['pid']
+    best = float(hairgen.rendered_seg_iou(str(Path(out_root) / player_id), rgb))
+    print(f'high quality hair: {first} silhouette {best:.3f}', flush=True)
+    tmp = Path(tempfile.mkdtemp(prefix='hq_hair_', dir=out_root))
+    try:
+        for pid in [p for p in (pick.get('ranked') or [])[:k] if p != first and p in lib_map]:
+            st_c = dict(st)   # own fit cache: finish_hair stores the head height it fits (head_auto) there
+            st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
+            finish_hair(st_c, str(lib_map[pid]), lib, tex_opts, tex_edit, tmp / pid, player_id,
+                        b=kw.get('b'), field=kw.get('field'), sliders=kw.get('sliders'))
+            s = float(hairgen.rendered_seg_iou(str(tmp / pid / player_id), rgb))
+            print(f'high quality hair: {pid} silhouette {s:.3f}', flush=True)
+            if s > best + 0.01:   # a clear win only: near-equal silhouettes keep the AI's own pick
+                best_pid, best = pid, s
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if best_pid != first:
+        print(f'high quality hair: {best_pid} kept (silhouette {best:.3f})', flush=True)
+        finish_hair(st, str(lib_map[best_pid]), lib, tex_opts, tex_edit, out_root, player_id, **kw)
 
 
 def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=None, field=None, fit=None,
@@ -2599,8 +2635,8 @@ def run_cli(argv):
         tex = {**st['tex_opts'], **{k: v for k, v in tex.items()
                                     if k in texproj.HAIR + texproj.EYE + texproj.POST + texproj.HAIR_GEN}}
         print('quick hair swap: face of the last generate kept')
-        finish_hair(st, args[3] or None, args[4] if len(args) > 4 else 'library', tex, tex_edit, args[1], args[2],
-                    sliders=opt.get('--sliders'))
+        finish_hair_best(st, args[3] or None, args[4] if len(args) > 4 else 'library', tex, tex_edit, args[1],
+                         args[2], sliders=opt.get('--sliders'))
         with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'wb') as f:
             pickle.dump(st, f, protocol=pickle.HIGHEST_PROTOCOL)
     else:

@@ -193,6 +193,14 @@ EN = {
     'Otomatis (baca dari foto)': 'Automatic (read from photo)',
     'Rambut AI (dari foto)': 'AI Hair (from photo)',
     'AI pilih otomatis (dari foto)': 'AI picks automatically (from the photo)',
+    'Kualitas tinggi: bandingkan 6 rambut teratas (+±2 menit)': 'High quality: compare the top 6 hairs (+~2 min)',
+    'AI Hybrid 3D: 6 kandidat rambut teratas dibuat semua, lalu yang siluet rambutnya paling mirip foto '
+    'dipakai. Hanya saat "AI pilih otomatis"; pilihan manual tetap dipakai apa adanya.':
+        'AI Hybrid 3D: the top 6 hair candidates are all built and the one whose hair silhouette is closest to the '
+        'photo is used. Only with "AI picks automatically"; a manual pick is used as it is.',
+    'Rambut kualitas tinggi': 'High quality hair',
+    'AI Hybrid 3D: 6 kandidat rambut teratas dibuat semua, lalu yang siluet rambutnya paling mirip foto dipakai (+±2 menit per wajah).':
+        'AI Hybrid 3D: the top 6 hair candidates are all built and the one whose hair silhouette is closest to the photo is used (+~2 min per face).',
     'Belah tengah': 'Centre parting',
     'Mode': 'Mode',
     'Centang untuk membuat rambut 3D otomatis mengikuti siluet foto (tanpa memilih model donor). Hapus centang untuk memakai model rambut donor dari library.':

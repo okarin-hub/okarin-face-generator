@@ -366,6 +366,10 @@ class BatchDialog(QDialog):
         self.chk_hair_mv.setChecked(False)
         self.chk_hair_mv.setToolTip(lang.T('Opsional (MATI bawaan): aktifkan khusus rambut gondrong/mullet/ponytail yang punya foto samping/belakang.'))
         row1.addWidget(self.chk_hair_mv)
+        self.chk_hair_rb = QCheckBox(lang.T('Rambut kualitas tinggi'))
+        self.chk_hair_rb.setChecked(False)
+        self.chk_hair_rb.setToolTip(lang.T('AI Hybrid 3D: 6 kandidat rambut teratas dibuat semua, lalu yang siluet rambutnya paling mirip foto dipakai (+±2 menit per wajah).'))
+        row1.addWidget(self.chk_hair_rb)
         row1.addStretch()
         ocl.addLayout(row1)
 
@@ -1087,6 +1091,7 @@ class BatchDialog(QDialog):
             'hair_gen': hg,
             'hair_fade': int(self.fade_box.currentIndex()) if hg == 2 else 0,
             'hair_multi_view': 1 if (hg == 2 and self.chk_hair_mv.isChecked()) else 0,
+            'hair_rb': 1 if (hg == 2 and self.chk_hair_rb.isChecked()) else 0,
             'ai_depth': eng,
             'face_model': eng,
             'side_shape': eng,

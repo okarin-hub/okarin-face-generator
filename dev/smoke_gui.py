@@ -171,9 +171,12 @@ def ai_hair_tab02():
         win.hair_ai.mode.setCurrentIndex(0)
         win.hair_ai.dir_box.setValue(5)
         assert win.tex_values()['hair_gen_dir'] == 5
+        win.hair_rb.setValue(1)   # high quality: the top hair candidates are each built (fit.finish_hair_best)
+        assert win.tex_values()['hair_rb'] == 1
     finally:
         win.hair_ai.setValue(0)
         win.hair_ai.dir_box.setValue(0)
+        win.hair_rb.setValue(0)
     assert win.hair_box.isEnabled() and win.tex_values()['hair_gen'] == 0
 check('Tab 02 AI hair checkbox toggles donor picker and reaches tex_values', ai_hair_tab02)
 

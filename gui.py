@@ -1158,6 +1158,14 @@ class Main(QMainWindow):
         )
         self.tex['hair_multi_view'] = self.hair_multi_view
         hl.addWidget(self.hair_multi_view)
+        self.hair_rb = CheckValue('Kualitas tinggi: bandingkan 6 rambut teratas (+±2 menit)')
+        self.hair_rb.setValue(texproj.DEFAULTS['hair_rb'])
+        self.hair_rb.setToolTip(
+            'AI Hybrid 3D: 6 kandidat rambut teratas dibuat semua, lalu yang siluet rambutnya paling mirip foto '
+            'dipakai. Hanya saat "AI pilih otomatis"; pilihan manual tetap dipakai apa adanya.'
+        )
+        self.tex['hair_rb'] = self.hair_rb
+        hl.addWidget(self.hair_rb)
         self.hair_hint = QLabel('Jenis rambut di foto tidak terbaca pasti. Bila keriting / bergelombang tebal, pilih '
                                 'Jenis rambut "Keriting" (dan Panjang rambut) lalu klik BUAT FACE OTOMATIS lagi.')
         self.hair_hint.setWordWrap(True)

@@ -69,7 +69,9 @@ DEFAULTS['hair_ombre_color'] = 0xD8A85A  # Two-Tone / Ombre tip color (0xRRGGBB)
 DEFAULTS['hair_ombre_amount'] = 0        # Two-Tone / Ombre tip strength (0..100%)
 DEFAULTS['hair_ombre_split'] = 50        # Two-Tone / Ombre root->tip transition point (20..80%)
 OMBRE = ('hair_ombre_color', 'hair_ombre_amount', 'hair_ombre_split')
-HAIR_GEN = ('hair_gen', 'hair_gen_dir', 'hair_color_user', 'hair_fade', 'hair_multi_view')   # hair step options: changing them needs no full generate
+DEFAULTS['hair_rb'] = 0   # 1 = AI Hybrid 3D "high quality": the top hair candidates are each built and the one whose
+#                           rendered hair silhouette is closest to the photo kept (fit.finish_hair_best)
+HAIR_GEN = ('hair_gen', 'hair_gen_dir', 'hair_color_user', 'hair_fade', 'hair_multi_view', 'hair_rb')   # hair step options: changing them needs no full generate
 EYE = ('eye_color', 'eye_amount', 'eye_bright', 'own_eyes')   # own_eyes: owneye.py
 
 

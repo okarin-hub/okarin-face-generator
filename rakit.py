@@ -13,7 +13,11 @@ Seams (stage 3): each donor keeps its hair triangles in the regions it owns, bor
 cards are cut at the seams; scalp cells the region's owner had hair on but nothing kept covers get the dropped
 triangles there back.
 
-usage: python rakit.py <out root> <player id> <photo> <candidate face root (glob)> ...   (pick per region + merge)
+Card modification (stage 4, shape_to_photo): blunt bangs cut, hair height, tail length to the photo, each step kept
+only when the rendered silhouette holds.
+
+usage: python rakit.py <out root> <player id> <photo> <candidate face root (glob)> ...   (pick per region, merge, shape)
+       python rakit.py - <player id> <photo> <one face root>                            (shape that face in place)
        face roots as fit.py writes them: <root>/<id>/#Win/face.fpk and <root>/prehair_<id>.pkl"""
 import pickle
 import re
@@ -297,9 +301,182 @@ def tuck_ears(root, pid, rgb):
     return (Path(root) / pid / '#Win' / 'face.fpk').read_bytes() != before
 
 
+# ---- card modification to the photo (stage 4): each step rendered, kept only when the silhouette holds ----
+
+K4 = 4   # the canonical frame at 4x (384 x 512)
+
+
+def _canon(img, A, interp=cv2.INTER_LINEAR):
+    import hairmatch
+    return cv2.warpAffine(img.astype(np.float32), A * K4, (hairmatch.W * K4, hairmatch.H * K4), flags=interp)
+
+
+def _measures(mask):
+    """(top above the brow line at the centre, half-width at the temples, lowest point beside the neck) of a
+    canonical-frame mask, in eye gaps; None where the mask has nothing."""
+    import hairmatch
+    G, cx, brow = hairmatch.EYE_GAP * K4, hairmatch.EYE_MID[0] * K4, hairmatch.BROW_Y * K4
+    r = np.nonzero(mask[:, int(cx - 0.3 * G):int(cx + 0.3 * G)].any(1))[0]
+    top = (brow - r.min()) / G if len(r) else None
+    c = np.nonzero(mask[int(brow - 0.35 * G)])[0]
+    half = np.abs(c - cx).max() / G if len(c) else None
+    r = np.nonzero((mask & (np.abs(np.arange(mask.shape[1])[None] - cx) > 0.9 * G)).any(1))[0]
+    return top, half, ((r.max() - brow) / G if len(r) else None)
+
+
+def bangs_line(rgb, lm):
+    """Where straight blunt bangs end over the forehead, in eye distances above the brows; None for no bangs, a bare
+    hairline (0.52-0.69 up), an uneven edge or a curly fringe (which reads as even in the mask too). The gate of the
+    prototype that passed in game (hansamu yama 0.215)."""
+    import hairmatch
+    import hairsculpt
+    hair = hairmatch.segment_hair(rgb) > 0.5
+    brow_y = float(np.mean(lm[[105, 334], 1]))
+    eye = float(np.linalg.norm(lm[33, :2] - lm[263, :2]))
+    x0, x1 = sorted((int(lm[107, 0]), int(lm[336, 0])))
+    ends = [np.nonzero(hair[:int(brow_y), x])[0].max() for x in range(x0, x1 + 1) if hair[:int(brow_y), x].any()]
+    if len(ends) < 0.6 * (x1 - x0):
+        return None
+    d = (brow_y - float(np.median(ends))) / eye
+    coh = hairsculpt._photo_strand_coherence(rgb, lm)
+    return d if d < 0.40 and float(np.std(ends)) / eye < 0.02 and coh is not None and coh > 0.62 else None
+
+
+def _hair_meshes(hm):
+    return [m for m in hm.meshes if m['material'].startswith('fox_hair')]
+
+
+def _cut_bangs(hm, P, d):
+    """Front hair below the bangs line lifted onto it (a blunt cut), softened towards the temples."""
+    brow, eye = float(np.nanmean(P[[105, 334], 1])), float(np.linalg.norm(P[33] - P[263]))
+    y_cut = brow + d * eye
+    cx = float(0.5 * (P[105, 0] + P[334, 0]))
+    half = 0.5 * abs(float(P[70, 0] - P[300, 0])) * 1.25
+    z_front = float(np.nanmean(P[[234, 454], 2])) + 0.03   # well in front of the ears
+    moved = 0
+    for m in _hair_meshes(hm):
+        p = np.array(hm.positions(m), float)
+        front = (p[:, 2] > z_front) & (np.abs(p[:, 0] - cx) < half) & (p[:, 1] < y_cut) & (p[:, 1] > brow - 0.03)
+        w = np.clip((half - np.abs(p[:, 0] - cx)) / (0.25 * half), 0.0, 1.0)
+        p[front, 1] += (y_cut - p[front, 1]) * w[front]
+        moved += int(front.sum())
+        hm.set_positions(m, [tuple(v) for v in p])
+    return moved
+
+
+def _scale_volume(hm, skull, P, s_top, s_side):
+    """Each hair vertex's height over the nearest skull point scaled, s_top on the crown blending to s_side at the
+    temples; roots stay, nothing below the ear points moves."""
+    import hairgen
+    brow, eye = float(np.nanmean(P[[105, 334], 1])), float(np.linalg.norm(P[33] - P[263]))
+    ear_y = float(np.nanmean(P[[234, 454], 1]))
+    for m in _hair_meshes(hm):
+        p = np.array(hm.positions(m), float)
+        q = skull[hairgen._nearest(p, skull)]
+        up = np.clip((p[:, 1] - (brow + 0.25 * eye)) / (0.5 * eye), 0.0, 1.0)
+        s = np.where(p[:, 1] > ear_y, up * s_top + (1 - up) * s_side, 1.0)
+        hm.set_positions(m, [tuple(v) for v in q + (p - q) * s[:, None]])
+
+
+def _scale_tails(hm, P, k):
+    """Hair below the ear points and behind their plane hung k times as far below them (k > 1 longer)."""
+    ear_y, ear_z = float(np.nanmean(P[[234, 454], 1])), float(np.nanmean(P[[234, 454], 2]))
+    for m in _hair_meshes(hm):
+        p = np.array(hm.positions(m), float)
+        tail = (p[:, 1] < ear_y) & (p[:, 2] < ear_z + 0.02)
+        p[tail, 1] = ear_y - (ear_y - p[tail, 1]) * k
+        hm.set_positions(m, [tuple(v) for v in p])
+
+
+def shape_to_photo(root, pid, rgb, log=print):
+    """Card modification to the photo on a built or assembled face root (as fit.py writes it): blunt bangs cut at the
+    photo's bangs line, hair height on the crown and at the temples, tails lengthened or shortened to where the
+    photo's hang beside the neck. Photo and render are measured in one space, hairmatch's eye-aligned canonical
+    frame. Each step is rendered against the photo (zone_scores 'all'): volume and tails are kept only when the
+    silhouette gains (a change the front cannot show, such as a longer nape on short hair, is not taken on trust);
+    the bangs cut, a style call by its own strict gate, may cost up to 0.02 (in game the cut made hansamu's
+    likeness, its silhouette fell 0.017). -> {step: None (nothing to do) or (kept, silhouette before, after, what)}"""
+    import hairmatch
+    import landmarks
+    import portrait
+    root, pid = Path(root), str(pid)
+    face, fp = root / pid, root / pid / '#Win' / 'face.fpk'
+    with open(root / f'prehair_{pid}.pkl', 'rb') as f:   # our own file: fit.py wrote it next to the face
+        P = pickle.load(f)['P']
+    lm = landmarks.detect(rgb)
+    hp = _canon(hairmatch.segment_hair(rgb), hairmatch.to_canonical(lm)) > 0.5
+    tp, wp, lp = _measures(hp)
+
+    def render():
+        ren = np.ascontiguousarray(portrait.as_photo(str(face)))
+        A = hairmatch.to_canonical(landmarks.detect(ren))
+        return _canon(hairmatch.segment_hair(ren), A) > 0.5, A
+
+    def volume(hm, hr, A):
+        bald = np.ascontiguousarray(portrait.as_photo(str(face), cards=False))   # same framing, no hair cards
+        th, wh, _ = _measures(_canon((np.abs(bald.astype(int) - 235).sum(2) > 12).astype(np.float32), A, cv2.INTER_NEAREST) > 0.5)
+        tr, wr, _ = _measures(hr)
+        if None in (tp, wp, tr, wr, th, wh):
+            return None
+        # the top reads low in close-up photos (perspective), hence the clamp
+        s_top = float(np.clip((tp - th) / max(tr - th, 1e-3), 0.6, 1.2))
+        s_side = float(np.clip((wp - wh) / max(wr - wh, 1e-3), 0.6, 1.2))
+        if abs(s_top - 1) < 0.03 and abs(s_side - 1) < 0.03:
+            return None
+        fs = fpk.files(fp.read_bytes())
+        skull = np.vstack([np.array(o.positions(m)) for o in (Fmdl(fs['face_high.fmdl']), hm) for m in o.meshes
+                           if m['material'].startswith('fox_skin_mat')])
+        _scale_volume(hm, skull, P, s_top, s_side)
+        return f'height x{s_top:.2f}, temples x{s_side:.2f}'
+
+    def tails(hm, hr, A):
+        lr = _measures(hr)[2]
+        # only hair the photo shows beside the neck, below the ear lobes (short hair's sideburns read 0.5-0.8)
+        if lp is None or lr is None or lp < 1.2 or abs(lp - lr) < 0.05:
+            return None
+        k = float(np.clip(lp / max(lr, 1e-3), 0.75, 1.4))
+        _scale_tails(hm, P, k)
+        return f'tails x{k:.2f} (photo {lp:.2f}, render {lr:.2f} eye gaps below the brows)'
+
+    def bangs(hm, hr, A):
+        d = bangs_line(rgb, lm)
+        return None if d is None else f'bangs cut {d:.2f} eye distances above the brows ({_cut_bangs(hm, P, d)} vertices)'
+
+    out = {}
+    for name, apply, need in (('bangs', bangs, -0.02), ('volume', volume, 0.002), ('tails', tails, 0.002)):
+        raw = fp.read_bytes()
+        try:
+            hr, A = render()
+            hm = Fmdl(fpk.files(raw)['hair_high.fmdl'])
+            what = apply(hm, hr, A)
+            if what is None:
+                out[name] = None
+                continue
+            before = zone_scores(hp, hr)['all']
+            fp.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hm.data)}))
+            after = zone_scores(hp, render()[0])['all']
+        except Exception as e:  # noqa: BLE001 (a failed render or landmark read leaves the face as it was)
+            fp.write_bytes(raw)
+            out[name] = None
+            log(f'rakit {name}: skipped ({e})')
+            continue
+        kept = after >= before + need
+        if not kept:
+            fp.write_bytes(raw)
+        out[name] = (kept, round(before, 3), round(after, 3), what)
+        log(f'rakit {name}: {what}; silhouette {before:.3f} -> {after:.3f}, {"kept" if kept else "undone"}')
+    return out
+
+
 if __name__ == '__main__':
     from glob import glob
     out, pid, photo = sys.argv[1:4]
     cands = [c for g in sys.argv[4:] for c in sorted(glob(g))]
-    info, pick = assemble(cands, np.asarray(Image.open(photo).convert('RGB')), pid, out)
-    print({k: v for k, v in pick.items() if k != 'scores'}, info)
+    rgb = np.asarray(Image.open(photo).convert('RGB'))
+    if len(cands) == 1:   # one face: shape it in place
+        print(shape_to_photo(cands[0], pid, rgb))
+    else:
+        info, pick = assemble(cands, rgb, pid, out)
+        print({k: v for k, v in pick.items() if k != 'scores'}, info)
+        if info:
+            print(shape_to_photo(out, pid, rgb))

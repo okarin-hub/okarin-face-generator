@@ -41,3 +41,13 @@ tris = [{0: one(3) + (pts(0.2, 0.5, 0.6), np.zeros(3, int))}, {0: one(5) + (pts(
 keep, _, _ = rakit.choose_triangles(tris, [0, 1, 1], reg, cel, n_cells=8)
 assert keep[1][0].tolist() == [False] * 5, keep
 print('rakit fragment drop ok')
+
+# measures in the canonical frame (eye gaps from the brow line / centre): top, temple half-width, lowest beside the neck
+import hairmatch  # noqa: E402
+G, cx, brow = hairmatch.EYE_GAP * rakit.K4, hairmatch.EYE_MID[0] * rakit.K4, hairmatch.BROW_Y * rakit.K4
+mask = np.zeros((hairmatch.H * rakit.K4, hairmatch.W * rakit.K4), bool)
+mask[int(brow - 1.0 * G):int(brow), int(cx - 1.5 * G):int(cx + 1.5 * G)] = True       # cap 1 gap tall, 1.5 gaps half-wide
+mask[int(brow):int(brow + 2.0 * G), int(cx + 1.2 * G):int(cx + 1.5 * G)] = True      # a tail beside the neck, 2 gaps down
+top, half, low = rakit._measures(mask)
+assert abs(top - 1.0) < 0.02 and abs(half - 1.5) < 0.02 and abs(low - 2.0) < 0.02, (top, half, low)
+print('rakit measures ok')

@@ -6,6 +6,20 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap 4 rencana rambut: modifikasi kartu ke foto, setiap langkah dicek lewat render (`rakit.shape_to_photo`, `dev/test_rakit.py`)**:
+  - Dari prototipe yang lolos game (hansamu v2) ke aplikasi; berlaku untuk rambut hasil rakit maupun satu donor. Foto dan render diukur di satu ruang, yaitu bingkai kanonik hairmatch (sejajar mata, ×4).
+    - **Potong poni rata**: gerbang `bangs_line` (tepi poni < 0,40 jarak mata di atas alis, tepi rata, helai lurus). Helai depan di bawah garis diangkat ke garis itu, melunak ke pelipis.
+    - **Volume**: tinggi rambut di atas tengkorak diskalakan (ubun-ubun dan pelipis, 0,6–1,2). Akar tetap, tidak ada yang di bawah telinga yang bergerak.
+    - **Ekor**: dipanjangkan atau dipendekkan (0,75–1,4) ke titik terendah rambut di samping leher di foto; hanya bila foto memang menunjukkan rambut di bawah daun telinga (≥ 1,2 jarak mata di bawah alis).
+  - **Render-in-loop**: tiap langkah dirender dan dibandingkan dengan foto.
+    - Volume dan ekor hanya dipakai bila siluet naik ≥ 0,002. Perubahan yang tidak terlihat dari depan (misalnya tengkuk rambut pendek yang diperpanjang) tidak diterima begitu saja; versi pertama sempat memanjangkan "ekor" Luiz, Betinho dan Dwiki tanpa bukti.
+    - Potong poni boleh menurunkan siluet hingga 0,02: itu keputusan gaya dari gerbangnya sendiri, dan di game potongan inilah yang membuat hansamu mirip (siluetnya turun 0,017).
+  - **Uji 7 wajah**:
+    - hansamu (rakit): poni dipotong, volume ×0,60, ekor ×0,94; siluet 0,570 → 0,625.
+    - Satu donor: Luiz 0,722 → 0,727 (pelipis dirapatkan), Betinho 0,834 → 0,850 (atas lebih tinggi), Dedik 0,884 → 0,893, Oluwasegun 0,726 → 0,748.
+    - Dwiki: volume dibatalkan (siluet turun).
+  - Ekspor uji game: `HASIL/_prototipe_rakit/Hansamu (tahap 4)` dan `Betinho (tahap 4 satu donor)`.
+  - Belum dipasang ke Kualitas tinggi / GUI.
 - **Tahap 3 rencana rambut: rakit multi-bagian, sambungan dipotong per segitiga, donor dipilih per wilayah (`rakit.py`, `hairsculpt.py`, `dev/test_rakit.py`)**:
   - `rakit.merge(roots, hasil, id, owners)`: 2–3 donor. Wilayahnya: atas (di atas telinga +5,5 cm, ditambah poni), samping, serta belakang & bawah (lebih dari 110° dari wajah, atau 5 cm di bawah titik telinga, tempat ekor yang di foto depan terlihat di samping leher). Donor ke-2 dan ke-3 memakai nama tekstur `rakit2_` dan `rakit3_`.
   - **Sambungan dipotong per segitiga**, bukan per kartu utuh:

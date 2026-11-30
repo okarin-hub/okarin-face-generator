@@ -309,4 +309,15 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **Uji game 3**: telinga lebih terlihat tapi masih sedikit tertutup, dan helai masuk kulit di bawah telinga tidak terlihat lagi. Pengguna memutuskan lanjut ke tahap 4. Telinga yang sepenuhnya terbuka butuh potong/tekuk kartu di telinga (tahap 4) atau donor ekor yang tidak menutup telinga.
 - **Data uji**: `work/_rakit_t3` (6 pemain × 4 kandidat + 1733 + 176004 untuk hansamu); daftar kandidat ada di `meta.json` tiap pemain.
 
+### Tahap 4 — yang berubah
+
+- **`rakit.shape_to_photo(root, pid, rgb, log=print)`**:
+  - langkah berurutan `bangs`, `volume`, `tails`, masing-masing (kept, sebelum, sesudah, keterangan) atau None;
+  - wajah ditulis di tempat (salin dulu bila perlu versi asli);
+  - pembantu: `bangs_line`, `_cut_bangs`, `_scale_volume`, `_scale_tails`, `_measures` (puncak, setengah lebar pelipis, terendah di samping leher, dalam jarak mata kanonik), `_canon`.
+- **Ambang terima**: bangs ≥ sebelum − 0,02; volume dan ekor ≥ sebelum + 0,002. Gerbang ekor: foto `low` ≥ 1,2 (cambang rambut pendek terbaca 0,5–0,8).
+- **Baris perintah**: `python rakit.py - <id> <foto> <root>` membentuk satu wajah di tempat. Dengan banyak kandidat: rakit, lalu bentuk.
+- **Yang tidak bisa dibuktikan render depan** (bagian belakang, tengkuk) tidak diubah. Butuh foto samping/belakang (tahap 5).
+- **Menunggu**: uji game `Hansamu (tahap 4)` dan `Betinho (tahap 4 satu donor)`.
+
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

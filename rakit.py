@@ -278,6 +278,42 @@ def _canon_hair(rgb, lm=None):
     return _canon(hairmatch.segment_hair(rgb), hairmatch.to_canonical(lm)) > 0.5
 
 
+def render_from(face, ph, parts=None):
+    """The face (folder) rendered through a side or back photo's camera: ph {'rgb', 'M'}, M the 2x4 affine model ->
+    pixel map fit.solve searched for that photo. -> RGB uint8 at the photo's size, pixel-aligned with it, light
+    backdrop (as portrait.as_photo)."""
+    import portrait
+    parts = portrait.load_scene(str(face)) if parts is None else parts
+    M = np.asarray(ph['M'], float)
+    h, w = ph['rgb'].shape[:2]
+    s = float(np.linalg.norm(M[0, :3]))
+    ez = np.cross(M[0, :3], -M[1, :3])
+    ez /= np.linalg.norm(ez)   # toward the camera: (u, -v, ez) is right-handed, so the renderer's culling holds
+
+    def cam(v):
+        V = np.c_[v, np.ones(len(v))]
+        return np.c_[V @ M[0], -(V @ M[1]), s * (v @ ez)]
+    size = max(h, w)
+    img, _ = portrait.render([dict(p, v=cam(p['v'])) for p in parts], np.eye(3), size=size,
+                             frame=(np.array([size / 2, 0.0]), 1.0))
+    img = img[:h, :w]
+    a = img[..., 3:]
+    rgb = np.where(a > 1e-4, img[..., :3] / np.maximum(a, 1e-4), 0.0) * a + (235 / 255) * (1 - a)
+    return np.clip(rgb * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+def view_scores(face, photos, parts=None):
+    """Hair-mask IoU of each side / back photo vs the face rendered through that photo's camera (render_from):
+    what the front silhouette cannot see (sides over the ears, temples, tails, the back). -> list of floats."""
+    import hairmatch
+    out = []
+    for ph in photos:
+        hp = hairmatch.segment_hair(ph['rgb']) > 0.5
+        hr = hairmatch.segment_hair(render_from(face, ph, parts)) > 0.5
+        out.append(float((hp & hr).sum() / max((hp | hr).sum(), 1)))
+    return out
+
+
 def zone_scores(photo_hair, render_hair):
     """Hair-mask IoU of photo vs render in the canonical frame, per zone seen from the front: cap (above the brows),
     sides (temples and beside the ears), neck (beside the neck, where mullet tails show); None where neither has
@@ -422,7 +458,42 @@ def _scale_tails(hm, P, k):
         hm.set_positions(m, [tuple(v) for v in p])
 
 
-def shape_to_photo(face, rgb, P, log=print):
+def _looks_from_behind(ph):
+    """True for a photo whose camera (2x4 affine M) sits behind the head (the face looks along +z)."""
+    M = np.asarray(ph['M'], float)
+    ez = np.cross(M[0, :3], -M[1, :3])
+    return ez[2] / np.linalg.norm(ez) < -0.7
+
+
+def _tails_from_back(face, ph, hm, P):
+    """Tail / nape length factor for _scale_tails from a back photo: the lowest hair in the middle of the back of the
+    head, photo vs the face rendered through the photo's camera, turned into metres by the camera's scale. -> (k,
+    description) or (None, None) when they already agree within 5 mm or nothing hangs below the ear points."""
+    import hairmatch
+    hp = hairmatch.segment_hair(ph['rgb']) > 0.5
+    hr = hairmatch.segment_hair(render_from(face, ph)) > 0.5
+    cols = np.nonzero((hp | hr).any(0))[0]
+    if len(cols) < 20:
+        return None, None
+    mid = slice(int(np.percentile(cols, 30)), int(np.percentile(cols, 70)) + 1)
+    rp, rr = np.nonzero(hp[:, mid].any(1))[0], np.nonzero(hr[:, mid].any(1))[0]
+    if not len(rp) or not len(rr):
+        return None, None
+    dy = (rp.max() - rr.max()) / float(np.linalg.norm(np.asarray(ph['M'], float)[0, :3]))   # m, + = the photo's lower
+    if abs(dy) < 0.005:
+        return None, None
+    ear_y, ear_z = float(np.nanmean(P[[234, 454], 1])), float(np.nanmean(P[[234, 454], 2]))
+    ys = [np.array(hm.positions(m))[:, 1] for m in _hair_meshes(hm)]
+    zs = [np.array(hm.positions(m))[:, 2] for m in _hair_meshes(hm)]
+    low = min((float(y[(z < ear_z + 0.02)].min()) for y, z in zip(ys, zs) if (z < ear_z + 0.02).any()), default=ear_y)
+    hang = ear_y - low
+    if hang < 0.01:
+        return None, None
+    k = float(np.clip((hang + dy) / hang, 0.75, 1.4))
+    return k, f'tails x{k:.2f} (back photo: hair ends {dy * 1000:+.0f} mm from the render)'
+
+
+def shape_to_photo(face, rgb, P, log=print, views=()):
     """Card modification to the photo on a built or assembled face folder (<root>/<player id>), P the head's
     landmarks: blunt bangs cut at the
     photo's bangs line, hair height on the crown and at the temples, tails lengthened or shortened to where the
@@ -430,7 +501,9 @@ def shape_to_photo(face, rgb, P, log=print):
     frame. Each step is rendered against the photo (zone_scores 'all'): volume and tails are kept only when the
     silhouette gains (a change the front cannot show, such as a longer nape on short hair, is not taken on trust);
     the bangs cut, a style call by its own strict gate, may cost up to 0.02 (in game the cut made hansamu's
-    likeness, its silhouette fell 0.017). -> {step: None (nothing to do) or (kept, silhouette before, after, what)}"""
+    likeness, its silhouette fell 0.017). views: side / back photos with their cameras; the silhouette checked is
+    then half the front's, half their mean (view_scores), so the back of the head is judged on what it shows.
+    -> {step: None (nothing to do) or (kept, silhouette before, after, what)}"""
     import hairmatch
     import landmarks
     import portrait
@@ -463,6 +536,13 @@ def shape_to_photo(face, rgb, P, log=print):
         return f'height x{s_top:.2f}, temples x{s_side:.2f}'
 
     def tails(hm, hr, A):
+        back = next((ph for ph in views if _looks_from_behind(ph)), None)
+        if back is not None:   # a back photo shows where the hair ends at the nape; render and photo share pixels
+            k, what = _tails_from_back(face, back, hm, P)
+            if k is None:
+                return None
+            _scale_tails(hm, P, k)
+            return what
         lr = _measures(hr)[2]
         # only hair the photo shows beside the neck, below the ear lobes (short hair's sideburns read 0.5-0.8)
         if lp is None or lr is None or lp < 1.2 or abs(lp - lr) < 0.05:
@@ -475,6 +555,10 @@ def shape_to_photo(face, rgb, P, log=print):
         d = bangs_line(rgb, lm)
         return None if d is None else f'bangs cut {d:.2f} eye distances above the brows ({_cut_bangs(hm, P, d)} vertices)'
 
+    def score(hr):   # the face as its file is now: front mask hr, plus the side / back views
+        s = zone_scores(hp, hr)['all']
+        return 0.5 * s + 0.5 * float(np.mean(view_scores(face, views))) if views else s
+
     out = {}
     for name, apply, need in (('bangs', bangs, -0.02), ('volume', volume, 0.002), ('tails', tails, 0.002)):
         raw = fp.read_bytes()
@@ -485,9 +569,9 @@ def shape_to_photo(face, rgb, P, log=print):
             if what is None:
                 out[name] = None
                 continue
-            before = zone_scores(hp, hr)['all']
+            before = score(hr)
             fp.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hm.data)}))
-            after = zone_scores(hp, render()[0])['all']
+            after = score(render()[0])
         except Exception as e:  # noqa: BLE001 (a failed render or landmark read leaves the face as it was)
             fp.write_bytes(raw)
             out[name] = None
@@ -509,9 +593,11 @@ if __name__ == '__main__':
         st = pickle.load(f)
     rgb = np.asarray(Image.open(photo).convert('RGB'))
     if len(roots) == 1:   # one face: shape it in place
-        print(shape_to_photo(roots[0] / pid, rgb, st['P']))
+        print(shape_to_photo(roots[0] / pid, rgb, st['P'],
+                             views=list(st.get('side_photos') or []) + list(st.get('back_photos') or [])))
     else:
         info, pick = assemble([r / pid for r in roots], rgb, Path(out) / pid, st)
         print({k: v for k, v in pick.items() if k != 'scores'}, info)
         if info:
-            print(shape_to_photo(Path(out) / pid, rgb, st['P']))
+            print(shape_to_photo(Path(out) / pid, rgb, st['P'],
+                                 views=list(st.get('side_photos') or []) + list(st.get('back_photos') or [])))

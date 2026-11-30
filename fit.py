@@ -925,7 +925,11 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     - the one whose rendered hair silhouette is closest to the photo is kept; a candidate whose hair looks patterned
       from behind loses 0.10 on a photo without curls or dreads (hairgen.rendered_back_busyness);
     - the kept hair's cards are shaped to the photo (rakit.shape_to_photo: blunt bangs, volume, tails, each step
-      kept only when its render holds)."""
+      kept only when its render holds);
+    - with side / back photos (Tab 01 multi-angle; their cameras from fit.solve) every score is half the front
+      silhouette, half the mean silhouette of the face rendered through each of those cameras (rakit.view_scores),
+      so hair too low over the ears, seams at the temples and the back count (Matheus: the best front, 144737,
+      grew hair low on faded sides: 0.72 front, 0.61 sides)."""
     finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
     opts = texproj.options(tex_opts)
     pick = st.get('optb_pick')
@@ -942,10 +946,15 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     # silhouette: the front-only silhouette cannot see it (Luiz Gustavo got cornrows 129075 for plain short hair)
     plain = not (pick.get('is_curly') or pick.get('is_dreads'))
     busy_max = 0.05 + 0.03 * float(pick.get('p_curly') or 0.0)
+    views = list(st.get('side_photos') or []) + list(st.get('back_photos') or [])
 
     def score(face):
         s, busy = float(hairgen.rendered_seg_iou(str(face), rgb)), hairgen.rendered_back_busyness(str(face))
-        return s - (0.10 if plain and busy > busy_max else 0.0), f'silhouette {s:.3f} pattern {busy:.3f}'
+        info = f'silhouette {s:.3f} pattern {busy:.3f}'
+        if views:
+            v = float(np.mean(rakit.view_scores(face, views)))
+            s, info = 0.5 * s + 0.5 * v, info + f' sides/back {v:.3f}'
+        return s - (0.10 if plain and busy > busy_max else 0.0), info
 
     out_face = Path(out_root) / player_id
     first = best_pid = pick['pid']
@@ -990,7 +999,8 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     try:
-        rakit.shape_to_photo(out_face, rgb, st['P'], log=lambda m: print(f'high quality hair: {m}', flush=True))
+        rakit.shape_to_photo(out_face, rgb, st['P'], log=lambda m: print(f'high quality hair: {m}', flush=True),
+                             views=views)
     except Exception as e:  # noqa: BLE001 (shaping is a refinement: the built hair stays as it is)
         print(f'high quality hair: shaping skipped ({e})', flush=True)
 

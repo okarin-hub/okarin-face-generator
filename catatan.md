@@ -336,6 +336,14 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - ada celah kulit tipis antara poni dan cat garis rambut di dahi;
   - bank belum menemukan donor panjang belah tengah yang cocok, dan foto terbaca "ditarik ke belakang" (`is_pulled`) padahal rambutnya terurai.
   - Kandidat perbaikan: gerbang pulled vs terurai, dan spesialis belah tengah.
-- **Berikutnya**: tahap 5 (foto samping/belakang bisa menilai sambungan, gimbal 3D).
+### Tahap 5a — foto samping/belakang (2026-11-30)
+
+- `rakit.render_from(face, ph)` dan `rakit.view_scores(face, photos)`: `ph` = dict foto dari `st['side_photos']` / `st['back_photos']` (`rgb`, `M` 2×4).
+  - Proyeksi: `u = M[0]·[v,1]`, `v = M[1]·[v,1]`, kedalaman = `s·(ez·v)` dengan `ez = M0 × (−M1)`.
+  - Render lewat `portrait.render` dengan rot identitas dan frame (ukuran/2, 0) berskala 1.
+- `fit.finish_hair_best`: skor = 0,5·depan + 0,5·rata-rata samping/belakang bila ada foto. `rakit.shape_to_photo(..., views=)` memakai skor yang sama. Ekor dari foto belakang: `_tails_from_back`, kamera di belakang dikenali oleh `_looks_from_behind`.
+- Data uji: `work/_sisi` (Matheus 99999, Betinho 30908; base + 4 kandidat + hasil hq).
+- Belum: ide memilih donor per zona dari foto samping; gerbang poni untuk foto yang keritingnya tidak terbaca.
+- **Berikutnya**: uji GUI dengan lembar 4 Sisi (Julian, Pablo belum diuji), lalu tahap 5b (gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

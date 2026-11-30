@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap 5a rencana rambut: foto samping/belakang ikut menilai dan membentuk rambut di Kualitas tinggi (`rakit.render_from`, `rakit.view_scores`, `fit.finish_hair_best`, `rakit.shape_to_photo`)**:
+  - Foto multi-sudut dari Tab 01 (lembar 2×2 "4 Sisi" dipecah otomatis oleh `fit.py prep`) sudah punya kamera hasil `fit.solve` (matriks afin 2×4 per foto).
+  - `rakit.render_from` merender wajah lewat kamera itu, sehingga render sejajar per piksel dengan foto samping/belakang. `view_scores` = IoU rambut foto vs render untuk tiap foto.
+  - **Pemilihan**: bila ada foto samping/belakang, skor tiap kandidat (dan rakitan) = 50% siluet depan + 50% rata-rata siluet samping/belakang. Tanpa foto tambahan, perilakunya tidak berubah.
+    - Matheus: pemenang siluet depan 144737 (0,720) menumbuhkan rambut rendah di samping yang di foto ber-fade (samping 0,61).
+    - Hasil Matheus: rakitan 132153 (atas) + 128685 (samping/belakang), skor 0,750.
+    - Betinho: 165035 (depan 0,883, samping/belakang 0,693), sama dengan pilihan manual pengguna dulu.
+  - **Bentuk**: tiap langkah diterima memakai skor gabungan yang sama. Ekor/tengkuk diukur dari foto belakang bila ada: batas bawah rambut di tengah tengkuk, foto vs render, dalam milimeter lewat skala kamera.
+  - Uji: Matheus & Betinho (lembar 4 Sisi), dicek dari depan, kanan, kiri, belakang. Smoke test GUI 22/22; `dev/test_rakit.py` lulus.
+  - Risiko tercatat:
+    - foto depan 4 Sisi Betinho terbaca lurus (p_curly 0,0), sehingga potong poni rata ikut aktif pada poni keriting; tampilannya tidak rusak;
+    - tambahan waktu ±1 menit (3 render per kandidat).
 - **Rakit: ujung kartu yang terpotong ditekuk ke kulit kepala; syarat rakit diperketat (`rakit.tuck_cut_ends`, `fit.finish_hair_best`)**:
   - Uji GUI pengguna: Castiello dan hansamu bagus, Hanif Sjahbandi (ID 30920, foto 4cb434e7) jelek, dengan baji hitam tajam di pelipis.
     - Rakitannya: atas 143661 (disisir ke belakang) + samping/belakang 16858 (rambut panjang).

@@ -1496,12 +1496,26 @@ def _apply_photo_skin_fade(out, face_m, hair_m, P, fade_info, bearded=False):
 
     # Hair presence map: strictly anchored on Konami's real painted scalp hair (`cur_h`) + dark root pixels
     # ONLY within a 15px halo around `cur_h > 0.18` (so bare dark skin on cheeks/neck is NEVER mistaken for hair!)
+    # u wraps at the back-of-head seam (u=0 is u=1): blurs, closings and fills run on wrap-padded maps, or
+    # the two halves of the nape get different fills and a hard vertical edge down its middle (b5a71a21)
+    pad = max(uv_sz // 16, 16)
+
+    def _wr(fn, a):
+        return fn(cv2.copyMakeBorder(a, 0, 0, pad, pad, cv2.BORDER_WRAP))[:, pad:-pad]
+
+    # Fill the shaved band from the neck skin next to it only (filled from the far face skin, it came out lighter
+    # than the neck below it: a pale band behind the ears)
+    near_fade = _wr(lambda a: cv2.dilate(a, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(uv_sz // 12, 9) | 1,) * 2)),
+                    (w_map_sm > 0.05).astype(np.uint8)) > 0
+    if int((clean_skin & near_fade).sum()) > 120:
+        clean_skin = clean_skin & near_fade
     med_skin_l = float(np.median(luma_sm[clean_skin]))
     dark_hair_sm = np.clip((med_skin_l * 0.85 - luma_sm) / max(med_skin_l * 0.30, 12.0), 0.0, 1.0)
-    near_real_hair = cv2.dilate((cur_h > 0.18).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))) > 0
+    near_real_hair = _wr(lambda a: cv2.dilate(a, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))),
+                         (cur_h > 0.18).astype(np.uint8)) > 0
     hair_raw_sm = np.maximum(cur_h, dark_hair_sm * near_real_hair.astype(np.float32) * hairgen._smoothstep(0.06, 0.25, w_map_sm))
-    hair_present = np.maximum(hair_raw_sm, cv2.morphologyEx(hair_raw_sm, cv2.MORPH_CLOSE, k_cl))
-    hair_present = np.maximum(hair_present, cv2.dilate(hair_present, k_dl))
+    hair_present = np.maximum(hair_raw_sm, _wr(lambda a: cv2.morphologyEx(a, cv2.MORPH_CLOSE, k_cl), hair_raw_sm))
+    hair_present = np.maximum(hair_present, _wr(lambda a: cv2.dilate(a, k_dl), hair_present))
     fade_eff_sm = w_map_sm * np.clip(hair_present * 1.55, 0.0, 1.0)
     if float((fade_eff_sm > 0.15).sum()) < 40:
         return False
@@ -1514,14 +1528,16 @@ def _apply_photo_skin_fade(out, face_m, hair_m, P, fade_info, bearded=False):
         hair_root_col = np.array([28.0, 24.0, 22.0], np.float32)
 
     # Smooth feather in UV space + homogeneous barber clipper taper ramp (eliminates mottled spots & nape step!)
-    fade_eff_sm = cv2.GaussianBlur(fade_eff_sm, (0, 0), max(uv_sz / 128.0, 2.5))
-    fill_rgba_sm = push_pull(rgba_sm.astype(np.float32), clean_skin.astype(np.float32))
+    fade_eff_sm = _wr(lambda a: cv2.GaussianBlur(a, (0, 0), max(uv_sz / 128.0, 2.5)), fade_eff_sm)
+    fill_rgba_sm = cv2.copyMakeBorder(rgba_sm.astype(np.float32), 0, 0, pad, pad, cv2.BORDER_WRAP)
+    fill_rgba_sm = push_pull(fill_rgba_sm, cv2.copyMakeBorder(clean_skin.astype(np.float32), 0, 0, pad, pad,
+                                                              cv2.BORDER_WRAP))[:, pad:-pad]
     fill_rgb = cv2.resize(fill_rgba_sm[..., :3], (size, size), interpolation=cv2.INTER_LINEAR)
     fill_a = cv2.resize(fill_rgba_sm[..., 3], (size, size), interpolation=cv2.INTER_LINEAR)
     w_full = np.clip(cv2.resize(fade_eff_sm, (size, size), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
-    w_raw = np.clip(cv2.resize(cv2.GaussianBlur(w_map_sm, (0, 0), max(uv_sz / 128.0, 2.2)),
+    w_raw = np.clip(cv2.resize(_wr(lambda a: cv2.GaussianBlur(a, (0, 0), max(uv_sz / 128.0, 2.2)), w_map_sm),
                                (size, size), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
-    hp_full = np.clip(cv2.resize(cv2.GaussianBlur(hair_present, (0, 0), max(uv_sz / 160.0, 1.8)),
+    hp_full = np.clip(cv2.resize(_wr(lambda a: cv2.GaussianBlur(a, (0, 0), max(uv_sz / 160.0, 1.8)), hair_present),
                                  (size, size), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
 
     # Silky homogeneous barber gradient:

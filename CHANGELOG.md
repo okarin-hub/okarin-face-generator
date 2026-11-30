@@ -13,6 +13,7 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   - **Pilih manual + pahat AI**: di Tab 02 daftar & strip rambut tetap aktif saat AI Hair menyala. Item pertama = "AI pilih otomatis"; donor lain dipakai sebagai topologi yang tetap dipahat & diwarnai AI ke foto (Betinho: 165035 seperti pilihan manual pengguna). Sebelumnya Mode 2 selalu menimpa pilihan manual.
   - `pick_best_topology` mengembalikan `ranked` (60 kandidat), `p_curly`, `is_bald` dan angka fitur foto (`feat`) untuk audit.
   - Checkpoint sebelum pekerjaan ini: tag `checkpoint-pra-opsi1`.
+- **Tambalan tengkuk pada fade barber Mode 2 (`hairsculpt._apply_photo_skin_fade`)**: blur, penutupan mask dan isian kulit kini dihitung dengan bungkus horizontal UV (u=0 adalah u=1 di garis tengah belakang kepala). Sebelumnya dua belahan tengkuk mendapat isian berbeda, jadi muncul tambalan terang bertepi vertikal tajam dan pita gelap di tengkuk (b5a71a21 / donor 144063, laporan "Daryl"). Isian kulit kini diambil dari kulit leher di sekitar area fade saja. Diagnosa: tambalan hilang hanya bila fade dimatikan; bukan dari `clean_orphaned_nape_band`, `conform_nape_to_base`, `soften_high_nape_hairline` maupun `beard.neck_ink`.
 
 ## `v1.0.2` (2026-11-28) — Percepatan ~3×, Batch Generate Pro, Studio Editor Pro, Multi-Sudut v2, Two-Tone Ombre & Perbaikan Anatomi In-Game
 

@@ -348,7 +348,10 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     is_pulled_q = (not is_buzz_q) and (not is_dreads_q) and (upper_side_q < 0.24) and (top_area < 0.32) and (fh_cov_q < 0.22) and (
         pb_geo or (float(st_pred[3]) > 0.38 and side_lo_q < 0.14 and (_lower_neck_q > 0.025 or side_lo_q > 0.015))
     )
-    is_long_q = (not is_buzz_q) and (not is_pulled_q) and (side_lo_q > 0.12)
+    # Hair beside the neck below the ears (canonical rows 44-60): only long cuts have any (39 labelled photos:
+    # every short / medium one reads 0.000; hansamu's mullet 0.089, whose sides alone read short)
+    neck_q = 0.5 * (float((m64[44:60, 14:26] > 0.4).mean()) + float((m64[44:60, 38:50] > 0.4).mean()))
+    is_long_q = (not is_buzz_q) and (not is_pulled_q) and (side_lo_q > 0.12 or (neck_q > 0.04 and not is_dreads_q))
     is_curly_q = (not is_buzz_q) and (not is_pulled_q) and (not is_dreads_q) and (
         (float(st_pred[0]) > 0.45) or (pc > 0.50) or (top_area > 0.36 and pc > 0.34 and upper_side_q > 0.30)
     )
@@ -357,6 +360,10 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     coh_q = _photo_strand_coherence(rgb, lm)
     p_curly = float(np.clip(max((0.64 - coh_q) / 0.14 if coh_q is not None else 0.0,
                                 (float(st_pred[0]) - 0.35) / 0.40), 0.0, 1.0))
+    # The old probe alone calls straight hair curly with no strand evidence at all (hansamu pc 0.66 and
+    # 116934015: p_curly 0; textured 227081 at 0.17 still keeps its curly-looking Konami crops);
+    # every truly curly labelled photo has p_curly >= 0.56
+    is_curly_q = is_curly_q and p_curly >= 0.15
     # Bald: no hair on top, sides or forehead (botak.webp 0/0/0; nicola's stubble 0.10 stays a buzz cut)
     is_bald_q = is_buzz_q and top_area < 0.03 and side_lo_q < 0.01 and fh_cov_q < 0.03
     # Tall-top quiff / side-swept / spiky fade detection (fh_cov_q < 0.28 strictly protects curtain bangs like 16497807!)
@@ -614,7 +621,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
                  'pc': pc, 'st_pred': [float(x) for x in st_pred],
                  'knn': {k: float(st_db[np.argsort(sim_d0)[::-1][:40], j].mean()) for j, k in enumerate(('curly', 'dreads', 'buzz', 'pulled'))},
                  'knn_occ': float(occ_area_db[np.argsort(sim_d0)[::-1][:40]].mean()),
-                 'knn_hang': float(hang_db[np.argsort(sim_d0)[::-1][:40]].mean())},
+                 'knn_hang': float(hang_db[np.argsort(sim_d0)[::-1][:40]].mean()), 'neck': neck_q},
     }
 
 

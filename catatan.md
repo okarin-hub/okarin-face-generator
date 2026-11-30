@@ -357,6 +357,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - Sisa: garis luar kepala bersegi, karena mesh Konami hanya 341 titik untuk kulit belakang; sama di game.
   - Lipatan di pangkal telinga (tertutup telinga) tidak disentuh.
 - **Boaz (31753, Donor Library)**: bintik di kulit kepala botak berasal dari cat stubble donor buzz 59560. Diperbaiki dengan `clean_bald_scalp`, hanya bila `photo_hair_on_top` < 0,05. Sejak uji GUI kedua langkah ini juga berjalan di Mode 2 (Boaz terbaca buzz di pemilih Mode 2, jadi kelas botaknya tidak terpicu).
-- **Berikutnya**: uji game Julian dan Boaz, Pablo, lalu tahap 5b (gimbal 3D).
+- **Boaz dikonfirmasi bagus** (kulit kepala botak bertekstur pori dari dahi, tanpa batas).
+- **Berikutnya**: tahap 5b (gimbal 3D) atau sisa kecil (jambul Julian, Hanif belah tengah, warna cokelat terbaca hitam, uji Pablo, keputusan zip rilis lama).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

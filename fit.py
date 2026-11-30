@@ -1342,6 +1342,15 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             clean_orphaned_nape_band(out, Pf_optb, base_tex=base_tex)
             soften_high_nape_hairline(out, Pf_optb, pick=optb_pick,
                                       fade_override=int(texproj.options(tex_opts).get('hair_fade', 0)))
+            if photo_hair_on_top(st.get('rgb_raw', rgb), fit['lm_photo']) < 0.05:   # a shaved head: no scalp grain
+                tdir = Path(out) / 'sourceimages' / '#windx11'
+                f_t, f_n = tdir / 'face_bsm_alp.ftex', tdir / 'face_nrm.ftex'
+                t_b, n_b = clean_bald_scalp(np.asarray(ftex.to_image(f_t.read_bytes()).convert('RGBA')),
+                                            np.asarray(ftex.to_image(f_n.read_bytes()).convert('RGBA')) if f_n.exists() else None,
+                                            new_verts, b['uvs'], b['tris'], P)
+                f_t.write_bytes(ftex.write_like(f_t.read_bytes(), Image.fromarray(t_b), convert=True))
+                if n_b is not None:
+                    f_n.write_bytes(ftex.write_like(f_n.read_bytes(), Image.fromarray(n_b), convert=True))
             # Re-save authoritative texraw AFTER hairline warp + bare-forehead cleanup + skin-fade + scalp paint
             # (and BEFORE color sliders / Tab 04 edits!) so Tab 03 3D and Tab 04 2D Canvas share the exact same base!
             f_face_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
@@ -2386,7 +2395,9 @@ def photo_hair_on_top(rgb, lm):
 def clean_bald_scalp(tex, nrm, verts, uvs, tris, P):
     """A shaved head's scalp and back of the head as clean skin: the fine grain there smoothed out of the colour
     and the normal map, broad colour and shading kept; brows, ears and the face untouched. The hair transplant
-    carries the donor's painted buzz stubble over (Boaz got donor 59560's as dark speckles on a bald head).
+    carries the donor's painted buzz stubble over (Boaz got donor 59560's as dark speckles on a bald head); in AI
+    Hybrid 3D the donor's scalp paint and the undercoat did the same, with a patch where the photo's forehead met
+    it. Blur 1/80 of the texture: speckles and small patches go, the head's broad shading stays.
     Texels the face mesh does not use are hair_high's back-of-head piece (hair.hair_zone). -> (tex, nrm)."""
     import beard
     size = tex.shape[0]
@@ -2396,7 +2407,7 @@ def clean_bald_scalp(tex, nrm, verts, uvs, tris, P):
     cx = float(np.nanmean(P[[EAR_L, EAR_R], 0]))
     ear = ((pos[:, 1] > ear_y - 0.045) & (pos[:, 1] < ear_y + 0.035) & (pos[:, 2] > ear_z - 0.065)
            & (np.abs(pos[:, 0] - cx) > 0.06))
-    scalp = ((pos[:, 1] > brow_y + 0.02) | ((pos[:, 2] < ear_z - 0.035) & (pos[:, 1] > ear_y - 0.07))) & ~ear
+    scalp = ((pos[:, 1] > brow_y + 0.03) | ((pos[:, 2] < ear_z - 0.035) & (pos[:, 1] > ear_y - 0.07))) & ~ear
     zone = np.ones((size, size), np.float32)   # unused by the face mesh: the back-of-head piece
     zone[ys, xs] = scalp.astype(np.float32)
     pad = max(size // 16, 16)
@@ -2404,15 +2415,15 @@ def clean_bald_scalp(tex, nrm, verts, uvs, tris, P):
     def wrap_blur(a, sigma):   # u = 0 meets u = 1 at the back of the head
         p = cv2.copyMakeBorder(a, pad, pad, pad, pad, cv2.BORDER_WRAP)
         return cv2.GaussianBlur(p, (0, 0), sigma)[pad:-pad, pad:-pad]
-    zone = np.clip(wrap_blur(zone, size / 128), 0, 1)[..., None]
+    zone = np.clip(wrap_blur(zone, size / 90), 0, 1)[..., None]   # a wide feather: the photo's forehead edge melts in
     rgb = tex[..., :3].astype(np.float32)
     tex = tex.copy()
-    tex[..., :3] = np.clip(rgb * (1 - zone) + wrap_blur(rgb, size / 170) * zone + 0.5, 0, 255).astype(np.uint8)
+    tex[..., :3] = np.clip(rgb * (1 - zone) + wrap_blur(rgb, size / 80) * zone + 0.5, 0, 255).astype(np.uint8)
     if nrm is not None:
         zn = cv2.resize(zone[..., 0], nrm.shape[1::-1])[..., None]
         n = nrm[..., :3].astype(np.float32)
         nrm = nrm.copy()
-        nrm[..., :3] = np.clip(n * (1 - zn) + wrap_blur(n, nrm.shape[0] / 170) * zn + 0.5, 0, 255).astype(np.uint8)
+        nrm[..., :3] = np.clip(n * (1 - zn) + wrap_blur(n, nrm.shape[0] / 80) * zn + 0.5, 0, 255).astype(np.uint8)
     print('bald photo: scalp grain smoothed', flush=True)
     return tex, nrm
 

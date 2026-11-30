@@ -13,6 +13,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
   - Bila foto botak, setelah transplantasi butiran halus di kulit kepala dan belakang kepala dihaluskan, di warna maupun normal map. Warna dan gradasi besar tetap; alis, telinga, wajah dan jenggot tidak disentuh. Blur dibungkus di garis u 0/1.
   - Ukuran "botak" = porsi rambut vs kulit di atas dahi pada foto depan: Boaz dan botak.webp 0,000; nicola (hampir botak, stubble) 0,68; Matheus (fade pendek) 0,65. Ambang 0,05.
   - Boaz: butiran kulit kepala 3,18 → 0,45. Smoke test GUI 22/22.
+  - Uji GUI berikutnya (AI Hybrid 3D, donor 111928): bintik masih ada, ditambah "potongan" di dahi. Langkah ini awalnya hanya di jalur Donor Library.
+    - Kini juga berjalan di AI Hybrid 3D, setelah langkah kulit kepala Mode 2, pada tekstur dan normal map di file.
+    - Blur diperkuat (1/80 tekstur): bintik dan tambalan kecil hilang.
+    - Area mulai 3 cm di atas alis dengan peralihan lebar, sehingga batas foto-dahi melebur.
+    - Boaz Mode 2: butiran 2,11 → 0,44.
+    - Catatan: foto Boaz terbaca buzz, bukan botak, di pemilih Mode 2 (kelas botaknya tidak terpicu).
 - **Garis di belakang telinga sampai leher (normal kulit di sambungan mesh) dilas (`fit.weld_skin_normals`, `portrait.skin_seams` / `welded`, `viewport.py`)**:
   - Laporan pengguna (Julian 4 Sisi, sama seperti Boaz sebelumnya): ada garis di belakang kepala, dari belakang telinga turun ke leher, yang juga terlihat di game.
     - Bagian belakang kepala dan leher ada di potongan kulit `hair_high`, bukan di `face_high`. Tekstur di sambungan identik (UV sama), tapi normal tersimpan kedua mesh di titik sambungan berbeda: median 6,7°, sampai 21,3° (donor Konami aslinya 1,7°, maks 8,3°).

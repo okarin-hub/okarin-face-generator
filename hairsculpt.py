@@ -462,6 +462,8 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
 
     if is_curly_q:
         st_pen += np.where(st_db[:, 0] > 0.5, 0.10, 0.0)
+    elif is_pulled_q:   # pulled back: the slick top says nothing about curls (62be44da got loose dreads)
+        st_pen += np.where(st_db[:, 0] > 0.5, -0.14, 0.0)
     elif not is_dreads_q:   # -0.14 when surely straight, 0 when unsure, +0.10 when surely curly
         st_pen += np.where(st_db[:, 0] > 0.5, 0.24 * p_curly - 0.14, 0.0)
 

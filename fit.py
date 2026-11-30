@@ -1039,7 +1039,7 @@ def _assembled_raw_strands(assembled, out_root, player_id):
 
 
 def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=None, field=None, fit=None,
-                sliders=None, crown=True):
+                sliders=None, crown=True, sweep=True):
     """The hair step and the build, from make's saved state st: the donor's hair onto the finished face texture
     and head, the face files written, the hair fitted to the photo. b / field / fit: make's own (else rebuilt from
     st: same field, shape.build_field of the same cache and sliders). sliders: the hair / beard ones now (the face's
@@ -1310,7 +1310,23 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             st['fit']['cache']['head_auto'] = h
             print(f'head height to the photo: {h * 1000:+.1f} mm, built again')
             return finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders,
-                               crown=False)
+                               crown=False, sweep=sweep)
+    # AI Hybrid 3D: the hair combed the photo's way. The AI's mirror choice weighs strand direction lightly and a
+    # donor is combed its own way (MV: photo to the left, both builds to the right, neither mirrored)
+    if sweep and use_opt_b and optb_pick is not None:
+        if 'photo_sweep' not in st:
+            st['photo_sweep'] = hairsculpt.sweep(st.get('rgb_raw', rgb))
+        ps = st['photo_sweep']
+        if ps is not None and abs(ps) >= hairsculpt.SWEEP_MIN:
+            import hairgen
+            rs = hairsculpt.sweep(hairgen._render_fast_photo(str(out), size=800))
+            if rs is not None and abs(rs) >= hairsculpt.SWEEP_MIN and ps * rs < 0:
+                print(f"hair combed the other way than the photo ({rs:+.2f}, photo {ps:+.2f}): "
+                      f"{optb_pick['pid']} {'unmirrored' if optb_pick['mirror'] else 'mirrored'}, built again", flush=True)
+                st['optb_pick'] = {**optb_pick, 'mirror': not optb_pick['mirror']}
+                st['optb_force'] = Path(hair_dir).name   # the next build takes this pick as it is, no new search
+                return finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders,
+                                   crown=False, sweep=False)
     import hairmatch
     photo_hair = hairmatch.segment_hair(rgb)
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])

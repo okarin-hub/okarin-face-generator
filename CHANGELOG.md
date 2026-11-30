@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **AI Hybrid 3D: arah sisiran rambut ikut foto (`hairsculpt.sweep`, `fit.finish_hair`)**:
+  - MV: di foto rambut disisir ke kiri, tetapi hasil AI biasa (143428) maupun Kualitas tinggi (rakitan dari 173264) ke kanan. Tidak ada yang dicerminkan; donornya memang disisir ke arah sana, dan pilihan cermin AI hanya sedikit menimbang arah serat.
+  - Kini setelah rambut dibangun, arah sisiran foto dan render depan dibaca: rata-rata sin 2θ serat (structure tensor, kepala kanonik 512 px, rambut di atas alis, di antara pipi), berbobot koherensi.
+  - Bila keduanya ≥ 0,15 dan berlawanan, rambut yang sama dibangun sekali lagi dalam versi cermin ("hair combed the other way than the photo … mirrored, built again"). Berlaku juga untuk tiap kandidat Kualitas tinggi dan untuk donor pilihan manual.
+  - 34 pasangan foto/hasil berlabel: semua yang searah tetap; hanya kedua MV yang lewat ambang. Di 256 px serat MV yang tipis terbaca 0, jadi dipakai 512 px.
+  - MV kini: AI biasa −0,29, Kualitas tinggi −0,16, searah foto (−0,21).
+  - Hanif, hansamu dan Betinho tidak tersentuh: arah fotonya di bawah ambang.
+  - Tes baru `dev/test_sweep.py`.
 - **Kualitas tinggi melewati donor kembar (`rakit.hair_key`)**:
   - Library punya rambut yang sama di bawah ID lain: model rambut (titik, UV, segitiga, material, nama tekstur) dan tekstur rambutnya identik, hanya ID di folder tekstur yang beda. Contoh: mullet 1741 / 134848 / 139987 dibangun tiga kali dengan skor persis sama.
   - Kini kandidat yang sidik rambutnya sama dengan pick pertama atau kandidat sebelumnya dilewati ("skipped (same hair as …)"). Satu sidik ±0,01 detik.

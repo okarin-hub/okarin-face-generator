@@ -295,6 +295,40 @@ def _photo_strand_coherence(rgb, lm):
     return hairmatch._coherence(cv2.cvtColor(small, cv2.COLOR_RGB2GRAY), m.astype(np.float32), 3.0)
 
 
+# Both readings at least this strong, opposite in sign, before a built hair is mirrored (fit.finish_hair). 34 labelled
+# photo / result pairs: MV's two results (photo -0.21, results +0.27 / +0.38) the only ones past it; every pair labelled
+# the same way agreed; weaker readings are curls, centre parts and short crops with no direction to go by
+SWEEP_MIN = 0.15
+
+
+def sweep(rgb, size=512):
+    """Which way the hair above the brows is combed across the head: coherence-weighted mean sin 2θ of the strands
+    (structure tensor on a size-px canonical head, between the cheek sides). The mirror image reads the negative, so
+    a photo and a render read the same sign when combed the same way. Fine strands need the 512 px: at 256 MV's
+    bleached crop read 0. None when no face is found."""
+    import hairmatch
+    import landmarks
+    import peshair
+    try:
+        lm = landmarks.detect(rgb)
+    except ValueError:
+        return None
+    A = peshair.canonical_square_affine(lm, size)
+    img = cv2.warpAffine(np.ascontiguousarray(rgb[..., :3]), A, (size, size), flags=cv2.INTER_AREA,
+                         borderValue=(128, 128, 128))
+    hair_m = cv2.warpAffine(hairmatch.segment_hair(rgb).astype(np.float32), A, (size, size), borderValue=0)
+    P = np.c_[lm[:, :2], np.ones(len(lm))] @ A.T
+    brow = float(P[[105, 334], 1].mean())
+    xl, xr = sorted(P[[234, 454], 0])
+    g = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32), (0, 0), 1.0)
+    gx, gy = cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)
+    jxx, jyy, jxy = (cv2.GaussianBlur(a, (0, 0), 4.0) for a in (gx * gx, gy * gy, gx * gy))
+    lam = np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2)
+    yy, xx = np.mgrid[:size, :size]
+    w = lam / (jxx + jyy + 1e-6) * ((hair_m > 0.5) & (yy < brow - 0.02 * size) & (xx > xl) & (xx < xr))
+    return float((w * (-2 * jxy / (lam + 1e-6))).sum() / max(float(w.sum()), 1e-6))
+
+
 def pick_for(pick, pid, lib_map):
     """The pick pick_best_topology(..., force=pid) would return for the same photo, from its first pick (the photo's
     reading is the same, only the donor differs), or None when pid was not among its candidates. -> dict"""

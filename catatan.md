@@ -408,4 +408,9 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - *Ikal longgar/sedang* (`p_curly`): Borsani 0,06, 2e0b4680 0,38, Betinho 0,36. Beberapa foto lurus justru lebih tinggi: Luiz 0,06, Julian 0,12, mullet 250193220 0,56, macros 0,60, careca 0,78, b5a71a21 1,0. Ambang tidak bisa digeser; butuh fitur ikal baru.
   - *Belah tengah / comma hair*: Marukawa terbaca `is_short_quiff` + fade sedang, sehingga dapat donor jambul.
   - *Arah sisiran*: MV tidak dicerminkan (0/60 kandidat); arahnya terbalik karena donor 173264 sendiri. Rata-rata sin 2θ berbobot koherensi dari peta orientasi kanonik (peshair maps) tidak konsisten, termasuk menilai MV searah. Usul pengguna: cerminkan donor yang cocok bila arahnya berlawanan dengan foto. Butuh pembaca arah yang andal dan foto berlabel arah.
+- **Arah sisiran dipasang (2026-12-01, pengguna tidur, Claude QC sendiri)**:
+  - Label arah 34 baris (`HASIL/_uji_rambut/arah sisiran/label_arah_*.jpg`) diisi Claude, bukan pengguna. Jelas: B (terbalik) 13, 14 (MV); A (searah) 2, 7, 33, lemah 27, 31. Sisanya tanpa arah jelas.
+  - Pembaca 512 px cocok dengan ketujuh label.
+  - Tiga pasangan lain terbaca berlawanan tapi di bawah ambang 0,15 dan tidak bisa dipastikan dengan mata: poni AI biasa (+0,29 vs −0,13), Witan AI biasa (+0,29 vs −0,12), Syahrul (−0,14 vs +0,19). Ambang sengaja ketat.
+  - Biaya: satu render + baca ±1–2 detik per build; satu build ulang ±15 detik bila terbalik.
 

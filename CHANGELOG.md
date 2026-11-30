@@ -8,20 +8,25 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 - **AI Hybrid 3D: ikal longgar terbaca, dan Kualitas tinggi tidak lagi menukarnya dengan rambut lurus (`hairsculpt.curl_ratio`)**:
   - Borsani (ikal di depan dan atas) dan 2e0b4680 (keriting sedang, poni Kualitas tinggi lurus) terbaca hampir tidak ikal (`p_curly` 0,06 / 0,38). Label ikal di bank juga 0 untuk semua donor teratasnya, termasuk 126867 yang di render ikal.
-  - Ukuran baru dari gambar: rata-rata kerapian serat di atas alis pada jendela 8 px dibagi 3 px (ikal longgar berbelok dalam beberapa mm). 41 foto berlabel: semua di bawah 0,81 keriting (Pablo 0,63, Walisson 0,70, Borsani 0,78, 2e0b4680 0,78); foto lurus mulai 0,84 (Luiz). Ikal rapat pendek (afro) tidak tertangkap di sini, tetapi sudah tertangkap pembaca lama.
+  - Ukuran baru dari gambar: rata-rata kerapian serat di atas alis pada jendela 8 px dibagi 3 px (ikal longgar berbelok dalam beberapa mm). Ambang 0,81 dan bobot potongan 1,0 dipilih setelah melihat hasil di foto yang sama.
+  - Dari 41 foto itu, 4 dari 10 foto keriting ada di bawah ambang (Pablo 0,63, Walisson 0,70, Borsani 0,78, 2e0b4680 0,78); foto lurus mulai 0,84 (Luiz). Pemisahannya rapuh: dengan tepi rambut dibuang 10 px, Luiz (lurus) terbaca 0,75.
+  - Betinho (0,92) tidak tertangkap pembaca ini maupun yang lama. Ikal rapat pendek terbaca sekitar 1.
+  - 8 foto yang tidak dipakai menyetel (penilaian mata tidak buta): Lontani (ikal longgar) terbaca 0,72, dan 7 foto lurus tidak terbaca ikal.
   - Pilihan AI: bila terbaca ikal longgar, `p_curly` dinaikkan ke ≥ 0,8, sehingga donor keriting naik peringkat. Flag gaya (`is_curly` dll.) tidak berubah.
   - Kualitas tinggi: untuk foto ikal longgar, skor kandidat dan rakitan dikurangi selisih ikal render − foto (render yang lebih lurus kalah).
   - Hasil: 2e0b4680 → 148586 (ikal di depan dan atas; sebelumnya rakitan berponi lurus 115657); Borsani → 132398 (atas ikal; sebelumnya 113409 lurus).
   - Pablo (foto ikal, 0,61) berubah dari 154077 ke 46237, pilihan pertama AI, juga keriting dengan ikal lebih tegas.
-  - Hanif, hansamu, Betinho dan foto lurus tidak tersentuh (rasio di atas 0,81).
+  - Hanif, hansamu dan Betinho: rasio di atas 0,81, jadi seharusnya tidak berubah (tidak di-generate ulang).
   - Tes di `dev/test_sweep.py`.
 - **AI Hybrid 3D: arah sisiran rambut ikut foto (`hairsculpt.sweep`, `fit.finish_hair`)**:
   - MV: di foto rambut disisir ke kiri, tetapi hasil AI biasa (143428) maupun Kualitas tinggi (rakitan dari 173264) ke kanan. Tidak ada yang dicerminkan; donornya memang disisir ke arah sana, dan pilihan cermin AI hanya sedikit menimbang arah serat.
   - Kini setelah rambut dibangun, arah sisiran foto dan render depan dibaca: rata-rata sin 2θ serat (structure tensor, kepala kanonik 512 px, rambut di atas alis, di antara pipi), berbobot koherensi.
   - Bila keduanya ≥ 0,15 dan berlawanan, rambut yang sama dibangun sekali lagi dalam versi cermin ("hair combed the other way than the photo … mirrored, built again"). Berlaku juga untuk tiap kandidat Kualitas tinggi dan untuk donor pilihan manual.
-  - 34 pasangan foto/hasil berlabel: semua yang searah tetap; hanya kedua MV yang lewat ambang. Di 256 px serat MV yang tipis terbaca 0, jadi dipakai 512 px.
+  - Batas pengujian: 34 pasangan foto/hasil, tetapi hanya 7 yang arahnya jelas (label Claude, bukan pengguna; foto Bonomi sebenarnya tidak terbaca, +0,002). Skala 512 px dipilih setelah 256 px gagal di MV, dan ambang 0,15 dipilih supaya hanya kedua MV yang lewat. Jadi kecocokannya dihitung di data yang sama dengan yang dipakai menyetel.
+  - Dicek ulang tanpa tepi rambut (erosi 10 px): tanda arah pasangan berlabel yang terbaca tetap dan bacaannya lebih kuat (MV −0,42 vs +0,42 / +0,67). Syahrul jelas berlawanan (−0,36 vs +0,37), tetapi tidak lewat ambang (foto −0,144).
+  - Di foto yang tidak dipakai menyetel, sisiran samping yang jelas tidak terbaca (Zaccagno +0,02, Zanaga −0,05). Salah balik belum diuji di foto lain.
   - MV kini: AI biasa −0,29, Kualitas tinggi −0,16, searah foto (−0,21).
-  - Hanif, hansamu dan Betinho tidak tersentuh: arah fotonya di bawah ambang.
+  - Hanif, hansamu dan Betinho: arah fotonya di bawah ambang, jadi seharusnya tidak berubah (tidak di-generate ulang).
   - Tes baru `dev/test_sweep.py`.
 - **Kualitas tinggi melewati donor kembar (`rakit.hair_key`)**:
   - Library punya rambut yang sama di bawah ID lain: model rambut (titik, UV, segitiga, material, nama tekstur) dan tekstur rambutnya identik, hanya ID di folder tekstur yang beda. Contoh: mullet 1741 / 134848 / 139987 dibangun tiga kali dengan skor persis sama.

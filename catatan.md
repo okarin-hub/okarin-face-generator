@@ -410,7 +410,7 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - *Arah sisiran*: MV tidak dicerminkan (0/60 kandidat); arahnya terbalik karena donor 173264 sendiri. Rata-rata sin 2θ berbobot koherensi dari peta orientasi kanonik (peshair maps) tidak konsisten, termasuk menilai MV searah. Usul pengguna: cerminkan donor yang cocok bila arahnya berlawanan dengan foto. Butuh pembaca arah yang andal dan foto berlabel arah.
 - **Arah sisiran dipasang (2026-12-01, pengguna tidur, Claude QC sendiri)**:
   - Label arah 34 baris (`HASIL/_uji_rambut/arah sisiran/label_arah_*.jpg`) diisi Claude, bukan pengguna. Jelas: B (terbalik) 13, 14 (MV); A (searah) 2, 7, 33, lemah 27, 31. Sisanya tanpa arah jelas.
-  - Pembaca 512 px cocok dengan ketujuh label.
+  - Pembaca 512 px: 6 label terbaca dan cocok, Bonomi tidak terbaca (+0,002). Skala dan ambang disetel di baris yang sama (lihat koreksi di bawah).
   - Tiga pasangan lain terbaca berlawanan tapi di bawah ambang 0,15 dan tidak bisa dipastikan dengan mata: poni AI biasa (+0,29 vs −0,13), Witan AI biasa (+0,29 vs −0,12), Syahrul (−0,14 vs +0,19). Ambang sengaja ketat.
   - Biaya: satu render + baca ±1–2 detik per build; satu build ulang ±15 detik bila terbalik.
 - **Ikal longgar (2026-12-01, malam, tanpa pengguna)**: `hairsculpt.curl_ratio` + potongan ikal di skor Kualitas tinggi (lihat CHANGELOG).
@@ -421,4 +421,6 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - Ekspor dan lembar sebelum/sesudah di `HASIL/_uji_rambut/QC rakit 2`. Tekstur lengkap.
   - Sisa: samping 148586 lebih pendek dari foto (telinga terbuka); MV masih pirang keemasan, bukan platinum dengan samping gelap.
   - Folder kerja `work/_qc_rakit`, `_qc_rakit2`, `_qc_biasa` (±1,3 GB) masih disimpan; disk I sisa 5,7 GB.
-
+- **Koreksi klaim arah dan ikal (2026-12-01)**: skala 512 px, `SWEEP_MIN`, `CURL_RATIO_MAX` dan bobot ikal 1,0 semuanya dipilih setelah melihat hasil di foto yang sama, jadi angka kecocokannya bukan bukti untuk foto baru. Rincian ada di CHANGELOG dan komentar kode. Nilainya belum diubah.
+  - Untuk menyetel ulang: pakai label dari pengguna, pisahkan foto penyetel dan foto uji, lalu coba mask rambut yang dierosi (arah jadi lebih kuat, tetapi ikal jadi lebih rapuh).
+- **Ukuran belah tengah "Λ" ditolak (2026-12-01)**: selisih sin 2θ kiri/kanan tinggi di hampir semua kepala (careca cepak 0,70, Marukawa 0,69). Tanpa tepi rambut pun 116934015, oluwasegun dan beckham tetap di atas Marukawa (0,62).

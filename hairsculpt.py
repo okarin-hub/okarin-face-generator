@@ -295,9 +295,11 @@ def _photo_strand_coherence(rgb, lm):
     return hairmatch._coherence(cv2.cvtColor(small, cv2.COLOR_RGB2GRAY), m.astype(np.float32), 3.0)
 
 
-# Both readings at least this strong, opposite in sign, before a built hair is mirrored (fit.finish_hair). 34 labelled
-# photo / result pairs: MV's two results (photo -0.21, results +0.27 / +0.38) the only ones past it; every pair labelled
-# the same way agreed; weaker readings are curls, centre parts and short crops with no direction to go by
+# Both readings at least this strong, opposite in sign, before a built hair is mirrored (fit.finish_hair).
+# shortcut: set in-sample, set it again on user-labelled pairs. The 512 px scale was taken after 256 px missed MV, and
+# 0.15 so that of 34 photo / result pairs only MV's two pass; 7 of the 34 have a clear label (Claude's: 2 opposite,
+# both MV; 5 the same, Bonomi's photo unread at 0.00). Syahrul is missed at -0.144 (-0.36 vs +0.37 without the hair's
+# border). On photos not used for this, clear side sweeps read about 0 (Zaccagno +0.02, Zanaga -0.05)
 SWEEP_MIN = 0.15
 
 
@@ -342,9 +344,11 @@ def sweep(rgb, size=512):
     return float((w * s2).sum() / max(float(w.sum()), 1e-6))
 
 
-# Loose curls: strands turn within a few mm, so their coherence drops from a 3 px to an 8 px window. 41 labelled
-# photos: every one under this curly (Pablo 0.63, Walisson 0.70, Borsani 0.78, 2e0b4680 0.78), the straight ones from
-# 0.84 (Luiz Gustavo). Tight short curls (afro, twists) read about 1 and are told by the net and the coherence probe.
+# Loose curls: strands turn within a few mm, so their coherence drops from a 3 px to an 8 px window.
+# shortcut: set in-sample on 41 photos, set it again on more labelled ones. Under it 4 of the 10 curly photos (Pablo
+# 0.63, Walisson 0.70, Borsani 0.78, 2e0b4680 0.78), straight hair from 0.84 (Luiz Gustavo), but the gap leans on the
+# hair's border: 10 px in, Luiz reads 0.75. Betinho (0.92) is missed here and by the older probes, tight short curls
+# read about 1. 8 photos not used for this: the loose-curled one (Lontani 0.72) under it, 7 straight ones over it
 CURL_RATIO_MAX = 0.81
 
 
@@ -439,7 +443,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     # 116934015: p_curly 0; textured 227081 at 0.17 still keeps its curly-looking Konami crops);
     # every truly curly labelled photo has p_curly >= 0.56
     is_curly_q = is_curly_q and p_curly >= 0.15
-    # loose curls the probes above miss (Borsani 0.06, 2e0b4680 0.38: straight-fringed and straight hair won): seen
+    # some loose curls the probes above miss (Borsani 0.06, 2e0b4680 0.38: straight-fringed and straight hair won): seen
     # in the strands turning (curl_ratio); only the ranking's soft curl weight follows, the style flags stay as read
     curl_r = curl_ratio(rgb, lm)
     if curl_r is not None and curl_r < CURL_RATIO_MAX:

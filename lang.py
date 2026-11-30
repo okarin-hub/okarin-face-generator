@@ -193,8 +193,8 @@ EN = {
     'Otomatis (baca dari foto)': 'Automatic (read from photo)',
     'Rambut AI (dari foto)': 'AI Hair (from photo)',
     'AI pilih otomatis (dari foto)': 'AI picks automatically (from the photo)',
-    'Kualitas tinggi: bandingkan rambut teratas, rakit & bentuk ke foto (+±3 menit)':
-        'High quality: compare the top hairs, assemble & shape to the photo (+~3 min)',
+    'Kualitas tinggi: bandingkan rambut teratas, rakit & bentuk ke foto (+±2 menit)':
+        'High quality: compare the top hairs, assemble & shape to the photo (+~2 min)',
     'AI Hybrid 3D: 6 kandidat rambut teratas + spesialis poni & ekor dibuat semua, juga rambut rakitan '
     '(atas, samping, belakang dari kandidat yang paling cocok di sana); yang siluetnya paling mirip foto '
     'dipakai, lalu poni, volume & ekornya dibentuk ke foto (tiap langkah dicek lewat render). '
@@ -204,9 +204,9 @@ EN = {
         'closest to the photo is used, then its fringe, volume and tails are shaped to the photo (each step '
         'checked by render). Only with "AI picks automatically"; a manual pick is used as it is.',
     'Rambut kualitas tinggi': 'High quality hair',
-    'AI Hybrid 3D: kandidat rambut teratas dibuat semua, juga rambut rakitan; yang siluetnya paling mirip foto dipakai, lalu poni, volume & ekornya dibentuk ke foto (+±3 menit per wajah).':
+    'AI Hybrid 3D: kandidat rambut teratas dibuat semua, juga rambut rakitan; yang siluetnya paling mirip foto dipakai, lalu poni, volume & ekornya dibentuk ke foto (+±2 menit per wajah).':
         'AI Hybrid 3D: the top hair candidates are all built, and an assembled hair too; the one whose silhouette '
-        'is closest to the photo is used, then its fringe, volume and tails are shaped to the photo (+~3 min per face).',
+        'is closest to the photo is used, then its fringe, volume and tails are shaped to the photo (+~2 min per face).',
     'Belah tengah': 'Centre parting',
     'Mode': 'Mode',
     'Centang untuk membuat rambut 3D otomatis mengikuti siluet foto (tanpa memilih model donor). Hapus centang untuk memakai model rambut donor dari library.':

@@ -975,13 +975,13 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     try:
         faces = {first: out_face}
         pool = (pick.get('ranked') or [])[:k] + (pick.get('ranked_cap') or [])[:2] + (pick.get('ranked_low') or [])[:1]
-        for pid in [p for p in dict.fromkeys(pool) if p != first and p in lib_map]:
-            st_c = dict(st)   # own fit cache: finish_hair stores the head height it fits (head_auto) there
-            st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
-            finish_hair(st_c, str(lib_map[pid]), lib, tex_opts, tex_edit, tmp / pid, player_id,
-                        b=kw.get('b'), field=kw.get('field'), sliders=kw.get('sliders'))
-            faces[pid] = tmp / pid / player_id
-            s, info = score(faces[pid])
+        todo = [p for p in dict.fromkeys(pool) if p != first and p in lib_map]
+        built = {}
+        for pid, face in rakit.build_candidates(st, todo, lib_map, lib, tex_opts, tex_edit, tmp, player_id,
+                                                sliders=kw.get('sliders'), b=kw.get('b'), field=kw.get('field')):
+            built[pid] = face, score(face)   # scored while the other candidates still build
+        for pid in [p for p in todo if p in built]:   # rank order: ties and the assembly's donor order unchanged
+            faces[pid], (s, info) = built[pid]
             print(f'high quality hair: {pid} {info} -> {s:.3f}', flush=True)
             if s > best + 0.01:   # a clear win only: near-equal silhouettes keep the AI's own pick
                 best_pid, best = pid, s

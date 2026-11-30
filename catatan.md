@@ -367,3 +367,9 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
 - **Berikutnya**: tahap 5b (gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.
+- **Kecepatan Kualitas tinggi (2026-11-30)**:
+  - Profil Hanif sebelumnya: total 171 detik; 9 build kandidat 139 detik, di dalamnya `pick_best_topology` 28 detik.
+  - Kini: kandidat dibangun paralel (`rakit.build_candidates`, maksimal 4 proses) dengan pick dari `hairsculpt.pick_for`, total ±105–115 detik, hasil sama.
+  - Saringan awal dari donor mentah ditolak: 140987 mentah 0,635, padahal hasil build 0,188.
+  - Sisa waktu: build pick pertama ±20 detik (kandidat baru bisa mulai setelahnya), rakit ±12 detik, tulis rakitan ±14 detik, bentuk ke foto ±8 detik.
+

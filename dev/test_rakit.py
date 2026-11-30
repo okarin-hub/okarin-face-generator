@@ -78,3 +78,36 @@ before = fm.p.copy()
 assert rakit.tuck_cut_ends(fm, keep, skull, reach=0.02) > 0
 assert fm.p[2, 2] < before[2, 2] - 0.03 and abs(fm.p[0, 2] - before[0, 2]) < 0.03, fm.p[:3]   # cut end dives, root moves less
 print('rakit cut-end tuck ok')
+
+# build_candidates without a process pool: every candidate is still built (here, one by one) and yielded once, each
+# with its own pick and its own copy of the fit cache
+import concurrent.futures
+import fit
+
+
+def _no_pool(*a, **k):
+    raise OSError('no pool here')
+
+
+built_here = []
+
+
+def _fake_finish(st, hair_dir, *a, **k):
+    st['fit']['cache']['head_auto'] = hair_dir   # finish_hair writes there: must not reach the shared state
+    built_here.append((st['optb_force'], st['optb_pick']['pid']))
+
+
+real_pool, real_finish, real_pick = concurrent.futures.ProcessPoolExecutor, fit.finish_hair, hairsculpt.pick_for
+concurrent.futures.ProcessPoolExecutor, fit.finish_hair = _no_pool, _fake_finish
+hairsculpt.pick_for = lambda pick, p, m: {**pick, 'pid': p}   # noqa: E731
+try:
+    st0 = {'optb_pick': {'pid': 'first'}, 'fit': {'cache': {}}}
+    with tempfile.TemporaryDirectory() as tmp:
+        got = dict(rakit.build_candidates(st0, ['a', 'b', 'c'], {'a': 'A', 'b': 'B', 'c': 'C'}, 'library', {}, None, tmp,
+                                          '99999'))
+    assert sorted(got) == ['a', 'b', 'c'] and got['b'] == Path(tmp) / 'b' / '99999', got
+    assert sorted(built_here) == [('a', 'a'), ('b', 'b'), ('c', 'c')], built_here
+    assert st0 == {'optb_pick': {'pid': 'first'}, 'fit': {'cache': {}}}, st0
+finally:
+    concurrent.futures.ProcessPoolExecutor, fit.finish_hair, hairsculpt.pick_for = real_pool, real_finish, real_pick
+print('rakit candidate builds without a pool ok')

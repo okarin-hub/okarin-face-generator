@@ -368,7 +368,7 @@ class BatchDialog(QDialog):
         row1.addWidget(self.chk_hair_mv)
         self.chk_hair_rb = QCheckBox(lang.T('Rambut kualitas tinggi'))
         self.chk_hair_rb.setChecked(False)
-        self.chk_hair_rb.setToolTip(lang.T('AI Hybrid 3D: kandidat rambut teratas dibuat semua, juga rambut rakitan; yang siluetnya paling mirip foto dipakai, lalu poni, volume & ekornya dibentuk ke foto (+±3 menit per wajah).'))
+        self.chk_hair_rb.setToolTip(lang.T('AI Hybrid 3D: kandidat rambut teratas dibuat semua, juga rambut rakitan; yang siluetnya paling mirip foto dipakai, lalu poni, volume & ekornya dibentuk ke foto (+±2 menit per wajah).'))
         row1.addWidget(self.chk_hair_rb)
         row1.addStretch()
         ocl.addLayout(row1)

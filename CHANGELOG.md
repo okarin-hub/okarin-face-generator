@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Kualitas tinggi lebih cepat: Hanif 171 → ±105–115 detik, hasil sama (`rakit.build_candidates`, `hairsculpt.pick_for`)**:
+  - Waktu terbanyak ada di 8 kandidat rambut tambahan yang dibangun satu per satu (124 detik), dan tiap build membaca ulang foto untuk memilih topologi (3 detik × 9).
+  - Kini kandidat dibangun berdampingan di maksimal 4 proses (`ProcessPoolExecutor`, spawn; benang dibagi per proses; bila batch menjalankan 2 worker, jatah CPU dari `OKARIN_WORKER_THREADS`). Pick tiap kandidat diambil dari pick pertama (`'cand'` di hasil `pick_best_topology`), dan skor dihitung begitu satu build selesai.
+  - Pilihan dan urutan donor rakitan tetap urutan peringkat. Build dengan pick turunan identik byte-per-byte dengan cara lama (1674: face.fpk dan tekstur). Hanif tetap rakitan 164830 + 837 (0,730).
+  - Bila pool gagal jalan atau satu build gagal, kandidat itu dibangun satu per satu seperti sebelumnya.
+  - Puncak memori ±3,2 GB untuk worker + 4 proses. Label opsi kini "+±2 menit".
+  - Diuji lewat `worker_daemon.py` (dev). Exe rilis belum diuji, tetapi `facebuilder.py` sudah memanggil `freeze_support`.
 - **Rambut panjang terurai tidak lagi terbaca "ditarik ke belakang" (`hairsculpt.pick_best_topology`)**:
   - Hanif (4cb434e7), berlabel lurus panjang terurai belah tengah, terbaca ditarik ke belakang, sehingga rambut panjang tidak dipertimbangkan dan hasilnya berponi menyamping. Salah satu bukti "ditarik" justru rambut di samping leher, padahal itu juga ciri rambut panjang terurai.
   - Kini "ditarik" juga mensyaratkan tidak ada rambut menjuntai di samping leher dari depan (`neck_q` < 0,06): yang diikat 635336 0,008 dan 62be44da 0,026; Hanif 0,104.

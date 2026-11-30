@@ -293,6 +293,83 @@ def _canon_hair(rgb, lm=None):
     return _canon(hairmatch.segment_hair(rgb), hairmatch.to_canonical(lm)) > 0.5
 
 
+def _build_one(job):
+    """One high-quality hair candidate built in a pool process (build_candidates): the saved state with the
+    candidate's pick laid in, then fit.finish_hair into its own folder. -> the candidate's id."""
+    state, pid, over, hair_dir, lib, tex_opts, tex_edit, out, player_id, sliders = job
+    import fit
+    with open(state, 'rb') as f:   # our own file: build_candidates wrote it a moment ago
+        st = pickle.load(f)
+    st.update(over)
+    fit.finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out, player_id, sliders=sliders)
+    return pid
+
+
+def _pool_init(threads):
+    import os
+    os.environ['OMP_NUM_THREADS'] = str(threads)
+    try:
+        import cv2
+        cv2.setNumThreads(threads)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def build_candidates(st, pids, lib_map, lib, tex_opts, tex_edit, tmp, player_id, sliders=None, b=None, field=None):
+    """The high-quality hair candidates pids built side by side, each into tmp/<pid>/<player id> (fit.finish_hair_best):
+    up to 4 processes, each with its own copy of the state and the candidate's pick taken from the first one
+    (hairsculpt.pick_for: the photo is not read again). A pool that cannot start or breaks leaves the rest to be
+    built here one by one, as before. Each build is the one finish_hair makes alone, so the choice is unchanged;
+    Hanif's 8 extra candidates took 124 s one by one, 60 s so. Yields (pid, face folder) as each build finishes."""
+    import os
+    import fit
+    import hairsculpt
+    tmp = Path(tmp)
+    over = {}
+    for pid in pids:
+        p = hairsculpt.pick_for(st.get('optb_pick'), pid, lib_map)
+        over[pid] = {'optb_pick': p, 'optb_force': str(pid)} if p is not None else {}
+    done = set()
+    cpus = int(os.environ.get('OKARIN_WORKER_THREADS', '0').strip() or 0) or os.cpu_count() or 2   # batch: 2 workers share
+    workers = min(4, len(pids), max(1, cpus // 3))
+    if workers > 1:
+        state = tmp / 'state.pkl'
+        try:
+            with open(state, 'wb') as f:
+                pickle.dump({k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force')}, f,
+                            protocol=pickle.HIGHEST_PROTOCOL)
+            import multiprocessing
+            from concurrent.futures import ProcessPoolExecutor, as_completed
+            threads = max(1, cpus // workers)
+            with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context('spawn'),
+                                     initializer=_pool_init, initargs=(threads,)) as ex:
+                futs = {ex.submit(_build_one, (str(state), pid, over[pid], str(lib_map[pid]), lib, tex_opts, tex_edit,
+                                               str(tmp / pid), player_id, sliders)): pid for pid in pids}
+                for fu in as_completed(futs):
+                    pid = futs[fu]
+                    try:
+                        fu.result()
+                    except Exception as e:  # noqa: BLE001 (built again below, here)
+                        print(f'high quality hair: {pid} in parallel failed ({e}), building it here', flush=True)
+                        continue
+                    done.add(pid)
+                    yield pid, tmp / pid / player_id
+        except Exception as e:  # noqa: BLE001 (no pool: the old one-by-one way)
+            print(f'high quality hair: parallel builds unavailable ({e}), one by one', flush=True)
+        finally:
+            state.unlink(missing_ok=True)
+    for pid in [p for p in pids if p not in done]:
+        st_c = {**st, **over[pid]}
+        st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}   # finish_hair stores head_auto there
+        fit.finish_hair(st_c, str(lib_map[pid]), lib, tex_opts, tex_edit, tmp / pid, player_id, b=b, field=field,
+                        sliders=sliders)
+        yield pid, tmp / pid / player_id
+
+
 def render_from(face, ph, parts=None):
     """The face (folder) rendered through a side or back photo's camera: ph {'rgb', 'M'}, M the 2x4 affine model ->
     pixel map fit.solve searched for that photo. -> RGB uint8 at the photo's size, pixel-aligned with it, light

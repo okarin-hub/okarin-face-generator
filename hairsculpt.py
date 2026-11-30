@@ -295,6 +295,15 @@ def _photo_strand_coherence(rgb, lm):
     return hairmatch._coherence(cv2.cvtColor(small, cv2.COLOR_RGB2GRAY), m.astype(np.float32), 3.0)
 
 
+def pick_for(pick, pid, lib_map):
+    """The pick pick_best_topology(..., force=pid) would return for the same photo, from its first pick (the photo's
+    reading is the same, only the donor differs), or None when pid was not among its candidates. -> dict"""
+    c = (pick or {}).get('cand', {}).get(str(pid))
+    if c is None or str(pid) not in lib_map:
+        return None
+    return {**pick, 'pid': str(pid), 'path': str(lib_map[str(pid)]), **c}
+
+
 def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=None):
     """Stage 1 — Neural Multi-Modal Konami Hair Topology Retrieval (12,186 effective topologies in <15ms!).
     Returns dict with selected `path`, `pid`, `mirror`, `score`, `is_buzz`, `is_dreads`, `is_curly`,
@@ -637,6 +646,11 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         'ranked': [str(pids[int(i)]) for i in np.argsort(sc_best)[::-1][:60]],
         'ranked_cap': ranked_cap,
         'ranked_low': ranked_low,
+        # what a forced pick of each candidate would differ in (pick_for: no second reading of the photo)
+        'cand': {str(pids[int(i)]): {'mirror': bool(is_mir[int(i)]), 'score': float(sc_best[int(i)]),
+                                     'donor_lo_side': float(lo_s_db[int(i)])}
+                 for i in set(np.argsort(sc_best)[::-1][:60].tolist()) | {int(np.nonzero(pids == q)[0][0])
+                                                                          for q in ranked_cap + ranked_low}},
         'feat': {'top_area': top_area, 'side_lo': side_lo_q, 'fh_cov': fh_cov_q, 'upper_side': upper_side_q,
                  'pc': pc, 'st_pred': [float(x) for x in st_pred],
                  'knn': {k: float(st_db[np.argsort(sim_d0)[::-1][:40], j].mean()) for j, k in enumerate(('curly', 'dreads', 'buzz', 'pulled'))},

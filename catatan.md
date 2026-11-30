@@ -331,6 +331,11 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - Hanif (30920) berbaji di pelipis, dari potongan helai panjang di atas rambut yang disisir ke belakang;
   - perbaikan: `rakit.tuck_cut_ends` (di `merge`), syarat rakitan ≥ tunggal terbaik, tidak merakit foto `is_pulled`.
 - **Pelajaran**: siluet depan tidak bisa melihat sambungan di samping. Rakitan yang setara di siluet bisa jelek dari samping, jadi syaratnya harus konservatif.
+- **Hanif (30920), uji GUI setelah perbaikan**: baji hilang, rambut tampil. Bentuk masih belum sesuai (dicatat atas permintaan pengguna):
+  - foto berambut panjang belah tengah, hasilnya 16858 dengan poni menyamping;
+  - ada celah kulit tipis antara poni dan cat garis rambut di dahi;
+  - bank belum menemukan donor panjang belah tengah yang cocok, dan foto terbaca "ditarik ke belakang" (`is_pulled`) padahal rambutnya terurai.
+  - Kandidat perbaikan: gerbang pulled vs terurai, dan spesialis belah tengah.
 - **Berikutnya**: tahap 5 (foto samping/belakang bisa menilai sambungan, gimbal 3D).
 
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

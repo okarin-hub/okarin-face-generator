@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap 2 rencana rambut: fondasi rakit rambut yang aman (`rakit.py` baru, `dev/test_rakit.py`)**:
+  - `rakit.merge(A, B, hasil, id)`: rambut dari dua wajah yang dibangun dengan ID pemain yang sama. Kartu atas dan poni diambil dari A, kartu samping, belakang dan tengkuk dari B, dengan pita tumpang 2,5 cm. Pembagian ini sama dengan prototipe yang lolos di game (hansamu 30916); sambungan berbasis cakupan kartu menyusul di tahap 3.
+  - **Nama tekstur bebas bentrok**: semua tekstur kartu B (selain `face_*`) diberi awalan `rakit2_`. Awalan ini tidak dipakai satu pun dari 12.956 wajah donor Garuda.
+    - Prototipe hanya mengganti nama `hair_parts*`. Donor yang punya `hair2_parts` / `hair3_parts` sendiri (Betinho B = 162752) akhirnya menunjuk ke file yang tidak ada, sehingga kartu tampil abu-abu di game.
+  - **Cek tekstur** `rakit.missing_textures`: setiap tekstur yang dirujuk model wajah harus ada di `sourceimages` pemain itu dan memakai ID pemain itu; `merge` gagal dengan daftar file bila ada yang hilang. Pada prototipe lama cek ini langsung menemukan 4 file `hair2_parts` Betinho yang hilang. Preview aplikasi tidak bisa melihatnya karena kartu bertekstur hilang dilewati.
+  - **Warna disamakan**: tekstur helai B digeser ke warna helai A (rata-rata LAB berbobot alpha dan sebaran kecerahan). Kartu transfer di kedua sisi digambar dengan material helai biasa.
+  - Uji: Betinho (173149 + 162752) dan hansamu (176004 + 68354) lolos cek. `dev/test_rakit.py` menguji cek tekstur (file hilang dan ID salah). Ekspor uji game: `HASIL/_prototipe_rakit/Betinho (tahap 2)`.
+  - Belum di UI (tahap 3). Volume dan potong poni masih skrip prototipe.
 - **Tahap 1 rencana rambut: Kualitas tinggi kini menilai pola rambut dari belakang, AI Adaptif dihapus dari UI (`hairgen.py`, `fit.py`, `gui.py`, `batch.py`, `dev/smoke_gui.py`)**:
   - Masalah: render-banding hanya membandingkan siluet depan, jadi buta tekstur. Luiz Gustavo mendapat 129075 (siluet 0,821, terbaik), padahal dari samping/belakang bermotif kepang/cornrow. Motif itu datang dari susunan kartu, bukan dari tekstur helai donor, sehingga harus diukur dari render.
   - Baru `hairgen.rendered_back_busyness`: kontras terang-gelap skala menengah di piksel rambut pada render tampak belakang, relatif terhadap kecerahannya. Rambut polos 0,02–0,04; keriting, gimbal dan kepang 0,05–0,09.

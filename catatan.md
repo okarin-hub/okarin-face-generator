@@ -259,4 +259,20 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - ambang 0,05 diukur dari 18 kandidat (Luiz, Betinho, Oluwasegun);
   - rambut pirang/terang belum diuji luas (normalisasi kecerahan bisa meleset);
   - penilaian hanya berlaku di Kualitas tinggi, pilihan pertama AI tanpa Kualitas tinggi tetap buta tekstur.
+### Tahap 2 — yang berubah
+
+- **`rakit.py`** (modul baru):
+  - `merge(A_root, B_root, out_root, pid, rules=None)`; root seperti yang ditulis `fit.py` (`<root>/<pid>/#Win/face.fpk` + `<root>/prehair_<pid>.pkl`);
+  - `front_back_rules(P)`: pembagian topi/belakang dari prototipe;
+  - `keep_cards`, `match_colour`;
+  - `missing_textures(face_dir, pid)`.
+- **Aturan nama**:
+  - semua tekstur kartu B di folder pemain (kecuali `face_*`) → `rakit2_<nama asli>`;
+  - game memuat nama apa pun yang tertulis di FMDL; patch Garuda sendiri memakai `hair3_parts`, `23hair_parts`, `barba_parts` dan sebagainya;
+  - awalan `rakit2_` tidak dipakai donor mana pun;
+  - untuk rakit 3+ bagian (tahap 3) pakai `rakit3_` dan seterusnya.
+- **Cek wajib sebelum ekspor**: `missing_textures` harus kosong. Renderer aplikasi (`portrait.load_scene`) diam-diam melewati mesh bertekstur hilang, jadi preview tidak bisa dipercaya untuk ini.
+- **Tes**: `.venv/Scripts/python.exe dev/test_rakit.py`.
+- **Menunggu**: konfirmasi pengguna di game bahwa Betinho (tahap 2) tidak abu-abu, sekaligus bukti nama `rakit2_` dimuat game.
+
 - **Pembersihan disk I** (2026-11-30): folder eksperimen Claude dihapus (`work/_rakit3`, `work/_proto30916`, `work/_proto`, `HASIL/_prototipe_rakit/Betinho`), sekitar 1,8 GB. Skrip prototipe rakit hanya ada di scratch Claude, belum masuk repo.

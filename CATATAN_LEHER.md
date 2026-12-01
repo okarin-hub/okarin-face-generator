@@ -2,7 +2,9 @@
 
 **Status (2026-12-01): DIHENTIKAN atas keputusan pengguna ("jangan dipaksa").** Leher memakai base. Tidak ada kode leher baru di aplikasi. Gemini belum melihat catatan ini.
 
-Catatan ini bisa dibaca tanpa riwayat chat. Riwayat lengkap ada di `catatan.md`, di bagian "Lebar leher dari foto depan (2026-12-01)".
+Catatan ini bisa dibaca tanpa riwayat chat. Riwayat lengkap ada di `catatan.md`, di bagian "Lebar leher dari foto depan (2026-12-01)". Bagian "Lebar pipi & rahang (2026-12-01)" menjelaskan kenapa lebar wajah juga tidak dikoreksi otomatis.
+
+**Versi:** branch `v2-ai`. Patch percobaan dibuat dari commit `0c8e5f3`, dan kode aplikasi tidak berubah sejak itu. Pada 2026-12-01, patch itu dicek masih bisa dipasang, tetapi **jangan dipasang tanpa keputusan pengguna**.
 
 ## Prompt siap tempel untuk Gemini
 
@@ -116,6 +118,19 @@ Di 117 wajah lama (seed 21–23), kulit digeser ke samping memakai **tepi asli y
 - Jangan mengambil skala dari titik template yang bernomor sama. Skalanya bisa salah sampai 13%. Pakai titik wajah yang ditemukan di mesh masing-masing.
 - Bandingkan dengan hasil sederhana tanpa foto. Uji juga alat penilai: kepala dengan dirinya sendiri, dan kepala yang diperbesar 5%, harus bernilai 0.
 
+## Jebakan teknis yang sudah pernah terjadi
+- **Ada dua acuan tinggi "cuping", dan keduanya bisa beda sampai 11,3 mm.** Pembacaan foto memakai titik telinga saja (sekitar 376 titik). Bobot dan pemeriksaan cekungan memakai telinga dan akarnya (sekitar 420 titik). Uji akhir memakai pasangan ini, jadi jangan dicampur atau disamakan.
+- **Titik wajah bisa hilang (NaN).** Titik 58 dan 288 hilang di 26 dari 70 base yang dicek. Buang titik yang hilang sebelum menghitung bobot. Satu NaN pernah membuat preview 3D kosong.
+- **Kiri dan kanan pernah tertukar**, sehingga hanya satu sisi leher yang bergeser. Uji dengan rahang yang tidak simetris, karena rahang simetris menyembunyikan masalah ini.
+- **Titik template bisa punya kembaran di jahitan UV.** Semua kembaran harus bergerak sama. Kalau tidak, kulitnya robek (pernah sampai 5 mm di telinga).
+- **Game memakai normal dan tangen dari file.** Kalau bentuk diubah setelah wajah jadi, keduanya harus ikut diputar. Contohnya ada di `fit.move_ears`, tetapi fungsi itu hanya menangani `face_high`.
+- **Rambut dipasang dan disesuaikan ke wajah jadi.** Mengubah bentuk sebelum `finish_hair` bisa ikut menggeser rambut, meskipun perubahannya jauh dari situ. Karena itu, telinga baru digerakkan setelah rambut selesai (`shape.without_ears`).
+- **`conform_nape_to_base` menghitung kedalaman dari (x, y).** Pelebaran kecil bisa membuat titik meluncur beberapa milimeter di permukaan. Periksa jarak ke **permukaan**, bukan hanya jarak geseran titik.
+- **Cocokkan kamera hanya ke mata, hidung, dan mulut.** Jangan memakai garis luar wajah (`FACE_OVAL`), karena garis itu juga sedang diukur.
+- **GrabCut memakai angka acak.** `ears.skin_mask` sudah mengunci bibitnya (`cv2.setRNGSeed(0)`), supaya foto yang sama memberi hasil yang sama.
+- **Jangan menaruh salinan `ears.py` di folder skrip uji.** Salinan lama bisa menutupi `ears.py` milik aplikasi, dan hasil ujinya jadi salah.
+- **Gambar kecil bisa menipu.** Benjolan dan garis bengkok pernah terlewat dari gambar kecil atau terpotong.
+
 ## Ide yang belum diuji (bukan saran yang sudah terbukti)
 1. **Model bentuk leher dari library**, mirip cara `ears.py` mencari telinga alami. Cari bentuk leher yang paling mungkin dari tepi foto, dengan sambungan badan dan rahang dikunci. Risikonya, foto depan tetap tidak menunjukkan maju-mundur leher, dan leher library hampir seragam.
 2. **Pilih base atau pinjam leher** yang bentuknya sudah cocok. Risikonya, perubahan base juga mengubah wajah atau telinga, sedangkan leher pinjaman harus menyatu dengan rahang, belakang kepala, dan badan.
@@ -136,14 +151,60 @@ Di 117 wajah lama (seed 21–23), kulit digeser ke samping memakai **tepi asli y
 - Tulis kriteria **sebelum** membuat atau membuka data akhir. Jangan melonggarkannya, dan buka data akhir hanya sekali. Jangan mengulang uji sampai kebetulan lolos. Satu syarat gagal berarti tidak dipasang.
 - Metode otomatis baru harus memakai **K1–K5 tanpa perubahan**, ditambah cek kurva utuh per sisi (kesalahan bertambah ≤ 0,5 mm).
 - Opsi harus mati sejak awal. Saat mati, hasil file game harus sama persis dengan sebelumnya. Tes di game menentukan apakah hasilnya layak dipakai, tetapi **tidak menghapus kriteria yang gagal**.
-- Claude tetap satu-satunya yang mengedit file. Gemini hanya memberi kritik dan ide.
+- Aturan tim: hanya Claude yang mengedit file. Gemini hanya memberi kritik dan ide, **kecuali pengguna sendiri memakai prompt coding di bawah**.
+
+## Hanya kalau pengguna mengizinkan Gemini mengubah kode
+Mulai dari prompt pertama. Pakai prompt ini **hanya setelah** ada ide yang layak dan uji pertamanya berhasil. Dengan memakainya, pengguna memberi pengecualian pada aturan tim. Jangan biarkan Claude dan Gemini mengedit file yang sama secara bersamaan.
+
+```text
+Baca CATATAN_LEHER.md sampai selesai. Aku mengizinkan kamu mengubah kode, dengan aturan ini:
+1. Jalankan git status dulu. Kalau ada perubahan selain dua file lembar_*.jpg milikku, berhenti dan tanya. Kalau aman, buat dan pakai branch baru leher-gemini dari v2-ai. Jangan mengubah branch v2-ai, dan jangan merge, push, atau membuat rilis.
+2. Tulis rencana singkat dulu: uji pertama yang paling murah, kriteria, dan data yang akan dipakai. Tunggu persetujuanku sebelum mengubah kode. Kalau uji pertama itu gagal, berhenti.
+3. Pakai K1-K5 tanpa perubahan, ditambah cek kurva utuh per sisi (kesalahan bertambah paling banyak 0,5 mm). Jangan memakai seed 1-8, 11-12, 21-23, atau 51 foto lama sebagai bukti akhir. Buka data akhir sekali saja. Kalau satu syarat gagal, jangan pasang dan laporkan apa adanya.
+4. Opsi leher harus mati sejak awal. Saat mati, file game harus sama persis dengan sebelum perubahan. Buktikan dengan Rumakiek dan Witan.
+5. Jangan ubah sistem tekstur jenggot, hairsculpt.py, hairmatch.py, peshair*.py, atau daftar kerah neck_params. Jangan memasang leher.patch begitu saja.
+6. Jangan menghapus, menimpa, atau menambahkan ke git file yang sudah ada di folder library, HASIL, proyek, released, atau work, dan dua file lembar_*.jpg. Untuk build uji, pakai ID 99999 dan folder baru di dalam work. Jangan memakai ID 60447 dan jangan menulis ke folder game.
+7. Jangan mengirim foto, kode, atau data ke layanan selain Antigravity. Jangan mengunduh atau memasang apa pun tanpa izinku.
+8. Jalankan tes: test_ears, test_ear_shape, test_rakit, test_sweep, dan tes baru untuk lehernya (pakai .venv\Scripts\python.exe), lalu python dev\smoke_gui.py (harus 22 ok). Catat perubahan di CHANGELOG.md bagian "Belum dirilis" dan di catatan.md.
+9. Commit hanya di branch leher-gemini, dan jelaskan isi setiap commit. Jangan commit file lembar_*.jpg. Di akhir, laporkan semua hasil, termasuk yang gagal, dan file yang diubah. Tunjukkan gambar leher sampai kerah dari depan, samping, dan belakang.
+```
+
+Setelah selesai, pengguna bisa meminta Claude memeriksa branch `leher-gemini`. Claude hanya memeriksa dan melapor, dan tidak menggabungkannya tanpa persetujuan pengguna.
 
 ## File dan gambar
 - **Diabaikan git, jadi mungkin tidak bisa dibuka Gemini:** `work/leher_tidak_dipasang/`
-  - `leher.patch` dan `file/`: kode percobaan. **Jangan dipasang.**
-  - `uji/`: skrip dan data uji. `neck_fresh.py` memuat kriteria terakhir, `neck_facts3.py` dan log-nya memuat batas terbaik, `neck_curve.py` memuat cek kurva, dan `neck_join.py` memeriksa sambungan badan.
-  - `rencana_leher_draf.md`: draf slider manual yang dihentikan, untuk referensi saja.
-  - Beberapa skrip masih memakai folder sementara milik Claude, jadi belum tentu bisa langsung dijalankan.
+  - `leher.patch` dan `file/`: kode percobaan (8 file). **Jangan dipasang tanpa keputusan pengguna.** Angka di `neck.py` masih dari aturan lama.
+  - `alat/`: **skrip dan data uji yang rapi. Pakai folder ini.**
+  - `uji/`: arsip lama. **Jangan jalankan skripnya**, karena banyak yang memakai folder sementara Claude dan ada salinan lama `ears.py` di sana.
+  - `rencana_leher_draf.md`: draf slider manual yang dihentikan, hanya untuk referensi.
+
+### Cara memakai `alat/`
+Jalankan dari folder proyek, contohnya:
+
+```powershell
+.venv\Scripts\python.exe work\leher_tidak_dipasang\alat\neck_fresh.py score fresh
+```
+
+Hasilnya harus sama dengan `neck_fresh_score_seed23_once.log`. Ini hanya **menghitung ulang data lama**, bukan uji baru. **Jangan jalankan `neck_fresh.py` dengan `gen` atau `prep`**, karena data seed 23 akan tertimpa. Simpan data baru dengan nama lain.
+
+| Skrip | Kegunaan |
+|---|---|
+| `neck_fresh.py`, `neck_final.py`, `neck_bench.py`, `neck_scope.py` | Kriteria K1–K5 dan penilaiannya. Aturan terakhir dan pembuatan pasangan baru ada di `neck_fresh.py` |
+| `neck_fix.py`, `neck_field.py`, `neck_ceiling.py` | Koreksi terakhir, bobot geseran, dan pembanding terbaik yang dipakai dulu |
+| `neck_ruler.py`, `neck_photos.py` | Alat baca tepi leher, pengujiannya, dan bacaannya di foto |
+| `neck_facts.py`, `neck_facts3.py` | Seberapa jauh leher terbaca di foto, dan batas hasil terbaik di tabel atas. `neck_facts.py pairs` memakai cek lama dan **salah satuan** (angka selisihnya 1.000 kali terlalu besar), jadi jangan pakai |
+| `neck_curve.py`, `neck_curve_photo.py` | Cek kurva utuh, lalu hasilnya untuk Rumakiek dan Witan terhadap foto |
+| `neck_straight.py` | K6 lama. **Jangan dipakai untuk menilai** |
+| `neck_join.py`, `neck_extra.py`, `neck_claims.py` | Sambungan badan, pengaruh titik kerah yang keliru, dan bukti kelemahan K6 |
+| `neck_bend.py` | Jarak tepi leher tiap 5 mm: foto, base, dan percobaan |
+| `neck_photos2.py` | Kriteria F1–F3 di foto. **Tidak bisa dijalankan sekarang**, karena membutuhkan `neck.py` dari patch |
+
+- **Sudah diuji (2026-12-01):** `neck_fresh.py score fresh`, `neck_curve_photo.py`, dan `neck_claims.py` dijalankan dengan pengaman yang menghentikan skrip kalau membuka folder sementara Claude. Semuanya berjalan, dan hasilnya sama dengan hasil lama. Pembuka foto mendaftar 51 foto dan berhasil membuka foto pertama. **Skrip lain belum dijalankan dari folder ini.**
+- **Jangan hapus** `work/_leher` (build Rumakiek dan Witan) dan `work/_qc_rakit` (data sebagian wajah uji). Alat ini juga membutuhkan `library/`, `models/`, dan foto uji di komputer ini, jadi tidak bisa langsung dipakai di komputer lain.
+- **Waktu:** 70 pasangan baru perlu sekitar 30–50 menit dengan 4 proses. Skrip lain bisa memakan beberapa menit, dan komputer akan terasa berat.
+- File `.pkl` adalah data pickle buatan proyek ini. **Jangan membuka file `.pkl` dari sumber lain**, karena file seperti itu bisa menjalankan kode.
+
+### Gambar
 - **Gambar untuk dilampirkan ke Gemini:** `HASIL/_uji_rambut/Leher (percobaan, tidak dipasang)/`
   - `rumakiek_tepi_leher.jpg` dan `witan_tepi_leher.jpg`: hijau = foto, kuning = base, merah = percobaan.
   - `rumakiek_foto_sebelum_sesudah.jpg` dan `witan_foto_sebelum_sesudah.jpg`

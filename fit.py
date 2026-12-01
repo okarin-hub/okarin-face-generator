@@ -948,11 +948,15 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     import hairsculpt
     import rakit
     rgb = st.get('rgb_raw', st['rgb'])
+    if pick.get('is_buzz') and photo_hair_on_top(rgb, st['fit'].get('lm_photo')) < 0.05:
+        return   # completely bald head: extra bald candidates & assembly add nothing
     lib_map = hairsculpt._lib_pid_map(lib or 'library')
-    # a busy surface from behind (drawn cornrows, braids, curls) on a photo without curls or dreads costs 0.10 of
-    # silhouette: the front-only silhouette cannot see it (Luiz Gustavo got cornrows 129075 for plain short hair)
+    # a busy surface from behind (drawn cornrows, braids, curls) on a photo without curls or dreads gets a smooth
+    # penalty above busy_max (0.062 plain, 0.068 spiky/quiff so spiky Witan 37531 & comma Marukawa 126861 are never
+    # cliff-killed while heavy cornrows/braids still lose!).
     plain = not (pick.get('is_curly') or pick.get('is_dreads'))
-    busy_max = 0.05 + 0.03 * float(pick.get('p_curly') or 0.0)
+    busy_base = 0.068 if (pick.get('is_spiky_fade') or pick.get('is_short_quiff')) else 0.062
+    busy_max = busy_base + 0.025 * float(pick.get('p_curly') or 0.0)
     views = list(st.get('side_photos') or []) + list(st.get('back_photos') or [])
     # a fade the side photos show (the front one read Julian's high skin fade as low): every hair built with it,
     # unless the user set the fade (Tab 02) or the cut has none to show (long, pulled back, dreads, buzz)
@@ -965,22 +969,23 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
             finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
             pick = st.get('optb_pick') or pick
 
-    # loose curls in the photo (hairsculpt.curl_ratio): a hair whose render reads straighter loses the difference, or
-    # the silhouette swaps the AI's curly pick for a smooth one (2e0b4680: 144406 over the curly 126867)
     curl_p = pick.get('curl_ratio')
     curl_p = curl_p if curl_p is not None and curl_p < hairsculpt.CURL_RATIO_MAX else None
+    check_hole = not (pick.get('is_buzz') or pick.get('is_pulled'))
+    photo_feats = rakit.judge_features(rgb, st['fit'].get('lm_photo'))
+    cand_feats = {}
+    # Cache photo hair & face masks on `st` so parallel worker processes NEVER load/run TFLite segmentation 8x!
+    if '_photo_hair' not in st:
+        import hairmatch as _hm_c
+        import peshair as _ph_c
+        st['_photo_hair'] = _hm_c.segment_hair(st['rgb'])
+        _, st['_photo_face'] = _ph_c._segment_hair_and_face(rgb)
 
     def score(face):
-        s, busy = float(hairgen.rendered_seg_iou(str(face), rgb)), hairgen.rendered_back_busyness(str(face))
-        info = f'silhouette {s:.3f} pattern {busy:.3f}'
-        if views:
-            v = float(np.mean(rakit.view_scores(face, views)))
-            s, info = 0.5 * s + 0.5 * v, info + f' sides/back {v:.3f}'
-        if curl_p is not None:
-            c = hairsculpt.curl_ratio(hairgen._render_fast_photo(str(face), size=800))
-            if c is not None:
-                s, info = s - max(0.0, c - curl_p), info + f' curl {c:.3f} (photo {curl_p:.3f})'
-        return s - (0.10 if plain and busy > busy_max else 0.0), info
+        s, info, rf = rakit.judge_score(photo_feats, face, views=views, plain=plain,
+                                        busy_max=busy_max, curl_p=curl_p, check_back_hole=check_hole)
+        cand_feats[str(face)] = rf
+        return s, info
 
     out_face = Path(out_root) / player_id
     first = best_pid = pick['pid']
@@ -989,9 +994,20 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     tmp = Path(tempfile.mkdtemp(prefix='hq_hair_', dir=out_root))
     try:
         faces = {first: out_face}
-        pool = (pick.get('ranked') or [])[:k] + (pick.get('ranked_cap') or [])[:2] + (pick.get('ranked_low') or [])[:1]
+        # Diverse candidate pool (capped at 7 unique extras -> max 2 parallel waves of 4 workers!):
+        # top whole-head AI picks + gate-free visual/forehead picks + cross-penalty-free cap/sides/tail specialists!
+        n_rank = max(4, k - 2)
+        pool = (
+            (pick.get('ranked') or [])[:n_rank]
+            + (pick.get('ranked_nogate') or [])[:4]
+            + (pick.get('ranked_cap') or [])[:2]
+            + (pick.get('ranked_sides') or [])[:1]
+            + (pick.get('ranked_low') or [])[:1]
+        )
         todo, seen = [], {rakit.hair_key(lib_map[first]): first} if first in lib_map else {}
         for p in [p for p in dict.fromkeys(pool) if p != first and p in lib_map]:
+            if len(todo) >= 8:
+                break
             key = rakit.hair_key(lib_map[p])
             if key in seen:   # a library twin builds the same face again: no new candidate
                 print(f'high quality hair: {p} skipped (same hair as {seen[key]})', flush=True)
@@ -1005,33 +1021,66 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
         for pid in [p for p in todo if p in built]:   # rank order: ties and the assembly's donor order unchanged
             faces[pid], (s, info) = built[pid]
             print(f'high quality hair: {pid} {info} -> {s:.3f}', flush=True)
-            if s > best + 0.01:   # a clear win only: near-equal silhouettes keep the AI's own pick
+            if s > best + 0.008:   # a clear multi-signal win over the current best
                 best_pid, best = pid, s
-        assembled, part, names = None, None, list(faces)
-        if len(faces) > 1 and not pick.get('is_pulled'):
-            try:
-                assembled, part = rakit.assemble(list(faces.values()), rgb, tmp / 'rakit' / player_id, st)
-            except Exception as e:  # noqa: BLE001 (an assembly that fails, e.g. its texture check, is never used)
-                print(f'high quality hair: assembly skipped ({e})', flush=True)
-        if assembled:
-            s, info = score(tmp / 'rakit' / player_id)
-            print(f'high quality hair: assembled (cap {names[part["cap"]]}, sides {names[part["sides"]]}, back '
-                  f'{names[part["back"]]}) {info} -> {s:.3f}', flush=True)
-            if s >= best:
-                base = names[part['cap']]
-                if base != first:   # the base donor's own build in the work folder: its raw strand images, state
-                    finish_hair(st, str(lib_map[base]), lib, tex_opts, tex_edit, out_root, player_id, **kw)
-                shutil.rmtree(out_face)
-                shutil.copytree(tmp / 'rakit' / player_id, out_face)
-                _assembled_raw_strands(assembled, out_root, player_id)
-                best_pid = None
-                print(f'high quality hair: assembled hair kept ({s:.3f})', flush=True)
+        # Try modular assembly: mullet/3-region AND two-block (for non-long/non-buzz/non-dreads cuts), keep best!
+        best_asm = None
+        names = list(faces)
+        if len(faces) > 1 and not pick.get('is_pulled') and not pick.get('is_buzz'):
+            asm_modes = ['mullet']
+            if not (pick.get('is_long') or pick.get('is_dreads')):
+                asm_modes.append('twoblock')
+            for amode in asm_modes:
+                adst = tmp / f'rakit_{amode}' / player_id
+                try:
+                    a_info, a_part = rakit.assemble(list(faces.values()), rgb, adst, st,
+                                                    photo_feats=photo_feats, cand_feats=cand_feats, mode=amode)
+                except Exception as e:  # noqa: BLE001
+                    print(f'high quality hair: assembly({amode}) skipped ({e})', flush=True)
+                    continue
+                if a_info:
+                    s_a, info_a = score(adst)
+                    print(f'high quality hair: assembled[{amode}] (cap {names[a_part["cap"]]}, sides '
+                          f'{names[a_part["sides"]]}, back {names[a_part["back"]]}) {info_a} -> {s_a:.3f}', flush=True)
+                    if best_asm is None or s_a > best_asm[0]:
+                        best_asm = (s_a, a_info, a_part, adst)
+        if best_asm and best_asm[0] >= best:
+            s_a, assembled, part, adst = best_asm
+            base_pid = names[part['cap']]
+            if base_pid != first:   # full build of the cap donor (reuse pick_for + crown=False to keep exact skull!)
+                p_b = hairsculpt.pick_for(pick, base_pid, lib_map)
+                st_b = {**st, 'optb_pick': p_b, 'optb_force': str(base_pid)} if p_b is not None else dict(st)
+                finish_hair(st_b, str(lib_map[base_pid]), lib, tex_opts, tex_edit, out_root, player_id,
+                            crown=False, **{k: v for k, v in kw.items() if k != 'crown'})
+            # Overlay assembled hair_high.fmdl + all renamed donor textures + face_bsm_alp onto complete out_face!
+            out_fpk = out_face / '#Win' / 'face.fpk'
+            asm_hair = fpk.files((adst / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl']
+            out_fpk.write_bytes(fpk.replace(out_fpk.read_bytes(), {'hair_high.fmdl': asm_hair}))
+            si_src = adst / 'sourceimages' / '#windx11'
+            si_dst = out_face / 'sourceimages' / '#windx11'
+            ren_stems = {Path(n).stem.lower() for n in assembled.get('renamed', {})}
+            for ft in si_src.glob('*.ftex'):
+                st_l = ft.stem.lower()
+                if st_l == 'face_bsm_alp' or st_l in ren_stems or not (si_dst / ft.name).exists():
+                    shutil.copy2(ft, si_dst / ft.name)
+            weld_skin_normals(out_face)
+            _assembled_raw_strands(assembled, out_root, player_id)
+            best_pid = None
+            print(f'high quality hair: assembled[{part["mode"]}] hair kept ({s_a:.3f})', flush=True)
         if best_pid not in (first, None):
             print(f'high quality hair: {best_pid} kept ({best:.3f})', flush=True)
-            finish_hair(st, str(lib_map[best_pid]), lib, tex_opts, tex_edit, out_root, player_id, **kw)
+            p_w = hairsculpt.pick_for(pick, best_pid, lib_map)
+            st_w = {**st, 'optb_pick': p_w, 'optb_force': str(best_pid)} if p_w is not None else dict(st)
+            finish_hair(st_w, str(lib_map[best_pid]), lib, tex_opts, tex_edit, out_root, player_id,
+                        crown=False, **{k: v for k, v in kw.items() if k != 'crown'})
     finally:
+        st.pop('_photo_hair', None)
+        st.pop('_photo_face', None)
         shutil.rmtree(tmp, ignore_errors=True)
     try:
+        # Tuck ear-draping hair when photo shows bare ears even on single winners (e.g. Hansamu mullet!)
+        if not (pick.get('is_buzz') or pick.get('is_pulled')):
+            rakit.tuck_ears(out_face, rgb, st)
         rakit.shape_to_photo(out_face, rgb, st['P'], log=lambda m: print(f'high quality hair: {m}', flush=True),
                              views=views)
     except Exception as e:  # noqa: BLE001 (shaping is a refinement: the built hair stays as it is)
@@ -1054,7 +1103,7 @@ def _assembled_raw_strands(assembled, out_root, player_id):
 
 
 def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=None, field=None, fit=None,
-                sliders=None, crown=True, sweep=True):
+                sliders=None, crown=True, sweep=True, fast_cand=False):
     """The hair step and the build, from make's saved state st: the donor's hair onto the finished face texture
     and head, the face files written, the hair fitted to the photo. b / field / fit: make's own (else rebuilt from
     st: same field, shape.build_field of the same cache and sliders). sliders: the hair / beard ones now (the face's
@@ -1233,12 +1282,13 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         tex = tex.copy()
         tex[:, :, 3] = np.clip(tex[:, :, 3].astype(np.float32) * (1.0 - np.clip(bm_a, 0.0, 1.0)), 0, 255).astype(np.uint8)
     Path(out_root).mkdir(parents=True, exist_ok=True)
-    Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)  # GUI recolors this live
-    Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png', compress_level=1)  # "kulit base" brush
+    if not fast_cand:
+        Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)  # GUI recolors this live
+        Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png', compress_level=1)  # "kulit base" brush
     if not use_opt_b:
         # Color adjustments first, then Tab 04 edits on top (matching texedit.bake & Tab 04 live canvas!)
         tex = texedit.composite(texproj.adjust(tex, tex_opts, fit['cache']), texedit.load_layer(tex_edit))
-    if 'render' in fit:  # make's own run (the quick hair swap has no first-pass render)
+    if not fast_cand and 'render' in fit:  # make's own run (the quick hair swap has no first-pass render)
         save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
 
     eye_move = {}   # 'R' / 'L': the eyeball's shift; its eyeOcclusion layer (lying on it) moves the same
@@ -1253,30 +1303,39 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             fm.set_positions(m, [tuple(p) for p in pts + d])
 
     # game-drawn eyeballs follow the reshaped eyelids, and sit as high between them as the photo's
-    diff = fpk.files((Path(base_dir) / '#Win' / 'face.fpk').read_bytes()).get('face_diff.bin')
-    if diff and diff[:4] == b'FACE' and len(diff) == 960:
-        d_r, d_l = facediff.eye_deltas(fit['P'], field)
-        import portrait
-        centres = {('R' if e['v'].mean(0)[0] < 0 else 'L'): e['v'].mean(0) for e in portrait.eyeballs(eye_occlusion(b))}
-        try:
-            heights = facediff.iris_heights(fit['lm_photo'], landmarks.irises(rgb))
-        except (ValueError, RuntimeError):
-            heights = [None, None]
-        d_r, d_l = facediff.iris_fix(fit['P'], field, (d_r, d_l), centres, heights)
-        # Guard against asymmetric bulging eyeball depth: cap L/R Z-difference <= 0.8 mm & forward protrusion <= +1.2 mm!
-        d_r, d_l = np.array(d_r, float), np.array(d_l, float)
-        if abs(d_r[2] - d_l[2]) > 0.0008:
-            z_mid = 0.5 * (d_r[2] + d_l[2])
-            d_r[2] = z_mid + float(np.clip(d_r[2] - z_mid, -0.0004, 0.0004))
-            d_l[2] = z_mid + float(np.clip(d_l[2] - z_mid, -0.0004, 0.0004))
-        d_r[2] = min(d_r[2], 0.0012)
-        d_l[2] = min(d_l[2], 0.0012)
-        eye_move.update(R=d_r, L=d_l)
-        fpk_files['face_diff.bin'] = facediff.move_eyes(diff, d_r, d_l)
-        print('eyeball shift mm  R', (d_r * 1000).round(2), ' L', (d_l * 1000).round(2),
-              ' iris height in the photo', heights)
+    # Cache eyeball deltas on `st` so fast scratch candidates don't recompute landmarks/iris_fix 8 times!
+    if '_eye_cache' in st and fast_cand:
+        ec = st['_eye_cache']
+        if ec:
+            eye_move.update(R=ec['R'], L=ec['L'])
+            fpk_files['face_diff.bin'] = ec['diff']
     else:
-        print('face_diff.bin missing or unknown version: eyeballs left as they are')
+        diff = fpk.files((Path(base_dir) / '#Win' / 'face.fpk').read_bytes()).get('face_diff.bin')
+        if diff and diff[:4] == b'FACE' and len(diff) == 960:
+            d_r, d_l = facediff.eye_deltas(fit['P'], field)
+            import portrait
+            centres = {('R' if e['v'].mean(0)[0] < 0 else 'L'): e['v'].mean(0) for e in portrait.eyeballs(eye_occlusion(b))}
+            try:
+                heights = facediff.iris_heights(fit['lm_photo'], landmarks.irises(rgb))
+            except (ValueError, RuntimeError):
+                heights = [None, None]
+            d_r, d_l = facediff.iris_fix(fit['P'], field, (d_r, d_l), centres, heights)
+            # Guard against asymmetric bulging eyeball depth: cap L/R Z-difference <= 0.8 mm & forward protrusion <= +1.2 mm!
+            d_r, d_l = np.array(d_r, float), np.array(d_l, float)
+            if abs(d_r[2] - d_l[2]) > 0.0008:
+                z_mid = 0.5 * (d_r[2] + d_l[2])
+                d_r[2] = z_mid + float(np.clip(d_r[2] - z_mid, -0.0004, 0.0004))
+                d_l[2] = z_mid + float(np.clip(d_l[2] - z_mid, -0.0004, 0.0004))
+            d_r[2] = min(d_r[2], 0.0012)
+            d_l[2] = min(d_l[2], 0.0012)
+            eye_move.update(R=d_r, L=d_l)
+            fpk_files['face_diff.bin'] = facediff.move_eyes(diff, d_r, d_l)
+            st['_eye_cache'] = {'R': d_r, 'L': d_l, 'diff': fpk_files['face_diff.bin']}
+            print('eyeball shift mm  R', (d_r * 1000).round(2), ' L', (d_l * 1000).round(2),
+                  ' iris height in the photo', heights)
+        else:
+            st['_eye_cache'] = None
+            print('face_diff.bin missing or unknown version: eyeballs left as they are')
 
     # Cache synthesized micro-normal & SRM on st so a crown_gap pass-2 rebuild never recomputes them twice!
     if 'synth_nrm' not in st:
@@ -1337,16 +1396,16 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         ps = st['photo_sweep']
         if ps is not None and abs(ps) >= hairsculpt.SWEEP_MIN:
             import hairgen
-            rs = hairsculpt.sweep(hairgen._render_fast_photo(str(out), size=800))
+            rs = hairsculpt.sweep(hairgen._render_fast_photo(str(out), size=384 if fast_cand else 800))
             if rs is not None and abs(rs) >= hairsculpt.SWEEP_MIN and ps * rs < 0:
                 print(f"hair combed the other way than the photo ({rs:+.2f}, photo {ps:+.2f}): "
                       f"{optb_pick['pid']} {'unmirrored' if optb_pick['mirror'] else 'mirrored'}, built again", flush=True)
                 st['optb_pick'] = {**optb_pick, 'mirror': not optb_pick['mirror']}
                 st['optb_force'] = Path(hair_dir).name   # the next build takes this pick as it is, no new search
                 return finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders,
-                                   crown=False, sweep=False)
+                                   crown=False, sweep=False, fast_cand=fast_cand)
     import hairmatch
-    photo_hair = hairmatch.segment_hair(rgb)
+    photo_hair = st['_photo_hair'] if '_photo_hair' in st else hairmatch.segment_hair(rgb)
     cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
     if hair_dir and hg_mode in (1, 2):   # AI hair v5 from photo (hairgen.py)
         import hairgen
@@ -1377,7 +1436,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                 pick=optb_pick, used_template_uv=optb_tpl_uv,
                 extra_photos=st.get('side_photos', ()) if mv_hair else (),
                 bearded=bearded,
-                fade_override=int(texproj.options(tex_opts).get('hair_fade', 0))
+                fade_override=int(texproj.options(tex_opts).get('hair_fade', 0)),
+                face_skin_ph=st.get('_photo_face'),
             )
             Pf_optb = P + field(np.nan_to_num(P))
             clean_orphaned_nape_band(out, Pf_optb, base_tex=base_tex)
@@ -1396,7 +1456,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             # (and BEFORE color sliders / Tab 04 edits!) so Tab 03 3D and Tab 04 2D Canvas share the exact same base!
             f_face_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
             tex_optb_raw = np.asarray(ftex.to_image(f_face_tex.read_bytes()).convert('RGBA')) if f_face_tex.exists() else tex
-            Image.fromarray(tex_optb_raw).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)
+            if not fast_cand:
+                Image.fromarray(tex_optb_raw).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)
             if not texproj.options(tex_opts).get('hair_color_user'):
                 col_rec, _tt = hairsculpt.apply_color_and_two_tone(
                     out, st.get('rgb_raw', rgb), fit['lm_photo'], photo_hair, pick=optb_pick,
@@ -1438,6 +1499,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             if int(texproj.options(tex_opts).get('hair_multi_view', 0)) and st.get('back_photos'):
                 sculpt_back_hair_180(out, st['back_photos'][0], Pf_h)
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
+    if fast_cand:
+        return   # scratch candidate for rakit scoring/merge: skip body, eyes, weld & fitcache (winner builds full!)
     eye_color(out, tex_opts, out_root, player_id, lib)
     o = texproj.options(tex_opts)
     if o['own_eyes']:  # eyeballs of its own, iris in the chosen colour (owneye.py)

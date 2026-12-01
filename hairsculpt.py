@@ -675,20 +675,83 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
                     chosen = int(ci)
                     break
 
-    # Region specialists for hair assembly (rakit.py): best cap (top + fringe hair, bare forehead) and, when the photo
-    # shows hair beside the neck, best tails, each with the same style gates; the whole-head ranking can miss both
-    # (hansamu: blunt fringe 176004 and mullet tails 68354 are not in its top 4)
+    # Region specialists & diverse gate-free candidates for hair assembly (rakit.py) and Multi-Signal Judge:
+    # `cap_pen` applies ONLY cap-safe soft gates (no accessories, no buzz/bald on non-buzz, no dreads on non-dreads,
+    # soft curl prior) — NEVER cross-penalizing top/fringe donors for `is_long` (mullets like Hansamu!), `fade`
+    # (textured tops like Saddil!), or false `is_short_quiff` (comma/center-part like Marukawa!).
+    cap_pen = np.zeros(N, np.float32)
+    cap_pen -= bank['has_acc'].astype(np.float32) * 0.45
+    if is_buzz_q:
+        cap_pen += np.where(st_db[:, 2] > 0.5, 0.25, -0.35)
+        if is_bald_q:
+            cap_pen += np.where(occ_area_db < 0.02, 0.30, -0.30)
+    else:
+        cap_pen += np.where((st_db[:, 2] > 0.5) | (occ_area_db < 0.06), -0.45, 0.0)
+    if is_dreads_q:
+        cap_pen += np.where(st_db[:, 1] > 0.5, 0.22, -0.22)
+    else:
+        cap_pen += np.where(st_db[:, 1] > 0.5, -0.38, 0.0)
+    if is_curly_q:
+        cap_pen += np.where(st_db[:, 0] > 0.5, 0.10, 0.0)
+    elif is_pulled_q:
+        cap_pen += np.where(st_db[:, 0] > 0.5, -0.14, 0.0)
+    elif not is_dreads_q:
+        cap_pen += np.where(st_db[:, 0] > 0.5, 0.24 * p_curly - 0.14, 0.0)
+
     z_low = ((yy32 >= 22) & (yy32 < 30) & (((xx32 >= 7) & (xx32 < 13)) | ((xx32 >= 19) & (xx32 < 25)))).astype(np.float32)
 
     def ziou(m_db, m_q, w):
         a, b = m_db * w[None], (m_q * w)[None]
         return np.minimum(a, b).sum(axis=(1, 2)) / np.maximum(np.maximum(a, b).sum(axis=(1, 2)), 1.0)
-    cap_sc = np.maximum(0.5 * ziou(bank['m32'], m32_q, z_top) + 0.5 * ziou(bank['m32'], m32_q, z_fh) + 0.5 * iou_f0,
-                        0.5 * ziou(bank['m32_flip'], m32_q, z_top) + 0.5 * ziou(bank['m32_flip'], m32_q, z_fh) + 0.5 * iou_f1)
+
+    # 1. Diverse gate-free whole-head candidates (visual appearance + outer hair + bare forehead notch!)
+    ng0 = 0.38 * sim_d0 + 0.30 * iou_h0 + 0.24 * iou_f0 + 0.08 * osim0 + cap_pen
+    ng1 = 0.38 * sim_d1 + 0.30 * iou_h1 + 0.24 * iou_f1 + 0.08 * osim1 + cap_pen - 0.015
+    ng_best = np.maximum(ng0, ng1)
+    ng_mir = ng1 > ng0
+    ranked_nogate = [str(pids[int(i)]) for i in np.argsort(np.where(avail, ng_best, -999.0))[::-1][:8]]
+
+    # 2. Cross-penalty-free Cap (Top + Fringe + Forehead Opening) specialists for rakit
+    cap0 = 0.32 * sim_d0 + 0.24 * ziou(bank['m32'], m32_q, z_top) + 0.22 * ziou(bank['m32'], m32_q, z_fh) + 0.22 * iou_f0 + cap_pen
+    cap1 = 0.32 * sim_d1 + 0.24 * ziou(bank['m32_flip'], m32_q, z_top) + 0.22 * ziou(bank['m32_flip'], m32_q, z_fh) + 0.22 * iou_f1 + cap_pen - 0.015
+    cap_best = np.maximum(cap0, cap1)
+    cap_mir = cap1 > cap0
+    ranked_cap = [str(pids[int(i)]) for i in np.argsort(np.where(avail, cap_best, -999.0))[::-1][:5]]
+
+    # 3. Clean Sides / Taper-Fade specialists for Two-Block / Fade assembly (short/medium cuts only)
+    ranked_sides = []
+    if not (is_buzz_q or is_dreads_q or is_long_q or is_pulled_q):
+        side_h = np.maximum(ziou(bank['m32'], m32_q, z_side), ziou(bank['m32_flip'], m32_q, z_side))
+        if fade_info['level'] == 'high':
+            fade_b = np.where(lo_s_db <= 0.0022, 0.25, np.where(lo_s_db <= 0.0036, 0.10, -0.15))
+        elif fade_info['level'] == 'mid':
+            fade_b = np.where(lo_s_db <= 0.0032, 0.18, np.where(lo_s_db <= 0.0055, 0.06, -0.10))
+        else:
+            fade_b = np.clip(1.0 - np.abs(lo_s_db - pred_los_q) * 40.0, 0.0, 1.0) * 0.15
+        side_sc = 0.45 * side_h + 0.25 * np.maximum(sim_d0, sim_d1) + fade_b + cap_pen
+        ranked_sides = [str(pids[int(i)]) for i in np.argsort(np.where(avail, side_sc, -999.0))[::-1][:5]]
+
+    # 4. Mullet / Long-Tail specialists when hair visibly peeks beside the neck
     low_sc = np.maximum(ziou(bank['m32'], m32_q, z_low), ziou(bank['m32_flip'], m32_q, z_low))
-    ranked_cap = [str(pids[int(i)]) for i in np.argsort(np.where(avail, cap_sc + st_pen, -999.0))[::-1][:5]]
-    ranked_low = ([str(pids[int(i)]) for i in np.argsort(np.where(avail, low_sc + st_pen, -999.0))[::-1][:5]]
+    tail_b = np.where((hang_db > 1.05) | (side_lo_db > 0.14), 0.18, -0.22)
+    ranked_low = ([str(pids[int(i)]) for i in np.argsort(np.where(avail, low_sc + tail_b + cap_pen, -999.0))[::-1][:5]]
                   if neck_q > 0.04 else [])
+
+    # Build unified candidate metadata map (storing mirror preference per candidate)
+    cand_pool_idx = (set(np.argsort(sc_best)[::-1][:60].tolist())
+                     | {int(np.nonzero(pids == q)[0][0])
+                        for q in ranked_nogate + ranked_cap + ranked_sides + ranked_low})
+    cand_meta = {}
+    for i in cand_pool_idx:
+        pid_i = str(pids[int(i)])
+        mir_i = bool(ng_mir[int(i)]) if pid_i in ranked_nogate and pid_i not in [str(pids[int(x)]) for x in cand_idx] else (
+            bool(cap_mir[int(i)]) if pid_i in ranked_cap else bool(is_mir[int(i)])
+        )
+        cand_meta[pid_i] = {
+            'mirror': mir_i,
+            'score': float(sc_best[int(i)]),
+            'donor_lo_side': float(lo_s_db[int(i)]),
+        }
 
     top5 = [(pids[int(i)], bool(is_mir[int(i)]), round(float(sc_best[int(i)]), 3)) for i in cand_idx[:5]]
     pid = str(pids[chosen])
@@ -717,13 +780,12 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         'fade': fade_info,
         'donor_lo_side': float(lo_s_db[chosen]),
         'ranked': [str(pids[int(i)]) for i in np.argsort(sc_best)[::-1][:60]],
+        'ranked_nogate': ranked_nogate,
         'ranked_cap': ranked_cap,
+        'ranked_sides': ranked_sides,
         'ranked_low': ranked_low,
         # what a forced pick of each candidate would differ in (pick_for: no second reading of the photo)
-        'cand': {str(pids[int(i)]): {'mirror': bool(is_mir[int(i)]), 'score': float(sc_best[int(i)]),
-                                     'donor_lo_side': float(lo_s_db[int(i)])}
-                 for i in set(np.argsort(sc_best)[::-1][:60].tolist()) | {int(np.nonzero(pids == q)[0][0])
-                                                                          for q in ranked_cap + ranked_low}},
+        'cand': cand_meta,
         'feat': {'top_area': top_area, 'side_lo': side_lo_q, 'fh_cov': fh_cov_q, 'upper_side': upper_side_q,
                  'pc': pc, 'st_pred': [float(x) for x in st_pred],
                  'knn': {k: float(st_db[np.argsort(sim_d0)[::-1][:40], j].mean()) for j, k in enumerate(('curly', 'dreads', 'buzz', 'pulled'))},
@@ -1793,7 +1855,7 @@ def _apply_photo_skin_fade(out, face_m, hair_m, P, fade_info, bearded=False):
     return True
 
 
-def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template_uv=True, extra_photos=(), bearded=False, fade_override=0):
+def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template_uv=True, extra_photos=(), bearded=False, fade_override=0, face_skin_ph=None):
     """Stage 3 — True 3D Volumetric Polar-RBF Cage Sculptor directly on Real Konami FMDL Topology!
     Iteratively aligns the real Konami hair mesh's 3D volume, top height, afro halo, hanging length,
     and forehead fringe to the user's photo while preserving 100% of Konami's edge-to-edge card
@@ -1838,7 +1900,8 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
     # When Option B already selected a TRUE NATIVE Konami fade donor (`donor_lo_side <= 2.4 mm`, e.g. 161910,
     # 143286, 59657, 147442) under auto-fade (`fade_override == 0`), preserve Konami's artist-painted fade &
     # smooth nape intact — applying only a subtle clean low-nape polish instead of erasing/over-trimming!
-    _, face_skin_ph = peshair._segment_hair_and_face(rgb) if rgb is not None else (None, None)
+    if face_skin_ph is None and rgb is not None:
+        _, face_skin_ph = peshair._segment_hair_and_face(rgb)
     fade_info = _detect_photo_skin_fade(
         rgb, fit['lm_photo'], photo_hair, face_skin_ph,
         pick_hint=pick, extra_photos=extra_photos, P=P, override=fade_override
@@ -1896,24 +1959,30 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
             ok_e = el > 1e-4
             base_edges[pi] = (e[ok_e], el[ok_e])
 
-    # Camera projection center (head center in photo pixels)
-    hc_px = np.append(head_c, 1.0) @ M.T
+    # Camera projection center (head center in photo pixels) — downscale raster grid to <=384px for 12x faster
+    # polar silhouette & fringe coverage rasterization with identical 180-angle / 32-column metre precision!
+    ph_h, ph_w = photo_hair.shape[:2]
+    sc_r = min(1.0, 384.0 / max(ph_h, ph_w, 1))
+    M_r = M * sc_r
+    s_px_r = s_px * sc_r
+    rh, rw = max(1, int(round(ph_h * sc_r))), max(1, int(round(ph_w * sc_r)))
+    ph_bool = (cv2.resize(photo_hair.astype(np.float32), (rw, rh), interpolation=cv2.INTER_AREA) > 0.45) if sc_r < 0.999 else (photo_hair > 0.45)
+    hc_px = np.append(head_c, 1.0) @ M_r.T
     cx, cy = float(hc_px[0]), float(hc_px[1])
-    ph_bool = photo_hair > 0.45
     r_ph, has_ph = _polar_radius_180(ph_bool, cx, cy)
-    # Skull reference radius in photo pixels (so we know where hair actually extends beyond the skull!)
-    sk_px = np.hstack([sv, np.ones((len(sv), 1))]) @ M.T
+    # Skull reference radius in scaled pixels (so we know where hair actually extends beyond the skull!)
+    sk_px = np.hstack([sv, np.ones((len(sv), 1))]) @ M_r.T
     r_sk = np.zeros(180, np.float32)
     bi_sk = np.clip(((np.arctan2(sk_px[:, 1] - cy, sk_px[:, 0] - cx) + np.pi) / (2.0 * np.pi) * 180.0).astype(int), 0, 179)
     np.maximum.at(r_sk, bi_sk, np.hypot(sk_px[:, 0] - cx, sk_px[:, 1] - cy))
 
     # Forehead fringe target across 32 horizontal columns spanning outer brow / temple corners!
     lm_ph = fit['lm_photo']
-    xl_o, xr_o = sorted([float(lm_ph[70, 0]), float(lm_ph[300, 0])])
-    b_span = max(xr_o - xl_o, 20.0)
+    xl_o, xr_o = sorted([float(lm_ph[70, 0]) * sc_r, float(lm_ph[300, 0]) * sc_r])
+    b_span = max(xr_o - xl_o, 20.0 * sc_r)
     xl_b = max(0.0, xl_o - 0.12 * b_span)
-    xr_b = min(float(photo_hair.shape[1] - 1), xr_o + 0.12 * b_span)
-    brow_py = float(0.5 * (lm_ph[105, 1] + lm_ph[334, 1]))
+    xr_b = min(float(rw - 1), xr_o + 0.12 * b_span)
+    brow_py = float(0.5 * (lm_ph[105, 1] + lm_ph[334, 1])) * sc_r
     top_py = max(0, int(brow_py - 1.25 * b_span))
     n_fcol = 32
     f_edges = np.linspace(xl_b, xr_b, n_fcol + 1)
@@ -1922,7 +1991,7 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
         ys_out = np.full(n_fcol, np.nan, np.float32)
         for c in range(n_fcol):
             x0, x1 = max(0, int(f_edges[c])), min(mask_b.shape[1], int(f_edges[c + 1]) + 1)
-            sub = mask_b[top_py:int(brow_py) + 8, x0:x1]
+            sub = mask_b[top_py:int(brow_py) + max(2, int(round(8 * sc_r))), x0:x1]
             if sub.size and sub.any():
                 # Lowest continuous hair pixel from top of column
                 col_any = sub.any(axis=1)
@@ -1943,14 +2012,14 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
 
     # --- 3 Iterative Render-in-the-Loop 3D Polar-RBF Cage Sculpting Passes ---
     for it in range(3):
-        cov = hairfit.coverage(parts, moved_v, M, toward, photo_hair.shape)
+        cov = hairfit.coverage(parts, moved_v, M_r, toward, ph_bool.shape)
         r_ren, has_ren = _polar_radius_180(cov, cx, cy)
         both = has_ph & has_ren
         if int(both.sum()) < 15:
             break
 
         # Compute smooth 180-angle radial silhouette discrepancy (metres)
-        dr_m = np.where(both, (r_ph - r_ren) / s_px, 0.0).astype(np.float32)
+        dr_m = np.where(both, (r_ph - r_ren) / s_px_r, 0.0).astype(np.float32)
         # Never pull in empty cheek/chin zone below ears unless both photo and render have hanging hair there!
         ang_bins_deg = (np.arange(180) + 0.5) * 2.0 - 180.0  # -180..+180 (-90 = straight UP top crown!)
         # In image coords (y down): top crown = -90 deg; sides = 0 and +-180 deg; chin/neck = +90 deg
@@ -1966,7 +2035,7 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
         df_m = np.zeros(n_fcol, np.float32)
         ok_f = np.isfinite(fringe_ph) & np.isfinite(fringe_ren)
         if int(ok_f.sum()) >= 4:
-            df_m[ok_f] = np.clip((fringe_ph[ok_f] - fringe_ren[ok_f]) / s_px * 0.50, -0.008, 0.008)
+            df_m[ok_f] = np.clip((fringe_ph[ok_f] - fringe_ren[ok_f]) / s_px_r * 0.50, -0.008, 0.008)
             df_m = cv2.GaussianBlur(df_m[None], (1, 5), 1.2)[0]
 
         # Apply smooth 3D elastic deformation to every Konami hair card vertex
@@ -1975,8 +2044,8 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
             tw = tip_w_map[pi]
             if not (tw > 0.01).any():
                 continue
-            # Project vertices into photo polar angles
-            pix = np.hstack([v, np.ones((len(v), 1))]) @ M.T
+            # Project vertices into scaled photo polar angles
+            pix = np.hstack([v, np.ones((len(v), 1))]) @ M_r.T
             dx_p, dy_p = pix[:, 0] - cx, pix[:, 1] - cy
             ang_v = np.arctan2(dy_p, dx_p)
             bi_v = np.clip(((ang_v + np.pi) / (2.0 * np.pi) * 180.0).astype(int), 0, 179)

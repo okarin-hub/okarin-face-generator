@@ -126,3 +126,50 @@ with tempfile.TemporaryDirectory() as tmp:
     assert rakit.hair_key(a) != rakit.hair_key(b)
     assert rakit.hair_key(Path(tmp) / 'none') == str(Path(tmp) / 'none')   # unreadable: its own key
 print('rakit twin hair key ok')
+
+# head_regions two-block mode: top + comma/fringe cap = region 0, lower sides & nape = region 1
+P_syn = np.zeros((468, 3), float)
+P_syn[[105, 334]] = [[0.03, 0.04, 0.08], [-0.03, 0.04, 0.08]]
+P_syn[[234, 454]] = [[0.07, 0.00, 0.00], [-0.07, 0.00, 0.00]]
+P_syn[[61, 291]] = [[0.025, -0.05, 0.07], [-0.025, -0.05, 0.07]]
+reg_tb, cell_tb = rakit.head_regions(P_syn, mode='twoblock')
+pts_tb = np.array([
+    [0.00, 0.09, 0.02],   # crown top -> cap (0)
+    [0.04, 0.03, 0.07],   # front temple comma fringe -> cap (0)
+    [0.07, 0.00, 0.00],   # lower side beside ear -> sides/fade (1)
+    [0.00, 0.00, -0.08],  # lower nape back -> sides/fade (1)
+])
+r_tb = reg_tb(pts_tb)
+assert r_tb.tolist() == [0, 0, 1, 1], r_tb
+assert cell_tb(pts_tb).shape == (4,)
+print('rakit twoblock regions ok')
+
+# judge_compare: exact match scores 1.0; forehead-opening mismatch is penalized even with identical outer hair
+H4, W4 = hairmatch.H * rakit.K4, hairmatch.W * rakit.K4
+hm_a = np.zeros((H4, W4), bool)
+hm_a[80:200, 100:284] = True
+fm_open = np.zeros((H4, W4), bool)
+fm_open[150:320, 120:264] = True
+fm_shut = np.zeros((H4, W4), bool)
+fm_shut[210:320, 120:264] = True
+z_fh = np.zeros((H4, W4), bool)
+z_fh[140:230, 110:274] = True
+v_same = np.array([1.0, 0.0, 0.0], np.float32)
+v_diff = np.array([0.0, 1.0, 0.0], np.float32)
+pf_t = {'hm': hm_a, 'fm': fm_open, 'z_fh': z_fh, 'dino_s': v_same}
+rf_good = {'hm': hm_a, 'fm': fm_open, 'z_fh': z_fh, 'dino_s': v_same}
+rf_bad = {'hm': hm_a, 'fm': fm_shut, 'z_fh': z_fh, 'dino_s': v_diff}
+s_g = rakit.judge_compare(pf_t, rf_good)
+s_b = rakit.judge_compare(pf_t, rf_bad)
+assert s_g[3] > 0.999 and s_b[1] < 0.35 and s_g[3] - s_b[3] > 0.40, (s_g, s_b)
+print('rakit multi-signal judge ok')
+
+# back_stats 3D card coverage gap: catches bald-back donor 121859 while clean fade 37531 stays 0.0
+lib_map = hairsculpt._lib_pid_map('library')
+if '121859' in lib_map and '37531' in lib_map:
+    import portrait
+    sk_lab = np.array([50.0, 15.0, 20.0], np.float32)
+    _, g_bad = rakit.back_stats(portrait.load_scene(str(lib_map['121859'])), sk_lab, None, 240)
+    _, g_ok = rakit.back_stats(portrait.load_scene(str(lib_map['37531'])), sk_lab, None, 240)
+    assert g_bad > 0.16 and g_ok < 0.05, (g_bad, g_ok)
+    print(f'rakit back-hole guard ok (121859 gap={g_bad:.2f}, 37531 gap={g_ok:.2f})')

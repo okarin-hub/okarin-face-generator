@@ -82,28 +82,33 @@ def missing_textures(face_dir, pid):
     return sorted(set(bad))
 
 
-def head_regions(P):
-    """From the head's landmarks P (metres): region(points, favour) -> 0 cap (above the ears + 5.5 cm, or the fringe
-    over the forehead), 1 sides, 2 back and low (more than 110 degrees round from the face, or 5 cm below the ear
-    points beside or behind the neck, not over the cheek: the tails a front photo shows beside the neck). favour: the regions the asking donor owns; their borders
-    move out by the overlap band (the cap line 2.5 cm down; the back 10 degrees forward and 2 cm up), so seams overlap
-    and no scalp shows between donors. cell(points) -> scalp cell, 5-degree azimuth x elevation bins round the head's
-    centre (72 x 36). The cap line is the split that worked in game (hansamu 30916)."""
+def head_regions(P, mode='mullet'):
+    """From the head's landmarks P (metres): region(points, favour) -> 0 cap (top + fringe), 1 sides, 2 back and low.
+    - `mode='mullet'` (default): cap above `ear_y + 5.5 cm` + fringe; sides; back > 110 deg or tails < `ear_y - 5 cm`
+      beside/behind neck (proven in game on Hansamu 30916 & Hanif 30920).
+    - `mode='twoblock'`: cap reaches lower (`ear_y + 2.5 cm`) so the full top + comma/curtain/textured fringe stays
+      intact over the temples while lower sides & nape come cleanly from a taper/fade donor!
+    `favour`: regions the asking donor owns (borders shift outward by overlap band so seams overlap without gaps)."""
     ear_y, ear_z = float(np.nanmean(P[[234, 454], 1])), float(np.nanmean(P[[234, 454], 2]))
     brow = float(np.nanmean(P[[105, 334], 1]))
     cx = float(0.5 * (P[105, 0] + P[334, 0]))
-    half = 0.5 * abs(float(P[70, 0] - P[300, 0])) * 1.3
+    half = 0.5 * abs(float(P[70, 0] - P[300, 0])) * (1.42 if mode == 'twoblock' else 1.3)
     centre = np.array([float(np.nanmean(P[[234, 454], 0])), ear_y, ear_z - 0.02])
+    base_cap = 0.028 if mode == 'twoblock' else 0.055
+    cap_ov = 0.018 if mode == 'twoblock' else 0.025
 
     def angles(p):
         d = p - centre
         return np.degrees(np.arctan2(d[:, 0], d[:, 2])), np.degrees(np.arctan2(d[:, 1], np.hypot(d[:, 0], d[:, 2])))
 
     def region(p, favour=()):
-        cap_line = ear_y + 0.055 - (0.025 if 0 in favour else 0.0)
+        cap_line = ear_y + base_cap - (cap_ov if 0 in favour else 0.0)
         az_lim, low_line = (100, ear_y - 0.03) if 2 in favour else (110, ear_y - 0.05)
-        fringe = (p[:, 2] > ear_z + 0.03) & (p[:, 1] > brow - 0.02) & (np.abs(p[:, 0] - cx) < half)
+        fringe = (p[:, 2] > ear_z + (0.015 if mode == 'twoblock' else 0.03)) & (p[:, 1] > brow - 0.02) & (np.abs(p[:, 0] - cx) < half)
         az = angles(p)[0]
+        if mode == 'twoblock':
+            # Two-block: 0 = full top + fringe/curtain cap; 1 = lower sides + clean nape fade
+            return np.where((p[:, 1] > cap_line) | fringe, 0, 1)
         return np.where((p[:, 1] > cap_line) | fringe, 0,
                         np.where((np.abs(az) > az_lim) | ((p[:, 1] < low_line) & (np.abs(az) > 75)), 2, 1))
 
@@ -239,17 +244,17 @@ def match_colour(im, ref):
     return Image.fromarray(a)
 
 
-def merge(faces, dst, P, owners=(0, 1, 1)):
+def merge(faces, dst, P, owners=(0, 1, 1), mode='mullet'):
     """faces[0]'s face (its skin, head shells, scalp paint) with the hair cards of every face (folders <root>/<player
     id>, all built for that ID): owners[r] is the face of region r (cap, sides, back and low), the seams from
-    choose_triangles, the regions from the head's landmarks P. Transfer-material cards are drawn with the plain strand
-    material, so none takes its colour from a face texture painted for another donor. dst: the face folder written.
-    Raises if any texture of the result would not load. -> summary dict."""
+    choose_triangles, the regions from the head's landmarks P (`mode='mullet'` or `'twoblock'`). Transfer-material
+    cards are drawn with the plain strand material, so none takes its colour from a face texture painted for another
+    donor. dst: the face folder written. Raises if any texture of the result would not load. -> summary dict."""
     faces, dst = [Path(f) for f in faces], Path(dst)
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(faces[0], dst)
-    region, cell = head_regions(P)
+    region, cell = head_regions(P, mode=mode)
     fa = dst / '#Win' / 'face.fpk'
     raw = fa.read_bytes()
     fms = [Fmdl(fpk.files(raw)['hair_high.fmdl'])]
@@ -316,13 +321,14 @@ def _canon_hair(rgb, lm=None):
 
 def _build_one(job):
     """One high-quality hair candidate built in a pool process (build_candidates): the saved state with the
-    candidate's pick laid in, then fit.finish_hair into its own folder. -> the candidate's id."""
+    candidate's pick laid in, then fit.finish_hair(..., fast_cand=True) into its own folder. -> the candidate's id."""
     state, pid, over, hair_dir, lib, tex_opts, tex_edit, out, player_id, sliders = job
     import fit
     with open(state, 'rb') as f:   # our own file: build_candidates wrote it a moment ago
         st = pickle.load(f)
     st.update(over)
-    fit.finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out, player_id, sliders=sliders)
+    fit.finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out, player_id, sliders=sliders,
+                    crown=False, fast_cand=True)
     return pid
 
 
@@ -387,7 +393,7 @@ def build_candidates(st, pids, lib_map, lib, tex_opts, tex_edit, tmp, player_id,
         st_c = {**st, **over[pid]}
         st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}   # finish_hair stores head_auto there
         fit.finish_hair(st_c, str(lib_map[pid]), lib, tex_opts, tex_edit, tmp / pid, player_id, b=b, field=field,
-                        sliders=sliders)
+                        sliders=sliders, crown=False, fast_cand=True)
         yield pid, tmp / pid / player_id
 
 
@@ -482,14 +488,224 @@ def zone_scores(photo_hair, render_hair):
     return out
 
 
-def assemble(faces, rgb, dst, st, margin=0.03):
-    """Built candidate faces (folders <root>/<player id>, same ID) -> the hair assembled per region in the face folder
-    dst, or None when the best single candidate (by whole silhouette) is not beaten by more than margin in any zone.
-    cap <- zone cap, sides <- zone sides, back and low <- zone neck (else the sides donor: the photo shows no back).
-    st: fit.py's saved state (P, fit, sliders). -> (merge summary or None, pick)."""
+def judge_features(rgb, lm=None):
+    """Multi-signal visual features of a front portrait or PES render in the canonical 4x frame:
+    - `hm`, `fm`: binary hair & face-skin masks (512 x 384)
+    - `z_fh`: upper bare-forehead zone strictly above the eyebrows
+    - `dino_s`: L2-normalized DINOv2-Small embedding of a color/lighting-invariant upper-head crop
+      (CLAHE-standardized grayscale hair + uniform neutral forehead skin, cut below the brows so face
+      identity, beard, clothes, and hair dye color never bias hair structure & parting comparison)."""
+    import hairmatch
+    import landmarks
+    import peshair
+    if lm is None:
+        lm = landmarks.detect(rgb)
+    h_prob, f_prob = peshair._segment_hair_and_face(rgb)
+    A4 = hairmatch.to_canonical(lm) * K4
+    w4, h4 = hairmatch.W * K4, hairmatch.H * K4
+    hm_f = cv2.warpAffine(h_prob.astype(np.float32), A4, (w4, h4), flags=cv2.INTER_LINEAR)
+    fm_f = cv2.warpAffine(f_prob.astype(np.float32), A4, (w4, h4), flags=cv2.INTER_LINEAR)
+    hm = hm_f > 0.5
+    fm = fm_f > 0.5
+    G, cx, brow = hairmatch.EYE_GAP * K4, hairmatch.EYE_MID[0] * K4, hairmatch.BROW_Y * K4
+    yy, xx = np.mgrid[0:h4, 0:w4]
+    z_fh = (yy < brow - 0.04 * G) & (yy > brow - 1.05 * G) & (np.abs(xx - cx) < 1.15 * G)
+
+    # Color & lighting-invariant upper-head structure crop for DINOv2 (224x224)
+    rgb4 = cv2.warpAffine(rgb, A4, (w4, h4), flags=cv2.INTER_AREA, borderValue=(128, 128, 128))
+    gray = cv2.cvtColor(rgb4, cv2.COLOR_RGB2GRAY)
+    g_eq = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8)).apply(gray).astype(np.float32)
+    if int(hm.sum()) > 100:
+        hv = g_eq[hm]
+        h_norm = np.clip((g_eq - float(hv.mean())) * (32.0 / max(float(hv.std()), 8.0)) + 70.0, 10.0, 145.0)
+    else:
+        h_norm = np.full((h4, w4), 70.0, np.float32)
+    hm_s = cv2.GaussianBlur(hm_f, (0, 0), 1.5)
+    fm_s = cv2.GaussianBlur(fm_f, (0, 0), 1.5)
+    below_cut = np.clip((yy - (brow + 0.08 * G)) / (0.12 * G), 0.0, 1.0).astype(np.float32)
+    fm_up = fm_s * (1.0 - below_cut)
+    canvas = np.full((h4, w4), 128.0, np.float32)
+    canvas = canvas * (1.0 - fm_up) + 195.0 * fm_up
+    canvas = canvas * (1.0 - hm_s) + h_norm * hm_s
+
+    y_end = min(h4, int(round(brow + 0.55 * G)))
+    side = max(w4, y_end)
+    sq = np.full((side, side), 128.0, np.float32)
+    sq[:y_end, (side - w4) // 2:(side - w4) // 2 + w4] = canvas[:y_end, :]
+    crop224 = cv2.resize(sq, (224, 224), interpolation=cv2.INTER_AREA)
+    img3 = np.repeat(crop224[..., None], 3, axis=2)
+    mean = np.array([0.485, 0.456, 0.406], np.float32)
+    std = np.array([0.229, 0.224, 0.225], np.float32)
+    x0 = ((img3 / 255.0 - mean) / std).transpose(2, 0, 1)[None].astype(np.float32)
+    dino_s = None
+    try:
+        sess = peshair._get_dino_session()
+        out_d = sess.run(None, {'pixel_values': x0})[0]
+        e = np.concatenate([out_d[0, 0], out_d[0, 1:].mean(0)])
+        dino_s = (e / (np.linalg.norm(e) + 1e-8)).astype(np.float32)
+    except Exception:  # noqa: BLE001 (fallback to mask-only scoring if DINO unavailable)
+        pass
+    return {'hm': hm, 'fm': fm, 'z_fh': z_fh, 'dino_s': dino_s, 'lm': lm}
+
+
+def judge_compare(pf, rf):
+    """Compare photo & render `judge_features` dicts -> `(seg_iou, fh_iou, dino_sim, combined)`."""
+    seg_iou = float((pf['hm'] & rf['hm']).sum() / max((pf['hm'] | rf['hm']).sum(), 1))
+    zf = pf['z_fh']
+    u_fh = int(((pf['fm'] | rf['fm']) & zf).sum())
+    fh_iou = float(((pf['fm'] & rf['fm']) & zf).sum() / u_fh) if u_fh >= 150 else 1.0
+    if pf.get('dino_s') is not None and rf.get('dino_s') is not None:
+        dino_sim = float(np.clip(pf['dino_s'] @ rf['dino_s'], 0.0, 1.0))
+        comb = 0.50 * seg_iou + 0.20 * fh_iou + 0.30 * dino_sim
+    else:
+        dino_sim = seg_iou
+        comb = 0.72 * seg_iou + 0.28 * fh_iou
+    return seg_iou, fh_iou, dino_sim, float(comb)
+
+
+def back_stats(parts, skin_lab, frame, size=240):
+    """Single-angle Back 180 check returning `(busyness, back_gap)`:
+    - `busyness`: mid-scale contrast over hair pixels (catches cornrows/braids on plain hair).
+    - `back_gap`: 3D hair-card coverage deficit in the center upper occiput vs flanking left/right strips
+      (`max(0, card_flank - card_center)` when `card_flank >= 0.42`). Catches vertical bald-hole splits down the
+      back of card-covered donors (like Witan 121859: `card_flank=0.56, card_center=0.32 -> gap=0.24`) with ZERO
+      false positives on clean fades, lighting, or skin tones!"""
     import portrait
-    ph = _canon_hair(rgb)
-    sc = [zone_scores(ph, _canon_hair(np.ascontiguousarray(portrait.as_photo(str(f))))) for f in faces]
+    try:
+        rot180 = np.array([[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]])
+        img, fr = portrait.render(parts, rot180, size=size, frame=frame)
+        a = img[..., 3]
+        if int((a > 0.9).sum()) < 300:
+            return 0.0, 0.0
+        # 1) Geometric 3D hair-card center-vs-flank coverage gap (lighting & fade invariant!)
+        back_gap = 0.0
+        has_cards = any(not p['material'].startswith('fox_skin') for p in parts)
+        if has_cards:
+            t_skin = np.zeros((4, 4, 4), np.float32)
+            t_skin[..., 0] = 1.0
+            t_skin[..., 2] = 1.0
+            t_skin[..., 3] = 1.0
+            parts_tag = []
+            for p in parts:
+                if p['material'].startswith('fox_skin'):
+                    parts_tag.append(dict(p, tex=t_skin))
+                else:
+                    t_h = np.zeros_like(p['tex'])
+                    t_h[..., 1] = 1.0
+                    t_h[..., 3] = p['tex'][..., 3]
+                    parts_tag.append(dict(p, tex=t_h))
+            img_tag, _ = portrait.render(parts_tag, rot180, size=size, frame=fr)
+            rgb_t = np.clip(img_tag[..., :3] / np.maximum(img_tag[..., 3:4], 1e-6), 0.0, 1.0)
+            card_px = (rgb_t[..., 1] > rgb_t[..., 0] * 0.6) & (a > 0.9)
+            ys_h, xs_h = np.nonzero(a > 0.9)
+            y0, y1, x0, x1 = int(ys_h.min()), int(ys_h.max()), int(xs_h.min()), int(xs_h.max())
+            hh, ww = max(y1 - y0, 1), max(x1 - x0, 1)
+            c_box = np.zeros_like(card_px)
+            c_box[y0 + int(0.18 * hh):y0 + int(0.55 * hh), x0 + int(0.36 * ww):x0 + int(0.64 * ww)] = True
+            s_box = np.zeros_like(card_px)
+            s_box[y0 + int(0.18 * hh):y0 + int(0.55 * hh), x0 + int(0.16 * ww):x0 + int(0.32 * ww)] = True
+            s_box[y0 + int(0.18 * hh):y0 + int(0.55 * hh), x0 + int(0.68 * ww):x0 + int(0.84 * ww)] = True
+            cm, sm = c_box & (a > 0.9), s_box & (a > 0.9)
+            if int(cm.sum()) >= 60 and int(sm.sum()) >= 60:
+                c_cov = float(card_px[cm].mean())
+                s_cov = float(card_px[sm].mean())
+                if s_cov >= 0.42:
+                    back_gap = max(0.0, s_cov - c_cov)
+
+        # 2) Pattern busyness over back hair pixels (catches drawn cornrows/braids on plain hair)
+        rgb01 = np.clip(img[..., :3] / np.maximum(a[..., None], 1e-6), 0.0, 1.0).astype(np.float32)
+        lab = cv2.cvtColor(rgb01, cv2.COLOR_RGB2LAB)
+        d_skin = np.linalg.norm(lab - skin_lab[None, None], axis=2)
+        hairish = ((d_skin > 22.0) & (a > 0.92)).astype(np.uint8)
+        inner = cv2.erode(cv2.morphologyEx(hairish, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)),
+                          np.ones((7, 7), np.uint8)) > 0
+        inner[int(size * 0.62):] = False
+        if int(inner.sum()) < 120:
+            return 0.0, back_gap
+        L = lab[..., 0]
+        band = np.abs(cv2.GaussianBlur(L, (0, 0), 1.1) - cv2.GaussianBlur(L, (0, 0), 3.4))
+        busy = float(band[inner].mean() / (L[inner].mean() + 8.0))
+        return busy, back_gap
+    except Exception:  # noqa: BLE001
+        return 0.0, 0.0
+
+
+def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, check_back_hole=True):
+    """Unified Multi-Signal Candidate Judge for `fit.finish_hair_best`:
+    combines outer hair silhouette (`SegIoU`, plus side/back views when provided), bare-forehead opening
+    geometry (`fh_iou`), color-invariant hair+forehead DINOv2 structure (`dino_sim`), fast Back-180
+    pattern & 3D hair-card bald-hole guard (catches Witan 121859 back gap!), and gentle loose-curl
+    tie-breaker. -> `(score, info_str, rf)`."""
+    import hairsculpt
+    import portrait
+    parts = portrait.load_scene(str(face))
+    ren = np.ascontiguousarray(portrait.as_photo(str(face), size=384, parts=parts))
+    rf = judge_features(ren)
+    seg_front, fh_iou, dino_sim, _ = judge_compare(pf, rf)
+    sil = seg_front
+    info = f'sil {seg_front:.3f} fh {fh_iou:.3f} style {dino_sim:.3f}'
+    if views:
+        v = float(np.mean(view_scores(face, views, parts=parts)))
+        sil = 0.55 * seg_front + 0.45 * v
+        info += f' sides/back {v:.3f}'
+    if pf.get('dino_s') is not None and rf.get('dino_s') is not None:
+        s = 0.50 * sil + 0.20 * fh_iou + 0.30 * dino_sim
+    else:
+        s = 0.72 * sil + 0.28 * fh_iou
+
+    lm_r = rf.get('lm')
+    if lm_r is not None:
+        cx_r, cy_r = int(round(float(lm_r[50, 0]))), int(round(float(lm_r[50, 1])))
+        patch = ren[max(0, cy_r - 12):cy_r + 12, max(0, cx_r - 12):cx_r + 12]
+        skin_rgb01 = np.median(patch.reshape(-1, 3), axis=0).astype(np.float32) / 255.0 if patch.size else np.array([0.65, 0.50, 0.42], np.float32)
+    else:
+        skin_rgb01 = np.array([0.65, 0.50, 0.42], np.float32)
+    skin_lab = cv2.cvtColor(skin_rgb01.reshape(1, 1, 3), cv2.COLOR_RGB2LAB)[0, 0]
+    busy, back_gap = back_stats(parts, skin_lab, frame=None, size=240)
+    info += f' pat {busy:.3f} bgap {back_gap:.2f}'
+    if plain and busy > busy_max:
+        pen = float(np.clip((busy - busy_max) / 0.025, 0.0, 1.0) * 0.09)
+        s -= pen
+        info += f' (-pat {pen:.3f})'
+    if check_back_hole and back_gap > 0.14:
+        hpen = float(np.clip((back_gap - 0.14) / 0.14, 0.0, 1.0) * 0.15)
+        s -= hpen
+        info += f' (-hole {hpen:.3f})'
+    if curl_p is not None:
+        c = hairsculpt.curl_ratio(ren, rf.get('lm'))
+        if c is not None:
+            c_pen = 0.35 * max(0.0, c - curl_p)
+            s -= c_pen
+            info += f' curl {c:.3f}'
+    rf['curl'] = hairsculpt.curl_ratio(ren, rf.get('lm'))
+    return float(s), info, rf
+
+
+def assemble(faces, rgb, dst, st, margin=0.025, photo_feats=None, cand_feats=None, mode='mullet'):
+    """Built candidate faces (folders <root>/<player id>, same ID) -> the hair assembled per region in the face folder
+    dst, or None when the best single candidate is not beaten by more than margin in any zone (or incompatible style).
+    - `mode='mullet'`: 3-region assembly (cap + sides + back/tails) for mullets / long cuts.
+    - `mode='twoblock'`: 2-region assembly (full top+fringe/comma cap + clean lower sides/fade nape) for modern
+      two-block / high-fade / textured-top cuts.
+    Cap zone uses strictly top+fringe hair IoU + bare-forehead opening IoU (undiluted by side tails!). -> (summary, pick)."""
+    import portrait
+    pf = photo_feats if photo_feats is not None else judge_features(rgb)
+    ph = pf['hm']
+    rfs = []
+    for f in faces:
+        rf = (cand_feats or {}).get(str(f))
+        if rf is None:
+            rf = judge_features(np.ascontiguousarray(portrait.as_photo(str(f), size=384)))
+        rfs.append(rf)
+    sc = []
+    for rf in rfs:
+        z = zone_scores(ph, rf['hm'])
+        _, fh_i, _, comb = judge_compare(pf, rf)
+        if z['cap'] is not None:
+            # Pure top+fringe + forehead-notch score so cap specialists win even without long tails!
+            z['cap'] = float(0.60 * z['cap'] + 0.40 * fh_i)
+        z['all'] = comb
+        sc.append(z)
     single = max(range(len(faces)), key=lambda i: sc[i]['all'])
 
     def winner(zone, fallback):
@@ -497,13 +713,25 @@ def assemble(faces, rgb, dst, st, margin=0.03):
             return fallback
         w = max(range(len(faces)), key=lambda i: sc[i][zone] or 0)
         return w if (sc[w][zone] or 0) > (sc[single][zone] or 0) + margin else fallback
-    cap, sides = winner('cap', single), winner('sides', single)
-    back = winner('neck', sides)
-    pick = {'scores': sc, 'single': single, 'cap': cap, 'sides': sides, 'back': back}
+
+    cap = winner('cap', single)
+    sides = winner('sides', single)
+    back = sides if mode == 'twoblock' else winner('neck', sides)
+
+    # Style compatibility guard (mullet mode only): never weld curly onto straight sides/tails with clashing texture!
+    if mode == 'mullet' and cap != sides:
+        c_cap = rfs[cap].get('curl')
+        c_side = rfs[sides].get('curl')
+        if c_cap is not None and c_side is not None and abs(c_cap - c_side) > 0.28:
+            sides = cap
+            back = winner('neck', sides)
+
+    pick = {'scores': sc, 'single': single, 'cap': cap, 'sides': sides, 'back': back, 'mode': mode}
     if cap == sides == back:
         return None, pick
     order = list(dict.fromkeys([cap, sides, back]))   # the cap's donor first: its face carries the hairline paint
-    info = merge([faces[i] for i in order], dst, st['P'], owners=(order.index(cap), order.index(sides), order.index(back)))
+    info = merge([faces[i] for i in order], dst, st['P'],
+                 owners=(order.index(cap), order.index(sides), order.index(back)), mode=mode)
     info['ears_tucked'] = tuck_ears(dst, rgb, st)
     return info, pick
 

@@ -700,6 +700,25 @@ def gelombang2_checks():
     assert hasattr(win, 'btn_blender_obj') and hasattr(objbridge, 'export_obj') and hasattr(objbridge, 'import_obj')
 check('Gelombang 2: Before/After split, unified Tab 03 undo, Blender OBJ bridge, Tab 04 multi-layer, Multi-Sudut v2 & Two-Tone Ombre', gelombang2_checks)
 
+
+def rakit_manual_ui_check():
+    assert hasattr(win, 'rakit_manual_btn') and win.rakit_manual_btn.isEnabled()
+    steps = win._rakit_steps('99999', 'library/100219', 'library/103036', 'twoblock')
+    assert steps[0][0] == 'Merakit rambut manual', steps[0]
+    assert steps[0][1][:6] == ['fit.py', 'rakit', tmp, '99999', 'library/100219', 'library/103036'], steps[0][1][:7]
+    assert steps[0][1][6] == 'twoblock', steps[0][1][6]
+    assert steps[1][0] == 'Merender preview'
+    # Verify English translation coverage for all new Rakit Manual strings
+    old_lang = lang.LANG
+    try:
+        lang.LANG = 'en'
+        for s_id in ('🧩  Rakit Manual 2-Bagian…', 'Rakit Manual 2-Bagian', 'Atas / Poni (Cap)',
+                     'Samping / Belakang', 'Pola sambungan', '⚡  Rakit & Pasang', 'Merakit rambut manual'):
+            assert lang.T(s_id) != s_id, f'missing EN translation for {s_id}'
+    finally:
+        lang.LANG = old_lang
+check('Tab 02 Rakit Manual 2-Bagian button, queue steps & EN i18n', rakit_manual_ui_check)
+
 print(f'{len(checks)} ok: ' + ', '.join(checks))
 for name, tb in errors:
     print(f'\nFAILED {name}\n{tb}')

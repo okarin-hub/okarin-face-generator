@@ -1089,6 +1089,67 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
         print(f'high quality hair: shaping skipped ({e})', flush=True)
 
 
+def finish_hair_rakit(st, cap_dir, side_dir, mode, lib, tex_opts, tex_edit, out_root, player_id, sliders=None):
+    """Manual 2-part hair assembly on top of a generated face (`prehair_<id>.pkl`):
+    builds `cap_dir` (top/fringe) fully onto `out_root/player_id`, builds `side_dir` (sides/back) into a fast
+    scratch folder, merges them with `rakit.merge(..., owners=(0, 1, 1), mode=mode)` (matching strand colors
+    and renaming extra textures safely with `rakit2_`), overlays onto `out_face`, welds skin seam normals,
+    and saves `hairraw_<id>_*.png` for live Tab 03/04 recoloring."""
+    import json
+    import shutil
+    import tempfile
+    import rakit
+    mode = mode if mode in ('mullet', 'twoblock') else 'twoblock'
+    out_root_p = Path(out_root)
+    out_face = out_root_p / player_id
+    # Build cap donor fully onto out_face (crown=False preserves existing head_auto skull geometry!)
+    st_cap = {k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force', 'photo_sweep')}
+    st_cap['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
+    finish_hair(st_cap, cap_dir, lib, tex_opts, tex_edit, out_root, player_id, sliders=sliders, crown=False)
+    if not side_dir or Path(side_dir).resolve() == Path(cap_dir).resolve():
+        return
+    tmp = Path(tempfile.mkdtemp(prefix='rakit_man_', dir=out_root))
+    try:
+        st_side = {k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force', 'photo_sweep')}
+        st_side['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
+        finish_hair(st_side, side_dir, lib, tex_opts, tex_edit, str(tmp / 'side'), player_id,
+                    sliders=sliders, crown=False, fast_cand=True)
+        adst = tmp / 'merged' / player_id
+        assembled = rakit.merge([out_face, tmp / 'side' / player_id], adst, st['P'],
+                                owners=(0, 1, 1), mode=mode)
+        rgb = st.get('rgb_raw', st['rgb'])
+        try:
+            rakit.tuck_ears(adst, rgb, st)
+        except Exception:  # noqa: BLE001
+            pass
+        out_fpk = out_face / '#Win' / 'face.fpk'
+        asm_hair = fpk.files((adst / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl']
+        out_fpk.write_bytes(fpk.replace(out_fpk.read_bytes(), {'hair_high.fmdl': asm_hair}))
+        si_src = adst / 'sourceimages' / '#windx11'
+        si_dst = out_face / 'sourceimages' / '#windx11'
+        ren_stems = {Path(n).stem.lower() for n in assembled.get('renamed', {})}
+        for ft in si_src.glob('*.ftex'):
+            st_l = ft.stem.lower()
+            if st_l == 'face_bsm_alp' or st_l in ren_stems or not (si_dst / ft.name).exists():
+                shutil.copy2(ft, si_dst / ft.name)
+        weld_skin_normals(out_face)
+        _assembled_raw_strands(assembled, out_root, player_id)
+        bad = rakit.missing_textures(out_face, player_id)
+        if bad:
+            raise RuntimeError('rakit manual: missing textures:\n  ' + '\n  '.join(bad))
+        # Record assembly tag inside fitcache_<id>.npz cleanly
+        fc_p = out_root_p / f'fitcache_{player_id}.npz'
+        if fc_p.exists():
+            with np.load(fc_p, allow_pickle=True) as fc_in:
+                data_fc = {k: fc_in[k] for k in fc_in.files}
+            data_fc['hair_guard'] = json.dumps({'final': f'RakitManual({Path(cap_dir).name}+{Path(side_dir).name}, {mode})'})
+            np.savez(fc_p, **data_fc)
+        print(f'manual 2-part hair assembly[{mode}]: cap {Path(cap_dir).name} + sides/back {Path(side_dir).name} '
+              f'(tris={assembled["triangles"]}, tucked={assembled["tucked_vertices"]})', flush=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _assembled_raw_strands(assembled, out_root, player_id):
     """Raw strand images (hairraw_<id>_<name>.png: the GUI's live colour preview and texture editor) for the textures
     an assembled hair took from its other donors: that donor build's own raw image, colour-matched to the base's
@@ -3050,6 +3111,18 @@ def run_cli(argv):
         print('quick hair swap: face of the last generate kept')
         finish_hair_best(st, args[3] or None, args[4] if len(args) > 4 else 'library', tex, tex_edit, args[1],
                          args[2], sliders=opt.get('--sliders'))
+        with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'wb') as f:
+            pickle.dump(st, f, protocol=pickle.HIGHEST_PROTOCOL)
+    elif args[0] == 'rakit':  # fit.py rakit <out dir> <player id> <cap folder> <side folder> <mode> [library]
+        import pickle
+        with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'rb') as f:
+            st = pickle.load(f)
+        tex = opt.get('--tex') or {}
+        tex = {**st['tex_opts'], **{k: v for k, v in tex.items()
+                                    if k in texproj.HAIR + texproj.EYE + texproj.POST + texproj.HAIR_GEN}}
+        print('manual 2-part hair assembly: face of the last generate kept', flush=True)
+        finish_hair_rakit(st, args[3], args[4], args[5], args[6] if len(args) > 6 else 'library',
+                          tex, tex_edit, args[1], args[2], sliders=opt.get('--sliders'))
         with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'wb') as f:
             pickle.dump(st, f, protocol=pickle.HIGHEST_PROTOCOL)
     else:

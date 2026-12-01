@@ -1146,6 +1146,13 @@ class Main(QMainWindow):
         )
         self.tex['hair_rb'] = self.hair_rb
         hl.addWidget(self.hair_rb)
+        self.rakit_manual_btn = QPushButton('🧩  Rakit Manual 2-Bagian…')
+        self.rakit_manual_btn.setToolTip(
+            'Gabungkan 2 donor rambut secara manual pada face yang sudah dibuat: pilih donor Atas/Poni (Cap) '
+            'dan donor Samping/Belakang (mode Two-Block/Fade atau Mullet).'
+        )
+        self.rakit_manual_btn.clicked.connect(self.open_rakit_manual)
+        hl.addWidget(self.rakit_manual_btn)
         self.hair_hint = QLabel('Jenis rambut di foto tidak terbaca pasti. Bila keriting / bergelombang tebal, pilih '
                                 'Jenis rambut "Keriting" (dan Panjang rambut) lalu klik BUAT FACE OTOMATIS lagi.')
         self.hair_hint.setWordWrap(True)
@@ -1271,6 +1278,8 @@ class Main(QMainWindow):
         self._hair_ai_was = ai
         self.hair_box.setEnabled(not fixed)
         self.pick_btns['hair'].setEnabled(not fixed)
+        if hasattr(self, 'rakit_manual_btn'):
+            self.rakit_manual_btn.setEnabled(not fixed)
         if hasattr(self, 'hair_strip'):
             self.hair_strip.setEnabled(not fixed)
         self._pick_preview('hair')
@@ -4511,6 +4520,122 @@ class Main(QMainWindow):
                 ('Merender preview', ['portrait.py', face, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png',
                                       '--photo', self.photo, WORK / f'miniphoto_{pid}.png'],
                  lambda _o: self._show_preview(pid))]
+
+    def _rakit_steps(self, pid, cap_dir, side_dir, mode='twoblock'):
+        """Manual 2-part hair assembly (fit.py rakit) on top of the current generated face, then preview."""
+        args = ['fit.py', 'rakit', WORK, pid, cap_dir, side_dir, mode, self.lib.text()]
+        if self.hair_type.currentData():
+            args += ['--hairtype', self.hair_type.currentData()]
+        if self.slider_values():
+            sfile = WORK / f'sliders_{pid}.json'
+            sfile.write_text(json.dumps(self.slider_values()), encoding='utf-8')
+            args += ['--sliders', sfile]
+        tfile = WORK / f'tex_{pid}.json'
+        tfile.write_text(json.dumps(self.tex_values()), encoding='utf-8')
+        args += ['--tex', tfile]
+        lfile = WORK / f'texedit_{pid}.npz'
+        self._save_layers(pid)
+        if lfile.exists():
+            args += ['--texedit', lfile]
+        face = WORK / pid
+        return [('Merakit rambut manual', args, None),
+                ('Merender preview', ['portrait.py', face, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png',
+                                      '--photo', self.photo, WORK / f'miniphoto_{pid}.png'],
+                 lambda _o: self._show_preview(pid))]
+
+    def open_rakit_manual(self):
+        """Tab 02 dialog: manually combine 2 Konami hair donors (Top/Fringe Cap + Sides/Back) onto current face."""
+        if self.queue or self._is_busy_proc():
+            self.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
+            return
+        pid = self.pid.text().strip()
+        if not pid or not (WORK / f'prehair_{pid}.pkl').exists():
+            QMessageBox.information(
+                self, lang.T('Rakit Manual 2-Bagian'),
+                lang.T('Buat face terlebih dahulu (BUAT FACE OTOMATIS) sebelum memakai Rakit Manual 2-Bagian.'),
+            )
+            return
+        import hairmatch
+        import library
+        import picker
+        from PySide6.QtWidgets import QDialog
+
+        recs = [{'id': r['id'], 'path': r['path']} for r in library.load(self.lib.text())]
+        ok = hairmatch.template_paths(self.lib.text())
+        recs = [r for r in recs if ok is None or library.norm(r['path']) in ok]
+        order = {i: n for n, i in enumerate(self.ranks.get('hair_order') or [])}
+        sorted_recs = sorted(recs, key=lambda r: (order.get(r['id'], len(order)), r['id']))
+        thumbs = Path(self.lib.text()) / 'thumbs'
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle('Rakit Manual 2-Bagian')
+        dlg.setMinimumWidth(460)
+        lay = QVBoxLayout(dlg)
+        lay.setSpacing(10)
+        intro = QLabel(
+            'Pilih 2 donor rambut berbeda dari library untuk digabungkan ke face saat ini '
+            '(warna diselaraskan otomatis ke donor Atas/Poni).'
+        )
+        intro.setWordWrap(True)
+        intro.setObjectName('hint')
+        lay.addWidget(intro)
+
+        chosen = {'cap': self.hair_box.currentData() or '', 'side': ''}
+        form = QFormLayout()
+        form.setSpacing(8)
+        lbls = {}
+        go_btn = QPushButton('⚡  Rakit & Pasang', objectName='primary')
+
+        def _sync_go():
+            c, s = chosen['cap'], chosen['side']
+            go_btn.setEnabled(bool(c and s and Path(c).name != Path(s).name))
+
+        def _pick_slot(slot, title):
+            p_dlg = picker.Picker(dlg, title, sorted_recs, thumbs, 'hair')
+            if p_dlg.exec() and p_dlg.path:
+                chosen[slot] = p_dlg.path
+                lbls[slot].setText(f'ID {Path(p_dlg.path).name}')
+                _sync_go()
+
+        for slot, row_lbl, pick_title in (
+            ('cap', 'Atas / Poni (Cap)', 'Pilih donor Atas / Poni (Cap)'),
+            ('side', 'Samping / Belakang', 'Pilih donor Samping / Belakang'),
+        ):
+            r = QHBoxLayout()
+            r.setSpacing(6)
+            lb = QLabel(f'ID {Path(chosen[slot]).name}' if chosen[slot] else 'Belum dipilih')
+            lbls[slot] = lb
+            btn = QPushButton('Pilih…')
+            btn.setFixedWidth(82)
+            btn.clicked.connect(lambda _c=False, sl=slot, tt=pick_title: _pick_slot(sl, tt))
+            r.addWidget(lb, 1)
+            r.addWidget(btn)
+            form.addRow(row_lbl, r)
+
+        mode_box = QComboBox()
+        mode_box.addItem('Two-Block / Fade (atas penuh + samping & tengkuk)', 'twoblock')
+        mode_box.addItem('Mullet / Panjang (poni atas + samping & ekor)', 'mullet')
+        form.addRow('Pola sambungan', mode_box)
+        lay.addLayout(form)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        cancel_btn = QPushButton('Batal')
+        cancel_btn.clicked.connect(dlg.reject)
+        go_btn.clicked.connect(dlg.accept)
+        btns.addWidget(cancel_btn)
+        btns.addWidget(go_btn)
+        lay.addLayout(btns)
+        _sync_go()
+        lang.translate(dlg)
+        if dlg.exec() == QDialog.Accepted:
+            if Path(chosen['cap']).name == Path(chosen['side']).name:
+                QMessageBox.warning(
+                    self, lang.T('Rakit Manual 2-Bagian'),
+                    lang.T('Donor Atas/Poni dan Samping/Belakang sama — pilih dua donor berbeda untuk merakit.'),
+                )
+                return
+            self.run(self._rakit_steps(pid, chosen['cap'], chosen['side'], mode_box.currentData()))
 
     def open_batch(self):
         import batch

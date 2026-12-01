@@ -873,6 +873,27 @@ EN = {
     'ID {pid} · {n} foto': 'ID {pid} · {n} photos',
     'ID — · 0 foto': 'ID — · 0 photos',
     'AI Hybrid 3D (Option B · Penuh)': 'AI Hybrid 3D (Option B · Full)',
+    '🧩  Rakit Manual 2-Bagian…': '🧩  Manual 2-Part Hair Assembly…',
+    'Rakit Manual 2-Bagian': 'Manual 2-Part Hair Assembly',
+    'Gabungkan 2 donor rambut secara manual pada face yang sudah dibuat: pilih donor Atas/Poni (Cap) dan donor Samping/Belakang (mode Two-Block/Fade atau Mullet).':
+        'Manually combine 2 hair donors on the current face: pick a Top/Fringe (Cap) donor and a Sides/Back donor (Two-Block/Fade or Mullet mode).',
+    'Pilih 2 donor rambut berbeda dari library untuk digabungkan ke face saat ini (warna diselaraskan otomatis ke donor Atas/Poni).':
+        'Choose 2 different library hair donors to assemble onto the current face (colour is matched automatically to the Top/Fringe donor).',
+    'Atas / Poni (Cap)': 'Top / Fringe (Cap)',
+    'Samping / Belakang': 'Sides / Back',
+    'Pola sambungan': 'Seam pattern',
+    'Two-Block / Fade (atas penuh + samping & tengkuk)': 'Two-Block / Fade (full top + clean sides & nape)',
+    'Mullet / Panjang (poni atas + samping & ekor)': 'Mullet / Long (top fringe + sides & back tails)',
+    'Belum dipilih': 'Not selected',
+    'Pilih…': 'Choose…',
+    '⚡  Rakit & Pasang': '⚡  Assemble & Apply',
+    'Pilih donor Atas / Poni (Cap)': 'Choose Top / Fringe (Cap) donor',
+    'Pilih donor Samping / Belakang': 'Choose Sides / Back donor',
+    'Merakit rambut manual': 'Assembling hair manually',
+    'Buat face terlebih dahulu (BUAT FACE OTOMATIS) sebelum memakai Rakit Manual 2-Bagian.':
+        'Generate the face first (CREATE FACE AUTOMATICALLY) before using Manual 2-Part Hair Assembly.',
+    'Donor Atas/Poni dan Samping/Belakang sama — pilih dua donor berbeda untuk merakit.':
+        'Top/Fringe and Sides/Back donors are identical — pick two different donors to assemble.',
     'Proyek baru siap. Tambahkan foto depan.': 'New project ready. Add a front photo.',
     'Model kaki di preview & untuk tempel tato; di game mengikuti Panjang Kaus Kaki.':
         'Leg model in preview & for placing tattoos; in-game it follows Sock Length.',

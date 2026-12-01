@@ -177,6 +177,7 @@ Setelah selesai, pengguna bisa meminta Claude memeriksa branch `leher-gemini`. C
   - `alat/`: **skrip dan data uji yang rapi. Pakai folder ini.**
   - `uji/`: arsip lama. **Jangan jalankan skripnya**, karena banyak yang memakai folder sementara Claude dan ada salinan lama `ears.py` di sana.
   - `rencana_leher_draf.md`: draf slider manual yang dihentikan, hanya untuk referensi.
+  - `titik_awal.py` dan `titik_awal.json`: daftar file sebelum Gemini bekerja, supaya Claude bisa menemukan perubahan di folder yang diabaikan git. **Jangan diubah atau dihapus.** Perintah `cek` hanya membandingkan ukuran dan waktu perubahan. `.git`, `.venv`, dan `__pycache__` tidak diperiksa.
 
 ### Cara memakai `alat/`
 Jalankan dari folder proyek, contohnya:

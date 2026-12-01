@@ -408,7 +408,7 @@ class Viewport(QOpenGLWidget):
         self.cams = [(c, QImage(f) if f and Path(f).exists() else None) for c, f in self.cams]
         self._pick_cam()
         pts = np.vstack([p['v'] for p in parts])
-        self.shaper = shape.LiveShaper(cache, pts)
+        self.shaper = shape.LiveShaper(cache, pts, self.built_with)
         self.base_disp = self.shaper.displacement(self.built_with)
         self.parts = parts
         # skin seams (face_high's pieces, hair_high's back of the head): normals welded there, as in the files

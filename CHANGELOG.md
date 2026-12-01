@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Menggeser telinga kini hanya menggeser daun telinga (`shape.ear_points`, `fit.move_ears`)**:
+  - Laporan pengguna (Rumakiek): saat telinga dilebarkan, mesh kiri dan kanan kepala di area rambut ikut melebar. Penyebabnya dua:
+    - area telinga lama (`shape.ear_weight`) berupa kotak. Di 60 base acak, median 49 titik di luar telinga mendapat bobot (terbesar per base: median 0,83), sedangkan 102 titik telinga berbobot < 0,5, termasuk cuping;
+    - rambut donor ditempelkan ke titik wajah, termasuk telinga, lalu dibentuk dengan membaca wajah jadi. Walaupun kulit kepala sudah diam, kartu rambut 44–165 mm dari telinga masih berubah sampai 5 mm.
+  - Base template Konami (10.040 dari 13.045 di library, termasuk semua yang dipilih otomatis untuk wajah berambut) punya titik UV yang sama. Jadi titik telinga ditentukan sekali di bentuk rata-rata 40 base dan disimpan di `models/ear_weight.npy` (188 titik per telinga, dibuat oleh `dev/make_ear_weight.py`). Garis potong segitiganya berbeda antarbase, sehingga yang dipakai adalah titiknya.
+  - Semua geseran telinga (slider melebar, ukuran, tinggi, cuping, dan `ear_shift`) hanya menggerakkan titik itu. Wajah, rambut dan jenggot dibangun dengan telinga belum digeser. Telinga baru digeser setelah rambut dibentuk, sebelum langkah merapikan helai di depan telinga.
+  - Bobot: untuk **melebarkan**, telinga bergeser utuh (penuh 1 cm dari pangkal), sehingga bentuknya lebih terjaga: garis telinga yang panjangnya berubah > 5% pada +8 mm turun dari 40% ke 20%. Untuk **gerakan lain**, bobot naik sesuai tonjolan dari bidang pangkal (penuh di 15 mm), supaya kulit tidak terlipat. Kalau bobot pertama membalik segitiga di batas slider, bobot kedua juga dipakai untuk melebarkan (11 dari 60 base uji). Di telinga yang menempel, ujungnya bergerak kurang dari nilai slider (terkecil 60%).
+  - Uji akhir: 60 base yang tidak dipakai membuat bobot maupun memilih cara, dengan kriteria ditulis lebih dulu. Semua lolos: titik di luar telinga 0,000 mm (cara lama pada +10 mm: median 45 titik bergeser, sampai 10 mm), 0 segitiga terbalik saat melebarkan sampai +10 mm, dan di 16 uji slider jumlah base dengan segitiga terbalik tidak lebih banyak dari cara lama. Rapat −10 mm: 60 → 18 base. Ukuran −10 mm: 35 → 32 base, tetapi jumlah segitiganya 439 → 585.
+  - Rumakiek dan Witan, tanpa dan dengan geseran: yang berubah hanya daun telinga. Kulit lain, kulit kepala, rambut (4.118 / 1.942 titik), mata dan semua tekstur sama persis.
+  - Preview 3D memakai titik yang sama. Wajah yang telinganya tidak digeser tetap sama: Witan dari state lama, 13 berkasnya sama persis dengan hasil kode sebelumnya.
+  - Base non-template dan hasil build lama tetap memakai cara lama. Proyek yang memakai slider telinga akan berbeda setelah di-generate ulang, karena sisi kepalanya tidak ikut bergeser lagi.
+  - Tes baru `dev/test_ears.py`; smoke test GUI 22/22. Belum diuji di game dan di exe rilis. Koreksi telinga otomatis dari foto tetap **tidak** dipasang.
 - **AI Hybrid 3D: ikal longgar terbaca, dan Kualitas tinggi tidak lagi menukarnya dengan rambut lurus (`hairsculpt.curl_ratio`)**:
   - Borsani (ikal di depan dan atas) dan 2e0b4680 (keriting sedang, poni Kualitas tinggi lurus) terbaca hampir tidak ikal (`p_curly` 0,06 / 0,38). Label ikal di bank juga 0 untuk semua donor teratasnya, termasuk 126867 yang di render ikal.
   - Ukuran baru dari gambar: rata-rata kerapian serat di atas alis pada jendela 8 px dibagi 3 px (ikal longgar berbelok dalam beberapa mm). Ambang 0,81 dan bobot potongan 1,0 dipilih setelah melihat hasil di foto yang sama.

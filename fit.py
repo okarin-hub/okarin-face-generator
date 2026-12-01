@@ -275,6 +275,9 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     cache = {'P': P, 'ok': ok, 'D_photo': D, 'pins': pins, 'top_y': float(v[:, 1].max()),
              'eyes': texproj.eye_mask(v, b['uvs'], P), 'brows': texproj.brow_mask(v, b['uvs'], P)}
     cache['neck_axis'], cache['neck_ring'] = shape.neck_params(v, b['tris'], P)
+    ears = shape.ear_points(v, b['uvs'], b['tris'])
+    if ears is not None:
+        cache['ear_pts'], cache['ear_w'] = ears
     if dense is not None:
         cache['X_dense'], cache['D_dense'] = dense
     fit_outlines(b, cache, lms, rgbs, sides, views, shaping)
@@ -1064,6 +1067,9 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     if field is None:
         field, _ = shape.build_field(st['fit']['cache'], st['sliders'])
     fit = fit if fit is not None else dict(st['fit'])
+    # the ears' own moves wait until the hair is done (move_ears): it is stretched over the face's points and fitted to
+    # renders of the built face, and both saw a wider ear (cards 44-165 mm from it moved up to 5 mm)
+    ear_field, field = field, shape.without_ears(st['fit']['cache'], st['sliders'], field)
     new_verts = b['verts'] + field(b['verts'])
     nrm_raw = (Path(base_dir) / 'sourceimages' / '#windx11' / 'face_nrm.ftex').read_bytes()
     fpk_files, extra_tex = {}, {}
@@ -1420,6 +1426,9 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     if hair_dir:
         Pf_h = P + field(np.nan_to_num(P))
         conform_nape_to_base(out, base_dir, field, Pf_h)
+    if ear_field is not field:
+        move_ears(out, b, ear_field(b['verts']) - field(b['verts']))
+    if hair_dir:
         if use_opt_b:
             clear_exposed_ears(out, st.get('rgb_raw', rgb), fit, Pf_h, pick=optb_pick)
             drop_face_shell(out, Pf_h)
@@ -2110,6 +2119,21 @@ def soften_high_nape_hairline(out, Pf, pick=None, fade_override=0):
     if changed_h:
         fpk_path.write_bytes(fpk.replace(raw_fpk, {'hair_high.fmdl': bytes(hair_m.data)}))
     print(f'nape hairline lowered naturally by {drop_m * 1000:.1f} mm ({dv_px:.1f} px)', flush=True)
+
+
+def move_ears(out, b, delta):
+    """Moves the written face's skin points by delta (one row per point of the base b it was built from)."""
+    fpk_path = Path(out) / '#Win' / 'face.fpk'
+    raw = fpk_path.read_bytes()
+    fm = Fmdl(fpk.files(raw)['face_high.fmdl'])
+    for m in fm.meshes:
+        k = [(i, d) for (mesh, i), d in zip(b['owner'], delta) if mesh == m['index'] and d.any()]
+        if k:
+            pts = np.array(fm.positions(m))
+            for i, d in k:
+                pts[i] += d
+            fm.set_positions(m, [tuple(p) for p in pts])
+    fpk_path.write_bytes(fpk.replace(raw, {'face_high.fmdl': bytes(fm.data)}))
 
 
 def ear_hair(rgb, lm):

@@ -3051,6 +3051,12 @@ class Main(QMainWindow):
         ss.setToolTip('Hidup: garis profil foto samping 90° ikut membentuk dahi, hidung, bibir, dan dagu secara halus.')
         self.shape_opts.addWidget(ss)
         self.tex['side_shape'] = ss
+        es = CheckValue('Bentuk telinga dari foto depan')
+        es.setValue(texproj.DEFAULTS['ear_shape'])
+        es.setToolTip('Garis luar telinga di foto depan membentuk daun telinga. Kedua telinga harus terlihat dan wajah menghadap '
+                      'depan; kalau tidak, telinga base dipakai. Cek di 3D: anting besar bisa terbaca sebagai cuping.')
+        self.shape_opts.addWidget(es)
+        self.tex['ear_shape'] = es
 
         col.addStretch()
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

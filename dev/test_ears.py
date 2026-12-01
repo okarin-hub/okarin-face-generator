@@ -41,9 +41,9 @@ for i, s in ((shape.EAR_L, -1), (shape.EAR_R, 1)):
 cache = {'P': P, 'ok': np.ones(468, bool), 'D_photo': rng.normal(0, 1e-3, (468, 3)), 'pins': v[v[:, 1] < v[:, 1].min() + 0.02][:50],
          'top_y': float(v[:, 1].max()), **ears}
 still = shape.build_field(cache, {})[0]
-w2, side, rest = shape.ear_lookup(ear_pts, ear_w, P, v)
+w2, side, rest, own = shape.ear_lookup(ear_pts, ear_w, P, v)
 w = w2.max(1)
-assert (w > 0).sum() >= len(ear_pts) - 2 and np.abs(rest - v).max() < 5e-5
+assert (w > 0).sum() >= len(ear_pts) - 2 and np.abs(rest - v).max() < 5e-5 and not own.any()
 tip = [np.linalg.norm(v - h[2], axis=1).argmin() for h in hinge]
 assert all(abs(w2[t, 0] - 1) < 0.01 and side[t] == s for t, s in zip(tip, (-1, 1)))
 edges = np.unique(np.sort(np.concatenate([b['tris'][:, [0, 1]], b['tris'][:, [1, 2]], b['tris'][:, [2, 0]]]), 1), axis=0)

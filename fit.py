@@ -157,7 +157,7 @@ def photo_displacements(b, P, ok, lm_base, photos):
 AI_DEPTH = 0.8   # share of the depth model's reading used (dev/depth_audit.py: 20% less depth error on 300 bases)
 
 
-def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side_shape=0, side_points=()):
+def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side_shape=0, side_points=(), ear_shape=0):
     """sliders: {shape.py key: mm} added on top of the photo fit. extra_rgbs: more photos of the
     same person (3/4 or side views) that refine depth and feed the texture. face_model: the face's shape from the
     FLAME head model fitted to the photos (flame.py), carried onto the base as a dense field, instead of the
@@ -287,6 +287,9 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(shaping), rounds=3 if dense is None else 8,
            only=None if dense is None else list(shape.EYE_R) + list(shape.EYE_L) + mouth.LIPS)
     match_lids(b, cache, lm_photo)
+    if ear_shape and 'ear_hinge' in cache:   # last: the photo's camera is fitted to the finished face
+        import ears
+        ears.fit_ears(b, cache, photo_rgb, lm_photo)
     field, D = shape.build_field(cache, sliders)
 
     stats = {'landmarks_on_mesh': int(ok.sum()), 'pins': len(pins),
@@ -712,7 +715,7 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
         beard_dir = str(beard_dir)[5:]
     pts = {str(Path(k).resolve()): v for k, v in (side_points or {}).items()}
     fit = solve(b, rgb, sliders, extra_rgbs, depth=o['ai_depth'], face_model=o['face_model'], side_shape=o['side_shape'],
-                side_points=[pts.get(str(Path(p).resolve())) for p in extra])
+                side_points=[pts.get(str(Path(p).resolve())) for p in extra], ear_shape=o['ear_shape'])
     # side photos' searched cameras and files, saved with the fit cache: the GUI lays each over the model
     sides = [(ph['M'], ph['toward'], str(Path(extra[k]).resolve())) for ph in fit['photos'] if 'M' in ph
              and not ph.get('mirror') and not ph.get('back')

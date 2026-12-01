@@ -41,6 +41,7 @@ DEFAULTS = {
     'close_mouth': 1,   # 1 = an open mouth in the photos (smile with teeth) is closed first (mouth.py)
     'ai_depth': 1,      # 1 = face depth (nose, brows, chin) read from the front photo by the depth model (depthface.py)
     'side_shape': 1,    # 1 = 90-degree side photos' outline shapes the profile too (Huber + Schur-complement camera)
+    'ear_shape': 0,     # 1 = the ears' shape from the front photo (ears.py; off: an earring can be read as the lobe)
     'face_model': 1,    # 1 = face shape from the FLAME head model fitted to the photos (flame.py; v2 phase 3b;
                         # dense face error 1.44 vs 1.62 mm front only, 1.67 vs 1.82 front + pitched side)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()

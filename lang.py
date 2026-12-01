@@ -521,6 +521,11 @@ EN = {
     'Menyesuaikan bentuk kepala 3D FLAME ke semua foto yang diunggah.':
         'Fits the 3D FLAME head model to all uploaded photos.',
     'Solver profil foto samping 90° (Huber)': '90° Side Profile Solver (Huber)',
+    'Bentuk telinga dari foto depan': 'Ear Shape from the Front Photo',
+    'Garis luar telinga di foto depan membentuk daun telinga. Kedua telinga harus terlihat dan wajah menghadap '
+    'depan; kalau tidak, telinga base dipakai. Cek di 3D: anting besar bisa terbaca sebagai cuping.':
+        'The ears take the shape of their outlines in the front photo. Both ears must show and the face must look '
+        'straight ahead, or the base\'s ears are kept. Check the 3D view: a large earring can be read as the lobe.',
     'Hidup: garis profil foto samping 90° ikut membentuk dahi, hidung, bibir, dan dagu secara halus.':
         'On: 90° side profile outline smoothly shapes forehead, nose, lips, and chin.',
     'WARNA CEPAT RAMBUT 3D': 'QUICK 3D HAIR COLOR',

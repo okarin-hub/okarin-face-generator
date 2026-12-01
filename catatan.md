@@ -468,4 +468,4 @@ Arah jangka panjang: "AI Hybrid 3D + potongan rambut diolah AI", yaitu merakit m
   - Jebakan: satu titik template bisa ada dua kali di base (jahitan). Percobaan pertama hanya menggeser salah satunya, sehingga kulit retak sampai 5 mm (terlihat di render samping). `base_ears` menggeser semuanya, dan `dev/test_ear_shape.py` memeriksanya.
   - Gagal dan belum diperbaiki: anting Julian. Ide: kenali logam dari warna atau kilau, atau bandingkan kedua cuping. Uji dengan foto beranting yang baru, jangan hanya Julian dan Gabriel.
   - Ekspor: `HASIL/_uji_rambut/Telinga 4 (bentuk dari foto)`, Rumakiek (31752) dan Witan (156324), rambut AI biasa 111730 dan 37531; gambar uji foto final ada di `uji foto lain`. Belum dites di game.
-
+- **Bentuk telinga dari foto: penilaian pengguna (2026-12-01)**: "udh lebih baik dibanding sebelumnya" untuk Rumakiek dan Witan (`Telinga 4`). Tidak disebut apakah dinilai di game. Opsinya tetap awalnya mati karena kasus anting Julian belum diperbaiki.

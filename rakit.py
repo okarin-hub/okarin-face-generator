@@ -556,10 +556,10 @@ def judge_compare(pf, rf):
     fh_iou = float(((pf['fm'] & rf['fm']) & zf).sum() / u_fh) if u_fh >= 150 else 1.0
     if pf.get('dino_s') is not None and rf.get('dino_s') is not None:
         dino_sim = float(np.clip(pf['dino_s'] @ rf['dino_s'], 0.0, 1.0))
-        comb = 0.50 * seg_iou + 0.20 * fh_iou + 0.30 * dino_sim
+        comb = 0.56 * seg_iou + 0.26 * fh_iou + 0.18 * dino_sim
     else:
         dino_sim = seg_iou
-        comb = 0.72 * seg_iou + 0.28 * fh_iou
+        comb = 0.70 * seg_iou + 0.30 * fh_iou
     return seg_iou, fh_iou, dino_sim, float(comb)
 
 
@@ -650,9 +650,9 @@ def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, che
         sil = 0.55 * seg_front + 0.45 * v
         info += f' sides/back {v:.3f}'
     if pf.get('dino_s') is not None and rf.get('dino_s') is not None:
-        s = 0.50 * sil + 0.20 * fh_iou + 0.30 * dino_sim
+        s = 0.56 * sil + 0.26 * fh_iou + 0.18 * dino_sim
     else:
-        s = 0.72 * sil + 0.28 * fh_iou
+        s = 0.70 * sil + 0.30 * fh_iou
 
     lm_r = rf.get('lm')
     if lm_r is not None:

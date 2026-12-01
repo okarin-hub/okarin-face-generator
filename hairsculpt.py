@@ -1634,8 +1634,8 @@ def _detect_photo_skin_fade(rgb, lm, photo_hair, face_skin_ph, pick_hint=None, e
         return {'level': 'high', 'strength': 0.90, 'bot_off': 0.008, 'top_off': 0.052, 'score': round(score, 3),
                 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
     if score >= 0.60 and dh_lo < 0.16 and oh_lo < 0.14 and dh_mid >= 0.40:
-        # Clean ears under heavy overhanging curly/fringe top (e.g. Borsani): natural low taper preserving back curls!
-        return {'level': 'low', 'strength': 0.68, 'bot_off': -0.004, 'top_off': 0.018, 'score': round(score, 3),
+        # Clean ears under heavy overhanging curly/fringe top (e.g. Borsani): gentle low nape taper preserving back hair!
+        return {'level': 'low', 'strength': 0.55, 'bot_off': -0.016, 'top_off': 0.010, 'score': round(score, 3),
                 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
     if score >= 0.48 and dh_lo < 0.32 and oh_lo < 0.20:
         # Smooth Mid Barber Taper-Fade (e.g. Syahrul, Marukawa, Saddil!)
@@ -2106,22 +2106,17 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
                 disp[:, 1] += dy_fr
 
             cand = v + disp
-            # Clamp total displacement relative to original Konami mesh:
-            # 1) On non-curly/non-spiky long/mullet cuts, cap TOP CROWN outward growth to <= 13 mm (prevents spiky
-            #    shark-fin crown bumps like Hansamu 171613!) while hanging tails below ears keep full `max_grow`!
-            is_vol_crown = bool(pick and (pick.get('is_curly') or pick.get('is_dreads') or pick.get('is_spiky_fade') or pick.get('is_short_quiff')))
-            grow_v = max_grow if is_vol_crown else (max_grow * (1.0 - 0.62 * in_crown_top) + 0.013 * (0.62 * in_crown_top))
+            # Clamp total displacement relative to original Konami mesh + anti-visor +Z guard on front bangs!
             tot_d = cand - orig_v[pi]
             tot_r = (tot_d * rad_3d).sum(1)
-            tot_r_c = np.clip(tot_r, -max_shrink, grow_v)
+            tot_r_c = np.clip(tot_r, -max_shrink, max_grow)
             cand = orig_v[pi] + tot_d + rad_3d * (tot_r_c - tot_r)[:, None]
-            # 2) Clamp forward +Z protrusion on front bangs <= 4.0 mm so fringe hugs forehead in Side 90 (Betinho!)
             z_lim = orig_v[pi][:, 2] + 0.0040
             z_over = np.maximum(cand[:, 2] - z_lim, 0.0) * in_visor
             cand[:, 2] -= z_over
             tot_len = np.linalg.norm(cand - orig_v[pi], axis=1, keepdims=True)
-            max_tot = np.maximum(grow_v, max_shrink) * 1.15
-            cand = orig_v[pi] + (cand - orig_v[pi]) * np.minimum(1.0, (max_tot[:, None] if np.ndim(max_tot) else max_tot) / np.maximum(tot_len, 1e-6))
+            max_tot = max_grow * 1.15
+            cand = orig_v[pi] + (cand - orig_v[pi]) * np.minimum(1.0, max_tot / np.maximum(tot_len, 1e-6))
             moved_v[pi] = cand
 
     # --- Optional Pillar 3: Multi-View Side / 3/4 Photo 3D Back-Profile Sculpting ---

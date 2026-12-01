@@ -161,7 +161,7 @@ rf_good = {'hm': hm_a, 'fm': fm_open, 'z_fh': z_fh, 'dino_s': v_same}
 rf_bad = {'hm': hm_a, 'fm': fm_shut, 'z_fh': z_fh, 'dino_s': v_diff}
 s_g = rakit.judge_compare(pf_t, rf_good)
 s_b = rakit.judge_compare(pf_t, rf_bad)
-assert s_g[3] > 0.999 and s_b[1] < 0.35 and s_g[3] - s_b[3] > 0.40, (s_g, s_b)
+assert s_g[3] > 0.999 and s_b[1] < 0.35 and s_g[3] - s_b[3] > 0.35, (s_g, s_b)
 print('rakit multi-signal judge ok')
 
 # back_stats 3D card coverage gap: catches bald-back donor 121859 while clean fade 37531 stays 0.0

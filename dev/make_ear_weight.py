@@ -1,10 +1,12 @@
-"""Makes models/ear_weight.npy: for every point of models/template_uv.npy how much of an ear it is, and whether it is on
-an ear's root (shape.ear_points).
+"""Makes models/ear_weight.npy: for every point of models/template_uv.npy how much it turns when its ear opens (0 off the
+ears), and whether it is on an ear's root: 1, or 2 on the front of it, the hinge (shape.ear_points).
 Every template base has the same points (by UV) but cuts its quads its own way (39 ways round the ears in 40 bases), so
 the ear is told by point, once, on the mean shape of 40 random template bases:
 - ROOT is the ring of points where the left-of-texture ear meets the head: the skin behind it (one point in from the
   mesh's open edge), the column in front of it and the skin under the lobe. They and all outside them weigh 0;
-- inside, the weight rises to 1 over FADE along the skin. The other ear mirrors it (u -> 1 - u, within 0.0007).
+- inside, the weight rises to 1 over FADE along the skin from the root behind, above and below the ear, so the skin
+  that has to give is behind the ear. Not from the front root: the ear turns about it, so beside it next to nothing
+  moves. The other ear mirrors it (u -> 1 - u, within 0.0007).
 usage: .venv/Scripts/python.exe dev/make_ear_weight.py [library dir]"""
 import heapq
 import random
@@ -17,12 +19,12 @@ import base
 import hairmatch
 import shape
 
-FADE = 0.010   # m along the skin from the root to full weight
+FADE = 0.020   # m along the skin from the root (not its front) to full weight
 # indices into the sorted unique template UVs (rounded to 5 places)
-ROOT = {39, 68, 130, 221,                                  # behind, the top
-        30, 26, 27, 31, 61, 112,                           # behind, down to the lobe
-        245, 253, 254, 257, 258, 255, 248,                 # in front
-        203, 165, 111}                                     # under the lobe
+FRONT = {245, 253, 254, 257, 258, 255, 248}
+ROOT = FRONT | {39, 68, 130, 221,                          # behind, the top
+                30, 26, 27, 31, 61, 112,                   # behind, down to the lobe
+                203, 165, 111}                             # under the lobe
 
 
 def mean_shape(lib, uq, key, ref, n=40):
@@ -71,19 +73,19 @@ def main(lib):
                 assert j in left, f'the ring leaks at point {j} {uq[j]}'
                 ear.add(j)
                 todo.append(j)
-    dist, heap = dict.fromkeys(ROOT, 0.0), [(0.0, i) for i in ROOT]
+    dist, heap = dict.fromkeys(ROOT - FRONT, 0.0), [(0.0, i) for i in ROOT - FRONT]
     while heap:
         d, i = heapq.heappop(heap)
         if d > dist[i]:
             continue
-        for j in nb[i] & ear:
+        for j in nb[i] & (ear | FRONT):
             e = d + float(np.linalg.norm(pos[i] - pos[j]))
             if e < dist.get(j, np.inf):
                 dist[j] = e
                 heapq.heappush(heap, (e, j))
     w = np.zeros((len(uq), 2))   # weight, root
     for i in ear | ROOT:
-        w[i] = shape._smooth(0, FADE, dist[i]), i in ROOT
+        w[i] = 0 if i in ROOT else shape._smooth(0, FADE, dist[i]), 2 if i in FRONT else i in ROOT
         m = np.linalg.norm(uq - [1 - uq[i, 0], uq[i, 1]], axis=1)
         assert m.min() < 1e-3, f'point {i} {uq[i]} has no mirror image'
         w[m.argmin()] = w[i]

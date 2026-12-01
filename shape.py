@@ -355,18 +355,22 @@ EAR_SLIDERS = ('ear_out', 'ear_size', 'ear_height', 'ear_lobe')
 
 
 EAR_RISE = 0.015   # m out of its root's plane at which an ear point moves in full, for every move but outward
+# degrees an ear may stand off the side of the head once opened (hinge to outermost point). 120 ears as they are: 13-43,
+# median 29. Looked at on two ears: natural up to 55, at 65 its back shows from the side (136141 went to 90)
+EAR_OPEN = 55
 
 
 def ear_points(verts, uvs, tris):
-    """(points (n, 3), weights (n, 2)) of both ears on a base skin mesh, or None when it has not the Konami template's
-    UVs. The template's points are the same on every base, so which are the ear is fixed (models/ear_weight.npy,
+    """Both ears of a base skin mesh for its fit cache, or None when it has not the Konami template's UVs. The
+    template's points are the same on every base, so which are the ear is fixed (models/ear_weight.npy,
     dev/make_ear_weight.py). ear_weight's box took the temples and the skin round the ear along and left the lobe
-    behind. The weights, both 0 at the root:
-    - outward: full from 1 cm up the skin, so the ear keeps its shape (of 60 bases' ear edges 20% change by over 5% at
-      +8 mm, the box's 40%); any other: the further out of the root's plane the more. Pushed in, an ear moved as one
-      folds over its own root (58 of 60 bases at -5 mm), a weight that only rises outward does not (0).
-    - where the first would turn a triangle over at the slider's end (11 of 60 other bases), the second serves
-      outward too."""
+    behind. Rows of two: the ear at negative x, the one at positive x.
+    - ear_pts (n, 3); ear_w (n, 2): how much a point turns when its ear opens, and how much it moves any other way
+      (the further out of the root's plane the more: pushed in, an ear moved as one folds over its own root).
+    - ear_hinge (2, 3, 3): a point on the line the front root lies on, its direction, the ear's outermost point. An ear
+      opens by turning about it (open_ear), so its folds stay as they are and the skin that gives is behind it. Moved
+      straight out it stretched the skin between its folds and the cheek into a flat wall.
+    - ear_most (2,): the furthest (m) it opens: to the slider's end or EAR_OPEN, with no triangle turning over."""
     import hairmatch
     import raster
     ref = np.load(hairmatch.TEMPLATE_UV)
@@ -375,50 +379,87 @@ def ear_points(verts, uvs, tris):
     d = np.linalg.norm(uvs[:, None] - ref[None], axis=-1)
     j = d.argmin(1)
     known = d[np.arange(len(j)), j] < 1e-3
-    out, root = np.where(known[:, None], np.load(hairmatch.TEMPLATE_UV.with_name('ear_weight.npy'))[j], 0.0).T
-    v, ear, root = np.asarray(verts, float), out > 0, root > 0
-    side = np.sign(v[:, 0] - v[root, 0].mean())
-    rise = np.zeros(len(v))
-    for s in (-1, 1):
-        k, e = root & (side == s), ear & (side == s)
+    turn, root = np.where(known[:, None], np.load(hairmatch.TEMPLATE_UV.with_name('ear_weight.npy'))[j], 0.0).T
+    v, ear = np.asarray(verts, float), turn > 0
+    side = np.sign(v[:, 0] - v[root > 0, 0].mean())
+    rise, hinge, most = np.zeros(len(v)), np.zeros((2, 3, 3)), np.zeros(2)
+    for i, s in enumerate((-1, 1)):
+        k, e, f = (root > 0) & (side == s), ear & (side == s), v[(root == 2) & (side == s)]
         plane = np.linalg.lstsq(np.c_[np.ones(k.sum()), v[k, 1:]], s * v[k, 0], rcond=None)[0]
         rise[e] = _smooth(0, EAR_RISE, s * v[e, 0] - np.c_[np.ones(e.sum()), v[e, 1:]] @ plane)
-    moved = v.copy()
-    moved[:, 0] += side * out * limit('ear_out') / 1000
-    t = tris[ear[tris].any(1)]
-    if ((raster.tri_normals(v, t) * raster.tri_normals(moved, t)).sum(1) < 0).any():
-        out = rise
-    return verts[ear], np.c_[out, rise][ear]
+        whole = np.nonzero(e & (turn > 0.99))[0]
+        tip = whole[(s * v[whole, 0]).argmax()]
+        hinge[i] = f.mean(0), np.linalg.svd(f - f.mean(0))[2][0], v[tip]
+        turn[e] = np.minimum(turn[e] / turn[tip], 1)   # the outermost point turns by the whole angle
+        t = tris[e[tris].any(1)]
+        n, moved = raster.tri_normals(v, t), v.copy()
+        r, stand = ear_arm(hinge[i], s)
+        end = min(limit('ear_out') / 1000, r * (np.sin(np.radians(EAR_OPEN)) - np.sin(stand)))
+        for mm in (end, *np.arange(0.0005 * np.ceil(end / 0.0005 - 1), 0, -0.0005)) if end > 0 else ():
+            moved[e] = v[e] + open_ear(v[e], turn[e], hinge[i], s, mm)
+            if ((n * raster.tri_normals(moved, t)).sum(1) >= 0).all():
+                most[i] = mm
+                break
+    return {'ear_pts': verts[ear], 'ear_w': np.c_[turn, rise][ear], 'ear_hinge': hinge, 'ear_most': most}
 
 
-def ear_lookup(ear_pts, ear_w, P, pts, tol=5e-5):
-    """(weights (n, 2) of ear_points, side) from the ears' own points: theirs for a point within tol (m) of one, 0 for
-    every other (skull, hair, beard, landmarks)."""
+def ear_arm(hinge, s):
+    """How far (m) an ear's outermost point is from its hinge, and the angle (rad) that arm stands off the side of the
+    head: the point is r sin(angle) out. s: -1 / +1 = the ear at negative / positive x."""
+    at, axis, tip = hinge
+    a = tip - at - ((tip - at) @ axis) * axis
+    r = np.hypot(a[0], np.cross(axis, a)[0])
+    return r, np.arcsin(s * a[0] / r)
+
+
+def open_ear(pts, w, hinge, s, mm):
+    """Offsets of the points of one ear (s: -1 / +1 = negative / positive x) that turns about its hinge (ear_points)
+    until its outermost point is mm (m) further out; a point of weight w turns by w x the angle."""
+    at, axis, tip = hinge
+
+    def arms(p):   # across the hinge, and a quarter turn on
+        rel = p - at
+        a = rel - (rel @ axis)[..., None] * axis
+        return a, np.cross(axis, a)
+    r, stand = ear_arm(hinge, s)
+    angle = np.arcsin(min(np.sin(stand) + mm / r, 1.0)) - stand
+    angle *= np.sign(s * arms(tip)[1][0])   # which way round the axis is outward
+    a, b = arms(pts)
+    turn = (angle * w)[:, None]
+    return a * (np.cos(turn) - 1) + b * np.sin(turn)
+
+
+def ear_lookup(ear_pts, ear_w, P, pts, tol=5e-5, rest=None):
+    """(weights (n, 2) of ear_points, side, places on the base) from the ears' own points: theirs for a point within
+    tol (m) of one, 0 and its own place for every other (skull, hair, beard, landmarks). rest: the ears on the base,
+    when ear_pts are moved ones."""
     cx = _cx(P)
     pts = np.asarray(pts, float)
+    rest, base = ear_pts if rest is None else rest, pts.copy()
     out = np.zeros((len(pts), 2))
     near = np.nonzero(((pts > ear_pts.min(0) - tol) & (pts < ear_pts.max(0) + tol)).all(1))[0]
     for k in range(0, len(near), 4096):
         i = near[k:k + 4096]
         d = ((pts[i][:, None] - ear_pts[None]) ** 2).sum(-1)
         j = d.argmin(1)
-        out[i] = np.where((d[np.arange(len(i)), j] < tol ** 2)[:, None], ear_w[j], 0.0)
-    return out, np.sign(pts[:, 0] - cx)
+        hit = d[np.arange(len(i)), j] < tol ** 2
+        out[i[hit]], base[i[hit]] = ear_w[j[hit]], rest[j[hit]]
+    return out, np.sign(pts[:, 0] - cx), base
 
 
 def ears_of(cache):
     """head_field's ears for a fit cache; None (ear_weight's box) for a base without the template's UVs and for
-    builds from before ear_points, whose preview must match how they were built."""
-    if 'ear_pts' not in cache:
+    builds from before ear_points had a hinge."""
+    if 'ear_hinge' not in cache:
         return None
-    return lambda pts: ear_lookup(cache['ear_pts'], cache['ear_w'], cache['P'], pts)
+    return lambda pts: ear_lookup(cache['ear_pts'], cache['ear_w'], cache['P'], pts), cache['ear_hinge'], cache['ear_most']
 
 
 def without_ears(cache, sliders, field):
     """build_field's field less whatever moves the ears alone: what a face is built with until its hair is done
     (fit.finish_hair, which then moves the ears: fit.move_ears). field itself when nothing moves the ears alone, and
     where the ears are ear_weight's box (the head moves with them there, and the hair must too)."""
-    if 'ear_pts' not in cache or not ('ear_shift' in cache or any((sliders or {}).get(k) for k in EAR_SLIDERS)):
+    if 'ear_hinge' not in cache or not ('ear_shift' in cache or any((sliders or {}).get(k) for k in EAR_SLIDERS)):
         return field
     return build_field({k: v for k, v in cache.items() if k != 'ear_shift'},
                        {k: v for k, v in (sliders or {}).items() if k not in EAR_SLIDERS})[0]
@@ -445,7 +486,7 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None, ears=None):
     crown) and ears (vertices beyond the tragus, between nose bottom and brow level).
     ear_shift (2x3 m, rows: ear at negative x, ear at positive x): only in fit caches of builds made
     while the ears were moved from side photos (removed again); kept so those builds still preview right.
-    ears: points -> (weights outward / any other move, side) (ears_of); None: ear_weight's box for both.
+    ears: (points -> ear_lookup's answer, ear_hinge, ear_most) (ears_of); None: ear_weight's box, moved straight.
     neck ((axis, collar) from neck_params; builds from before it have none, their neck slider does
     nothing): neck_size moves the neck radially from its axis: everything 1-2.5 cm below the jaw line
     (sides up to the ears, back included), 0 within 1 cm of the collar (joined to the body in game: it
@@ -490,11 +531,20 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None, ears=None):
             d[:, 0] += np.sign(x) * side * (fw / 2 * band_f + jw / 2 * band_j)
         if ear or ear_sz or ear_hi or ear_lb or ear_shift is not None:
             if ears is not None:
-                (e_out, ew), side = ears(pts)[0].T, ears(pts)[1]
+                look, hinge, most = ears
+                both, side, rest = look(pts)
+                turn, ew = both.T
             else:
                 ew, side = ear_weight(P, pts)
-                e_out = ew
-            d[:, 0] += side * ear * (e_out if ear > 0 else ew)
+            for i, s in enumerate((-1, 1)):
+                k, sh = side == s, np.zeros(3) if ear_shift is None else np.asarray(ear_shift[i], float)
+                out = ear + s * sh[0]
+                if ears is not None and out > 0:
+                    k &= turn > 0
+                    d[k] += open_ear(rest[k], turn[k], hinge[i], s, min(out, most[i]))
+                    out = 0.0
+                    k = side == s
+                d[k] += ew[k, None] * np.array([s * out, sh[1], sh[2]])
             if ear_hi:
                 d[:, 1] += ear_hi * ew
             if ear_sz:
@@ -507,10 +557,6 @@ def head_field(P, top_y, sliders, ear_shift=None, neck=None, ears=None):
                 lobe_w = ew * (1.0 - _smooth(ear_cy - 0.012, ear_cy + 0.004, pts[:, 1]))
                 d[:, 1] -= ear_lb * lobe_w
                 d[:, 0] += side * 0.35 * ear_lb * lobe_w
-            if ear_shift is not None:
-                for s, sh in ((-1, ear_shift[0]), (1, ear_shift[1])):
-                    k = side == s
-                    d[k] += (e_out if s * sh[0] > 0 else ew)[k, None] * sh
         if uch:  # under-chin / double-chin fullness between chin tip and throat (never touches lower lip or collar!)
             uc_x = 1.0 - _smooth(0.025, 0.068, np.abs(x))
             uc_y = (1.0 - _smooth(chin_p[1] - 0.012, chin_p[1] + 0.005, pts[:, 1])) * _smooth(chin_p[1] - 0.055, chin_p[1] - 0.028, pts[:, 1])
@@ -573,11 +619,11 @@ class LiveShaper:
         P, ok, pins = cache['P'], cache['ok'], cache['pins']
         self.cache, self.pts = cache, np.asarray(pts, float)
         self.ears = None
-        if 'ear_pts' in cache:   # pts are a built face's (its ears: the base's, moved as built_with moved them) or a base's
-            built = cache['ear_pts'] + build_field(cache, built_with)[0](cache['ear_pts'])
-            w, side = ear_lookup(built, cache['ear_w'], P, self.pts, tol=1e-3)
-            got = np.maximum(w, ear_lookup(cache['ear_pts'], cache['ear_w'], P, self.pts)[0]), side
-            self.ears = lambda _: got
+        if 'ear_hinge' in cache:   # pts are a built face's (its ears: the base's, moved as built_with moved them) or a base's
+            e, w = cache['ear_pts'], cache['ear_w']
+            got = max((ear_lookup(e + build_field(cache, built_with)[0](e), w, P, self.pts, tol=1e-3, rest=e),
+                       ear_lookup(e, w, P, self.pts)), key=lambda x: (x[0] > 0).any(1).sum())
+            self.ears = (lambda _: got), cache['ear_hinge'], cache['ear_most']
         centers = np.vstack([P[ok], pins])
         self.n_lm, n = int(ok.sum()), len(centers)
         K = np.sqrt(np.maximum(((centers[:, None] - centers[None]) ** 2).sum(-1), 0)) + SMOOTH * np.eye(n)

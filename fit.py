@@ -277,7 +277,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     cache['neck_axis'], cache['neck_ring'] = shape.neck_params(v, b['tris'], P)
     ears = shape.ear_points(v, b['uvs'], b['tris'])
     if ears is not None:
-        cache['ear_pts'], cache['ear_w'] = ears
+        cache.update(ears)
     if dense is not None:
         cache['X_dense'], cache['D_dense'] = dense
     fit_outlines(b, cache, lms, rgbs, sides, views, shaping)
@@ -2121,18 +2121,46 @@ def soften_high_nape_hairline(out, Pf, pick=None, fade_override=0):
     print(f'nape hairline lowered naturally by {drop_m * 1000:.1f} mm ({dv_px:.1f} px)', flush=True)
 
 
+def _turns(p, q, tris):
+    """(n, 3, 3) the rotation of each point's surroundings from p to q: the best fit of its edges (Kabsch); points in
+    one place (a UV seam) turn together."""
+    _, first, key = np.unique(np.round(p, 5), axis=0, return_index=True, return_inverse=True)
+    key = key.ravel()
+    t = key[tris]
+    e = np.unique(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]], t[:, [1, 0]], t[:, [2, 1]], t[:, [0, 2]]]), axis=0)
+    p, q = p[first], q[first]
+    H = np.zeros((len(p), 3, 3))
+    np.add.at(H, e[:, 0], (p[e[:, 1]] - p[e[:, 0]])[:, :, None] * (q[e[:, 1]] - q[e[:, 0]])[:, None])
+    U, _, Vt = np.linalg.svd(H)
+    flip = np.linalg.det(U @ Vt) < 0
+    Vt[flip, 2] *= -1
+    return (np.swapaxes(Vt, 1, 2) @ np.swapaxes(U, 1, 2))[key]
+
+
 def move_ears(out, b, delta):
-    """Moves the written face's skin points by delta (one row per point of the base b it was built from)."""
+    """Moves the written face's skin points by delta (one row per point of the base b it was built from) and turns the
+    normals and tangents there with them: the game lights by the file's own, an ear opened 19 degrees kept them 18
+    degrees off its new shape."""
     fpk_path = Path(out) / '#Win' / 'face.fpk'
     raw = fpk_path.read_bytes()
     fm = Fmdl(fpk.files(raw)['face_high.fmdl'])
-    for m in fm.meshes:
-        k = [(i, d) for (mesh, i), d in zip(b['owner'], delta) if mesh == m['index'] and d.any()]
-        if k:
-            pts = np.array(fm.positions(m))
-            for i, d in k:
-                pts[i] += d
-            fm.set_positions(m, [tuple(p) for p in pts])
+    mesh = np.array([i for i, _ in b['owner']])   # base.load: each skin mesh's points in order
+    skin = [(m, mesh == m['index']) for m in fm.meshes if (mesh == m['index']).any()]
+    pts = np.zeros((len(mesh), 3))
+    for m, k in skin:
+        pts[k] = fm.positions(m)
+    turn = _turns(pts, pts + delta, b['tris'])
+    turned = np.abs(turn - np.eye(3)).max((1, 2)) > 1e-4
+    for m, k in skin:
+        if not delta[k].any():
+            continue
+        fm.set_positions(m, [tuple(p) for p in pts[k] + delta[k]])
+        for key in ('nrm', 'tan'):
+            n = fm.normals(m, key)
+            if n is not None:
+                n, w = np.array(n), turned[k]
+                n[w] = (turn[k][w] @ n[w][:, :, None])[:, :, 0]
+                fm.set_normals(m, [tuple(x) for x in n], key)
     fpk_path.write_bytes(fpk.replace(raw, {'face_high.fmdl': bytes(fm.data)}))
 
 

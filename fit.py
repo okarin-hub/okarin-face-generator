@@ -971,7 +971,8 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
 
     curl_p = pick.get('curl_ratio')
     curl_p = curl_p if curl_p is not None and curl_p < hairsculpt.CURL_RATIO_MAX else None
-    check_hole = not (pick.get('is_buzz') or pick.get('is_pulled'))
+    is_dreads = bool(pick.get('is_dreads'))
+    check_hole = not (pick.get('is_buzz') or pick.get('is_pulled') or is_dreads)
     photo_feats = rakit.judge_features(rgb, st['fit'].get('lm_photo'))
     cand_feats = {}
     # Cache photo hair & face masks on `st` so parallel worker processes NEVER load/run TFLite segmentation 8x!
@@ -983,7 +984,8 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
 
     def score(face):
         s, info, rf = rakit.judge_score(photo_feats, face, views=views, plain=plain,
-                                        busy_max=busy_max, curl_p=curl_p, check_back_hole=check_hole)
+                                        busy_max=busy_max, curl_p=curl_p, check_back_hole=check_hole,
+                                        dreads=is_dreads)
         cand_feats[str(face)] = rf
         return s, info
 
@@ -1883,9 +1885,10 @@ def conform_nape_to_base(out, base_dir, field, Pf):
     b_xy = b_back[:, :2]
     b_z = b_back[:, 2]
 
-    # Reference spherical dome of base skull for upper-rear occiput conformation (y > ear_y - 0.01, z < ear_z + 0.01)
+    # Reference spherical dome of base skull for BOTH upper-rear occiput AND top-crown conformation
+    # (prevents sharp step/conehead ridge on top of the crown when hair.head_field lifts donor crown > base!)
     c_head = np.array([cx, ear_y + 0.035, ear_z + 0.005], dtype=np.float64)
-    b_dome = b_pts[(b_pts[:, 2] < ear_z + 0.015) & (b_pts[:, 1] > ear_y - 0.015)]
+    b_dome = b_pts[b_pts[:, 1] > ear_y - 0.015]
     has_dome = len(b_dome) >= 30
     if has_dome:
         b_rel = b_dome - c_head[None]
@@ -1923,10 +1926,13 @@ def conform_nape_to_base(out, base_dir, field, Pf):
             raw_dz = np.where(ok, np.clip(z_ref - p[idx_n, 2], -0.016, 0.016), 0.0)
             disp[idx_n, 2] += raw_dz * w_nape[idx_n]
 
-        # 2. Upper-rear occiput spherical conformation (exact partition-of-unity complement of wy_hi_n!)
+        # 2. Upper-rear occiput + top-crown spherical conformation (smooth continuous dome, zero z=ear_z ridge!)
         w_occ = np.zeros(len(p), np.float64)
         if has_dome:
-            wz_o = texproj.smoothstep(ear_z - 0.012, ear_z - 0.042, p[:, 2])
+            wz_o = np.maximum(
+                texproj.smoothstep(ear_z - 0.012, ear_z - 0.042, p[:, 2]),
+                texproj.smoothstep(ear_y + 0.055, ear_y + 0.090, p[:, 1]),
+            )
             wy_o = 1.0 - wy_hi_n
             w_occ = wz_o * wy_o * w_seam
             idx_o = np.nonzero(w_occ > 0.01)[0]
@@ -2565,17 +2571,31 @@ def clean_bald_scalp(tex, nrm, verts, uvs, tris, P, cover=None):
         zone *= 1.0 - np.clip((cv2.resize(cover.astype(np.float32), (size, size)) - 0.3) / 0.4, 0.0, 1.0)
     pad = max(size // 16, 16)
 
-    def wrap_blur(a, sigma):   # u = 0 meets u = 1 at the back of the head
-        p = cv2.copyMakeBorder(a, pad, pad, pad, pad, cv2.BORDER_WRAP)
+    def wrap_blur(a, sigma):   # u = 0 meets u = 1 horizontally; vertically replicate (never wrap crown to neck!)
+        p = cv2.copyMakeBorder(a, 0, 0, pad, pad, cv2.BORDER_WRAP)
+        p = cv2.copyMakeBorder(p, pad, pad, 0, 0, cv2.BORDER_REPLICATE)
         return cv2.GaussianBlur(p, (0, 0), sigma)[pad:-pad, pad:-pad]
     zone = np.clip(wrap_blur(zone, size / 90), 0, 1)
     # the photo's skin detail: a patch of the middle forehead, 1-3.5 cm above the brows
     fh = (pos[:, 1] > brow_y + 0.01) & (pos[:, 1] < brow_y + 0.035) & (np.abs(pos[:, 0] - cx) < 0.035)
     box = (ys[fh].min(), ys[fh].max() + 1, xs[fh].min(), xs[fh].max() + 1) if fh.sum() > 400 else None
 
-    def clean(img):
+    def clean(img, is_nrm=False):
+        from texedit import push_pull
         a = img[..., :3].astype(np.float32)
         n = a.shape[0]
+        # Fill Konami's unused black crown UV gutter wedge at top-center (u~0.5, v<0.22) before blurring so
+        # mipmaps & crown seam vertices NEVER bleed a dark black dot onto the top-back of a bald skull (Boaz)!
+        top_band = np.zeros((n, n), bool)
+        top_band[:int(0.24 * n), :] = True
+        black_gutter = top_band & (a.max(axis=2) < 22.0)
+        if int(black_gutter.sum()) > 16:
+            black_gutter = cv2.dilate(black_gutter.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+            valid = (~black_gutter).astype(np.float32)
+            a_pad = cv2.copyMakeBorder(a, 0, 0, pad, pad, cv2.BORDER_WRAP)
+            v_pad = cv2.copyMakeBorder(valid, 0, 0, pad, pad, cv2.BORDER_WRAP)
+            a_fill = push_pull(a_pad, v_pad)[:, pad:-pad]
+            a[black_gutter] = a_fill[black_gutter]
         z = cv2.resize(zone, (n, n))[..., None]
         low = wrap_blur(a, n / 80)
         if box is not None:
@@ -2589,9 +2609,11 @@ def clean_bald_scalp(tex, nrm, verts, uvs, tris, P, cover=None):
             low = low + np.tile(tile, reps)[:n, :n]
         out = img.copy()
         out[..., :3] = np.clip(a * (1 - z) + low * z + 0.5, 0, 255).astype(np.uint8)
+        if int(black_gutter.sum()) > 16:
+            out[black_gutter, :3] = np.clip(low[black_gutter] + 0.5, 0, 255).astype(np.uint8)
         return out
-    tex = clean(tex)
-    nrm = clean(nrm) if nrm is not None else None
+    tex = clean(tex, is_nrm=False)
+    nrm = clean(nrm, is_nrm=True) if nrm is not None else None
     print('bald photo: scalp stubble replaced by the forehead skin detail', flush=True)
     return tex, nrm
 

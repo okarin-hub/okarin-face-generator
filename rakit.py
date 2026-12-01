@@ -630,12 +630,13 @@ def back_stats(parts, skin_lab, frame, size=240):
         return 0.0, 0.0
 
 
-def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, check_back_hole=True):
+def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, check_back_hole=True, dreads=False):
     """Unified Multi-Signal Candidate Judge for `fit.finish_hair_best`:
     combines outer hair silhouette (`SegIoU`, plus side/back views when provided), bare-forehead opening
     geometry (`fh_iou`), color-invariant hair+forehead DINOv2 structure (`dino_sim`), fast Back-180
-    pattern & 3D hair-card bald-hole guard (catches Witan 121859 back gap!), and gentle loose-curl
-    tie-breaker. -> `(score, info_str, rf)`."""
+    pattern & 3D hair-card bald-hole guard (catches Witan 121859 back gap!), volumetric 3D-mesh preference
+    on dreadlocks (prefers true 10k-tri 3D dreads over flat 3k-tri cards!), and loose-curl tie-breaker.
+    -> `(score, info_str, rf)`."""
     import hairsculpt
     import portrait
     parts = portrait.load_scene(str(face))
@@ -662,6 +663,7 @@ def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, che
         skin_rgb01 = np.array([0.65, 0.50, 0.42], np.float32)
     skin_lab = cv2.cvtColor(skin_rgb01.reshape(1, 1, 3), cv2.COLOR_RGB2LAB)[0, 0]
     busy, back_gap = back_stats(parts, skin_lab, frame=None, size=240)
+    rf['bgap'] = float(back_gap)
     info += f' pat {busy:.3f} bgap {back_gap:.2f}'
     if plain and busy > busy_max:
         pen = float(np.clip((busy - busy_max) / 0.025, 0.0, 1.0) * 0.09)
@@ -671,6 +673,13 @@ def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, che
         hpen = float(np.clip((back_gap - 0.14) / 0.14, 0.0, 1.0) * 0.15)
         s -= hpen
         info += f' (-hole {hpen:.3f})'
+    if dreads:
+        # Prefer true volumetric 3D Konami dreadlock meshes (~10k+ tris like 169307) over sparse flat 2D cards (~3k tris)
+        n_htris = sum(len(p['t']) for p in parts if p['material'].startswith('fox_hair'))
+        d3_bonus = float(np.clip((n_htris - 4500) / 5500.0, 0.0, 1.0) * 0.065)
+        if d3_bonus > 0.005:
+            s += d3_bonus
+            info += f' (+3d {d3_bonus:.3f} t={n_htris})'
     if curl_p is not None:
         c = hairsculpt.curl_ratio(ren, rf.get('lm'))
         if c is not None:
@@ -687,7 +696,8 @@ def assemble(faces, rgb, dst, st, margin=0.025, photo_feats=None, cand_feats=Non
     - `mode='mullet'`: 3-region assembly (cap + sides + back/tails) for mullets / long cuts.
     - `mode='twoblock'`: 2-region assembly (full top+fringe/comma cap + clean lower sides/fade nape) for modern
       two-block / high-fade / textured-top cuts.
-    Cap zone uses strictly top+fringe hair IoU + bare-forehead opening IoU (undiluted by side tails!). -> (summary, pick)."""
+    Cap zone blends top+fringe IoU + bare-forehead opening IoU + texture-structure DINO so spiky/fringe caps win
+    cleanly; back/sides exclude candidates flagged with a back bald hole (`bgap > 0.14`). -> (summary, pick)."""
     import portrait
     pf = photo_feats if photo_feats is not None else judge_features(rgb)
     ph = pf['hm']
@@ -700,23 +710,27 @@ def assemble(faces, rgb, dst, st, margin=0.025, photo_feats=None, cand_feats=Non
     sc = []
     for rf in rfs:
         z = zone_scores(ph, rf['hm'])
-        _, fh_i, _, comb = judge_compare(pf, rf)
+        _, fh_i, dino_i, comb = judge_compare(pf, rf)
         if z['cap'] is not None:
-            # Pure top+fringe + forehead-notch score so cap specialists win even without long tails!
-            z['cap'] = float(0.60 * z['cap'] + 0.40 * fh_i)
+            # Cap score combines top+fringe mask, forehead notch AND upper-head texture/structure DINO!
+            z['cap'] = float(0.45 * z['cap'] + 0.25 * fh_i + 0.30 * dino_i)
         z['all'] = comb
+        z['bad_back'] = float(rf.get('bgap') or 0.0) > 0.14
         sc.append(z)
-    single = max(range(len(faces)), key=lambda i: sc[i]['all'])
+    single = max(range(len(faces)), key=lambda i: sc[i]['all'] - (0.15 if sc[i]['bad_back'] else 0.0))
 
-    def winner(zone, fallback):
+    def winner(zone, fallback, need_clean_back=False):
         if all(s[zone] is None for s in sc):
             return fallback
-        w = max(range(len(faces)), key=lambda i: sc[i][zone] or 0)
+        elig = [i for i in range(len(faces)) if (not need_clean_back) or (not sc[i]['bad_back'])]
+        if not elig:
+            return fallback
+        w = max(elig, key=lambda i: sc[i][zone] or 0)
         return w if (sc[w][zone] or 0) > (sc[single][zone] or 0) + margin else fallback
 
     cap = winner('cap', single)
-    sides = winner('sides', single)
-    back = sides if mode == 'twoblock' else winner('neck', sides)
+    sides = winner('sides', single, need_clean_back=(mode == 'twoblock'))
+    back = sides if mode == 'twoblock' else winner('neck', sides, need_clean_back=True)
 
     # Style compatibility guard (mullet mode only): never weld curly onto straight sides/tails with clashing texture!
     if mode == 'mullet' and cap != sides:

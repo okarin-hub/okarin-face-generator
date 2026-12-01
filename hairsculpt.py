@@ -1629,12 +1629,16 @@ def _detect_photo_skin_fade(rgb, lm, photo_hair, face_skin_ph, pick_hint=None, e
                 'bot_off': side_bot_off, 'top_off': side_top_off, 'score': round(score, 3),
                 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
 
-    if score >= 0.60 and dh_lo < 0.16 and oh_lo < 0.14 and (bs_lo >= 0.10 or dh_mid < 0.30):
-        # Smooth High Barber Taper-Fade (e.g. Julian: wide silky #0 -> #0.5 -> #1 -> #2 -> #3 ramp!)
+    if score >= 0.60 and dh_lo < 0.16 and oh_lo < 0.14 and dh_mid < 0.40 and (bs_lo >= 0.10 or dh_mid < 0.30):
+        # Smooth High Barber Taper-Fade (e.g. Julian/Witan: clean mid-temple too, NOT overhanging curly fringe!)
         return {'level': 'high', 'strength': 0.90, 'bot_off': 0.008, 'top_off': 0.052, 'score': round(score, 3),
                 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
+    if score >= 0.60 and dh_lo < 0.16 and oh_lo < 0.14 and dh_mid >= 0.40:
+        # Clean ears under heavy overhanging curly/fringe top (e.g. Borsani): natural low taper preserving back curls!
+        return {'level': 'low', 'strength': 0.68, 'bot_off': -0.004, 'top_off': 0.018, 'score': round(score, 3),
+                'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
     if score >= 0.48 and dh_lo < 0.32 and oh_lo < 0.20:
-        # Smooth Mid Barber Taper-Fade (e.g. Syahrul!)
+        # Smooth Mid Barber Taper-Fade (e.g. Syahrul, Marukawa, Saddil!)
         return {'level': 'mid', 'strength': 0.84, 'bot_off': 0.006, 'top_off': 0.032, 'score': round(score, 3),
                 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
     if score >= 0.36 and dh_lo < 0.40 and oh_lo < 0.24 and (dh_hi > dh_lo + 0.06):
@@ -1654,12 +1658,12 @@ def _fade_bounds_3d(pts, P, fade_info):
     cx = float(0.5 * (P[234, 0] + P[454, 0]))
     fh_half = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
     # Natural Konami barber drop-fade: stays crisp directly above the ear (`z >= ear_z - 12 mm`),
-    # then curves smoothly 44 mm lower strictly BEHIND the ear down to the nape/earlobe level!
-    back_t = hairgen._smoothstep(ear_z - 0.012, ear_z - 0.105, pts[:, 2])
-    back_drop = 0.044 * back_t
+    # then curves smoothly 54 mm lower strictly BEHIND the ear down to the nape/earlobe level!
+    back_t = hairgen._smoothstep(ear_z - 0.010, ear_z - 0.100, pts[:, 2])
+    back_drop = 0.054 * back_t
     y_bot = ear_y + float(fade_info.get('bot_off', 0.006)) - back_drop
-    # Wide silky Konami taper band (>= 42 mm vertical) so hair blends seamlessly down into neck skin
-    y_top = np.maximum(y_bot + 0.042, brow_y + float(fade_info.get('top_off', 0.024)) - 0.68 * back_drop)
+    # Wide silky Konami taper band (>= 40 mm vertical) curving cleanly down the occiput
+    y_top = np.maximum(y_bot + 0.040, brow_y + float(fade_info.get('top_off', 0.024)) - 0.80 * back_drop)
     # Protect front forehead hairline so skin-fade NEVER nibbles the front hairline!
     in_front_fh = (hairgen._smoothstep(ear_z + 0.022, ear_z + 0.044, pts[:, 2])
                    * (1.0 - hairgen._smoothstep(0.84 * fh_half, 1.08 * fh_half, np.abs(pts[:, 0] - cx))))
@@ -1723,13 +1727,21 @@ def _apply_photo_skin_fade(out, face_m, hair_m, P, fade_info, bearded=False):
     t_h = np.clip((y_top - pos[:, 1]) / np.maximum(y_top - y_bot, 0.022), 0.0, 1.0)
     gamma = float(np.clip(2.05 - 0.72 * strength, 1.15, 1.85))
     u_vert = np.clip(t_h ** gamma, 0.0, 1.0)
-    # STRICT spatial scalp-fade boundary: ONLY above-ear temples (y > ear_y + 4 mm) OR behind-ear back nape
-    # (z < ear_z - 5 mm, y > ear_y - 95 mm for natural lower drop-fade!). NEVER touches front cheeks, jawline, or ears!
+    # STRICT spatial scalp-fade boundary: above-ear temples, behind-ear back nape, AND (when clean-shaven)
+    # the narrow pre-auricular sideburn strip right in front of the upper ear so no floating dark 2D sideburn
+    # blotch is left stranded behind the fade (e.g. Marukawa 126861)! NEVER touches cheeks, jawline, or ears.
+    cx_f = float(0.5 * (P[234, 0] + P[454, 0]))
+    fh_half_f = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
     in_back_nape = (hairgen._smoothstep(ear_z + 0.004, ear_z - 0.012, pos[:, 2])
                     * hairgen._smoothstep(ear_y - 0.100, ear_y - 0.068, pos[:, 1]))
     in_temple_hi = (hairgen._smoothstep(ear_y - 0.002, ear_y + 0.012, pos[:, 1])
                     * hairgen._smoothstep(ear_z + 0.045, ear_z + 0.012, pos[:, 2]))
-    in_zone = (1.0 - in_front_fh) * np.maximum(in_back_nape, in_temple_hi)
+    in_sideburn = (hairgen._smoothstep(ear_y - 0.028, ear_y - 0.012, pos[:, 1])
+                   * (1.0 - hairgen._smoothstep(ear_y + 0.008, ear_y + 0.022, pos[:, 1]))
+                   * hairgen._smoothstep(ear_z + 0.042, ear_z + 0.018, pos[:, 2])
+                   * hairgen._smoothstep(ear_z - 0.016, ear_z + 0.002, pos[:, 2])
+                   * hairgen._smoothstep(0.95 * fh_half_f, 1.18 * fh_half_f, np.abs(pos[:, 0] - cx_f)))
+    in_zone = (1.0 - in_front_fh) * np.maximum(np.maximum(in_back_nape, in_temple_hi), in_sideburn)
     # If player has a beard, smoothly protect cheek/jaw beard & taper the sideburn cleanly at ear-top!
     if bearded:
         in_beard = (hairgen._smoothstep(ear_z - 0.014, ear_z + 0.008, pos[:, 2])
@@ -2058,12 +2070,20 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
             # For hanging hair below ears (y < ear_y), pull primarily vertically (-Y) so long hair lengthens cleanly!
             is_hang = hairgen._smoothstep(ear_y + 0.015, ear_y - 0.040, v[:, 1])
             dir_move = rad_3d * (1.0 - 0.65 * is_hang[:, None]) + np.array([[0.0, -1.0, 0.0]]) * (0.65 * is_hang[:, None])
+            # Anti-visor guard on front forehead bangs: when expanding outward (`step_v > 0`), suppress +Z forward
+            # push so bangs expand cleanly sideways/upward along the forehead instead of jutting forward like a cap!
+            in_visor = (hairgen._smoothstep(head_c[2] + 0.025, head_c[2] + 0.062, v[:, 2])
+                        * hairgen._smoothstep(top_y - 0.005, top_y - 0.038, v[:, 1])
+                        * hairgen._smoothstep(brow_y - 0.025, brow_y + 0.012, v[:, 1]))
+            out_push = (step_v > 0.0).astype(np.float64)
+            dir_move[:, 2] = dir_move[:, 2] * (1.0 - 0.88 * in_visor * out_push)
             dir_move /= np.linalg.norm(dir_move, axis=1, keepdims=True) + 1e-12
 
-            # Smooth 3D back continuity weight: front/sides move 100%, back half carries 68% so 3D volume stays round;
-            # on short quiffs/fades, keep lower-back nape sleek (prevents puffing out stray rear tufts like 59418!)
-            # and keep lower temple edges near ears gently anchored so cards stay flush to the sideburn fade (15329!).
-            back_w = 0.68 + 0.32 * hairgen._smoothstep(head_c[2] - 0.08, head_c[2] + 0.02, v[:, 2])
+            # Smooth 3D back continuity weight: uniform dome across the top crown (prevents front-to-back shark-fin
+            # ridges like Hansamu 171613!), gently 68% on lower sides/back; sleek lower nape on short quiffs/fades.
+            in_crown_top = hairgen._smoothstep(brow_y + 0.040, brow_y + 0.070, v[:, 1])
+            back_w = 0.68 + 0.32 * np.maximum(hairgen._smoothstep(head_c[2] - 0.08, head_c[2] + 0.02, v[:, 2]),
+                                              0.85 * in_crown_top)
             if is_quiff_or_spiky:
                 low_nape = (hairgen._smoothstep(brow_y + 0.045, brow_y + 0.005, v[:, 1])
                             * hairgen._smoothstep(head_c[2] + 0.01, head_c[2] - 0.04, v[:, 2]))
@@ -2086,14 +2106,22 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
                 disp[:, 1] += dy_fr
 
             cand = v + disp
-            # Clamp total displacement relative to original Konami mesh to prevent over-stretching
+            # Clamp total displacement relative to original Konami mesh:
+            # 1) On non-curly/non-spiky long/mullet cuts, cap TOP CROWN outward growth to <= 13 mm (prevents spiky
+            #    shark-fin crown bumps like Hansamu 171613!) while hanging tails below ears keep full `max_grow`!
+            is_vol_crown = bool(pick and (pick.get('is_curly') or pick.get('is_dreads') or pick.get('is_spiky_fade') or pick.get('is_short_quiff')))
+            grow_v = max_grow if is_vol_crown else (max_grow * (1.0 - 0.62 * in_crown_top) + 0.013 * (0.62 * in_crown_top))
             tot_d = cand - orig_v[pi]
             tot_r = (tot_d * rad_3d).sum(1)
-            tot_r_c = np.clip(tot_r, -max_shrink, max_grow)
+            tot_r_c = np.clip(tot_r, -max_shrink, grow_v)
             cand = orig_v[pi] + tot_d + rad_3d * (tot_r_c - tot_r)[:, None]
+            # 2) Clamp forward +Z protrusion on front bangs <= 4.0 mm so fringe hugs forehead in Side 90 (Betinho!)
+            z_lim = orig_v[pi][:, 2] + 0.0040
+            z_over = np.maximum(cand[:, 2] - z_lim, 0.0) * in_visor
+            cand[:, 2] -= z_over
             tot_len = np.linalg.norm(cand - orig_v[pi], axis=1, keepdims=True)
-            max_tot = max_grow * 1.15
-            cand = orig_v[pi] + (cand - orig_v[pi]) * np.minimum(1.0, max_tot / np.maximum(tot_len, 1e-6))
+            max_tot = np.maximum(grow_v, max_shrink) * 1.15
+            cand = orig_v[pi] + (cand - orig_v[pi]) * np.minimum(1.0, (max_tot[:, None] if np.ndim(max_tot) else max_tot) / np.maximum(tot_len, 1e-6))
             moved_v[pi] = cand
 
     # --- Optional Pillar 3: Multi-View Side / 3/4 Photo 3D Back-Profile Sculpting ---

@@ -288,34 +288,62 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
             rb_pix = rear_band > 0.35
             if rb_pix.any() and float((d_dark[rb_pix] > 0.50).mean()) > 0.15:
                 sb_trim = np.maximum(sb_trim, cv2.GaussianBlur(jaw_zone, (0, 0), max(2.2, size / 220.0)))
-            # Also clear any leftover target-base sideburn hair (`t_hair > 0.06`) stranded in the pre-ear /
-            # ear-lobe gap between `hair_zone` (eye_y - 30 mm) and `beard.zone` when an asymmetric base ear
-            # landmark shifts `beard.zone`'s front boundary forward (e.g. base 128106 on Pablo Oliviera!).
-            # Strictly above the jaw (`y > ear_y - 28 mm`) so goatees/chin stubble stay 100% untouched, and
-            # strictly gated by Konami's own hair alpha (`t_hair`) so ear folds (`alpha=0`) are NEVER touched!
+            # Also clear any leftover target-base sideburn hair stranded in the pre-ear / ear-lobe gap between
+            # `hair_zone` and `beard.zone` — BOTH alpha-channel hair (`t_hair > 0.06`, e.g. 128106 on Pablo) AND
+            # RGB-only painted base sideburns (`alpha = 0`, e.g. bearded base 163069 on Dedik or Marukawa!).
+            # Strictly above the jaw (`y > ear_y - 28 mm`) so goatees/chin stubble stay 100% untouched; for the
+            # RGB-dark branch, strictly limited to the pre-ear strip (`z < ear_z + 14 mm`) and excluded from the
+            # exact 3D ear cartilage (`shape.ear_points`) so ear folds/canals and front-cheek features stay intact!
             above_jaw = texproj.smoothstep(ear_y_s - 0.030, ear_y_s - 0.020, pos_s[:, 1])
             sb_ear = np.zeros((size, size), np.float32)
             sb_ear[ys_s, xs_s] = (in_front_ear * lat_face * below_cut * below_brow * above_jaw).astype(np.float32)
             sb_ear = cv2.GaussianBlur(sb_ear, (0, 0), max(2.0, size / 256.0))
-            t_sb_seed = ((sb_ear > 0.15) & (t_hair > 0.06)).astype(np.uint8)
+            t_lab = cv2.cvtColor(tex[..., :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+            t_sk_l = float(np.median(t_lab[int(size * 0.45):int(size * 0.65), int(size * 0.35):int(size * 0.65), 0]))
+            t_dark = np.clip((t_sk_l - t_lab[..., 0] - 14.0) / 18.0, 0.0, 1.0).astype(np.float32)
+            # Exact 3D ear protection mask in UV space (never touches ear cartilage, tragus border, or ear canal!)
+            ear_prot = np.zeros((size, size), bool)
+            try:
+                import shape as _shape
+                ep_t = _shape.ear_points(target_b['verts'], target_b['uvs'], target_b['tris'])
+                if ep_t is not None and len(ep_t['ear_pts']):
+                    d2_e = ((target_b['verts'][:, None] - ep_t['ear_pts'][None]) ** 2).sum(-1)
+                    ie_e = d2_e.argmin(1)
+                    de_e = np.sqrt(d2_e[np.arange(len(target_b['verts'])), ie_e])
+                    ve_e = np.where(de_e < 1e-4, ep_t['ear_w'][ie_e].max(1), 0.0)
+                    em_u = np.zeros((size, size), np.uint8)
+                    etris = target_b['tris'][(ve_e[target_b['tris']] > 0.05).any(1)]
+                    for t_e in etris:
+                        cv2.fillConvexPoly(em_u, np.round(target_b['uvs'][t_e] % 1 * size).astype(np.int32), 1)
+                    k_ep = max(5, int(round(15 * sc))) | 1
+                    ear_prot = cv2.dilate(em_u, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_ep, k_ep))) > 0
+            except Exception:  # noqa: BLE001
+                ear_prot = np.zeros((size, size), bool)
+            pre_ear_z = np.zeros((size, size), np.float32)
+            pre_ear_z[ys_s, xs_s] = texproj.smoothstep(ear_z_s + 0.014, ear_z_s + 0.002, pos_s[:, 2]).astype(np.float32)
+            cov_ok = np.ones((size, size), bool)
+            if cover is not None:
+                cov_rs = cover if cover.shape[:2] == (size, size) else cv2.resize(cover, (size, size), interpolation=cv2.INTER_AREA)
+                cov_ok = cov_rs < 0.75
+            rgb_sb_seed = (sb_ear > 0.15) & (pre_ear_z > 0.35) & (~ear_prot) & cov_ok & (t_dark > 0.35) if ear_prot.any() else np.zeros((size, size), bool)
+            t_sb_seed = (((sb_ear > 0.15) & (t_hair > 0.06)) | rgb_sb_seed).astype(np.uint8)
             if t_sb_seed.any():
                 from texedit import push_pull as _pp
                 k_tsb = max(5, int(round(17 * sc))) | 1
                 t_sb_dil = cv2.dilate(t_sb_seed, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_tsb, k_tsb))).astype(np.float32)
-                t_sb_m = np.clip(cv2.GaussianBlur(t_sb_dil, (0, 0), max(2.2, size / 220.0)) * sb_ear, 0.0, 1.0)
+                ear_clear = cv2.GaussianBlur((~ear_prot).astype(np.float32), (0, 0), max(1.5, size / 320.0)) if ear_prot.any() else 1.0
+                t_sb_m = np.clip(cv2.GaussianBlur(t_sb_dil, (0, 0), max(2.2, size / 220.0)) * sb_ear * ear_clear, 0.0, 1.0)
                 if t_sb_m.max() > 0.08:
                     sm_t = min(size, 512)
-                    t_lab = cv2.cvtColor(tex[..., :3], cv2.COLOR_RGB2LAB).astype(np.float32)
-                    t_sk_l = float(np.median(t_lab[int(size * 0.45):int(size * 0.65), int(size * 0.35):int(size * 0.65), 0]))
-                    t_dark = np.clip((t_sk_l - t_lab[..., 0] - 14.0) / 18.0, 0.0, 1.0).astype(np.float32)
                     tt_sm = cv2.resize(tex[..., :3], (sm_t, sm_t), interpolation=cv2.INTER_AREA).astype(np.float32)
                     tm_sm = cv2.resize(t_sb_m, (sm_t, sm_t), interpolation=cv2.INTER_AREA) > 0.12
                     th_sm = cv2.resize(t_hair, (sm_t, sm_t), interpolation=cv2.INTER_AREA)
                     td_sm = cv2.resize(t_dark, (sm_t, sm_t), interpolation=cv2.INTER_AREA)
                     on_sm = cv2.resize(on.astype(np.float32), (sm_t, sm_t), interpolation=cv2.INTER_AREA) > 0.5
-                    kt_sm = ((~tm_sm) & (th_sm < 0.08) & (td_sm < 0.25) & on_sm).astype(np.float32)
+                    ep_sm = cv2.resize(ear_prot.astype(np.float32), (sm_t, sm_t), interpolation=cv2.INTER_AREA) > 0.3
+                    kt_sm = ((~tm_sm) & (~ep_sm) & (th_sm < 0.08) & (td_sm < 0.25) & on_sm).astype(np.float32)
                     if kt_sm.sum() < 200:
-                        kt_sm = ((~tm_sm) & (th_sm < 0.08)).astype(np.float32)
+                        kt_sm = ((~tm_sm) & (~ep_sm) & (th_sm < 0.08)).astype(np.float32)
                     if kt_sm.sum() > 200:
                         t_fill = cv2.resize(_pp(tt_sm, kt_sm), (size, size), interpolation=cv2.INTER_LINEAR)
                         tex = tex.copy()

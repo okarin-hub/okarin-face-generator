@@ -456,11 +456,20 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         np.concatenate([G_pred[12:22, 2:8, 2].ravel(), G_pred[12:22, 24:30, 2].ravel()]), 75
     ))
     q_peaky = float(tp_q[5:11].max() - 0.5 * (tp_q[:4].mean() + tp_q[12:].mean()))
+    bp_std_q = float(np.std(bp_q[3:13]))
+    # Require genuinely peaked top (q_peaky >= 0.43) so smooth side-parts (e.g. Peralta 0.397) and two-block comma
+    # cuts (e.g. Marukawa 0.283) are never misclassified as upright brush-up quiffs while Dedik/Syahrul/Witan keep True!
     is_short_quiff_q = (
         (not is_buzz_q) and (not is_curly_q) and (not is_dreads_q) and (not is_long_q) and (not is_pulled_q)
-        and (side_lo_q < 0.04) and (fh_cov_q < 0.28) and (cs_q >= 0.21) and (pred_top_q >= 0.008)
+        and (side_lo_q < 0.04) and (fh_cov_q < 0.24) and (cs_q >= 0.21) and (pred_top_q >= 0.008)
+        and (q_peaky >= 0.43)
     )
     is_spiky_fade_q = is_short_quiff_q and (q_peaky >= 0.48) and (cs_q >= 0.28)
+    # Straight horizontal fringe / French crop: even bangs across forehead + short tapered sides (not mullet/curly!)
+    is_french_crop_q = (
+        (not is_buzz_q) and (not is_curly_q) and (not is_dreads_q) and (not is_long_q) and (not is_pulled_q)
+        and (side_lo_q < 0.04) and (neck_q < 0.03) and (fh_cov_q >= 0.25) and (bp_std_q < 0.022)
+    )
 
     # 3D GroomField descriptor cosine
     gq = np.concatenate([
@@ -580,6 +589,14 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         st_pen += np.where(top_h_db < 0.011, -0.18, 0.0)
         if fh_cov_q < 0.16:
             st_pen += np.where(fh_cov_db > 0.20, -0.14, 0.0)
+    fc_pen = np.zeros(N, np.float32)
+    if is_french_crop_q and bank.get('has_v95_profiles'):
+        # Straight horizontal French-crop fringe: prefer even bangs + tapered sides over diagonal side-sweeps or bushy non-tapered cuts
+        bp_std_db = np.std(bank['bot_prof'][:, 3:13], axis=1)
+        fc_pen += np.where((bp_std_db <= 0.025) & (fh_cov_db >= 0.24) & (top_h_db >= 0.007), 0.065, 0.0)
+        fc_pen += np.where(bp_std_db >= 0.030, -0.070, 0.0)
+        fc_pen += np.where(lo_s_db >= 0.0045, -0.045, 0.0)
+        st_pen += fc_pen
     if fade_info['level'] == 'high' and not is_curly_q:
         # Strongly prefer TRUE NATIVE Konami fade donors (lo_s <= 2.2 mm: e.g. 161910, 147442, 143286, 59657!)
         # with authentic Konami fade texture & zero bushy side cards, and penalize thick-sided non-fade donors
@@ -589,6 +606,11 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     elif fade_info['level'] == 'mid' and not is_curly_q:
         st_pen += np.where(lo_s_db <= 0.0032, 0.048, 0.0)
         st_pen += np.where(lo_s_db > 0.0075, -0.055, 0.0)
+    elif fade_info['level'] == 'low' and float(fade_info.get('dh_mid', 0.0)) >= 0.45 and not is_curly_q:
+        # Low taper with full hair on mid-temples (dh_mid >= 0.45): prefer tapered sides (2.2..4.4 mm) over
+        # high shaved-skin fade donors (<= 1.8 mm) that leave bare white temples!
+        st_pen += np.where((lo_s_db >= 0.0022) & (lo_s_db <= 0.0044), 0.055, 0.0)
+        st_pen += np.where(lo_s_db <= 0.0018, -0.045, 0.0)
 
     # Poin 1 (v1.0.1): Light / Blonde / Platinum Donor Preference — when photo hair is genuinely light
     # (L >= 52 in OpenCV Lab after specular-safe photo_features), prefer naturally light/blonde Konami donors
@@ -711,9 +733,20 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     ng_mir = ng1 > ng0
     ranked_nogate = [str(pids[int(i)]) for i in np.argsort(np.where(avail, ng_best, -999.0))[::-1][:8]]
 
+    # 1b. Appearance-first style specialists (DINOv2 + hairline contour + 3D top/side taper, immune to raw 2D mask width noise)
+    if bank.get('has_v95_profiles'):
+        sty0 = 0.44 * sim_d0 + 0.20 * sim_bot0 + 0.18 * sim_vol + 0.10 * iou_f0 + 0.08 * sim_fh_open + cap_pen + fc_pen
+        sty1 = 0.44 * sim_d1 + 0.20 * sim_bot1 + 0.18 * sim_vol + 0.10 * iou_f1 + 0.08 * sim_fh_open + cap_pen + fc_pen - 0.015
+    else:
+        sty0 = 0.65 * sim_d0 + 0.35 * iou_f0 + cap_pen
+        sty1 = 0.65 * sim_d1 + 0.35 * iou_f1 + cap_pen - 0.015
+    sty_best = np.maximum(sty0, sty1)
+    sty_mir = sty1 > sty0
+    ranked_style = [str(pids[int(i)]) for i in np.argsort(np.where(avail, sty_best, -999.0))[::-1][:6]]
+
     # 2. Cross-penalty-free Cap (Top + Fringe + Forehead Opening) specialists for rakit
-    cap0 = 0.32 * sim_d0 + 0.24 * ziou(bank['m32'], m32_q, z_top) + 0.22 * ziou(bank['m32'], m32_q, z_fh) + 0.22 * iou_f0 + cap_pen
-    cap1 = 0.32 * sim_d1 + 0.24 * ziou(bank['m32_flip'], m32_q, z_top) + 0.22 * ziou(bank['m32_flip'], m32_q, z_fh) + 0.22 * iou_f1 + cap_pen - 0.015
+    cap0 = 0.32 * sim_d0 + 0.24 * ziou(bank['m32'], m32_q, z_top) + 0.22 * ziou(bank['m32'], m32_q, z_fh) + 0.22 * iou_f0 + cap_pen + fc_pen
+    cap1 = 0.32 * sim_d1 + 0.24 * ziou(bank['m32_flip'], m32_q, z_top) + 0.22 * ziou(bank['m32_flip'], m32_q, z_fh) + 0.22 * iou_f1 + cap_pen + fc_pen - 0.015
     cap_best = np.maximum(cap0, cap1)
     cap_mir = cap1 > cap0
     ranked_cap = [str(pids[int(i)]) for i in np.argsort(np.where(avail, cap_best, -999.0))[::-1][:5]]
@@ -740,12 +773,14 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     # Build unified candidate metadata map (storing mirror preference per candidate)
     cand_pool_idx = (set(np.argsort(sc_best)[::-1][:60].tolist())
                      | {int(np.nonzero(pids == q)[0][0])
-                        for q in ranked_nogate + ranked_cap + ranked_sides + ranked_low})
+                        for q in ranked_nogate + ranked_style + ranked_cap + ranked_sides + ranked_low})
     cand_meta = {}
     for i in cand_pool_idx:
         pid_i = str(pids[int(i)])
         mir_i = bool(ng_mir[int(i)]) if pid_i in ranked_nogate and pid_i not in [str(pids[int(x)]) for x in cand_idx] else (
-            bool(cap_mir[int(i)]) if pid_i in ranked_cap else bool(is_mir[int(i)])
+            bool(sty_mir[int(i)]) if pid_i in ranked_style and pid_i not in [str(pids[int(x)]) for x in cand_idx] else (
+                bool(cap_mir[int(i)]) if pid_i in ranked_cap else bool(is_mir[int(i)])
+            )
         )
         cand_meta[pid_i] = {
             'mirror': mir_i,
@@ -773,6 +808,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         'is_long': bool(is_long_q),
         'is_short_quiff': bool(is_short_quiff_q),
         'is_spiky_fade': bool(is_spiky_fade_q),
+        'is_french_crop': bool(is_french_crop_q),
         'two_tone': two_tone,
         'pc': pc,
         'fh_cov': fh_cov_q,
@@ -781,6 +817,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         'donor_lo_side': float(lo_s_db[chosen]),
         'ranked': [str(pids[int(i)]) for i in np.argsort(sc_best)[::-1][:60]],
         'ranked_nogate': ranked_nogate,
+        'ranked_style': ranked_style,
         'ranked_cap': ranked_cap,
         'ranked_sides': ranked_sides,
         'ranked_low': ranked_low,

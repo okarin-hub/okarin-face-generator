@@ -996,12 +996,13 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     tmp = Path(tempfile.mkdtemp(prefix='hq_hair_', dir=out_root))
     try:
         faces = {first: out_face}
-        # Diverse candidate pool (capped at 7 unique extras -> max 2 parallel waves of 4 workers!):
-        # top whole-head AI picks + gate-free visual/forehead picks + cross-penalty-free cap/sides/tail specialists!
+        # Diverse candidate pool (capped at 8 unique extras -> max 2 parallel waves of 4 workers!):
+        # top whole-head AI picks + gate-free visual picks + appearance/hairline specialists + cap/sides/tail specialists!
         n_rank = max(4, k - 2)
         pool = (
             (pick.get('ranked') or [])[:n_rank]
-            + (pick.get('ranked_nogate') or [])[:4]
+            + (pick.get('ranked_nogate') or [])[:3]
+            + (pick.get('ranked_style') or [])[:3]
             + (pick.get('ranked_cap') or [])[:2]
             + (pick.get('ranked_sides') or [])[:1]
             + (pick.get('ranked_low') or [])[:1]
@@ -1025,12 +1026,15 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
             print(f'high quality hair: {pid} {info} -> {s:.3f}', flush=True)
             if s > best + 0.008:   # a clear multi-signal win over the current best
                 best_pid, best = pid, s
-        # Try modular assembly: mullet/3-region AND two-block (for non-long/non-buzz/non-dreads cuts), keep best!
+        # Try modular assembly: mullet/3-region ONLY when long/neck tails exist (never mid-head slice short cuts
+        # whose undercap solid-alpha strip can expose a horizontal band!), two-block on non-long cuts, skip on dreads!
         best_asm = None
         names = list(faces)
-        if len(faces) > 1 and not pick.get('is_pulled') and not pick.get('is_buzz'):
-            asm_modes = ['mullet']
-            if not (pick.get('is_long') or pick.get('is_dreads')):
+        if len(faces) > 1 and not pick.get('is_pulled') and not pick.get('is_buzz') and not pick.get('is_dreads'):
+            asm_modes = []
+            if pick.get('is_long') or pick.get('ranked_low'):
+                asm_modes.append('mullet')
+            if not pick.get('is_long'):
                 asm_modes.append('twoblock')
             for amode in asm_modes:
                 adst = tmp / f'rakit_{amode}' / player_id
@@ -1046,7 +1050,7 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
                           f'{names[a_part["sides"]]}, back {names[a_part["back"]]}) {info_a} -> {s_a:.3f}', flush=True)
                     if best_asm is None or s_a > best_asm[0]:
                         best_asm = (s_a, a_info, a_part, adst)
-        if best_asm and best_asm[0] >= best:
+        if best_asm and best_asm[0] > best + 0.012:
             s_a, assembled, part, adst = best_asm
             base_pid = names[part['cap']]
             if base_pid != first:   # full build of the cap donor (reuse pick_for + crown=False to keep exact skull!)
@@ -1438,7 +1442,10 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     # height only, so the photo's crown is that much higher again
     if crown and hair_dir and hair_dir != 'auto':
         Pf = P + field(np.nan_to_num(P))
-        gap = crown_gap(out, st.get('rgb_raw', rgb), np.linalg.norm(Pf[234, :2] - Pf[454, :2]))
+        has_bangs = bool(use_opt_b and optb_pick
+                         and (optb_pick.get('is_french_crop') or float(optb_pick.get('fh_cov', 0.0)) >= 0.25))
+        gap = crown_gap(out, st.get('rgb_raw', rgb), np.linalg.norm(Pf[234, :2] - Pf[454, :2]),
+                        has_bangs=has_bangs)
         # Automatic head_height capped: +8 mm upward (prevents stretched alien foreheads / shell creases) and
         # -12 mm downward (compresses overly tall/elongated skulls cleanly); manual GUI slider keeps full +-20 mm.
         lim_up = min(shape.limit('head_height') / 1000, HEAD_AUTO_MAX)
@@ -1625,7 +1632,7 @@ def crown_ratio(head, lm):
     return (brow - rows.min()) / np.linalg.norm(lm[234, :2] - lm[454, :2])
 
 
-def crown_gap(out, rgb, cheek_m):
+def crown_gap(out, rgb, cheek_m, has_bangs=False):
     """How far (m) the build's crown (hair included) is below the photo's, both read alike (front render through
     the segmenter, as the hair index). Upward stretches are skipped when either the donor's hair OR the photo's own
     top hair is thick (prevents pulling the skull up for hair volume). Downward compression IS still applied when the
@@ -1655,11 +1662,9 @@ def crown_gap(out, rgb, cheek_m):
     # much taller than the photo's (e.g. receding/tall skull), lower the skull so the forehead looks proportional.
     skin_gap = (want_skin - got_skin) * cheek_m if (want_skin is not None and got_skin is not None) else None
     if thick_photo:
-        # Guard against eyebrow-level forward bangs (e.g. Borsani want_skin=0.080): bangs hide the bare
-        # forehead skin even when the photo's total crown (want) is equal or taller than the build (got)!
-        # Only compress via bare-forehead skin_gap when forehead skin is genuinely visible (>= 0.14) AND
-        # the build's overall head/skull actually sits taller than the photo.
-        if (skin_gap is not None and skin_gap < -0.005
+        # Guard against forward bangs / French crops (`has_bangs` or `want_skin < 0.14`): bangs occlude the upper
+        # forehead skin, so comparing `want_skin` (bangs tip) against a donor's hairline would wrongly crush the skull!
+        if (not has_bangs and skin_gap is not None and skin_gap < -0.005
                 and want_skin >= 0.14 and (gap < -0.006 or bald > want - 0.06)):
             adj = float(skin_gap + 0.002)
             print(f'crown: photo top hair thick ({want - want_skin:.3f}), but bare forehead taller than photo '

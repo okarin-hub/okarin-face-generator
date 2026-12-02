@@ -169,12 +169,15 @@ def ai_hair_tab02():
         assert win.tex_values()['hair_gen'] == 2 and 1 not in win.hair_ai.seg_btns
         win.hair_ai.dir_box.setValue(5)
         assert win.tex_values()['hair_gen_dir'] == 5
-        win.hair_rb.setValue(1)   # high quality: the top hair candidates are each built (fit.finish_hair_best)
+        assert win.tex_values()['hair_rb'] == 1   # auto-rakit v2 is enabled by default (fit.finish_hair_best)
+        win.hair_rb.setValue(0)
+        assert win.tex_values()['hair_rb'] == 0
+        win.hair_rb.setValue(1)
         assert win.tex_values()['hair_rb'] == 1
     finally:
         win.hair_ai.setValue(0)
         win.hair_ai.dir_box.setValue(0)
-        win.hair_rb.setValue(0)
+        win.hair_rb.setValue(gui.texproj.DEFAULTS['hair_rb'])
     assert win.hair_box.isEnabled() and win.tex_values()['hair_gen'] == 0
 check('Tab 02 AI hair checkbox toggles donor picker and reaches tex_values', ai_hair_tab02)
 

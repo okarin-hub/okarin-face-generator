@@ -223,6 +223,25 @@ def recolor_hair_texture(rgba, opts, part='hair', split=False):
     if not any(o.values()) and ombre_amt <= 0.0:
         return rgba
     rgb = rgba[:, :, :3].astype(np.float32) / 255.0
+    # Guard Konami face-shell hair atlases (~12% of library, e.g. 45300 / 106628 / 170377) whose transparent
+    # `alpha < 12` pixels hold bright forehead/face skin: brightening/saturating those skin pixels bleeds glowing
+    # gold/white crust onto the hairline via bilinear filtering & mipmaps! Bleed real hair RGB into transparent
+    # pixels first whenever transparent areas are markedly brighter than visible hair pixels.
+    alp = rgba[:, :, 3]
+    trans = alp < 12
+    vis_h = alp >= 28
+    if float(trans.mean()) > 0.15 and int(vis_h.sum()) > 200:
+        if float(rgb[trans].mean()) > float(rgb[vis_h].mean()) + 0.10:
+            from texedit import push_pull as _pp
+            h_t, w_t = rgb.shape[:2]
+            sc_t = min(1.0, 512.0 / max(h_t, w_t))
+            sh_t, sw_t = max(32, int(round(h_t * sc_t))), max(32, int(round(w_t * sc_t)))
+            rgb_sm = cv2.resize(rgb, (sw_t, sh_t), interpolation=cv2.INTER_AREA)
+            vis_sm = (cv2.resize(vis_h.astype(np.float32), (sw_t, sh_t), interpolation=cv2.INTER_AREA) > 0.35).astype(np.float32)
+            if vis_sm.sum() > 50:
+                bleed = cv2.resize(_pp(rgb_sm, vis_sm), (w_t, h_t), interpolation=cv2.INTER_LINEAR)
+                tr_w = smoothstep(24.0, 4.0, alp.astype(np.float32))[..., None]
+                rgb = rgb * (1.0 - tr_w) + bleed * tr_w
     if any(o.values()):
         rgb = hair_color(rgb, o)
     if ombre_amt > 0.0:

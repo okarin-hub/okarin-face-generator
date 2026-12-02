@@ -246,3 +246,17 @@ t_q = np.array([[0, 1, 2], [0, 2, 3]], np.int32)
 hz_q, _ = hair.hair_zone(v_q, uv_q, t_q, P_br, 128, feather=1.0, bearded=False)
 assert float(hz_q[64, 64]) < 0.05, f'hair_zone must not overlap long outer eyebrow tip: {hz_q[64, 64]:.2f}'
 print(f'eyebrow outer-tip hair_zone guard ok (tip={hz_q[64, 64]:.3f})')
+
+# 11. Face-shell hair recolor skin-bleed guard & platinum-white hair recolor
+import hairmatch  # noqa: E402
+shell_rgba = np.zeros((128, 256, 4), np.uint8)
+shell_rgba[:, :, :3] = (210, 155, 130)      # bright forehead skin in transparent region (like 45300)
+shell_rgba[:48, :, :3] = (55, 42, 34)       # dark brown buzz hair on top strip
+shell_rgba[:48, :, 3] = 255
+rec_sh = texproj.recolor_hair_texture(shell_rgba, {'hair_bright': 100, 'hair_sat': 65})
+# Transparent border 2 px outside the hairline MUST NOT blow out into glowing gold/white (RGB > 200)!
+border_rgb = rec_sh[50:54, :, :3].mean()
+assert border_rgb < 140.0, f'face-shell hair recolor exploded transparent skin border: {border_rgb:.1f}'
+rec_plat = hairmatch.recolor_to(np.array([45.0, 132.0, 135.0]), np.array([203.0, 129.0, 133.0]))
+assert rec_plat.get('hair_sat', 0) <= 0, f'platinum hair recolor must never boost warm saturation: {rec_plat}'
+print(f'face-shell hair bleed & platinum recolor ok (border={border_rgb:.1f}, plat={rec_plat})')

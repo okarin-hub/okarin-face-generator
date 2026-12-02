@@ -107,14 +107,15 @@ def photo_features(rgb, lm):
         # the overall median up to L~90 (light brown/blonde). Detect thin hair OR skin+stubble bimodal
         # luminance spread and sample the darkest 30% of pixels (actual hair follicles, like beard3d.recolor).
         top_area = int((mask[:BROW_Y] > 0.5).sum())
-        p25, p75 = float(np.percentile(lab[:, 0], 25)), float(np.percentile(lab[:, 0], 75))
+        p25, p50, p75 = (float(x) for x in np.percentile(lab[:, 0], [25, 50, 75]))
         # Guard thick blonde/light-brown hair with sunlit highlights (e.g. simon graves p25=58/p50=97/p75=136,
         # 116934015 p25=49/p50=74/p75=103): only sample the darkest 30% on thick hair when p25 is genuinely
         # dark stubble (<34) mixed with bright bare scalp (p75>95), never on golden/dirty blonde highlights!
-        # short hair takes the darkest pixels only when it is stubble over scalp: even its darkest 15% read light
-        # (nicola 67). Short solid hair's median is its colour: Camarda's brown read as black (darkest 15% L 25,
-        # buzz darkening -> 11) while its median is 58 with chroma 12; Luiz 29 -> 4, Julian 19 -> 1
-        buzz_mix = top_area < 1050 and float(np.percentile(lab[:, 0], 15)) > 45.0
+        # Short hair takes the darkest pixels ONLY when it is dark stubble over pale scalp (`p50 < 140`,
+        # `p75 < 170`, like nicola p15=67/p50~85): genuinely bleached platinum/white short hair (e.g. MV
+        # p50=203, p75=219!) MUST use its true median instead of sampling the darkest 15% shadow roots!
+        buzz_mix = (top_area < 1050 and float(np.percentile(lab[:, 0], 15)) > 45.0
+                    and p50 < 140.0 and p75 < 170.0)
         if buzz_mix or (p75 - p25 > 36.0 and p25 < 34.0 and p75 > 95.0):
             pct = 15 if buzz_mix else 30
             cut = float(np.percentile(lab[:, 0], pct))
@@ -749,8 +750,23 @@ def recolor_to(donor_lab, photo_lab):
         d_dye = float(np.linalg.norm(cv2.cvtColor(got_d[None, None].astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0] - target))
         if d_dye < best_d:
             return dye_rec
-    out = {'bright': b, 'sat': sat, 'hue': int(round(h))}
+    # Genuinely bleached platinum / silver-white photo hair (`photo_lab[0] > 155, chroma < 8`): when multiplicative
+    # bright+sat leaves a darker donor still dull/grey-brown, lift cleanly using `hair_grey` (neutral silver lift)!
+    grey_v = 0
+    if is_silver and photo_lab[0] > 155.0 and got_lab is not None and (target[0] - got_lab[0]) > 14.0:
+        best_g = (best_d, b, sat, 0)
+        for g in (30, 50, 70, 85, 100):
+            for bg in (b, min(100, b + 20), 60, 80, 100):
+                got_g = texproj.hair_color(src, {'hair_bright': bg, 'hair_sat': min(sat, -40), 'hair_hue': h, 'hair_grey': g})
+                gl = cv2.cvtColor(got_g[None, None].astype(np.float32), cv2.COLOR_RGB2LAB)[0, 0]
+                dg = float(np.linalg.norm(gl - target))
+                if dg < best_g[0]:
+                    best_g = (dg, bg, min(sat, -40), g)
+        _, b, sat, grey_v = best_g
+    out = {'bright': b, 'sat': sat, 'hue': int(round(h)), 'grey': grey_v}
     rec = {f'{part}_{k}': v for part in ('hair', 'scalp') for k, v in out.items() if v}
+    if 'scalp_grey' in rec:
+        rec['scalp_grey'] = min(rec['scalp_grey'], 60)
     for k in ('scalp_bright', 'scalp_sat'):   # painted scalp hair is strands over skin: keep both positive AND negative
         if k in rec:                          # shifts bounded to [-SCALP_MAX, +SCALP_MAX] so buzz/hairline never turns grey
             rec[k] = int(np.clip(rec[k], -SCALP_MAX, SCALP_MAX))

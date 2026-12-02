@@ -545,7 +545,11 @@ def judge_features(rgb, lm=None):
         dino_s = (e / (np.linalg.norm(e) + 1e-8)).astype(np.float32)
     except Exception:  # noqa: BLE001 (fallback to mask-only scoring if DINO unavailable)
         pass
-    return {'hm': hm, 'fm': fm, 'z_fh': z_fh, 'dino_s': dino_s, 'lm': lm}
+    hair_lab = None
+    if int(hm.sum()) > 100:
+        lab4 = cv2.cvtColor(rgb4.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+        hair_lab = np.median(lab4[hm], axis=0).astype(np.float32)
+    return {'hm': hm, 'fm': fm, 'z_fh': z_fh, 'dino_s': dino_s, 'lm': lm, 'hair_lab': hair_lab}
 
 
 def judge_compare(pf, rf):
@@ -673,6 +677,30 @@ def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, che
         hpen = float(np.clip((back_gap - 0.14) / 0.14, 0.0, 1.0) * 0.15)
         s -= hpen
         info += f' (-hole {hpen:.3f})'
+    # Light / bleached / platinum hair fidelity guard (ONLY fires when photo hair is genuinely bright L* > 56,
+    # leaving 100% of dark/black/brown-haired players untouched): penalize dark/muddy candidates and 2D
+    # face-shell buzz atlases (45300/106628) that cannot cleanly bleach to platinum-white like real 3D cards (112172)!
+    ph_hl, rn_hl = pf.get('hair_lab'), rf.get('hair_lab')
+    if ph_hl is not None and rn_hl is not None and float(ph_hl[0]) > 56.0:
+        dL_col = max(0.0, float(ph_hl[0] - rn_hl[0]) - 12.0)
+        ph_c = float(np.hypot(ph_hl[1], ph_hl[2]))
+        rn_c = float(np.hypot(rn_hl[1], rn_hl[2]))
+        cpen = float(np.clip(dL_col / 28.0, 0.0, 1.0) * 0.095)
+        if ph_c < 9.5 and rn_c > 13.0:
+            cpen += float(np.clip((rn_c - 13.0) / 14.0, 0.0, 1.0) * 0.045)
+        if check_back_hole:
+            # Check if candidate's hair strand atlas is a Konami face-shell texture (>22% warm face skin pixels)
+            for pt in parts:
+                if pt.get('material', '').startswith('fox_hair') and 'tex' in pt and pt['tex'].ndim == 3 and pt['tex'].shape[2] == 4:
+                    t_sm = cv2.resize(pt['tex'][..., :3], (128, 64), interpolation=cv2.INTER_AREA)
+                    tl = cv2.cvtColor(t_sm.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+                    sk_f = float(((tl[..., 0] > 42.0) & (tl[..., 0] < 85.0) & (tl[..., 1] > 7.5) & (tl[..., 2] > 7.5)).mean())
+                    if sk_f > 0.22:
+                        cpen += 0.060
+                        break
+        if cpen > 0.005:
+            s -= cpen
+            info += f' (-col {cpen:.3f})'
     if dreads:
         # Prefer true volumetric 3D Konami dreadlock meshes (~10k+ tris like 169307) over sparse flat 2D cards (~3k tris)
         n_htris = sum(len(p['t']) for p in parts if p['material'].startswith('fox_hair'))

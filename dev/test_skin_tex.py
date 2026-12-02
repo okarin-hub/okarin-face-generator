@@ -178,3 +178,32 @@ t_custom = portrait._eye_texture(iris_rgb=(32, 20, 15))
 assert np.array_equal(t_def[40:], t_custom[40:]), 'sclera rows must stay identical for eye_metrics invariance'
 assert float(t_custom[22, 0, :3].mean()) < float(t_def[22, 0, :3].mean()) - 15.0
 print(f'photo_iris_color & portrait eyeball tint ok (dark=#{col_dark:06x}, green=#{col_green:06x})')
+
+# 8. Eyelid arc smoothing & split-hemifield orbital cushioning (fit._smooth_cushion_eyes)
+import fit, shape  # noqa: E402
+P_syn = np.zeros((468, 3), float)
+ok_syn = np.ones(468, bool)
+# Lay out right eye corners & lower/upper arc cleanly at ~3 mm spacing + one lower orbital neighbor 3 mm below 145
+for k, idx in enumerate([33, 246, 161, 160, 159, 158, 157, 173, 133]):
+    P_syn[idx] = [-0.045 + k * 0.0035, 0.010 + (0.004 if 1 <= k <= 7 else 0.0), 0.08]
+for k, idx in enumerate([33, 7, 163, 144, 145, 153, 154, 155, 133]):
+    P_syn[idx] = [-0.045 + k * 0.0035, 0.010 - (0.004 if 1 <= k <= 7 else 0.0), 0.08]
+# Left eye far away so independent
+for k, idx in enumerate([263, 466, 388, 387, 386, 385, 384, 398, 362]):
+    P_syn[idx] = [0.045 - k * 0.0035, 0.010 + (0.004 if 1 <= k <= 7 else 0.0), 0.08]
+for k, idx in enumerate([263, 249, 390, 373, 374, 380, 381, 382, 362]):
+    P_syn[idx] = [0.045 - k * 0.0035, 0.010 - (0.004 if 1 <= k <= 7 else 0.0), 0.08]
+P_syn[23] = P_syn[145] + np.array([0.0, -0.003, 0.0])     # lower orbital ring 3 mm below 145
+P_syn[27] = P_syn[159] + np.array([0.0, +0.003, 0.0])     # upper orbital ring 3 mm above 159
+P_syn[105] = P_syn[159] + np.array([0.0, +0.010, 0.0])    # brow (protected!)
+# Put a sharp sawtooth +2.5 mm spike on 145 and -2.5 mm closure on upper lid 159
+D_in = np.zeros((468, 3), float)
+D_in[145, 1] = +0.0025
+D_in[159, 1] = -0.0025
+D_in[105, 1] = +0.0015
+D_out = fit._smooth_cushion_eyes(P_syn, ok_syn, D_in, cushion=True)
+assert D_out[145, 1] < 0.00125, f'lower lid spike must be damped/smoothed: {D_out[145, 1]}'
+assert D_out[23, 1] > 0.0002, f'lower orbital neighbor 23 must follow lower lid smoothly: {D_out[23, 1]}'
+assert D_out[27, 1] < -0.0004, f'upper orbital neighbor 27 must follow upper lid smoothly: {D_out[27, 1]}'
+assert abs(D_out[105, 1] - 0.0015) < 1e-9, f'protected brow 105 must stay untouched: {D_out[105, 1]}'
+print(f'_smooth_cushion_eyes ok (145={D_out[145,1]*1000:+.2f}mm, nbr23={D_out[23,1]*1000:+.2f}mm, nbr27={D_out[27,1]*1000:+.2f}mm)')

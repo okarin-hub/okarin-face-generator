@@ -315,6 +315,78 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
 
 EYES_LM = ((159, 145, 33, 133), (386, 374, 263, 362))   # per eye: upper lid, lower lid, two corners
 
+# Ordered eyelid contour arcs (outer corner -> lid -> inner corner) and anatomical parabolic arch weights.
+# Moving lid landmarks smoothly along their arc AND cushioning the adjacent orbital ring (~2-16 mm outside the lid)
+# prevents biharmonic RBF shear walls that otherwise crumpled thin Konami eyelids into backfacing sawtooth folds!
+_EYE_ARCS = (
+    ([33, 246, 161, 160, 159, 158, 157, 173, 133], [33, 7, 163, 144, 145, 153, 154, 155, 133]),
+    ([263, 466, 388, 387, 386, 385, 384, 398, 362], [263, 249, 390, 373, 374, 380, 381, 382, 362]),
+)
+_UP_ARCH_W = {159: 1.00, 158: 0.88, 160: 0.88, 157: 0.62, 161: 0.62, 173: 0.28, 246: 0.28,
+              386: 1.00, 385: 0.88, 387: 0.88, 384: 0.62, 388: 0.62, 398: 0.28, 466: 0.28}
+_LO_ARCH_W = {145: 1.00, 144: 0.85, 153: 0.85, 163: 0.55, 154: 0.55, 7: 0.22, 155: 0.22,
+              374: 1.00, 373: 0.85, 380: 0.85, 390: 0.55, 381: 0.55, 249: 0.22, 382: 0.22}
+_EYE_PROTECTED = (set(shape.EYE_R) | set(shape.EYE_L) | set(shape.BROWS) | set(shape.LIPS)
+                  | set(shape.NOSE_BRIDGE) | set(shape.NOSE_TIP))
+
+
+def _smooth_cushion_eyes(P, ok, D_photo, cushion=True, base_D=None):
+    """Smooth eyelid displacements along each upper/lower arc (removing per-landmark MediaPipe jitter & sawtooth
+    bumps on the thin lower-lid rim) and cushion the adjacent orbital ring (2.5-16 mm outside each eye, split cleanly
+    between upper/lower hemifields) so `shape.rbf_field` never pins the skin 2.5 mm from a moving eyelid at zero!
+    When `base_D` is given, only the delta `D_photo - base_D` is cushioned onto orbital neighbors (safe for non-FLAME)."""
+    full = np.zeros((468, 3), float)
+    full[ok] = D_photo
+    ref = np.zeros((468, 3), float)
+    if base_D is not None:
+        ref[ok] = base_D
+    # 1. Arc-smooth eyelid contours (endpoints stay anchored, interior landmarks curve smoothly; tight lower-lid clamp)
+    for up_arc, lo_arc in _EYE_ARCS:
+        for arc, passes, is_lo in ((up_arc, 3, False), (lo_arc, 5, True)):
+            for _ in range(passes):
+                nxt = full.copy()
+                for k in range(1, len(arc) - 1):
+                    i0, i1, i2 = arc[k - 1], arc[k], arc[k + 1]
+                    if ok[i0] and ok[i1] and ok[i2]:
+                        nxt[i1] = 0.25 * full[i0] + 0.50 * full[i1] + 0.25 * full[i2]
+                full = nxt
+            if is_lo and base_D is None:
+                for idx in arc[1:-1]:
+                    if ok[idx]:
+                        full[idx, 1] = float(np.clip(full[idx, 1], -0.0014, 0.0012))
+                        full[idx, 0] = float(np.clip(full[idx, 0], -0.0015, 0.0015))
+    if not cushion:
+        return full[ok]
+    # 2. Cushion orbital neighbors (split upper vs lower hemifield relative to each eye's corner line)
+    delta = full - ref
+    for up_arc, lo_arc in _EYE_ARCS:
+        c0, c1 = up_arc[0], up_arc[-1]
+        if not (ok[c0] and ok[c1]):
+            continue
+        eye_y = 0.5 * (P[c0, 1] + P[c1, 1])
+        up_src = [i for i in up_arc if ok[i] and np.isfinite(P[i]).all()]
+        lo_src = [i for i in lo_arc if ok[i] and np.isfinite(P[i]).all()]
+        all_src = list(dict.fromkeys(up_src + lo_src))
+        if not all_src:
+            continue
+        for j in range(468):
+            if not ok[j] or j in _EYE_PROTECTED or not np.isfinite(P[j]).all():
+                continue
+            d_min = float(np.linalg.norm(P[all_src] - P[j], axis=1).min())
+            if d_min >= 0.016:
+                continue
+            src = up_src if P[j, 1] >= eye_y else lo_src
+            ds = np.linalg.norm(P[src] - P[j], axis=1)
+            w_src = np.exp(-(ds ** 2) / (2.0 * 0.006 ** 2))
+            d_eye = (w_src[:, None] * delta[src]).sum(0) / (w_src.sum() + 1e-12)
+            t = float(np.clip((0.016 - d_min) / (0.016 - 0.0025), 0.0, 1.0))
+            fall = t * t * (3.0 - 2.0 * t)
+            if base_D is None:
+                full[j] = full[j] * (1.0 - 0.85 * fall) + d_eye * (0.85 * fall)
+            else:
+                full[j] = ref[j] + delta[j] * (1.0 - 0.85 * fall) + d_eye * (0.85 * fall)
+    return full[ok]
+
 
 def eye_aperture(lm):
     """(2,) lid gap / eye width of each eye in a landmark set (image plane)."""
@@ -325,57 +397,54 @@ def eye_aperture(lm):
 def match_lids(b, cache, lm_photo, rounds=6):
     """Each eye closed (never opened: see below) until its lid gap / width on a render matches the photo's: the general landmark passes
     left the lids as open as the base's (Arema on base 122869: 0.124 / 0.111 against 0.105 / 0.108 - a staring
-    look). Moves that eye's upper and lower lid landmarks toward / away from each other (as the eye_open slider).
-    Guarded with best-state rollback and +-2.6 mm cumulative lid cap so lids NEVER crush/fold past each other
-    (prevents Pablo Oliviera's 8.2 mm eyelid crush & left nasal bridge fold!)."""
+    look). Moves that eye's upper and lower lid landmarks smoothly along a parabolic eyelid arch (85% upper / 15%
+    lower) AND cushions the adjacent orbital ring so thin Konami lower lids NEVER fold, crinkle, or pinch."""
     P, ok, v = cache['P'], cache['ok'], b['verts']
     at = np.cumsum(ok) - 1                       # landmark index -> row of D_photo
+    has_flame = 'X_dense' in cache and len(cache['X_dense']) > 0
+    D_base = None if has_flame else cache['D_photo'].copy()
     want = eye_aperture(lm_photo)
     want = np.maximum(want, 0.75 * want.max())   # a wink / half-shut eye in the photo is not copied (0.095 vs 0.293)
-    D_init = cache['D_photo'].copy()
     best = None
-    lid_cap = 0.0032   # +-3.2 mm cumulative lid shift from FLAME (closes calm Asian eyes without pinching sockets)
-    # Pre-check anatomical 3D lid gap after refine(): floor at 4.4 mm + tight 0.6 mm bilateral balance keeps both
-    # eyes evenly open on calm almond eyes (Witan/Saddil/Beckham) without pinching one lid shut (3.63 vs 4.40 mm)!
+    lid_cap = 0.0028   # +-2.8 mm cumulative upper-lid shift; lower lid stays tightly capped in _smooth_cushion_eyes
+    UP_SHARE, LO_SHARE = 0.85, 0.15
+
+    def _shift_lid(D_arr, side, delta_y):
+        """Apply smooth parabolic vertical opening/closing (+delta_y = open wider, -delta_y = close)."""
+        for i, w_a in _UP_ARCH_W.items():
+            if i in side and ok[i]:
+                D_arr[at[i], 1] = float(np.clip(D_arr[at[i], 1] + delta_y * UP_SHARE * w_a, -lid_cap, lid_cap))
+        for i, w_a in _LO_ARCH_W.items():
+            if i in side and ok[i]:
+                D_arr[at[i], 1] = float(np.clip(D_arr[at[i], 1] - delta_y * LO_SHARE * w_a, -0.0014, 0.0012))
+
     def _balance_lid_gaps():
-        fld, _ = shape.build_field(cache, None)
-        Pf_c = P + fld(np.nan_to_num(P))
-        if np.isnan(Pf_c[[159, 145, 386, 374], 1]).any():
-            return
-        g_r = float(Pf_c[159, 1] - Pf_c[145, 1])
-        g_l = float(Pf_c[386, 1] - Pf_c[374, 1])
-        D_c = cache['D_photo'].copy()
-        changed = False
-        # 1. Floor: an open human eye must keep >= 4.4 mm 3D vertical lid landmark gap (never pinched half-shut!)
-        for side, g_cur in ((shape.EYE_R, g_r), (shape.EYE_L, g_l)):
-            if g_cur < 0.0044:
-                open_d = 0.0046 - g_cur
-                for i in shape.UPPER_LIDS:
-                    if i in side and ok[i]:
-                        D_c[at[i], 1] += open_d * 0.5
-                for i in shape.LOWER_LIDS:
-                    if i in side and ok[i]:
-                        D_c[at[i], 1] -= open_d * 0.5
-                changed = True
-        # 2. Bilateral balance: if one eye is > 0.6 mm wider than the other, gently balance them symmetrically!
-        if abs(g_r - g_l) > 0.0006:
-            g_tgt = float(np.clip(0.5 * (g_r + g_l), 0.0046, 0.0072))
-            for side, g_cur in ((shape.EYE_R, g_r), (shape.EYE_L, g_l)):
-                diff = g_cur - g_tgt
-                if abs(diff) > 0.0003:
-                    adj = float(np.clip(diff, -0.0018, 0.0018))
-                    for i in shape.UPPER_LIDS:
-                        if i in side and ok[i]:
-                            D_c[at[i], 1] -= adj * 0.5
-                    for i in shape.LOWER_LIDS:
-                        if i in side and ok[i]:
-                            D_c[at[i], 1] += adj * 0.5
-                    changed = True
-        if changed:
-            for i in list(shape.UPPER_LIDS) + list(shape.LOWER_LIDS):
-                if ok[i]:
-                    D_c[at[i], 1] = float(np.clip(D_c[at[i], 1], -lid_cap, lid_cap))
-            cache['D_photo'] = D_c
+        for _step in range(2):
+            fld, _ = shape.build_field(cache, None)
+            Pf_c = P + fld(np.nan_to_num(P))
+            if np.isnan(Pf_c[[159, 145, 386, 374], 1]).any():
+                return
+            g_r = float(Pf_c[159, 1] - Pf_c[145, 1])
+            g_l = float(Pf_c[386, 1] - Pf_c[374, 1])
+            D_c = cache['D_photo'].copy()
+            changed = False
+            if _step == 0:
+                # 1. Floor: an open human eye must keep >= 4.6 mm 3D vertical lid landmark gap
+                for side, g_cur in ((shape.EYE_R, g_r), (shape.EYE_L, g_l)):
+                    if g_cur < 0.0046:
+                        _shift_lid(D_c, side, 0.0048 - g_cur)
+                        changed = True
+            else:
+                # 2. Bilateral balance (recomputed AFTER floor!): keep L/R within 0.5 mm symmetrically
+                if abs(g_r - g_l) > 0.0005:
+                    g_tgt = float(np.clip(0.5 * (g_r + g_l), 0.0048, 0.0074))
+                    for side, g_cur in ((shape.EYE_R, g_r), (shape.EYE_L, g_l)):
+                        diff = g_cur - g_tgt
+                        if abs(diff) > 0.00025:
+                            _shift_lid(D_c, side, -float(np.clip(diff, -0.0018, 0.0018)))
+                            changed = True
+            if changed:
+                cache['D_photo'] = _smooth_cushion_eyes(P, ok, D_c, cushion=True, base_D=D_base)
 
     _balance_lid_gaps()
     for it in range(rounds):
@@ -405,17 +474,12 @@ def match_lids(b, cache, lm_photo, rounds=6):
             gaps.append(float(np.clip(1.35 * (g - w) * width, -0.0014, 0.0014)))
         for (u, d, a, c), gap, g_now in zip(EYES_LM, gaps, got):
             side = shape.EYE_R if u in shape.EYE_R else shape.EYE_L
-            # Never close an eye whose 3D vertical gap is <= 4.5 mm OR rendered aperture is already <= 0.21!
+            # Never close an eye whose 3D vertical gap is <= 4.7 mm OR rendered aperture is already <= 0.21!
             cur_3d_gap = float(Pd[u, 1] - Pd[d, 1]) if not np.isnan(Pd[[u, d], 1]).any() else 0.008
-            if gap > 0 and (cur_3d_gap <= 0.0045 or g_now <= 0.21):
+            if gap > 0 and (cur_3d_gap <= 0.0047 or g_now <= 0.21):
                 continue
-            for i in shape.UPPER_LIDS:
-                if i in side and ok[i]:
-                    D[at[i], 1] = float(np.clip(D[at[i], 1] - gap / 2, -lid_cap, lid_cap))
-            for i in shape.LOWER_LIDS:
-                if i in side and ok[i]:
-                    D[at[i], 1] = float(np.clip(D[at[i], 1] + gap / 2, -lid_cap, lid_cap))
-        cache['D_photo'] = D
+            _shift_lid(D, side, -gap)
+        cache['D_photo'] = _smooth_cushion_eyes(P, ok, D, cushion=True, base_D=D_base)
     if best is not None:
         cache['D_photo'] = best[1]
     _balance_lid_gaps()
@@ -462,12 +526,14 @@ def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None, soft=Non
             break
         add = np.zeros((468, 3))
         sel = use & movable
-        # Core facial features move at full damped step (0.85x prevents oscillation on coupled nose/brows);
-        # cheek/jaw soft contour moves gently (0.55x) so outer cheeks stay silky smooth
-        step_w = np.where(soft_m, 0.55, 0.85 if only is not None else 1.0)[:, None]
+        # Core facial features move smoothly; lower eyelid vertices are damped (0.45x) and tightly capped (2.5 mm)
+        # so thin Konami lower-eyelid mesh rims NEVER kink into sawtooth bumps over the eyeball (Dedik/Hanif/Saddil)!
+        lo_lid_m = np.isin(np.arange(468), list(shape.LOWER_LIDS))
+        eye_m = np.isin(np.arange(468), list(shape.EYE_R) + list(shape.EYE_L))
+        step_w = np.where(soft_m, 0.55, np.where(lo_lid_m, 0.45, 0.85 if only is not None else 1.0))[:, None]
         add[sel] = R[sel] * step_w[sel]
         # When refining features on top of FLAME, gently cushion adjacent chin/corner landmarks and cap cumulative
-        # local pull so lip corners, nose wings, and jawlines NEVER fold or invert triangles!
+        # local pull so lip corners, eyelids, nose wings, and jawlines NEVER fold or invert triangles!
         if only is not None:
             lip_nbr = [18, 200, 164, 167, 393, 57, 287, 43, 273, 106, 335, 182, 406, 83, 313]
             sel_idx = np.nonzero(sel)[0]
@@ -481,8 +547,10 @@ def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None, soft=Non
                             add[j] = 0.45 * (w_nb[:, None] * add[k_nb]).sum(0) / (w_nb.sum() + 1e-12)
             cand = cache['D_photo'] + add[ok]
             mag = np.linalg.norm(cand, axis=1, keepdims=True)
-            cap = np.where(soft_m[ok], 0.0045, 0.0042)[:, None]
+            cap = np.where(eye_m[ok], 0.0026, np.where(soft_m[ok], 0.0045, 0.0042))[:, None]
             cand = np.where(mag > cap, cand * (cap / np.maximum(mag, 1e-9)), cand)
+            if eye_m[sel].any():
+                cand = _smooth_cushion_eyes(P, ok, cand, cushion=True)
             cache['D_photo'] = cand
         else:
             cache['D_photo'] = cache['D_photo'] + add[ok]
@@ -1403,14 +1471,35 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             except (ValueError, RuntimeError):
                 heights = [None, None]
             d_r, d_l = facediff.iris_fix(fit['P'], field, (d_r, d_l), centres, heights)
-            # Guard against asymmetric bulging eyeball depth: cap L/R Z-difference <= 0.8 mm & forward protrusion <= +1.2 mm!
+            # Keep each eyeball locked cleanly behind its OWN reshaped eyelid socket (NEVER force L/R eyeball Z together
+            # when FLAME shifted one socket deeper — that detached Beckham's right eyeball +2.4 mm out through the lower lid!).
+            # Instead, measure real eyeball-to-eyelid-skin clearance against the raw base and recess any poking eye cleanly!
             d_r, d_l = np.array(d_r, float), np.array(d_l, float)
-            if abs(d_r[2] - d_l[2]) > 0.0008:
-                z_mid = 0.5 * (d_r[2] + d_l[2])
-                d_r[2] = z_mid + float(np.clip(d_r[2] - z_mid, -0.0004, 0.0004))
-                d_l[2] = z_mid + float(np.clip(d_l[2] - z_mid, -0.0004, 0.0004))
             d_r[2] = min(d_r[2], 0.0012)
             d_l[2] = min(d_l[2], 0.0012)
+            for side_k, d_e in (('R', d_r), ('L', d_l)):
+                c0 = centres.get(side_k)
+                if c0 is None:
+                    continue
+                # Compare min radial distance of nearby eyelid skin vertices on raw base vs reshaped mesh
+                near0 = b['verts'][(np.hypot(b['verts'][:, 0] - c0[0], b['verts'][:, 1] - c0[1]) < 0.014)
+                                   & (b['verts'][:, 2] > c0[2])]
+                c1 = c0 + d_e
+                near1 = new_verts[(np.hypot(new_verts[:, 0] - c1[0], new_verts[:, 1] - c1[1]) < 0.014)
+                                  & (new_verts[:, 2] > c1[2])]
+                if len(near0) >= 8 and len(near1) >= 8:
+                    r0 = float(np.percentile(np.linalg.norm(near0 - c0, axis=1), 5))
+                    r1 = float(np.percentile(np.linalg.norm(near1 - c1, axis=1), 5))
+                    poke = max(0.0, r0 - r1)
+                    # Also check the thin lower-lid margin specifically so eyeballs never clip under the iris!
+                    lo0 = near0[near0[:, 1] < c0[1] - 0.002]
+                    lo1 = near1[near1[:, 1] < c1[1] - 0.002]
+                    if len(lo0) >= 4 and len(lo1) >= 4:
+                        poke = max(poke, float(np.percentile(np.linalg.norm(lo0 - c0, axis=1), 5))
+                                   - float(np.percentile(np.linalg.norm(lo1 - c1, axis=1), 5)))
+                    # If skin collapsed closer into the eyeball sphere than on the raw base, gently recess eyeball -Z!
+                    if poke > 0.0003:
+                        d_e[2] -= min(poke * 1.15, 0.0025)
             eye_move.update(R=d_r, L=d_l)
             fpk_files['face_diff.bin'] = facediff.move_eyes(diff, d_r, d_l)
             st['_eye_cache'] = {'R': d_r, 'L': d_l, 'diff': fpk_files['face_diff.bin']}

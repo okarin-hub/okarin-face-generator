@@ -445,10 +445,12 @@ def base_nostrils(tex, base_rgba, zone):
 
 
 def eyelid_zone(verts, uvs, tris, P, size):
-    """(size, size) 0..1: strictly the eye openings and deep tucked-in eyelid fold in UV space.
-    Normal-aware: replaces ONLY triangles inside the actual opening rim OR deeply tucked inward/downward
-    (`tri_normal_z < 0.62`, where frontal UV stretches during in-game blinks), while preserving 100% of
-    the player's front-facing upper eyelid crease, Asian monolid/double-lid fold, and lash line from the photo!"""
+    """(size, size) 0..1: eye openings, lower waterline, and deep tucked-in upper blink fold in UV space.
+    Normal-aware on the upper lid:
+    - Always keeps the eye opening & lower eyelid waterline (`y_lo - 1.8 mm .. y_hi + 1.1 mm`) clean base skin so
+      stretched lower eyelashes / white sclera rims never stripe the lower lid (fixes Hanif & Saddil).
+    - Above `y_hi + 1.1 mm`, ONLY replaces deep tucked-in blink-fold triangles facing inward/downward (`n_z < 0.60`),
+      preserving 100% of the player's front-facing upper-eyelid crease / Asian double-lid fold from the photo!"""
     import facediff
     import shape
     from raster import tri_normals
@@ -465,21 +467,26 @@ def eyelid_zone(verts, uvs, tris, P, size):
         x0, x1 = float(pts[:, 0].min()), float(pts[:, 0].max())
         y_lo, y_hi = float(pts[:, 1].min()), float(pts[:, 1].max())
         z_min = float(pts[:, 2].min())
-        pad_x = 0.02 * (x1 - x0)
+        pad_x = 0.04 * (x1 - x0)
         in_x = (c[:, 0] >= x0 - pad_x) & (c[:, 0] <= x1 + pad_x) & (c[:, 2] >= z_min - 0.015)
-        # (a) Actual eye opening rim (strictly tight to opening so real outer lash/crease stays from photo)
-        in_open = (c[:, 1] >= y_lo - 0.0008) & (c[:, 1] <= y_hi + 0.0009)
-        # (b) Deep tucked-in upper blink fold facing downward/away from camera (prevents stretched lashes in-game)
-        y_tuck = min(y_hi + 0.0028, brow_y - 0.0085)
-        in_tuck = (c[:, 1] >= y_lo - 0.0008) & (c[:, 1] <= y_tuck) & (n[:, 2] < 0.62)
+        # (a) Eye opening + lower waterline rim (clean lower lashes/waterline — never bleeds photo eye onto lower lid!)
+        in_open = (c[:, 1] >= y_lo - 0.0018) & (c[:, 1] <= y_hi + 0.0015)
+        # (b) Deep tucked-in upper blink dome facing away/downward from camera (keeps front-facing Asian upper fold!)
+        y_tuck = min(y_hi + 0.0032, brow_y - 0.0080)
+        in_tuck = (c[:, 1] >= y_lo - 0.0018) & (c[:, 1] <= y_tuck) & (n[:, 2] < 0.60)
         sel = in_x & (in_open | in_tuck)
         for t in tris[sel]:
             cv2.fillConvexPoly(m, np.round(uvs[t] % 1 * size).astype(np.int32), 1)
     if not m.any():
         return m.astype(np.float32)
+    # Fill any internal Swiss-cheese holes inside the tucked-in upper blink dome (e.g. bases like 104496 where a few
+    # center-dome triangles angle briefly back toward n_z >= 0.60, letting stretched photo lashes stripe the upper dome!)
+    cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if cnts:
+        cv2.drawContours(m, cnts, -1, 1, cv2.FILLED)
     k = max(size // 256, 1)
-    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(k // 2, 1) + 1,) * 2))
-    return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.2 * k)
+    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
+    return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.6 * k)
 
 
 def base_eyelids(tex, base_rgba, zone):

@@ -207,3 +207,22 @@ assert D_out[23, 1] > 0.0002, f'lower orbital neighbor 23 must follow lower lid 
 assert D_out[27, 1] < -0.0004, f'upper orbital neighbor 27 must follow upper lid smoothly: {D_out[27, 1]}'
 assert abs(D_out[105, 1] - 0.0015) < 1e-9, f'protected brow 105 must stay untouched: {D_out[105, 1]}'
 print(f'_smooth_cushion_eyes ok (145={D_out[145,1]*1000:+.2f}mm, nbr23={D_out[23,1]*1000:+.2f}mm, nbr27={D_out[27,1]*1000:+.2f}mm)')
+
+# 9. Zero bright white hairline halo in lift_around & flatten_base_interior next to jet-black scalp hair
+H_hl = 256
+base_hl = np.full((H_hl, H_hl, 3), (172.0, 128.0, 102.0), np.float32)
+base_hl[:72, :] = (22.0, 18.0, 16.0)                     # jet-black scalp hair at top
+base_hl_rgba = np.dstack([base_hl.astype(np.uint8), np.full((H_hl, H_hl), 255, np.uint8)])
+base_hl_rgba[72:, :, 3] = 0                              # real-alpha style: skin has alpha=0
+cov_hl = np.zeros((H_hl, H_hl), np.float32)
+cov_hl[68:200, 64:192] = 1.0
+cov_hl = cv2.GaussianBlur(cov_hl, (0, 0), 6.0)
+flat_hl = texproj.flatten_base_interior(base_hl, base_hl_rgba, cov_hl)
+# Bare skin 4-16 px below the black hairline MUST NOT brighten into a white halo!
+halo_flat = float(flat_hl[76:88, 96:160].mean() - base_hl[76:88, 96:160].mean())
+assert abs(halo_flat) < 2.0, f'flatten_base_interior hairline halo too large: {halo_flat:+.2f}'
+ph_hl = np.full_like(base_hl, (176.0, 130.0, 104.0))
+lift_hl = texproj.lift_around(ph_hl, base_hl, base_hl_rgba, cov_hl, cov_hl > 0.1)
+halo_lift = float(lift_hl[76:88, 20:56].max())
+assert halo_lift < 8.0, f'lift_around created bright hairline halo: +{halo_lift:.2f}'
+print(f'hairline halo guard ok (flatten={halo_flat:+.2f}, lift_max=+{halo_lift:.2f})')

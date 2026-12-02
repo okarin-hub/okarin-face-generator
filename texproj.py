@@ -1170,17 +1170,26 @@ def lift_around(photo, base, base_rgba, cover, valid):
     """Seamless Whole-Head Lab Skin Tone Field: brings ALL non-hair base skin outside the photo
     (outer cheeks, jawline, ears, temples, nape, AND lower neck) smoothly to the photo's real skin
     tone — removing both the jaw color ring AND the horizontal neck tone break where a 1/3 cutoff
-    used to revert back to the base's old tone! Preserves 100% of Konami's anatomical shading & pores."""
+    used to revert back to the base's old tone! Preserves 100% of Konami's anatomical shading & pores.
+    Uses skin-only normalized blur (`lo_num / lo_den`) excluding BOTH alpha & RGB-painted hair so
+    jet-black scalp/temple hair never drags `lo` down and creates a glowing white halo at the hairline!"""
     size = cover.shape[0]
     solid = ((cover > 0.6) & valid).astype(np.uint8)
-    skin = (1 - hair_weight(base_rgba)).astype(np.float32)
+    opaque_b = np.dstack([np.clip(base, 0, 255).astype(np.uint8), np.full(cover.shape, 255, np.uint8)])
+    hw = np.maximum(hair_weight(base_rgba), hair_weight(opaque_b))
+    skin = np.clip(1.0 - hw, 0.0, 1.0).astype(np.float32)
+    skin_blur_w = np.clip(1.0 - hw * 1.6, 0.0, 1.0).astype(np.float32)
     k = max(3, size // 12) | 1
     band = solid.astype(bool) & ~cv2.erode(solid, np.ones((k, k), np.uint8)).astype(bool) & (skin > 0.95)
     if band.sum() < 200:
         return np.zeros_like(base)
     lab = lambda a: cv2.cvtColor(np.clip(a, 0, 255).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     target = np.median(lab(photo)[band], axis=0)
-    lo = cv2.GaussianBlur(base, (0, 0), size / 32)
+    sig = size / 32
+    lo_den = cv2.GaussianBlur(skin_blur_w, (0, 0), sig)
+    lo = np.where(lo_den[..., None] > 0.05,
+                  cv2.GaussianBlur(base * skin_blur_w[..., None], (0, 0), sig) / np.maximum(lo_den[..., None], 1e-4),
+                  base)
     lifted = cv2.cvtColor(target[None, None].astype(np.float32), cv2.COLOR_LAB2RGB)[0, 0] * 255
     # beyond the photo's outer edge only: holes in it (mouth, eyes) keep the base's lips and lids
     n, comp, stats, _ = cv2.connectedComponentsWithStats(1 - solid, connectivity=4)
@@ -1486,16 +1495,23 @@ def dampen_specular_glare(blended, cover, bare_skin):
 def flatten_base_interior(base_rgb, base_rgba, cover):
     """Neutralize blotchy painted cheek blush, white forehead patches, and beard-removed chin shadows
     inside the base's interior face zone BEFORE tone-matching & multiband blending so uneven base colors
-    (like modded 165709 or harsh 60744) never bleed into the player's face while ears/neck stay untouched."""
+    (like modded 165709 or harsh 60744) never bleed into the player's face while ears/neck stay untouched.
+    Uses skin-only normalized blur (`lo_num / lo_den`) so dark scalp hair never contaminates `lo_b` along
+    the forehead/temple hairline and creates a bright white halo (Marukawa on base 158636)."""
     size = cover.shape[0]
-    skin_free = np.clip(1.0 - hair_weight(base_rgba) * 1.4, 0.0, 1.0)
+    opaque_b = np.dstack([np.clip(base_rgb, 0, 255).astype(np.uint8), np.full(cover.shape, 255, np.uint8)])
+    hw = np.maximum(hair_weight(base_rgba), hair_weight(opaque_b))
+    skin_free = np.clip(1.0 - hw * 1.4, 0.0, 1.0).astype(np.float32)
     sk = (skin_free > 0.85) & (cover > 0.25)
     if int(sk.sum()) < 300:
         return base_rgb
     lab_b = cv2.cvtColor(np.clip(base_rgb, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
     tgt = np.median(lab_b[sk], axis=0)
     sig = max(size / 28.0, 8.0)
-    lo_b = cv2.GaussianBlur(lab_b, (0, 0), sig)
+    lo_den = cv2.GaussianBlur(skin_free, (0, 0), sig)
+    lo_b = np.where(lo_den[..., None] > 0.08,
+                    cv2.GaussianBlur(lab_b * skin_free[..., None], (0, 0), sig) / np.maximum(lo_den[..., None], 1e-4),
+                    lab_b)
     in_w = cv2.GaussianBlur(smoothstep(0.05, 0.45, cover).astype(np.float32), (0, 0), max(size / 64.0, 4.0)) * skin_free
     out_lab = lab_b.copy()
     out_lab[..., 0] += (tgt[0] - lo_b[..., 0]) * (0.55 * in_w)

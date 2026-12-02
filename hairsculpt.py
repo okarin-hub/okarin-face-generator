@@ -1385,8 +1385,15 @@ def _clear_uncovered_hairline_paint(out, face_m, hair_m, photo_hair, M, toward, 
     ear_z = float(np.nanmin(P[[234, 454], 2]))
     cx_fh = float(0.5 * (P[105, 0] + P[334, 0]))
     fh_half = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
-    zone = (inb & ~covered & (ph_h < 0.35) & (pos[:, 1] > brow_y + 0.008) & (pos[:, 2] > ear_z + 0.02)
-            & (np.abs(pos[:, 0] - cx_fh) < 1.15 * fh_half))
+    # Orient face normals outward (Konami FMDL faces can be CW) and restrict strictly to front-facing
+    # central forehead (<= 85% brow span, facing > 0.55) so grazing low-res photo segmentation never
+    # punches round skin-colored bald holes into curved side temple hairlines (e.g. Marukawa on 118765)!
+    front_n = _n[pos[:, 2] > np.percentile(pos[:, 2], 80), 2]
+    n_sgn = 1.0 if (len(front_n) and float(front_n.mean()) > 0.0) else -1.0
+    out_facing = (_n * n_sgn) @ toward
+    zone = (inb & ~covered & (out_facing > 0.55) & (ph_h < 0.35)
+            & (pos[:, 1] > brow_y + 0.008) & (pos[:, 2] > ear_z + 0.02)
+            & (np.abs(pos[:, 0] - cx_fh) < 0.85 * fh_half))
     if int(zone.sum()) < 25:
         return 0
     rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)

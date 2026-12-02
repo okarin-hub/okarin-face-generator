@@ -147,3 +147,34 @@ with tempfile.TemporaryDirectory() as tmp:
     b_bad = library.base_tex_badness(bad_dir)
     assert b_clean == 0.0 and b_bad > 0.8, (b_clean, b_bad)
 print(f'base_tex_badness ok (clean={b_clean}, blotchy={b_bad})')
+
+# 7. photo_iris_color distinguishes dark brown/black SEA/AF irises from light green/hazel EU irises,
+#    and portrait._eye_texture(iris_rgb=...) keeps sclera geometry (a >= 0.45) 100% invariant
+import facediff
+import portrait
+
+def _synth_eye_photo(iris_rgb):
+    img = np.full((200, 240, 3), 185, np.uint8)
+    lm = np.zeros((468, 3), np.float32)
+    for k, (cx, cy) in enumerate(((75, 100), (165, 100))):
+        contour = facediff.EYE_CONTOURS[k]
+        ang = np.linspace(0, 2 * np.pi, len(contour), endpoint=False)
+        pts = np.stack([cx + 26 * np.cos(ang), cy + 12 * np.sin(ang)], axis=1)
+        lm[contour, :2] = pts
+        cv2.fillPoly(img, [np.round(pts).astype(np.int32)], (225, 220, 215))   # white sclera
+        cv2.circle(img, (cx, cy), 10, tuple(int(c) for c in iris_rgb), -1)    # iris
+        cv2.circle(img, (cx, cy), 4, (6, 5, 5), -1)                           # pupil
+    return img, lm
+
+col_dark = texproj.photo_iris_color(*_synth_eye_photo((36, 22, 16)))
+col_green = texproj.photo_iris_color(*_synth_eye_photo((92, 118, 84)))
+assert col_dark is not None and col_green is not None
+dr, dg, db = (col_dark >> 16) & 255, (col_dark >> 8) & 255, col_dark & 255
+gr, gg, gb = (col_green >> 16) & 255, (col_green >> 8) & 255, col_green & 255
+assert dr < 55 and dg < 45 and db < 40, (dr, dg, db)
+assert gg > gr and gg > gb and gg > 85, (gr, gg, gb)
+t_def = portrait._eye_texture()
+t_custom = portrait._eye_texture(iris_rgb=(32, 20, 15))
+assert np.array_equal(t_def[40:], t_custom[40:]), 'sclera rows must stay identical for eye_metrics invariance'
+assert float(t_custom[22, 0, :3].mean()) < float(t_def[22, 0, :3].mean()) - 15.0
+print(f'photo_iris_color & portrait eyeball tint ok (dark=#{col_dark:06x}, green=#{col_green:06x})')

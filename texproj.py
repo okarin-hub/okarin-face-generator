@@ -117,6 +117,61 @@ def recolor_eye(rgba, opts):
     return out
 
 
+def photo_iris_color(rgb, lm):
+    """Sample natural iris color (0xRRGGBB) directly from the photo's eye openings so Indonesian/Asian/African
+    players automatically get their authentic deep dark-brown/black irises instead of pale base eyes, while
+    green/blue/hazel European eyes keep their true photo iris color. Returns None if eyes are too tiny/blurry."""
+    if rgb is None or lm is None:
+        return None
+    import facediff
+    h, w = rgb.shape[:2]
+    samples = []
+    for contour in facediff.EYE_CONTOURS:
+        pts = lm[contour, :2]
+        if np.isnan(pts).any():
+            continue
+        x0 = max(0, int(np.floor(pts[:, 0].min())))
+        y0 = max(0, int(np.floor(pts[:, 1].min())))
+        x1 = min(w, int(np.ceil(pts[:, 0].max())) + 1)
+        y1 = min(h, int(np.ceil(pts[:, 1].max())) + 1)
+        if x1 - x0 < 5 or y1 - y0 < 3:
+            continue
+        sub = rgb[y0:y1, x0:x1]
+        m = np.zeros((y1 - y0, x1 - x0), np.uint8)
+        cv2.fillPoly(m, [np.round(pts - [x0, y0]).astype(np.int32)], 1)
+        if int(m.sum()) > 28:
+            m = cv2.erode(m, np.ones((3, 3), np.uint8))
+        # Restrict to central 56% horizontally where the iris sits (excludes far white sclera corners!)
+        eye_w = float(pts[:, 0].max() - pts[:, 0].min())
+        cx_l = float(pts[:, 0].mean()) - x0
+        xx = np.arange(x1 - x0, dtype=np.float32)
+        m_mid = m & (np.abs(xx - cx_l)[None, :] <= max(2.0, 0.28 * eye_w))
+        px = sub[m_mid > 0] if int(m_mid.sum()) >= 8 else sub[m > 0]
+        if len(px) < 6:
+            continue
+        lum = px.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+        # Exclude bright white sclera & specular catchlights AND jet-black central pupil
+        p12, p50, p90 = np.percentile(lum, [12, 50, 90])
+        hi_lim = min(float(p50), float(p90) - 35.0) if (p90 - p12) > 55.0 else float(p50)
+        sel = px[(lum >= float(p12)) & (lum <= max(hi_lim, float(p12) + 4.0))]
+        if len(sel) < 3:
+            sel = px[(lum >= float(p12)) & (lum <= max(float(p50), float(p12) + 1.0))]
+        if len(sel):
+            samples.append(sel)
+    if not samples:
+        return None
+    med = np.median(np.vstack(samples).astype(np.float32), axis=0)
+    lum_m = float(med @ np.array([0.299, 0.587, 0.114], np.float32))
+    # Clamp into natural in-game PES albedo iris brightness [22..118] (prevents pitch-black 0 or washed-out white)
+    if lum_m < 22.0:
+        scale = 22.0 / max(lum_m, 4.0)
+        med = np.clip(med * scale, 14.0, 42.0)
+    elif lum_m > 118.0:
+        med = med * (118.0 / lum_m)
+    r, g, b = (int(np.clip(round(v), 12, 165)) for v in med)
+    return (r << 16) | (g << 8) | b
+
+
 def part_opts(o, part):
     """One part's color set under the hair_* names hair_color reads."""
     return {f'hair_{k}': o.get(f'{part}_{k}', 0) for k in COLOR}
@@ -390,18 +445,19 @@ def base_nostrils(tex, base_rgba, zone):
 
 
 def eyelid_zone(verts, uvs, tris, P, size):
-    """(size, size) 0..1: the eye openings and tucked-in upper/lower eyelid rim in UV space.
-    On Konami PES 2021 meshes, the upper eyelid mesh folds deeply into the socket (unfolding when blinking or
-    looking around in-game); a frontal photo only sees a 4-8 px sliver of curling eyelashes and lid rim there,
-    which stretches 8x vertically into bright white & dark vertical lash stripes on the upper eyelid UV dome
-    ('double eye' artifact in-game!). Strictly stays clear of eyebrows and under-eye skin."""
+    """(size, size) 0..1: strictly the eye openings and deep tucked-in eyelid fold in UV space.
+    Normal-aware: replaces ONLY triangles inside the actual opening rim OR deeply tucked inward/downward
+    (`tri_normal_z < 0.62`, where frontal UV stretches during in-game blinks), while preserving 100% of
+    the player's front-facing upper eyelid crease, Asian monolid/double-lid fold, and lash line from the photo!"""
     import facediff
     import shape
+    from raster import tri_normals
     m = np.zeros((size, size), np.uint8)
     if np.isnan(P[list(shape.BROWS), 1]).all():
         return m.astype(np.float32)
     brow_y = float(np.nanmean(P[list(shape.BROWS), 1]))
     c = verts[tris].mean(1)
+    n = tri_normals(verts, tris)
     for idx in facediff.EYE_CONTOURS:
         pts = P[idx][~np.isnan(P[idx, 0])]
         if len(pts) < 6:
@@ -409,18 +465,21 @@ def eyelid_zone(verts, uvs, tris, P, size):
         x0, x1 = float(pts[:, 0].min()), float(pts[:, 0].max())
         y_lo, y_hi = float(pts[:, 1].min()), float(pts[:, 1].max())
         z_min = float(pts[:, 2].min())
-        pad_x = 0.04 * (x1 - x0)
-        y_top = min(y_hi + 0.0040, brow_y - 0.0065)
-        sel = ((c[:, 0] >= x0 - pad_x) & (c[:, 0] <= x1 + pad_x)
-               & (c[:, 1] >= y_lo - 0.0015) & (c[:, 1] <= y_top)
-               & (c[:, 2] >= z_min - 0.015))
+        pad_x = 0.02 * (x1 - x0)
+        in_x = (c[:, 0] >= x0 - pad_x) & (c[:, 0] <= x1 + pad_x) & (c[:, 2] >= z_min - 0.015)
+        # (a) Actual eye opening rim (strictly tight to opening so real outer lash/crease stays from photo)
+        in_open = (c[:, 1] >= y_lo - 0.0008) & (c[:, 1] <= y_hi + 0.0009)
+        # (b) Deep tucked-in upper blink fold facing downward/away from camera (prevents stretched lashes in-game)
+        y_tuck = min(y_hi + 0.0028, brow_y - 0.0085)
+        in_tuck = (c[:, 1] >= y_lo - 0.0008) & (c[:, 1] <= y_tuck) & (n[:, 2] < 0.62)
+        sel = in_x & (in_open | in_tuck)
         for t in tris[sel]:
             cv2.fillConvexPoly(m, np.round(uvs[t] % 1 * size).astype(np.int32), 1)
     if not m.any():
         return m.astype(np.float32)
     k = max(size // 256, 1)
-    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
-    return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 2.2 * k)
+    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(k // 2, 1) + 1,) * 2))
+    return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.2 * k)
 
 
 def base_eyelids(tex, base_rgba, zone):
@@ -871,7 +930,8 @@ def synthesize_face_nrm(tex_rgba, base_nrm_rgba, cover, bare_skin, verts, uvs, t
     ny += gy_p * pore_w
 
     # 2b. Medium anatomical detail: crisp eyebrow strand relief, lip vertical creases, & gentle facial folds
-    gx_m, gy_m = _grad_norm(hp_med, sk_ref, 0.36 * base_std, 9.0)
+    # (0.22 keeps youthful cheeks smooth under directional game light instead of etching photo lighting into wrinkles!)
+    gx_m, gy_m = _grad_norm(hp_med, sk_ref, 0.22 * base_std, 7.0)
     nx += gx_m * (cov_w * bare_w * eye_prot)
     ny += gy_m * (cov_w * bare_w * eye_prot)
 
@@ -1707,23 +1767,23 @@ def neutralize_socket_shadows(rgb, lm):
                 cv2.polylines(fold_zone, [np.round(pts_fd).astype(np.int32)], False, 1.0,
                               max(3, int(round(0.11 * eye_d))), cv2.LINE_AA)
         fold_zone = cv2.GaussianBlur(fold_zone, (0, 0), max(1.8, 0.032 * eye_d)) * allow
-    fold_k = float(np.clip((lift_sm - 0.005) / 0.028, 0.22, 0.58))
+    fold_k = float(np.clip((lift_sm - 0.005) / 0.028, 0.34, 0.62))
 
-    # Compute strictly smooth-band shadow dips below natural cheek lightness (deadzone 3.5 L* protects clean studio photos!)
-    dip_eye = np.clip(ref_L - 3.5 - L_low, 0.0, 20.0)
-    dip_nose = np.clip(ref_L - 4.0 - L_low, 0.0, 20.0)
+    # Compute strictly smooth-band shadow dips below natural cheek lightness (prevents double-shading under 3D light!)
+    dip_eye = np.clip(ref_L - 2.4 - L_low, 0.0, 20.0)
+    dip_nose = np.clip(ref_L - 3.6 - L_low, 0.0, 20.0)
     # Local crease dip for nasolabial folds (compare fine-smoothed L against broader cheek surround!)
     L_broad = cv2.GaussianBlur(L_full, (0, 0), max(4.0, 0.11 * max(eye_d, 20.0)))
     L_fold_s = cv2.GaussianBlur(L_full, (0, 0), max(1.2, 0.016 * max(eye_d, 20.0)))
-    dip_fold = np.clip(L_broad - L_fold_s - 2.0, 0.0, 14.0)
+    dip_fold = np.clip(L_broad - L_fold_s - 1.5, 0.0, 14.0)
 
-    dL = np.clip(0.50 * dip_eye * eye_zone + 0.52 * dip_nose * nose_zone + fold_k * dip_fold * fold_zone, 0.0, 11.5)
+    dL = np.clip(0.62 * dip_eye * eye_zone + 0.54 * dip_nose * nose_zone + fold_k * dip_fold * fold_zone, 0.0, 12.5)
     if float(dL.max()) < 0.35:
         return rgb
 
     # Subtle cool/purplish under-eye dark-circle warmth recovery ONLY where eye shadow is noticeably blue-shifted
     cool_b = np.clip(ref_b - 2.0 - cv2.GaussianBlur(b_full, (0, 0), sig_lo), 0.0, 10.0)
-    db = cool_b * np.clip(dip_eye / 10.0, 0.0, 1.0) * eye_zone * 0.35
+    db = cool_b * np.clip(dip_eye / 9.0, 0.0, 1.0) * eye_zone * 0.45
 
     out_lab = lab.copy()
     out_lab[..., 0] = np.clip(out_lab[..., 0] + dL * (255.0 / 100.0), 0.0, 255.0)

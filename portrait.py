@@ -43,19 +43,39 @@ def load_scene(face_dir):
                           'opaque': m['material'].startswith('fox_skin_mat')})
     if any(p['tex_name'].startswith('own_') for p in parts):   # eyeballs of its own (owneye.py): no stand-ins
         return parts
-    return parts + eyeballs(occlusion)
+    iris_rgb = _read_iris_rgb(texdir / 'eye_sclera_bsm.ftex')
+    return parts + eyeballs(occlusion, iris_rgb=iris_rgb)
 
 
 EYEBALL_TEX = 'eyeball_preview'  # not a file: drawn here, never written to the face
 EYE_R = 0.012  # m
 
 
-def _eye_texture():
-    """Rows by angle from the gaze (v = angle / pi): pupil, iris with a darker rim, sclera."""
+def _read_iris_rgb(ftex_path):
+    """Sample median iris RGB from `eye_sclera_bsm.ftex` when present so previews & minifaces reflect the
+    player's real iris color (dark brown-black for SEA/AF players, green/blue/hazel for EU players)."""
+    if not ftex_path.exists():
+        return None
+    try:
+        import texproj
+        im = np.asarray(ftex.to_image(ftex_path.read_bytes()).convert('RGB'))
+        m = texproj.iris_mask(im) > 0.5
+        if int(m.sum()) < 20:
+            return None
+        return np.median(im[m], axis=0).astype(np.float32)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _eye_texture(iris_rgb=None):
+    """Rows by angle from the gaze (v = angle / pi): pupil, iris with a darker limbus rim, sclera.
+    Keeps the exact sclera boundary (0.45 rad) so library eye_metrics sclera calibration stays invariant."""
     a = (np.arange(256) + 0.5) / 256 * np.pi
+    ir = np.array([58, 40, 29], np.float32) if iris_rgb is None else np.clip(np.asarray(iris_rgb, np.float32), 14, 180)
+    rim = np.clip(ir * 0.52, 8, 120)
     col = np.select([a[:, None] < 0.16, a[:, None] < 0.38, a[:, None] < 0.45],
-                    [np.array([10, 8, 8]), np.array([58, 40, 29]), np.array([30, 21, 16])],
-                    np.array([196, 186, 176])).astype(np.float32)        # dark brown iris, an off-white sclera
+                    [np.array([10, 8, 8]), ir, rim],
+                    np.array([196, 186, 176])).astype(np.float32)
     col[a >= 0.45] *= np.clip(1 - (a[a >= 0.45] - 0.45) * 0.45, 0.55, 1)[:, None]   # shading towards the corners
     tex = np.repeat(np.clip(col, 0, 255).astype(np.uint8)[:, None], 8, 1)
     return np.dstack([tex, np.full(tex.shape[:2], 255, np.uint8)])
@@ -70,7 +90,7 @@ def eye_meshes(occlusion):
     return out
 
 
-def eyeballs(occlusion):
+def eyeballs(occlusion, iris_rgb=None):
     """Preview stand-ins for the game-drawn eyeballs (they are not in the face files): without them the eye
     openings showed the dark inside of the head - sleepy, dead eyes in the preview and the menu miniface. A
     sphere per eye centred on the eyeOcclusion mesh that lies on it (sphere fit: centres 13-15 mm in), its front
@@ -78,7 +98,7 @@ def eyeballs(occlusion):
     if not occlusion:
         return []
     pts = np.vstack(occlusion)
-    out, tex = [], _eye_texture()
+    out, tex = [], _eye_texture(iris_rgb=iris_rgb)
     th, ph = np.meshgrid(np.linspace(0, np.pi, 17), np.linspace(0, 2 * np.pi, 25), indexing='ij')
     unit = np.stack([np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th)], -1).reshape(-1, 3)  # +z = gaze
     uv = np.stack([ph / (2 * np.pi), th / np.pi], -1).reshape(-1, 2)

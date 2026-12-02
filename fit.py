@@ -231,13 +231,14 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
         if pred is not None:   # the depth reading may not push an eye out (bulging eye) or hook the nose excessively
             plain = flame.transfer(b['verts'], P, ok, flame.fit(lms, profiles=shaping), gb)
             push = eye_push(dense, P) - eye_push(plain, P)
-            # Also guard frontal-only AI depth from hooking/overshooting nose tip > 5 mm without 3/4 or side confirmation
+            # Guard frontal-only AI depth from hooking/overshooting nose tip > 6.5 mm Z or > 5.5 mm Y without 3/4 or side
+            # confirmation (allows genuine Southeast Asian / African nasal-bridge flattening like -5..-7 mm Z!)
             nose_bad = False
             if len(lms) == 1 and not shaping and np.isfinite(P[1]).all() and len(dense[0]) and len(plain[0]):
                 j_d = np.argmin(np.linalg.norm(dense[0] - P[1], axis=1))
                 j_p = np.argmin(np.linalg.norm(plain[0] - P[1], axis=1))
                 nd = dense[1][j_d] - plain[1][j_p]
-                if abs(nd[2]) > 0.0050 or abs(nd[1]) > 0.0040:
+                if abs(nd[2]) > 0.0065 or abs(nd[1]) > 0.0055:
                     nose_bad = True
                     print(f'AI depth damped: nose shift {np.round(nd * 1000, 1)} mm vs landmarks (blending 50%)')
                     dense = (dense[0], 0.5 * (dense[1] + plain[1])) if len(dense[0]) == len(plain[0]) else plain
@@ -281,11 +282,19 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     if dense is not None:
         cache['X_dense'], cache['D_dense'] = dense
     fit_outlines(b, cache, lms, rgbs, sides, views, shaping)
-    # the face model fits the landmarks broadly (the whole pass made it worse: 1.44 -> 1.55 mm, 10 pairs), but its
-    # eyelids stayed as open as the base's (0.39 vs the photo's 0.34) and the lips need the photo's line: those only
+    # Post-FLAME XY-only feature precision pass: preserves FLAME's smooth 3D depth (Z=0!) while snapping eyes,
+    # lips, eyebrows, nose wings/tip/bridge — and gently cheek/jaw contour on frontal portraits — accurately to the
+    # photo (fixes European-prior nose narrowing, 2-3 mm brow drift, and gaunt cheek/jaw width on SEA/diverse faces).
     import mouth
-    refine(b, cache, lm_photo, keep_outline=len(lms) > 1 or bool(shaping), rounds=3 if dense is None else 8,
-           only=None if dense is None else list(shape.EYE_R) + list(shape.EYE_L) + mouth.LIPS)
+    _NOSE_REF = list(shape.NOSE_WINGS) + [1, 2, 4, 5, 6, 19, 45, 48, 49, 64, 94, 98, 115, 131, 168, 195, 197,
+                                          220, 275, 278, 279, 294, 327, 344, 360, 440]
+    _JAW_CHEEK_REF = [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 58, 132, 288, 361,
+                      50, 280, 101, 330, 123, 352, 147, 376, 205, 425]
+    keep_out = len(lms) > 1 or bool(shaping)
+    front_yaw = abs(views[0]['yaw']) if views else 99.0
+    refine(b, cache, lm_photo, keep_outline=keep_out, rounds=3 if dense is None else 8,
+           only=None if dense is None else list(shape.EYE_R) + list(shape.EYE_L) + mouth.LIPS + list(shape.BROWS) + _NOSE_REF,
+           soft=None if (dense is None or keep_out or front_yaw >= 7.0) else _JAW_CHEEK_REF)
     match_lids(b, cache, lm_photo)
     if ear_shape and 'ear_hinge' in cache:   # last: the photo's camera is fitted to the finished face
         import ears
@@ -325,9 +334,9 @@ def match_lids(b, cache, lm_photo, rounds=6):
     want = np.maximum(want, 0.75 * want.max())   # a wink / half-shut eye in the photo is not copied (0.095 vs 0.293)
     D_init = cache['D_photo'].copy()
     best = None
-    lid_cap = 0.0030   # +-3.0 mm max TOTAL cumulative lid shift from FLAME solution (never stacks 3.2+2.6=5.8 mm!)
-    # Pre-check anatomical 3D lid gap after refine(): never let refine() crush one eye shut (<5.2 mm)
-    # while leaving the other wide open (fixes Pablo base 112794: R=0.01mm shut vs L=4.78mm staring!).
+    lid_cap = 0.0032   # +-3.2 mm cumulative lid shift from FLAME (closes calm Asian eyes without pinching sockets)
+    # Pre-check anatomical 3D lid gap after refine(): floor at 4.4 mm + tight 0.6 mm bilateral balance keeps both
+    # eyes evenly open on calm almond eyes (Witan/Saddil/Beckham) without pinching one lid shut (3.63 vs 4.40 mm)!
     def _balance_lid_gaps():
         fld, _ = shape.build_field(cache, None)
         Pf_c = P + fld(np.nan_to_num(P))
@@ -337,10 +346,10 @@ def match_lids(b, cache, lm_photo, rounds=6):
         g_l = float(Pf_c[386, 1] - Pf_c[374, 1])
         D_c = cache['D_photo'].copy()
         changed = False
-        # 1. Floor: an open human eye must keep >= 5.2 mm 3D vertical lid gap (never crushed to 0.01 mm!)
+        # 1. Floor: an open human eye must keep >= 4.4 mm 3D vertical lid landmark gap (never pinched half-shut!)
         for side, g_cur in ((shape.EYE_R, g_r), (shape.EYE_L, g_l)):
-            if g_cur < 0.0052:
-                open_d = 0.0056 - g_cur
+            if g_cur < 0.0044:
+                open_d = 0.0046 - g_cur
                 for i in shape.UPPER_LIDS:
                     if i in side and ok[i]:
                         D_c[at[i], 1] += open_d * 0.5
@@ -348,18 +357,19 @@ def match_lids(b, cache, lm_photo, rounds=6):
                     if i in side and ok[i]:
                         D_c[at[i], 1] -= open_d * 0.5
                 changed = True
-        # 2. Bilateral balance: if one eye is > 1.2 mm wider than the other, gently close the wider eye to match!
-        if abs(g_r - g_l) > 0.0012:
-            g_tgt = float(np.clip(min(g_r, g_l) + 0.0008, 0.0054, 0.0072))
+        # 2. Bilateral balance: if one eye is > 0.6 mm wider than the other, gently balance them symmetrically!
+        if abs(g_r - g_l) > 0.0006:
+            g_tgt = float(np.clip(0.5 * (g_r + g_l), 0.0046, 0.0072))
             for side, g_cur in ((shape.EYE_R, g_r), (shape.EYE_L, g_l)):
-                if g_cur > g_tgt + 0.0005:
-                    close_d = min(g_cur - g_tgt, 0.0024)
+                diff = g_cur - g_tgt
+                if abs(diff) > 0.0003:
+                    adj = float(np.clip(diff, -0.0018, 0.0018))
                     for i in shape.UPPER_LIDS:
                         if i in side and ok[i]:
-                            D_c[at[i], 1] -= close_d * 0.5
+                            D_c[at[i], 1] -= adj * 0.5
                     for i in shape.LOWER_LIDS:
                         if i in side and ok[i]:
-                            D_c[at[i], 1] += close_d * 0.5
+                            D_c[at[i], 1] += adj * 0.5
                     changed = True
         if changed:
             for i in list(shape.UPPER_LIDS) + list(shape.LOWER_LIDS):
@@ -393,11 +403,11 @@ def match_lids(b, cache, lm_photo, rounds=6):
             width = np.linalg.norm(Pd[a] - Pd[c])
             # Gentle 1.35x gain & +-1.4 mm per-round clamp prevents overshoot oscillation
             gaps.append(float(np.clip(1.35 * (g - w) * width, -0.0014, 0.0014)))
-        for (u, d, a, c), gap in zip(EYES_LM, gaps):
+        for (u, d, a, c), gap, g_now in zip(EYES_LM, gaps, got):
             side = shape.EYE_R if u in shape.EYE_R else shape.EYE_L
-            # Never close an eye whose 3D vertical gap is already <= 5.5 mm!
+            # Never close an eye whose 3D vertical gap is <= 4.5 mm OR rendered aperture is already <= 0.21!
             cur_3d_gap = float(Pd[u, 1] - Pd[d, 1]) if not np.isnan(Pd[[u, d], 1]).any() else 0.008
-            if gap > 0 and cur_3d_gap <= 0.0055:
+            if gap > 0 and (cur_3d_gap <= 0.0045 or g_now <= 0.21):
                 continue
             for i in shape.UPPER_LIDS:
                 if i in side and ok[i]:
@@ -411,19 +421,22 @@ def match_lids(b, cache, lm_photo, rounds=6):
     _balance_lid_gaps()
 
 
-def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None):
+def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None, soft=None):
     """Precision pass: render the reshaped head, find its landmarks again and move the mesh by what is still
-    off from the photo (the first pass assumes a landmark moves as much as the mesh under it, which MediaPipe
-    doesn't quite do), while that keeps improving. keep_outline: the face contour stays as the turned / side
-    photos set it (fit_outlines). only: landmark indices that may move (the rest stay as they are).
-    Prints the remaining mean landmark gap (mm, in the photo plane)."""
+    off from the photo, while that keeps improving. When `only` is given (post-FLAME), moves strictly in the
+    photo XY plane (Z=0) so FLAME's smooth 3D depth stays untouched; optional `soft` landmarks (cheek/jaw contour
+    on frontal portraits) move gently (0.55x) with a smooth cap so face fullness matches the photo without creases."""
     P, ok, v = cache['P'], cache['ok'], b['verts']
-    axes = np.array([1.0, 1.0, DEPTH])          # as the frontal photo: depth only weakly
+    axes = np.array([1.0, 1.0, 0.0 if only is not None else DEPTH])
     movable = ok.copy()
+    soft_m = np.zeros(468, bool)
     if keep_outline:
         movable[texproj.FACE_OVAL] = False
     if only is not None:
-        movable &= np.isin(np.arange(468), only)
+        core_m = ok & np.isin(np.arange(468), only)
+        if soft is not None and not keep_outline:
+            soft_m = ok & np.isin(np.arange(468), soft) & ~core_m
+        movable = core_m | soft_m
     best = None
     for it in range(rounds + 1):
         field, _ = shape.build_field(cache, None)
@@ -449,9 +462,12 @@ def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None):
             break
         add = np.zeros((468, 3))
         sel = use & movable
-        add[sel] = R[sel]
-        # When refining eyes + lips on top of FLAME, gently cushion adjacent chin/corner landmarks and cap cumulative
-        # local pull so lip corners NEVER fold or invert triangles against frozen neighbours!
+        # Core facial features move at full damped step (0.85x prevents oscillation on coupled nose/brows);
+        # cheek/jaw soft contour moves gently (0.55x) so outer cheeks stay silky smooth
+        step_w = np.where(soft_m, 0.55, 0.85 if only is not None else 1.0)[:, None]
+        add[sel] = R[sel] * step_w[sel]
+        # When refining features on top of FLAME, gently cushion adjacent chin/corner landmarks and cap cumulative
+        # local pull so lip corners, nose wings, and jawlines NEVER fold or invert triangles!
         if only is not None:
             lip_nbr = [18, 200, 164, 167, 393, 57, 287, 43, 273, 106, 335, 182, 406, 83, 313]
             sel_idx = np.nonzero(sel)[0]
@@ -465,7 +481,7 @@ def refine(b, cache, lm_photo, rounds=3, keep_outline=False, only=None):
                             add[j] = 0.45 * (w_nb[:, None] * add[k_nb]).sum(0) / (w_nb.sum() + 1e-12)
             cand = cache['D_photo'] + add[ok]
             mag = np.linalg.norm(cand, axis=1, keepdims=True)
-            cap = 0.0032   # 3.2 mm fine polish cap around FLAME solution (prevents local lip/chin creases)
+            cap = np.where(soft_m[ok], 0.0045, 0.0042)[:, None]
             cand = np.where(mag > cap, cand * (cap / np.maximum(mag, 1e-9)), cand)
             cache['D_photo'] = cand
         else:
@@ -1571,16 +1587,19 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
     if fast_cand:
         return   # scratch candidate for rakit scoring/merge: skip body, eyes, weld & fitcache (winner builds full!)
-    eye_color(out, tex_opts, out_root, player_id, lib)
+    auto_iris = eye_color(out, tex_opts, out_root, player_id, lib,
+                          photo_rgb=st.get('rgb_raw', rgb), lm_photo=fit.get('lm_photo'))
     o = texproj.options(tex_opts)
-    if o['own_eyes']:  # eyeballs of its own, iris in the chosen colour (owneye.py)
+    if o['own_eyes']:  # eyeballs of its own, iris in the chosen (or auto-sampled photo) colour (owneye.py)
         import owneye
         Pf = P + field(P)
         lids = {}
         for idx in facediff.EYE_CONTOURS:
             pts = Pf[idx][~np.isnan(Pf[idx][:, 0])]
             lids['R' if pts[:, 0].mean() < 0 else 'L'] = pts
-        owneye.graft(out, (lids['R'], lids['L']), o['eye_color'], o['eye_amount'], lib)
+        ec = o['eye_color'] if o['eye_amount'] else (auto_iris if auto_iris is not None else o['eye_color'])
+        ea = o['eye_amount'] if o['eye_amount'] else (90 if auto_iris is not None else 0)
+        owneye.graft(out, (lids['R'], lids['L']), ec, ea, lib)
     sculpt_head(out, out_root, player_id)   # last: everything on the skin, the own eyeballs too, follows it
     weld_skin_normals(out)
     import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
@@ -2981,27 +3000,35 @@ def eye_template(lib):
     return None
 
 
-def eye_color(out, tex_opts, out_root, player_id, lib):
+def eye_color(out, tex_opts, out_root, player_id, lib, photo_rgb=None, lm_photo=None):
     """Eye color (texproj.recolor_eye) on eye_sclera_bsm.ftex, the eyeball texture the game reads from
-    the face folder (about a quarter of the bases carry one, patch makers recolor it per player). A
-    base without one gets the library's first only when a color is set. The texture before the
-    color is kept as eyeraw_<id>.png for the GUI preview."""
+    the face folder. When the user hasn't set a manual iris override (`eye_amount==0 and eye_bright==0`),
+    auto-samples the player's real iris color from the photo (`texproj.photo_iris_color`) so dark brown/black
+    Asian/African eyes and green/blue/hazel European eyes match the photo automatically in-game & in preview.
+    The unmodified base texture is still saved as eyeraw_<id>.png for Tab 03 manual overrides."""
     f = Path(out) / 'sourceimages' / '#windx11' / 'eye_sclera_bsm.ftex'
     src = f if f.exists() else eye_template(lib)
     if src is None:
         print('eye color: no eye_sclera_bsm texture in the base or the library')
-        return
+        return None
     data = src.read_bytes()
     try:
         img = np.asarray(ftex.to_image(data).convert('RGBA'))
     except ValueError as e:
         print(f'eye color skipped: {e}')
-        return
+        return None
     Image.fromarray(img).save(Path(out_root) / f'eyeraw_{player_id}.png')
     o = texproj.options(tex_opts)
     if o['eye_amount'] or o['eye_bright']:
         f.write_bytes(ftex.write_like(data, Image.fromarray(texproj.recolor_eye(img, o)), convert=True))
         print('eye color', f'#{o["eye_color"]:06x}', o['eye_amount'], '%', '(texture from the library)' if src != f else '')
+        return o['eye_color']
+    auto_col = texproj.photo_iris_color(photo_rgb, lm_photo)
+    if auto_col is not None:
+        auto_o = {**o, 'eye_color': auto_col, 'eye_amount': 90, 'eye_bright': 0}
+        f.write_bytes(ftex.write_like(data, Image.fromarray(texproj.recolor_eye(img, auto_o)), convert=True))
+        print('eye color auto from photo', f'#{auto_col:06x}', '(90%)', '(texture from the library)' if src != f else '')
+    return auto_col
 
 
 def pack_beard(beard, hair_m):

@@ -1,0 +1,149 @@
+"""Unit tests for Indonesian/multi-ethnicity skin texture calibration and base quality/eye guards:
+- texproj.pes_skin_target: preserves warm golden/olive SEA hue, rosy EU hue, and deep AF albedo without red shift;
+- texproj.match_tone(clamp_std=True): protects photo facial contrast against flat bases and blocks blotch amplification;
+- texproj.dampen_specular_glare: tames bright desaturated flash sheen while keeping dark skin pores crisp;
+- texproj.flatten_base_interior: neutralizes inner cheek/forehead blotches while leaving outer ears/neck untouched;
+- library.base_tex_badness & eye_metrics: catches over-saturated blotchy mods & half-shut/buried-eyeball bases.
+usage: .venv/Scripts/python.exe dev/test_skin_tex.py"""
+import struct
+import sys
+import tempfile
+from pathlib import Path
+import cv2
+import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import library
+import texproj
+
+# 1. Default base_color tightened to 5% (edge continuity without inner blotch bleed)
+assert texproj.DEFAULTS['base_color'] == 5, texproj.DEFAULTS['base_color']
+
+# 2. Hue-preserving LCh Konami albedo calibration across Indonesian, European, and African skin tones
+id_tgt = texproj.pes_skin_target([62.0, 15.5, 26.0])   # warm golden-tan Southeast Asian photo
+assert 42.0 <= id_tgt[0] <= 52.0, id_tgt
+assert id_tgt[2] > id_tgt[1] + 2.0 and id_tgt[1] < 18.0, f'Indonesian skin shifted too red: {id_tgt}'
+
+eu_tgt = texproj.pes_skin_target([76.0, 16.5, 14.5])   # bright rosy European photo
+assert 50.0 <= eu_tgt[0] <= 58.0, eu_tgt
+assert np.degrees(np.arctan2(eu_tgt[2], eu_tgt[1])) < 48.0, f'European rosy hue lost: {eu_tgt}'
+
+af_tgt = texproj.pes_skin_target([28.0, 12.0, 13.0])   # deep African photo
+assert 23.5 <= af_tgt[0] <= 31.0, af_tgt
+af_c = float(np.hypot(af_tgt[1], af_tgt[2]))
+assert 12.0 <= af_c <= 19.5, f'African chroma out of Konami gamut: {af_tgt}'
+print(f'pes_skin_target ok (ID={np.round(id_tgt, 1)} EU={np.round(eu_tgt, 1)} AF={np.round(af_tgt, 1)})')
+
+# 3. match_tone(clamp_std=True): never crushes contrast on flat bases or blows up redness on blotchy bases
+rng = np.random.default_rng(7)
+H, W = 128, 128
+w = np.ones((H, W), np.float32)
+src_lab = np.zeros((H, W, 3), np.float32)
+src_lab[..., 0] = np.clip(55.0 + rng.normal(0, 6.0, (H, W)), 35, 80)
+src_lab[..., 1] = np.clip(14.0 + rng.normal(0, 2.0, (H, W)), 5, 25)
+src_lab[..., 2] = np.clip(22.0 + rng.normal(0, 2.5, (H, W)), 10, 35)
+src_rgb = np.clip(cv2.cvtColor(src_lab, cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
+
+flat_lab = np.zeros((H, W, 3), np.float32)
+flat_lab[..., 0] = 46.0 + rng.normal(0, 2.0, (H, W))
+flat_lab[..., 1] = 14.0 + rng.normal(0, 0.8, (H, W))
+flat_lab[..., 2] = 20.0 + rng.normal(0, 0.8, (H, W))
+flat_rgb = np.clip(cv2.cvtColor(flat_lab, cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
+
+mt_clamp = texproj.match_tone(src_rgb, flat_rgb, w, 0.75, clamp_std=True)
+mt_free = texproj.match_tone(src_rgb, flat_rgb, w, 0.75, clamp_std=False)
+L_in = cv2.cvtColor(src_rgb.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)[..., 0].std()
+L_cl = cv2.cvtColor(mt_clamp.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)[..., 0].std()
+L_fr = cv2.cvtColor(mt_free.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)[..., 0].std()
+assert L_cl >= 0.78 * L_in and L_cl > L_fr + 0.8, (L_in, L_cl, L_fr)
+
+blotch_lab = flat_lab.copy()
+blotch_lab[..., 1] = np.clip(14.0 + rng.normal(0, 4.5, (H, W)), 2, 30)
+blotch_rgb = np.clip(cv2.cvtColor(blotch_lab, cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
+mt_bl = texproj.match_tone(src_rgb, blotch_rgb, w, 0.75, clamp_std=True)
+a_in = cv2.cvtColor(src_rgb.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)[..., 1].std()
+a_out = cv2.cvtColor(mt_bl.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)[..., 1].std()
+assert a_out <= a_in * 1.02, (a_in, a_out)
+print(f'match_tone clamp_std ok (L_std {L_in:.2f} -> {L_cl:.2f} vs unclamped {L_fr:.2f}; a_std {a_in:.2f} -> {a_out:.2f})')
+
+# 4. dampen_specular_glare: reduces bright desaturated flash patch while keeping dark pores crisp
+sz = 256
+skin_lab = np.zeros((sz, sz, 3), np.float32)
+skin_lab[..., 0] = 56.0
+skin_lab[..., 1] = 15.0
+skin_lab[..., 2] = 24.0
+# Add dark skin pores across mid-region
+pores = np.zeros((sz, sz), bool)
+pores[140:200:6, 60:200:6] = True
+skin_lab[pores, 0] -= 6.0
+# Add white desaturated forehead flash glare at top + sweaty white dot spikes
+glare = np.zeros((sz, sz), bool)
+glare[30:90, 80:176] = True
+skin_lab[glare, 0] += 13.0
+skin_lab[glare, 1] -= 5.0
+skin_lab[glare, 2] -= 8.0
+glare_rgb = np.clip(cv2.cvtColor(skin_lab, cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
+cov = np.ones((sz, sz), np.float32)
+bare = np.ones((sz, sz), np.float32)
+bare[:65, :] = 0.0   # simulate hairline erosion on upper forehead!
+damped = texproj.dampen_specular_glare(glare_rgb, cov, bare)
+d_lab = cv2.cvtColor(damped.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+before_glare_L = float(skin_lab[glare, 0].mean())
+after_glare_L = float(d_lab[glare, 0].mean())
+assert after_glare_L <= before_glare_L - 4.0, (before_glare_L, after_glare_L)
+# Dark pores stay crisp!
+pore_drop_before = float(56.0 - skin_lab[pores, 0].mean())
+pore_drop_after = float(d_lab[142:198:6, 62:198:6, 0].mean() - d_lab[pores, 0].mean())
+assert pore_drop_after >= 0.90 * pore_drop_before, (pore_drop_before, pore_drop_after)
+print(f'dampen_specular_glare ok (glare L {before_glare_L:.1f} -> {after_glare_L:.1f}, pore depth {pore_drop_after:.2f}/{pore_drop_before:.2f})')
+
+# 5. flatten_base_interior: reduces inner cheek blotch while leaving outer skin (cover=0) bit-for-bit intact
+base_lab = np.zeros((sz, sz, 3), np.float32)
+base_lab[..., 0] = 46.0
+base_lab[..., 1] = 14.0
+base_lab[..., 2] = 18.0
+base_lab[96:160, 96:160, 2] += 12.0   # bright orange cheek blotch inside face zone
+base_rgb = np.clip(cv2.cvtColor(base_lab, cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
+base_rgba = np.dstack([base_rgb.astype(np.uint8), np.full((sz, sz), 255, np.uint8)])
+cov_in = np.zeros((sz, sz), np.float32)
+cov_in[64:192, 64:192] = 1.0
+flat_out = texproj.flatten_base_interior(base_rgb, base_rgba, cov_in)
+f_lab = cv2.cvtColor(flat_out.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+assert float(f_lab[110:146, 110:146, 2].mean()) < float(base_lab[110:146, 110:146, 2].mean()) - 4.0
+assert float(np.abs(flat_out[:20, :20] - base_rgb[:20, :20]).max()) < 0.5
+print('flatten_base_interior ok')
+
+# 6. base_tex_badness catches synthetic blotchy mod vs clean Konami texture
+def _make_ftex(lab_arr, out_dir):
+    rgb = np.clip(cv2.cvtColor(lab_arr.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    bgra = np.dstack([rgb[..., 2], rgb[..., 1], rgb[..., 0], np.full(rgb.shape[:2], 255, np.uint8)]).tobytes()
+    h, w = rgb.shape[:2]
+    # Minimal uncompressed BGRA8 (fmt=0) FTEX with 1 mip split into 16 KB chunks
+    chunks = [bgra[i:i + 16384] for i in range(0, len(bgra), 16384)]
+    hdr = bytearray(64)
+    struct.pack_into('<4sfHHHHB', hdr, 0, b'FTEX', 2.03, 0, w, h, 1, 1)
+    mip_off = 80
+    mip = struct.pack('<IIIBBH', mip_off, len(bgra), len(bgra), 0, 0, len(chunks))
+    tbl, body = bytearray(), bytearray()
+    coff = len(chunks) * 8
+    for ch in chunks:
+        tbl += struct.pack('<HHI', len(ch), len(ch), coff)
+        body += ch
+        coff += len(ch)
+    si = out_dir / 'sourceimages' / '#windx11'
+    si.mkdir(parents=True, exist_ok=True)
+    (si / 'face_bsm_alp.ftex').write_bytes(bytes(hdr) + mip + bytes(tbl) + bytes(body))
+
+with tempfile.TemporaryDirectory() as tmp:
+    clean_dir = Path(tmp) / 'clean'
+    clean_lab = np.zeros((256, 256, 3), np.float32)
+    clean_lab[..., 0] = 46.0; clean_lab[..., 1] = 14.5; clean_lab[..., 2] = 17.5
+    _make_ftex(clean_lab, clean_dir)
+    bad_dir = Path(tmp) / 'bad'
+    bad_lab = clean_lab.copy()
+    bad_lab[120:170, 70:185, 2] = 35.0   # neon-orange cheeks
+    bad_lab[68:100, 95:160, 0] = 62.0    # pale white forehead jump
+    _make_ftex(bad_lab, bad_dir)
+    b_clean = library.base_tex_badness(clean_dir)
+    b_bad = library.base_tex_badness(bad_dir)
+    assert b_clean == 0.0 and b_bad > 0.8, (b_clean, b_bad)
+print(f'base_tex_badness ok (clean={b_clean}, blotchy={b_bad})')

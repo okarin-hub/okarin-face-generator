@@ -21,7 +21,7 @@ DEFAULTS = {
     'delight3d': 0,     # %, take out the shading the face's own 3D shape casts in the photo's light (delight_sh); off
                         # by default: better on the known-light audit, but on real photos (QC) blotches by the mouth and
                         # a lighter, oranger skin than 0.1.7 (Pablo Oliviera, 116934015) - a slider for one-sided light
-    'base_color': 15,   # %, large-scale skin colour & shading from the base (low: preserves authentic photo features & avoids waxy look)
+    'base_color': 5,    # %, gentle large-scale continuity from base (low: preserves authentic photo features & avoids base blotch bleed)
     'feather': 5,       # seam softness, % of brow-to-chin height (wide gentle blend at cheeks/temples)
     'shrink': 6,        # face-oval erosion, % of brow-to-chin height (stays clear of rim shadows & edge stretch)
     'forehead': 40,     # upper limit of the forehead above the brows, % of brow-to-chin height (hair is cut by segmentation)
@@ -517,33 +517,30 @@ def base_lowfreq(photo, base, cover, amount):
 
 def pes_skin_target(photo_lab):
     """Map raw photo bare-skin median CIE Lab (L* 0..100, a*, b* -128..127) to a natural PES 2021
-    Fox Engine in-game albedo target (calibrated from 400 Konami face_bsm_alp.ftex library textures:
-    p1 L*=24.5, p50 L*=47.8, p99 L*=59.3).
-    - Compresses studio overexposure / bright flash (L* 70..82) into Konami's real albedo range (L* 23.5..58.0)
-      so faces never glow or look washed-out pale under in-game stadium lighting.
-    - Gently pulls pale/cold neon casts (low chroma) and over-saturated camera casts back into healthy
-      PES skin gamut while retaining each player's individual skin tone and undertone."""
+    Fox Engine in-game albedo target (calibrated from 250 real Konami face_bsm_alp.ftex library textures:
+    L* [23.5..58.0], dark L*=28 -> C*=15.5, medium/light L*>=46 -> C*=23.0).
+    - Compresses studio overexposure / bright flash into Konami's real albedo lightness range.
+    - Compresses studio oversaturation in CHROMA (C*) while preserving 75% of the photo's real skin HUE ANGLE
+      h = atan2(b*, a*), so warm golden/olive Southeast Asian & Indonesian skin keeps its natural b/a tone
+      instead of turning sunburnt red/pinkish (old a*~20), while European rosy & dark African tones stay true."""
     Lp, ap, bp = float(photo_lab[0]), float(photo_lab[1]), float(photo_lab[2])
     L_pes = float(np.clip(0.575 * Lp + 11.0, 23.5, 58.0))
-    # Natural Konami chroma center by lightness: dark skin (L*=28) -> (9.5, 10.7), medium/light (L*>=46) -> (15.6, 17.8)
     t = float(np.clip((L_pes - 28.0) / 18.0, 0.0, 1.0))
-    a_nat = 9.5 + (15.6 - 9.5) * t
-    b_nat = 10.7 + (17.8 - 10.7) * t
-    # Keep 55% of the photo's own undertone + 45% natural PES center, then clamp within healthy PES gamut
-    a_pes = 0.55 * ap + 0.45 * a_nat
-    b_pes = 0.55 * bp + 0.45 * b_nat
-    a_spread = 3.2 + 1.3 * t
-    b_spread_lo = 3.2 + 1.3 * t
-    b_spread_hi = 3.8 + 1.4 * t
-    a_pes = float(np.clip(a_pes, a_nat - a_spread, a_nat + a_spread))
-    b_pes = float(np.clip(b_pes, b_nat - b_spread_lo, b_nat + b_spread_hi))
+    c_nat = 15.5 + (23.0 - 15.5) * t
+    c_p = float(np.hypot(ap, bp))
+    c_pes = float(np.clip(0.32 * c_p + 0.68 * c_nat, c_nat - 3.8, c_nat + 2.8))
+    h_nat = np.radians(49.5)
+    h_p = float(np.arctan2(max(bp, 1.0), max(ap, 1.0))) if c_p > 2.0 else h_nat
+    h_pes = float(np.clip(0.75 * h_p + 0.25 * h_nat, np.radians(41.0), np.radians(56.5)))
+    a_pes = float(c_pes * np.cos(h_pes))
+    b_pes = float(c_pes * np.sin(h_pes))
     return np.array([L_pes, a_pes, b_pes], dtype=np.float32)
 
 
 def harmonize_base(base_rgba, photo, photo_lm, amount=1.0, pes_albedo=True):
     """Harmonize the base texture's bare skin (ears, neck, temples, scalp) to the photo's skin tone
     calibrated into PES 2021's in-game albedo gamut (pes_skin_target), preserving the base's high-frequency
-    pores, shading and depth. When the photo is then projected and tone-matched (skin_match=75, base_color=15),
+    pores, shading and depth. When the photo is then projected and tone-matched (skin_match=75, base_color=5),
     both the face and surrounding ears/neck/arms land cleanly in natural in-game PES skin colors without
     studio overexposure, cold pale casts, or waxy donor color override."""
     if amount <= 0:
@@ -574,10 +571,12 @@ def harmonize_base(base_rgba, photo, photo_lm, amount=1.0, pes_albedo=True):
     return out
 
 
-def match_tone(src, ref, w, amount):
+def match_tone(src, ref, w, amount, clamp_std=True):
     """Shift src's skin tone (Lab, over weight w) toward ref's by `amount` (0..1). Statistics of the skin
     only, and L by a ratio: with mean / spread of everything, the photo's dark brows, moustache and beard
-    (gone from the cleaned base) made its spread look far wider and were squeezed to grey."""
+    (gone from the cleaned base) made its spread look far wider and were squeezed to grey.
+    `clamp_std=True` (photo -> base): clamps the std ratio so flat Konami bases (sr/ss=0.36) never flatten
+    real facial bone contrast and blotchy bases (sr/ss=1.31) never amplify cheek redness."""
     s = cv2.cvtColor(src.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     r = cv2.cvtColor(ref.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     sel = w > 0.5
@@ -589,7 +588,14 @@ def match_tone(src, ref, w, amount):
         return src
     ms, ss = s[skin_s].mean(0), s[skin_s].std(0) + 1e-6
     mr, sr = r[skin_r].mean(0), r[skin_r].std(0) + 1e-6
-    g = 1 + amount * (sr / ss - 1)
+    ratio = sr / ss
+    if clamp_std:
+        ratio = np.array([
+            float(np.clip(ratio[0], 0.78, 1.04)),
+            float(np.clip(ratio[1], 0.65, 0.96)),
+            float(np.clip(ratio[2], 0.65, 0.96)),
+        ], dtype=np.float32)
+    g = 1 + amount * (ratio - 1)
     out = (s - ms) * g + ms + amount * (mr - ms)
     # L: skin shading scaled like the base's, but past 1.5 skin spreads below the skin (brows, moustache,
     # beard) at full depth: they stay as dark as in the photo
@@ -1358,6 +1364,80 @@ def neutralize_shadow_cast(blended, base, cover, bare_skin, pos, nrm, ys, xs):
     return np.clip(cv2.cvtColor(out_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
 
 
+def dampen_specular_glare(blended, cover, bare_skin):
+    """Remove chalky white studio flash reflections & sweaty micro-specular dots on forehead/nose/cheekbones
+    (e.g. Teja, Witan, 701961) while keeping 100% of dark skin pores crisp (`L - L_lo < 0` untouched!).
+    Runs BEFORE match_tone and mirror_gain while flash sheen retains its +L* / desaturated-chroma signature
+    and before mirror_gain can copy one-sided forehead glare across both sides."""
+    size = blended.shape[0]
+    sk = (cover > 0.55) & (bare_skin > 0.65)
+    if int(sk.sum()) < 400:
+        return blended
+    lab = cv2.cvtColor(np.clip(blended, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+    L, a, b = lab[..., 0], lab[..., 1], lab[..., 2]
+    C = np.hypot(a, b)
+    L_vals = L[sk]
+    # Anchor on clean mid-lit bare skin (p20..p68) so bright flash zones never pull ref_L upward
+    mid = sk & (L >= np.percentile(L_vals, 20)) & (L <= np.percentile(L_vals, 68))
+    if int(mid.sum()) < 150:
+        mid = sk
+    ref_L = float(np.median(L[mid]))
+    ref_a = float(np.median(a[mid]))
+    ref_b = float(np.median(b[mid]))
+    ref_C = float(np.hypot(ref_a, ref_b))
+    sig_hf = max(size / 256.0, 1.5)
+    L_lo = cv2.GaussianBlur(L, (0, 0), sig_hf)
+    C_lo = cv2.GaussianBlur(C, (0, 0), sig_hf)
+    # Gate by photo cover + warm-skin chroma (never excludes upper forehead near hairline where skin_mask erodes,
+    # while still skipping grey hair/sclera/background; dark brows/hair/lips naturally have L < ref_L -> 0 weight)
+    warm_skin = smoothstep(1.0, 5.0, a) * smoothstep(1.0, 5.0, b)
+    gate = cv2.GaussianBlur(
+        (smoothstep(0.30, 0.60, cover) * warm_skin).astype(np.float32),
+        (0, 0), max(size / 180.0, 2.0),
+    )
+    dL_lo = L_lo - ref_L
+    desat_lo = smoothstep(0.95 * ref_C, 0.72 * ref_C, C_lo)
+    glare_lo = np.clip(np.maximum(desat_lo * smoothstep(2.0, 6.0, dL_lo), smoothstep(4.5, 10.0, dL_lo)), 0.0, 1.0)
+    w_lo = np.clip(glare_lo * gate, 0.0, 0.90)
+    # Also damp positive bright sweaty micro-specular dots (`L - L_lo > 0`) inside bright glare zones,
+    # leaving dark skin pores (`L - L_lo < 0`) 100% untouched!
+    dL_px = L - ref_L
+    desat_px = smoothstep(0.95 * ref_C, 0.72 * ref_C, C)
+    spike = np.maximum(L - L_lo, 0.0)
+    w_sp = np.clip(smoothstep(2.0, 6.0, dL_px) * np.maximum(desat_px, smoothstep(4.5, 9.5, dL_px)) * gate, 0.0, 0.80)
+    if float(w_lo.max()) < 0.06 and float(w_sp.max()) < 0.06:
+        return blended
+    bright_ex = np.maximum(L_lo - (ref_L + 2.2), 0.0)
+    w_c = np.maximum(w_lo, 0.70 * w_sp)
+    out_lab = lab.copy()
+    out_lab[..., 0] = np.clip(L - 0.78 * bright_ex * w_lo - 0.70 * spike * w_sp, 0.0, 100.0)
+    out_lab[..., 1] = a + np.maximum(ref_a - a, 0.0) * (0.78 * w_c)
+    out_lab[..., 2] = b + np.maximum(ref_b - b, 0.0) * (0.78 * w_c)
+    return np.clip(cv2.cvtColor(out_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
+
+
+def flatten_base_interior(base_rgb, base_rgba, cover):
+    """Neutralize blotchy painted cheek blush, white forehead patches, and beard-removed chin shadows
+    inside the base's interior face zone BEFORE tone-matching & multiband blending so uneven base colors
+    (like modded 165709 or harsh 60744) never bleed into the player's face while ears/neck stay untouched."""
+    size = cover.shape[0]
+    skin_free = np.clip(1.0 - hair_weight(base_rgba) * 1.4, 0.0, 1.0)
+    sk = (skin_free > 0.85) & (cover > 0.25)
+    if int(sk.sum()) < 300:
+        return base_rgb
+    lab_b = cv2.cvtColor(np.clip(base_rgb, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+    tgt = np.median(lab_b[sk], axis=0)
+    sig = max(size / 28.0, 8.0)
+    lo_b = cv2.GaussianBlur(lab_b, (0, 0), sig)
+    in_w = cv2.GaussianBlur(smoothstep(0.05, 0.45, cover).astype(np.float32), (0, 0), max(size / 64.0, 4.0)) * skin_free
+    out_lab = lab_b.copy()
+    out_lab[..., 0] += (tgt[0] - lo_b[..., 0]) * (0.55 * in_w)
+    out_lab[..., 1] += (tgt[1] - lo_b[..., 1]) * (0.80 * in_w)
+    out_lab[..., 2] += (tgt[2] - lo_b[..., 2]) * (0.80 * in_w)
+    out_lab[..., 0] = np.clip(out_lab[..., 0], 0.0, 100.0)
+    return np.clip(cv2.cvtColor(out_lab.astype(np.float32), cv2.COLOR_LAB2RGB) * 255.0, 0, 255)
+
+
 def dampen_studio_cast(blended, cover, bare_skin, nrm, ys, xs):
     """Poin 2 (v1.0.1): Damp localized extreme orange/amber studio lighting reflections on bare cheeks &
     forehead (e.g. camarda's orange studio bounce: b=36..38, a=31..32 vs clean forehead b=24.7, a=23.7)
@@ -1860,7 +1940,7 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
             both_skin = (w > 0.35) & (den > 0.15) & (prev_bare > 0.45) & (cur_bare > 0.45)
             ref_ov = both_skin if int(both_skin.sum()) > 300 else both
             if int(ref_ov.sum()) > 250:
-                photo = match_tone(photo, acc, ref_ov.astype(np.float32), 1.0)
+                photo = match_tone(photo, acc, ref_ov.astype(np.float32), 1.0, clamp_std=False)
                 acc_lab = cv2.cvtColor(np.clip(acc, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
                 ph_lab = cv2.cvtColor(np.clip(photo, 0, 255).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
                 diff_lab = acc_lab - ph_lab
@@ -1965,9 +2045,11 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
             blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
     else:
         blended = np.where(valid[..., None], num / np.maximum(den, 1e-6)[..., None], base)
+    bare_skin = np.where(valid, skin_num / np.maximum(den, 1e-6), 0).astype(np.float32)
+    blended = dampen_specular_glare(blended, cover, bare_skin)
+    base = flatten_base_interior(base, base_tex_rgba, cover)
     blended = match_tone(blended, base, cover, o['skin_match'] / 100)
     blended = base_lowfreq(blended, base, cover, o['base_color'] / 100)
-    bare_skin = np.where(valid, skin_num / np.maximum(den, 1e-6), 0).astype(np.float32)
     blended = neutralize_shadow_cast(blended, base, cover, bare_skin, pos, nrm, ys, xs)
     base = base + lift_around(blended, base, base_tex_rgba, cover, valid) * (o['seam'] / 100)
     if o['seam'] > 0:
@@ -1984,9 +2066,9 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
             ext = push_pull(fixed.astype(np.float32), core.astype(np.float32))
             ext_w = smoothstep(0.20, 0.45, cover)[..., None]
             fixed = fixed * ext_w + ext * (1.0 - ext_w)
-        # 6-level Laplacian pyramid with smooth outer falloff (replaces hard `cover > 0.01` boolean step that cut
-        # low-frequency pyramid transitions sharply along the cheeks & temples).
-        mb = multiband(fixed.astype(np.float32), base, smoothstep(0.10, 0.72, cover).astype(np.float32), levels=6)
+        # 4-level Laplacian pyramid keeps the transition strictly at the outer seam (~16-24 px) so base
+        # colours/shadows never bleed back into the inner cheeks, nose, forehead, or chin!
+        mb = multiband(fixed.astype(np.float32), base, smoothstep(0.12, 0.62, cover).astype(np.float32), levels=4)
         outer = smoothstep(0.0, 0.25, cv2.GaussianBlur((cover > 0.02).astype(np.float32), (0, 0), max(size / 48.0, 4.0)))
         mb = base + (mb - base) * outer[..., None]
         plain = plain + (mb - plain) * amt

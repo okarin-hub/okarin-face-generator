@@ -438,7 +438,7 @@ def sliders():
         s.setValue(s.maximum())
         s.setValue(0)
     vals = win.tex_values()
-    assert vals['base_color'] == 15 and vals['delight'] == 25, vals
+    assert vals['base_color'] == 5 and vals['delight'] == 25, vals
 check('shape / hair sliders and texture defaults', sliders)
 
 

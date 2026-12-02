@@ -345,6 +345,10 @@ HORN_MM = 5.5
 HORN_FILE = 'forehead_horn.json'
 HORN_PENALTY = 0.15  # x the median shape error: a flagged base drops behind near-equal ones, a far better one stays
 EYE_METRICS_FILE = 'eye_metrics.json'
+BASE_QUALITY_FILE = 'base_quality.json'
+FACE_VIS_FILE = 'face_vis.npz'
+_BASE_QUALITY_MEM = {}
+_FACE_VIS_MEM = {}
 _R_EYE_LOOP = (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
 _L_EYE_LOOP = (362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398)
 
@@ -358,16 +362,27 @@ def _lm_eye_ap(lm):
     return float(0.5 * (rh / rw + lh / lw))
 
 
-def eye_metrics(face_dir):
-    """Rendered [eye_ap, sclera_frac, sclera_ipd2_pct] with real eyeballs (unlike empty-socket index.jsonl
-    renders) so glaring bug-eyed bases with massive exposed white sclera around a small iris (e.g. 112794:
-    sclera_frac=0.280, sclera/ipd^2=3.69%) are cleanly separated from calm natural eyes (e.g. 128106:
-    0.058 / 0.58%, 132270: 0.217 / 3.19%). Returns [0.0, 0.0, 0.0] on failure."""
+def eye_metrics(face_dir, _rendered=None):
+    """Rendered [eye_ap, sclera_frac, sclera_ipd2_pct, full_beard_2d] with real eyeballs (unlike empty-socket
+    index.jsonl renders):
+    - catches glaring bug-eyed bases (sclera/ipd^2 > 3.05%),
+    - catches buried/half-shut/painted-eyeball modded bases (sclera/ipd^2 < 1.15%, e.g. 135602, 121009, 140674),
+    - measures 2D painted full jaw/chin/moustache beard density on the rendered face (catches heavy 2D beards
+      like 119514 & 163069 that have no 3D beard cards!). Returns [0.0, 0.0, 0.0, 0.0] on failure."""
+    import beard
     import landmarks
     import portrait
     try:
-        rgb = portrait.as_photo(str(face_dir), size=224)
-        lm = landmarks.detect(rgb)
+        nk = norm(face_dir)
+        if _rendered is not None and nk in _rendered:
+            rgb, lm = _rendered[nk]
+        else:
+            rgb = portrait.as_photo(str(face_dir), size=224)
+            lm = landmarks.detect(rgb)
+            if _rendered is not None:
+                _rendered[nk] = (rgb, lm)
+        if lm is None:
+            return [0.0, 0.0, 0.0, 0.0]
         ap = _lm_eye_ap(lm)
         hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
         ipd = float(np.linalg.norm(lm[[33, 133], :2].mean(0) - lm[[263, 362], :2].mean(0))) + 1e-6
@@ -375,30 +390,189 @@ def eye_metrics(face_dir):
         for loop in (_R_EYE_LOOP, _L_EYE_LOOP):
             cv2.fillPoly(m, [np.round(lm[list(loop), :2]).astype(np.int32)], 1)
         eye_px = int(m.sum())
+        b2d = 0.0
+        try:
+            _, sb, *_ = beard.photo_beard(rgb, lm)
+            b2d = float(min(sb['jaw'], sb['chin'], sb['moustache']))
+        except Exception:  # noqa: BLE001
+            b2d = 0.0
         if eye_px < 10:
-            return [round(ap, 4), 0.0, 0.0]
+            return [round(ap, 4), 0.0, 0.0, round(b2d, 3)]
         scl = (m > 0) & (hsv[..., 2] > 140) & (hsv[..., 1] < 70)
         scl_frac = float(scl.sum()) / eye_px
         scl_ipd2 = float(scl.sum()) / (ipd * ipd) * 100.0
-        return [round(ap, 4), round(scl_frac, 4), round(scl_ipd2, 3)]
+        return [round(ap, 4), round(scl_frac, 4), round(scl_ipd2, 3), round(b2d, 3)]
     except Exception:  # noqa: BLE001
-        return [0.0, 0.0, 0.0]
+        return [0.0, 0.0, 0.0, 0.0]
 
 
-def _eye_metrics(lib, paths):
-    """{norm path: [ap, scl_frac, scl_ipd2]} for front-runner paths, cached in <lib>/eye_metrics.json."""
+def _eye_metrics(lib, paths, _rendered=None):
+    """{norm path: [ap, scl_frac, scl_ipd2, b2d]} for front-runner paths, cached in <lib>/eye_metrics.json."""
     f = Path(lib) / EYE_METRICS_FILE
     try:
         cache = json.loads(f.read_text()) if f.exists() else {}
     except ValueError:
         cache = {}
-    new = {norm(p): eye_metrics(p) for p in paths if norm(p) not in cache}
+    # Upgrade legacy 3-element entries lazily so b2d is always populated for front-runners
+    new = {norm(p): eye_metrics(p, _rendered=_rendered)
+           for p in paths if norm(p) not in cache or len(cache[norm(p)]) < 4}
     if new:
         cache.update(new)
         tmp = f.with_suffix('.tmp')
         tmp.write_text(json.dumps(cache))
         tmp.replace(f)
     return {norm(p): cache[norm(p)] for p in paths}
+
+
+def base_tex_badness(face_dir):
+    """Measure texture corruption/blotchiness of a base's `face_bsm_alp.ftex` (catches modded bases with
+    over-saturated orange cheeks / pale white forehead like 165709 or harsh blotchy shadows like 60744).
+    Returns scalar badness in [0.0, 2.0] (0.0 for clean Konami textures)."""
+    import ftex
+    fp = Path(face_dir) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+    if not fp.exists():
+        return 0.0
+    try:
+        im = np.asarray(ftex.to_image(fp.read_bytes()).convert('RGBA'))
+        H, W = im.shape[:2]
+        lab = cv2.cvtColor(im[..., :3].astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+        cL = lab[int(0.48 * H):int(0.64 * H), int(0.30 * W):int(0.44 * W)].reshape(-1, 3)
+        cR = lab[int(0.48 * H):int(0.64 * H), int(0.56 * W):int(0.70 * W)].reshape(-1, 3)
+        chk = np.vstack([cL, cR])
+        chk = chk[chk[:, 0] > np.median(chk[:, 0]) - 10.0]
+        if len(chk) < 50:
+            return 0.0
+        fh = lab[int(0.28 * H):int(0.38 * H), int(0.40 * W):int(0.60 * W)].reshape(-1, 3)
+        fh = fh[fh[:, 0] > np.median(fh[:, 0]) - 10.0]
+        med_c = np.median(chk, axis=0)
+        std_c = chk.std(axis=0)
+        ex_b = max(0.0, float(med_c[2]) - 22.5) / 8.0
+        ex_a = max(0.0, float(med_c[1]) - 19.5) / 6.0
+        fh_jump = 0.0
+        if len(fh) >= 30:
+            med_f = np.median(fh, axis=0)
+            ch_diff = float(np.hypot(med_c[1] - med_f[1], med_c[2] - med_f[2]))
+            l_diff = max(0.0, float(med_f[0] - med_c[0]) - 5.0)
+            fh_jump = max(0.0, ch_diff - 4.5) / 6.0 + l_diff / 10.0
+        ab_std = float(np.hypot(std_c[1], std_c[2]))
+        blotch = max(0.0, ab_std - 4.8) / 4.0
+        return round(float(min(ex_b + ex_a + 0.6 * fh_jump + 0.5 * blotch, 2.0)), 3)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def _base_quality(lib, paths):
+    """{norm path: badness} for front-runner bases, cached in <lib>/base_quality.json & memory."""
+    f = Path(lib) / BASE_QUALITY_FILE
+    lib_k = norm(lib)
+    cache = _BASE_QUALITY_MEM.get(lib_k)
+    if cache is None:
+        try:
+            cache = json.loads(f.read_text()) if f.exists() else {}
+        except (ValueError, OSError):
+            cache = {}
+        _BASE_QUALITY_MEM[lib_k] = cache
+    new = {norm(p): base_tex_badness(p) for p in paths if norm(p) not in cache}
+    if new:
+        cache.update(new)
+        try:
+            tmp = f.with_suffix('.tmp')
+            tmp.write_text(json.dumps(cache))
+            tmp.replace(f)
+        except OSError:
+            pass
+    return {norm(p): float(cache.get(norm(p), 0.0)) for p in paths}
+
+
+def _inner_face_crop_224(rgb, lm):
+    """Tight canonical 224x224 inner-face crop (brows, eyes, nose, upper cheeks, lips — NO hair/background/jaw beard)
+    with gentle exposure normalization so ethnicity & eyelid/nose/lip anatomy drive DINOv2 similarity."""
+    re = lm[[33, 133], :2].mean(0)
+    le = lm[[263, 362], :2].mean(0)
+    mc = lm[[13, 14], :2].mean(0)
+    src = np.array([re, le, mc], np.float32)
+    dst = np.array([[66.0, 84.0], [158.0, 84.0], [112.0, 178.0]], np.float32)
+    A = cv2.getAffineTransform(src, dst)
+    crop = cv2.warpAffine(rgb, A, (224, 224), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
+    lab = cv2.cvtColor(crop, cv2.COLOR_RGB2LAB).astype(np.float32)
+    L = lab[..., 0]
+    med_L = float(np.median(L[40:190, 40:184]))
+    lab[..., 0] = np.clip(L + 0.65 * (135.0 - med_L), 0, 255)
+    return cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2RGB)
+
+
+def _dino_face_batch(crops_rgb):
+    """Run shipped `models/dinov2_small_q.onnx` on a batch of 224x224 RGB inner-face crops -> list of (768,) L2 vecs."""
+    import peshair
+    sess = peshair._get_dino_session()
+    mean = np.array([0.485, 0.456, 0.406], np.float32)
+    std = np.array([0.229, 0.224, 0.225], np.float32)
+    xb = np.stack([((c.astype(np.float32) / 255.0 - mean) / std).transpose(2, 0, 1) for c in crops_rgb], axis=0).astype(np.float32)
+    out = sess.run(None, {'pixel_values': xb})[0]
+    embs = []
+    for k in range(len(crops_rgb)):
+        e = np.concatenate([out[k, 0], out[k, 1:].mean(0)])
+        e /= np.linalg.norm(e) + 1e-8
+        embs.append(e.astype(np.float32))
+    return embs
+
+
+def _face_vis_embs(lib, paths, _rendered=None):
+    """{norm path: (768,) float32 inner-face DINOv2 embedding} for front-runner bases, cached in <lib>/face_vis.npz."""
+    f = Path(lib) / FACE_VIS_FILE
+    lib_k = norm(lib)
+    cache = _FACE_VIS_MEM.get(lib_k)
+    if cache is None:
+        cache = {}
+        if f.exists():
+            try:
+                with np.load(f, allow_pickle=False) as z:
+                    for k, v in zip(z['keys'].tolist(), z['embs']):
+                        cache[str(k)] = v.astype(np.float32)
+            except (OSError, ValueError, KeyError):
+                cache = {}
+        _FACE_VIS_MEM[lib_k] = cache
+
+    missing = [p for p in paths if norm(p) not in cache]
+    if missing:
+        import landmarks
+        import portrait
+        crops, ok_keys = [], []
+        for p in missing:
+            nk = norm(p)
+            try:
+                if _rendered is not None and nk in _rendered:
+                    ren, lm_r = _rendered[nk]
+                else:
+                    ren = portrait.as_photo(str(p), size=224)
+                    lm_r = landmarks.detect(ren)
+                    if _rendered is not None:
+                        _rendered[nk] = (ren, lm_r)
+                if lm_r is not None:
+                    crops.append(_inner_face_crop_224(ren, lm_r))
+                    ok_keys.append(nk)
+                else:
+                    cache[nk] = np.zeros(768, np.float32)
+            except Exception:  # noqa: BLE001
+                cache[nk] = np.zeros(768, np.float32)
+        if crops:
+            try:
+                embs = _dino_face_batch(crops)
+                for nk, e in zip(ok_keys, embs):
+                    cache[nk] = e
+            except Exception:  # noqa: BLE001 (model absent in stripped test env)
+                for nk in ok_keys:
+                    cache[nk] = np.zeros(768, np.float32)
+        if cache:
+            try:
+                tmp = f.with_name(f'face_vis.{os.getpid()}.tmp.npz')
+                ks = list(cache.keys())
+                es = np.stack([cache[k].astype(np.float16) for k in ks], axis=0)
+                np.savez(tmp, keys=np.array(ks, dtype=str), embs=es)
+                os.replace(tmp, f)
+            except OSError:
+                pass
+    return {norm(p): cache.get(norm(p)) for p in paths}
 
 
 def forehead_horn(face_dir):
@@ -495,49 +669,80 @@ def rank(lib, photo_rgb, top=10, skin_weight=0.25, exclude=(), template_only=Fal
 
     # Penalise long-bearded Konami base meshes for all photos (their chin/jaw geometry is sculpted bulky underneath
     # the long 3D beard and distorts the chin even on bearded targets, while 3D beards are grafted separately via
-    # beard3d). Also prefer clean-shaven bases over 'full' bearded bases when the photo itself is clean-shaven.
+    # beard3d). Also strongly prefer clean-shaven bases over 'full' bearded bases when the photo is clean-shaven
+    # (prevents bearded European bases like 163069 / 122869 / 119514 leaving beard-removed grey chin stains!).
     beard_pen = np.zeros(len(recs), np.float64)
+    clean_jaw = False
     try:
         styles = donorstyle.load(lib)
         bcats = [styles.get(norm(r['path']), {}).get('beard', 'none') for r in recs]
         is_long = np.array([c == 'long' for c in bcats])
-        beard_pen += 0.005 * is_long
+        beard_pen += 0.008 * is_long
         _, st, *_ = beard.photo_beard(photo_rgb, lm)
-        if st['chin'] < 0.22 and st['jaw'] < 0.22:
+        # Clean cheeks/jawline (both clean-shaven AND goatee-only players like Hanif/Teja/Dedik!) must avoid
+        # full-bearded bases whose removed jaw beard leaves dark/grey stains on the bare jawline
+        clean_jaw = float(st['jaw']) < 0.22
+        if clean_jaw:
             is_full = np.array([c == 'full' for c in bcats])
-            beard_pen += 0.004 * is_full
+            beard_pen += 0.009 * is_full
     except Exception:  # noqa: BLE001 (optional refinement)
         pass
 
     totals = shapes + 0.12 * rat_errs + skin_pen + beard_pen
     order = np.argsort(totals)
     worst = float(np.median(shapes)) if len(shapes) else 1.0  # median shape error -> score 50
-    # forehead horns & rendered eye-aperture / bug-eyed sclera check, measured for front runners only (cached):
-    # penalizes staring bases with massive exposed white sclera around the iris (e.g. 112794: sclera_frac=0.280,
-    # sclera/ipd^2=3.69% -> drops cleanly behind calm 128106: 0.058 / 0.58%) while preserving natural large-eyed
-    # bases (e.g. 238282's 132270: 0.217) and strong bony matches (e.g. Julian's 101455).
-    head_idx = order[:max(3 * top, 30)]
-    horns = _horns(lib, [recs[i]['path'] for i in head_idx])
-    eye_idx = head_idx[:max(2 * top, 15)]
-    eye_m = _eye_metrics(lib, [recs[i]['path'] for i in eye_idx])
+    # Front-runner refinement (all cached per base in library/, sharing renders so each uncached base renders ONCE):
+    #  1) Forehead horns & rendered eye-aperture / bug-eyed / buried-eyeball / 2D-painted-beard check
+    #  2) Base texture cleanliness (penalizes blotchy/over-saturated modded bases like 165709 b*=35.5)
+    #  3) Moderate inner-face DINOv2 appearance tie-breaker (matches eyelid/nose/lip anatomy without letting
+    #     noisy photo-projected mods overrule clean Konami studio bases!)
+    head_idx = order[:max(2 * top, 30)]
+    head_paths = [recs[i]['path'] for i in head_idx]
+    rendered = {}
+    horns = _horns(lib, head_paths)
+    tex_bad = _base_quality(lib, head_paths)
+    eye_m = _eye_metrics(lib, head_paths, _rendered=rendered)
     photo_ap = _lm_eye_ap(lm)
+    vis_embs = {}
+    ph_vis = None
+    try:
+        ph_vis = _dino_face_batch([_inner_face_crop_224(photo_rgb, lm)])[0]
+        vis_embs = _face_vis_embs(lib, head_paths, _rendered=rendered)
+    except Exception:  # noqa: BLE001
+        ph_vis = None
 
-    def _eye_pen(path):
+    def _eye_and_2d_beard_pen(path):
         m = eye_m.get(norm(path))
         if not m or m[0] <= 0.05:
             return 0.0
-        b_ap, _scl_frac, scl_ipd2 = m
-        # Penalize ONLY staring bases that are BOTH much wider than the photo (+0.035) AND show glaring
-        # white sclera (sclera/ipd^2 > 3.05%), capped at 0.0038 so far-better bony matches never get overruled!
+        b_ap, _scl_frac, scl_ipd2 = m[0], m[1], m[2]
+        b2d_min = float(m[3]) if len(m) >= 4 else 0.0
+        # 1) Buried/half-shut/painted-eyeball bases (scl_ipd2 < 1.15%: e.g. 135602, 121009, 140674): match_lids()
+        #    can only close eyes, never open them, so avoid broken/squinting eye sockets! Zero penalty on open bases.
+        shut_pen = min(0.015 * max(0.0, 1.15 - scl_ipd2) / 1.15, 0.015)
+        # 2) Glaring staring eyes (scl_ipd2 > 3.05%) & oversized round eye-aperture mismatch vs calm/Asian eyes
         stare_gate = min(1.0, max(0.0, (scl_ipd2 - 3.05) / 0.25))
         stare_pen = min(0.095 * max(0.0, b_ap - photo_ap - 0.035) * stare_gate, 0.0038)
-        squint_pen = 0.015 * max(0.0, photo_ap - b_ap - 0.045)
-        return stare_pen + squint_pen
+        wide_pen = min(0.055 * max(0.0, b_ap - photo_ap - 0.100), 0.0040)
+        squint_pen = min(0.045 * max(0.0, photo_ap - b_ap - 0.040), 0.0040)
+        # 3) Heavy 2D painted full beard on clean-jaw photos (catches 119514=0.62 & 163069=0.57; 0.0 for all clean bases <=0.41)
+        b2d_pen = 0.014 * min(max(0.0, b2d_min - 0.48) / 0.25, 1.0) if clean_jaw else 0.0
+        return shut_pen + stare_pen + wide_pen + squint_pen + b2d_pen
+
+    def _vis_pen(path):
+        if ph_vis is None:
+            return 0.0
+        e = vis_embs.get(norm(path))
+        if e is None or float(np.linalg.norm(e)) < 0.5:
+            return 0.007
+        return 0.035 * (1.0 - float(np.clip(ph_vis @ e, 0.0, 1.0)))
 
     head = sorted(
         ((float(totals[i])
           + HORN_PENALTY * worst * (horns[norm(recs[i]['path'])] > HORN_MM)
-          + _eye_pen(recs[i]['path']),
+          + _eye_and_2d_beard_pen(recs[i]['path'])
+          + 0.012 * tex_bad.get(norm(recs[i]['path']), 0.0)
+          + _vis_pen(recs[i]['path']),
           float(shapes[i]), float(skins[i]), recs[i]) for i in head_idx),
         key=lambda t: t[0],
     )

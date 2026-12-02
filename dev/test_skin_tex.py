@@ -226,3 +226,23 @@ lift_hl = texproj.lift_around(ph_hl, base_hl, base_hl_rgba, cov_hl, cov_hl > 0.1
 halo_lift = float(lift_hl[76:88, 20:56].max())
 assert halo_lift < 8.0, f'lift_around created bright hairline halo: +{halo_lift:.2f}'
 print(f'hairline halo guard ok (flatten={halo_flat:+.2f}, lift_max=+{halo_lift:.2f})')
+
+# 10. Long eyebrow outer-tip preservation: hair.hair_zone must stay outside outer eyebrow tips at brow height
+import hair  # noqa: E402
+P_br = np.full((468, 3), np.nan, float)
+P_br[33] = [-0.042, 0.010, 0.080]    # outer eye R
+P_br[263] = [+0.042, 0.010, 0.080]   # outer eye L
+P_br[105] = [-0.032, 0.024, 0.082]   # mid brow R
+P_br[334] = [+0.032, 0.024, 0.082]   # mid brow L
+P_br[70] = [-0.058, 0.022, 0.072]    # long outer brow tip R (16 mm past outer eye!)
+P_br[300] = [+0.058, 0.022, 0.072]   # long outer brow tip L
+P_br[234] = [-0.072, 0.005, 0.030]   # ear L
+P_br[454] = [+0.072, 0.005, 0.030]   # ear R
+P_br[152] = [0.000, -0.075, 0.078]   # chin
+# Small synthetic quad spanning the right brow tip (x=-0.058, y=0.022, z=0.072)
+v_q = np.array([[-0.062, 0.018, 0.072], [-0.052, 0.018, 0.072], [-0.052, 0.026, 0.072], [-0.062, 0.026, 0.072]], float)
+uv_q = np.array([[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]], float)
+t_q = np.array([[0, 1, 2], [0, 2, 3]], np.int32)
+hz_q, _ = hair.hair_zone(v_q, uv_q, t_q, P_br, 128, feather=1.0, bearded=False)
+assert float(hz_q[64, 64]) < 0.05, f'hair_zone must not overlap long outer eyebrow tip: {hz_q[64, 64]:.2f}'
+print(f'eyebrow outer-tip hair_zone guard ok (tip={hz_q[64, 64]:.3f})')

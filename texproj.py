@@ -304,10 +304,26 @@ def photo_mask(rgb, lm, o, neck=False, shrink_override=None):
     edge = max(face_h * 0.06, 2.0)
     yy, xx = np.ogrid[:h, :w]
     m = m * np.clip(np.minimum(np.minimum(yy, h - 1 - yy), np.minimum(xx, w - 1 - xx)) / edge, 0, 1)
+    # Protect the player's own eyebrows (especially long outer eyebrow tips on narrow-temple faces like
+    # Juan Rengifo!) from being chopped off by `shrink` erosion while still respecting `hair` & photo edges.
+    brow_keep = None
+    if lm is not None:
+        import shape
+        bk = np.zeros((h, w), np.uint8)
+        b_all = list(shape.BROWS)
+        for grp in (b_all[:10], b_all[10:]):
+            pts = lm[grp, :2]
+            if not np.isnan(pts).any():
+                cv2.fillConvexPoly(bk, cv2.convexHull(np.round(pts).astype(np.int32)), 1)
+        kb = max(3, int(round(face_h * 0.042))) | 1
+        brow_keep = cv2.dilate(bk, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kb, kb))).astype(np.float32)
+    m_pre = m
     shrink_pct = o['shrink'] if shrink_override is None else float(shrink_override)
     k = int(face_h * shrink_pct / 100) | 1
     if k > 1:
         m = cv2.erode(m, np.ones((k, k), np.uint8))
+        if brow_keep is not None:
+            m = np.maximum(m, m_pre * brow_keep)
     sigma = max(face_h * o['feather'] / 100, 0.5)
     return cv2.GaussianBlur(m * ramp, (0, 0), sigma)
 
@@ -1874,11 +1890,13 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
     only_main = np.zeros((size, size), np.float32)
     only_main_side = np.zeros((size, size), np.float32)
     only_main_tight = np.zeros((size, size), np.float32)
+    near_feat_v = None
     if features is not None and len(features):
         d2 = np.full(len(pos), np.inf)
         for q in np.asarray(features):
             d2 = np.minimum(d2, ((pos - q) ** 2).sum(1))
         d_feat = np.sqrt(d2)
+        near_feat_v = 1.0 - smoothstep(0.012, 0.024, d_feat)
         only_main[ys, xs] = 1 - smoothstep(0.010, 0.024, d_feat)
         # Side views stay strictly clear of eyes & brows wherever the front photo covers them (0% ghost brows!),
         # while the tight 18 mm inner core protects eyelids/brows even at the edge without carving a C-shaped hole on the temple!
@@ -1990,7 +2008,13 @@ def project(verts, uvs, tris, base_tex_rgba, photos, opts=None, features=None, e
             w[ys, xs] = smoothstep(lo, lo + 0.35, facing) * seen * ear_gate * side_lat * jaw_up
             w = cv2.GaussianBlur(w, (0, 0), max(size / 256.0, 3.0)) * mask
         else:
-            w[ys, xs] = smoothstep(lo, lo + 0.35, facing) * seen
+            # Keep v0.1.7's generous facing reach (lo <= 0.08) specifically around the curved outer brow ridge
+            # & eye corners so long eyebrows stay crisp to the tip while cheeks/jaw keep `side_limit=18`!
+            if near_feat_v is not None and i == 0:
+                lo_eff = lo * (1.0 - near_feat_v) + min(lo, 0.08) * near_feat_v
+                w[ys, xs] = smoothstep(lo_eff, lo_eff + 0.35, facing) * seen
+            else:
+                w[ys, xs] = smoothstep(lo, lo + 0.35, facing) * seen
             fz = ph.get('front_z', ear_z)   # face only, not the ears (side views also respect the 3D ear/lobe capsule!)
             if fz is not None and ear_z is not None and 'front_z' in ph:
                 fz = np.maximum(fz, ear_z)

@@ -116,17 +116,24 @@ def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
     so the temples start at eye level (higher, the photo's own dark temple hair stayed as a patch beside a lighter
     donor fade); without one, the base's sideburn strip in front of the ear goes too, down to 3 cm below the eyes."""
     import beard
+    import shape as _shape
     ys, xs, pos = beard.texel_positions(verts, uvs, tris, size)
     brow_y = P[list(BROWS), 1].mean()
     ear_z = min(P[EAR_L, 2], P[EAR_R, 2])
     eye = P[list(EYES_OUT)]
-    cx, half = eye[:, 0].mean(), np.abs(eye[:, 0] - eye[:, 0].mean()).max()
+    eye_y = float(eye[:, 1].mean())
+    cx, half = float(eye[:, 0].mean()), float(np.abs(eye[:, 0] - eye[:, 0].mean()).max())
+    b_pts = P[list(_shape.BROWS)]
+    b_ok = ~np.isnan(b_pts[:, 0])
+    brow_half = max(half, float(np.abs(b_pts[b_ok, 0] - cx).max())) if b_ok.any() else half
     # Above eye level there is never a beard, so always overlap back-of-head (ear_z - 0.02) by 5 mm (`back = 0.025`):
     # `back = 0.0` for bearded faces left a 20 mm unpainted dead zone above the ear (pale diagonal temple seam on Julian!).
-    # Keep full temple reach so base's old dark temple hair is 100% replaced cleanly (no dark temple puff on Syahrul!);
-    # donor eyebrow tail protection is handled cleanly in `transplant()` via `brow_mask`!
+    # At eyebrow height (eye_y + 2mm .. brow_y + 14mm), start the temple zone cleanly OUTSIDE the outer eyebrow tips
+    # (`brow_half + 8 mm`) so `hair.transplant()` NEVER clips long eyebrows (e.g. Juan Rengifo)!
     low, back = (0.0 if bearded else -0.03), 0.025
-    temple = ((pos[:, 1] > eye[:, 1].mean() + low) & (np.abs(pos[:, 0] - cx) > half + 0.008) & (pos[:, 2] > ear_z - back)).astype(np.float32)
+    in_brow_h = (pos[:, 1] > eye_y + 0.002) & (pos[:, 1] < brow_y + 0.014)
+    lat_min = np.where(in_brow_h, max(half + 0.008, brow_half + 0.008), half + 0.008)
+    temple = ((pos[:, 1] > eye_y + low) & (np.abs(pos[:, 0] - cx) > lat_min) & (pos[:, 2] > ear_z - back)).astype(np.float32)
     # Smooth 36 mm vertical transition across back-of-head -> neck (strictly behind ears & above lower-neck donor tattoos!)
     back_z = np.clip((ear_z - 0.015 - pos[:, 2]) / 0.022, 0.0, 1.0)
     back_z = back_z * back_z * (3.0 - 2.0 * back_z)
@@ -217,9 +224,22 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
     d_hair, t_hair = texproj.hair_mask(d_tex), texproj.hair_mask(tex)
     # 4C-1: Strip 100% of the donor's painted eyebrows (including extra-long western outer brow tails like 59418
     # on Syahrul!) via connected-component island detection seeded by brow_mask — catches the entire brow island
-    # without ever touching the side temple hairline!
-    brow_m = cv2.resize(texproj.brow_mask(target_verts, target_b['uvs'], P, size=256), (size, size), interpolation=cv2.INTER_LINEAR)
+    # without ever touching the side temple hairline! Use `target_b['verts']` so `P` (un-deformed base landmarks)
+    # aligns 1:1 in UV space with zero drift.
+    brow_m = cv2.resize(texproj.brow_mask(target_b['verts'], target_b['uvs'], P, size=256), (size, size), interpolation=cv2.INTER_LINEAR)
     sc = size / 1024.0
+    # Protect the player's OWN photo-projected eyebrows (incl. long outer eyebrow tips!) from being overwritten
+    # by donor bare skin (`d_tex`) or trimmed by `sb_trim` / `t_sb_m` whenever the photo actually painted them.
+    target_brow_prot = np.zeros((size, size), np.float32)
+    if (brow_m > 25).any():
+        kh_p = max(5, int(round(36 * sc))) | 1
+        kv_p = max(5, int(round(14 * sc))) | 1
+        bp = cv2.dilate((brow_m > 25).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kh_p, kv_p))).astype(np.float32)
+        bp = cv2.GaussianBlur(bp, (0, 0), max(2.5, size / 220.0))
+        if cover is not None:
+            cov_b = cover if cover.shape[:2] == (size, size) else cv2.resize(cover, (size, size), interpolation=cv2.INTER_AREA)
+            bp *= texproj.smoothstep(0.12, 0.35, cov_b)
+        target_brow_prot = np.clip(bp, 0.0, 1.0).astype(np.float32)
     d_lab = cv2.cvtColor(d_tex[..., :3], cv2.COLOR_RGB2LAB).astype(np.float32)
     d_sk_l = float(np.median(d_lab[int(size * 0.45):int(size * 0.65), int(size * 0.35):int(size * 0.65), 0]))
     d_dark = np.clip((d_sk_l - d_lab[..., 0] - 14.0) / 18.0, 0.0, 1.0).astype(np.float32)
@@ -332,7 +352,7 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
                 k_tsb = max(5, int(round(17 * sc))) | 1
                 t_sb_dil = cv2.dilate(t_sb_seed, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_tsb, k_tsb))).astype(np.float32)
                 ear_clear = cv2.GaussianBlur((~ear_prot).astype(np.float32), (0, 0), max(1.5, size / 320.0)) if ear_prot.any() else 1.0
-                t_sb_m = np.clip(cv2.GaussianBlur(t_sb_dil, (0, 0), max(2.2, size / 220.0)) * sb_ear * ear_clear, 0.0, 1.0)
+                t_sb_m = np.clip(cv2.GaussianBlur(t_sb_dil, (0, 0), max(2.2, size / 220.0)) * sb_ear * ear_clear * (1.0 - target_brow_prot), 0.0, 1.0)
                 if t_sb_m.max() > 0.08:
                     sm_t = min(size, 512)
                     tt_sm = cv2.resize(tex[..., :3], (sm_t, sm_t), interpolation=cv2.INTER_AREA).astype(np.float32)
@@ -400,7 +420,7 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
     d_tex = d_tex.astype(np.float32)
     d_tex[:, :, :3] = match_skin(d_tex, tex, d_hair, t_hair, on, cover)
     w = zone[..., None]
-    rgb_w = (zone * np.clip(take, 0, 1))[..., None]
+    rgb_w = (zone * np.clip(take, 0, 1) * (1.0 - target_brow_prot))[..., None]
     out = tex.astype(np.float32)
     out[:, :, :3] = tex[:, :, :3] * (1 - rgb_w) + d_tex[:, :, :3] * rgb_w
     out[:, :, 3:] = tex[:, :, 3:] * (1 - w) + d_tex[:, :, 3:] * w     # the donor's hair mask

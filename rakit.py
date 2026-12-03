@@ -636,48 +636,50 @@ def back_stats(parts, skin_lab, frame, size=240):
 
 def is_face_shell_buzz(face, parts=None):
     """True when a built candidate's `fox_hair` strand texture is a Konami 2D face-shell buzz atlas
-    (e.g. 106628, 45300: face+scalp skin canvas with stippled buzz alpha dots instead of real 3D strand cards).
+    (e.g. 106628, 45300, 16095: face+scalp skin canvas with stippled buzz alpha dots instead of real 3D strand cards).
     Reads the un-recolored `hairraw_<id>_<stem>.png` next to `face` when present so heavy bleach / desat
-    (e.g. MV platinum white `hair_sat=-80, hair_grey=55`) cannot hide warm face-skin pixels (`sk_f` dropped
-    0.387 -> 0.000 on 106628!), plus a color-invariant shell-ratio + isotropic-alpha fallback."""
+    (e.g. MV platinum white `hair_sat=-80, hair_grey=55`) cannot hide warm face-skin pixels, and compares
+    transparent background (`alpha < 32`) vs opaque hair (`alpha > 128`) + alpha anisotropy so warm blonde/auburn
+    real 3D strand atlases (131040, 126937) and curly/mullet donors (46237, 68354) NEVER false-positive."""
     face_p = Path(face)
     if parts is None:
         import portrait
         parts = portrait.load_scene(str(face_p))
     pid = face_p.name
-    n_hair_t = n_shell_t = 0
-    low_aniso = False
     for pt in parts:
         mat = pt.get('material', '')
         tn = str(pt.get('tex_name', '')).lower()
-        if mat.startswith('fox_head_shell'):
-            n_shell_t += len(pt.get('t', ()))
-            continue
         if not mat.startswith('fox_hair') or any(k in tn for k in ('beard', 'barba', 'bigote', 'moust', 'musta')):
             continue
-        n_hair_t += len(pt.get('t', ()))
         tex = pt.get('tex')
         if tex is None or tex.ndim != 3 or tex.shape[2] != 4:
             continue
         # Prefer the un-recolored raw strand texture saved by fit.post_hair (immune to bleach/desat/dye!)
-        raw_rgb = tex[..., :3]
+        raw_rgba = tex
         raw_p = face_p.parent / f'hairraw_{pid}_{Path(pt.get("tex_name", "")).stem}.png'
         if raw_p.exists():
             try:
-                raw_rgb = np.asarray(Image.open(raw_p).convert('RGB'))
+                raw_rgba = np.asarray(Image.open(raw_p).convert('RGBA'))
             except Exception:  # noqa: BLE001
                 pass
-        t_sm = cv2.resize(raw_rgb, (128, 64), interpolation=cv2.INTER_AREA)
+        t_sm = cv2.resize(raw_rgba[..., :3], (128, 64), interpolation=cv2.INTER_AREA)
+        a_sm = cv2.resize(raw_rgba[..., 3], (128, 64), interpolation=cv2.INTER_AREA)
         tl = cv2.cvtColor(t_sm.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
-        sk_f = float(((tl[..., 0] > 42.0) & (tl[..., 0] < 85.0) & (tl[..., 1] > 7.5) & (tl[..., 2] > 7.5)).mean())
-        if sk_f > 0.22:
+        skin_m = (tl[..., 0] > 42.0) & (tl[..., 0] < 85.0) & (tl[..., 1] > 7.5) & (tl[..., 2] > 7.5)
+        trans = a_sm < 32
+        opaq = a_sm > 128
+        if int(trans.sum()) < 50 or int(opaq.sum()) < 50:
+            continue
+        sk_tr = float(skin_m[trans].mean())
+        sk_op = float(skin_m[opaq].mean())
+        da_to = float(np.median(tl[trans, 1]) - np.median(tl[opaq, 1]))
+        a2 = cv2.resize(raw_rgba[..., 3].astype(np.float32) / 255.0, (256, 64), interpolation=cv2.INTER_AREA)
+        gx = float(np.abs(cv2.Sobel(a2, cv2.CV_32F, 1, 0, ksize=3)).mean())
+        gy = float(np.abs(cv2.Sobel(a2, cv2.CV_32F, 0, 1, ksize=3)).mean())
+        aniso = gx / max(gy, 1e-6)
+        if sk_tr > 0.28 and sk_op < 0.15 and da_to > 3.5 and aniso < 1.65:
             return True
-        a_sm = cv2.resize(tex[..., 3].astype(np.float32) / 255.0, (256, 64), interpolation=cv2.INTER_AREA)
-        gx = float(np.abs(cv2.Sobel(a_sm, cv2.CV_32F, 1, 0, ksize=3)).mean())
-        gy = float(np.abs(cv2.Sobel(a_sm, cv2.CV_32F, 0, 1, ksize=3)).mean())
-        if (gx / max(gy, 1e-6)) < 1.55:
-            low_aniso = True
-    return bool(low_aniso and n_shell_t >= 1500 and n_hair_t > 0 and n_shell_t >= 0.75 * n_hair_t)
+    return False
 
 
 def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, check_back_hole=True, dreads=False):

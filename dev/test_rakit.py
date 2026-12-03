@@ -419,3 +419,24 @@ _no_sym, _ = hairsculpt.should_mirror_hair(
 )
 assert not _no_sym
 print('hairsculpt center-32 flip & 3-signal auto-mirror consensus ok')
+
+# Regression test: organic rounded goatee envelope tapers under the chin instead of a boxy rectangle
+_chin_xyz = np.array([0.0, 0.0, 0.10], np.float32)
+_lower_lip_y = 0.028
+_w_chin = 0.026
+_xs_g = np.linspace(-0.04, 0.04, 161, dtype=np.float32)
+# Row 1: front of chin (dz = 0) vs Row 2: 20 mm behind chin tip (dz = 0.020) vs Row 3: throat (dz = 0.045)
+_p_front = np.column_stack([_xs_g, np.zeros_like(_xs_g), np.full_like(_xs_g, 0.10)])
+_p_under = np.column_stack([_xs_g, np.full_like(_xs_g, -0.004), np.full_like(_xs_g, 0.080)])
+_p_throat = np.column_stack([_xs_g, np.full_like(_xs_g, -0.028), np.full_like(_xs_g, 0.055)])
+_p_lip = np.column_stack([_xs_g, np.full_like(_xs_g, _lower_lip_y), np.full_like(_xs_g, 0.10)])
+_w_front = _beard._goatee_chin_envelope(_p_front, _chin_xyz, _lower_lip_y, 0.0, _w_chin)
+_w_under = _beard._goatee_chin_envelope(_p_under, _chin_xyz, _lower_lip_y, 0.0, _w_chin)
+_w_throat = _beard._goatee_chin_envelope(_p_throat, _chin_xyz, _lower_lip_y, 0.0, _w_chin)
+_w_lip = _beard._goatee_chin_envelope(_p_lip, _chin_xyz, _lower_lip_y, 0.0, _w_chin)
+assert float(_w_front[80]) > 0.95, float(_w_front[80])
+assert int((_w_under > 0.35).sum()) < int((_w_front > 0.35).sum()) * 0.80, (
+    int((_w_under > 0.35).sum()), int((_w_front > 0.35).sum()))
+assert float(_w_throat.max()) == 0.0, float(_w_throat.max())
+assert float(_w_lip.max()) == 0.0, float(_w_lip.max())
+print('beard._goatee_chin_envelope organic U-taper (no boxy chin rectangle) ok')

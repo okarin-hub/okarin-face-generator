@@ -371,6 +371,32 @@ def strands(size, density, scale, width=0.5, length=1.6):
     return np.clip((u - t) / 0.25 + 0.5, 0, 1) * (density > 0.01)
 
 
+def _goatee_chin_envelope(pos, chin_xyz, lower_lip_y, cx, w_chin):
+    """Smooth 3D anatomical U/teardrop goatee envelope (0..1) anchored at `chin_xyz`.
+
+    Replaces the old Cartesian box `|x - cx| < 1.1*half` under the chin:
+      - Front of chin (dz <= 0): tapers horizontally by `w_chin`, subtly pinches below lower lip corners
+      - Underside of chin (dz = chin_z - z > 0): curves inward smoothly into a rounded U-arc and fades
+        organically ~22-30 mm behind the chin tip (never a flat-walled rectangle down the throat)
+    """
+    dx_c = pos[:, 0] - float(cx)
+    dz_c = np.maximum(0.0, float(chin_xyz[2]) - pos[:, 2])
+    dy_up = np.maximum(0.0, pos[:, 1] - float(chin_xyz[1]))
+    # Subtle deterministic organic waviness (~5-7% radial) so the outline reads as natural hair growth
+    ang_c = np.arctan2(dz_c + 0.35 * dy_up, dx_c + 1e-6)
+    wav = 1.0 + 0.055 * np.sin(ang_c * 3.0 + 0.6) + 0.035 * np.cos(ang_c * 5.0 - 1.1)
+    d_back = 0.027  # m behind chin tip (~27 mm natural under-chin wrap)
+    lip_span = max(float(lower_lip_y - chin_xyz[1]) - 0.004, 0.018)
+    lip_pinch = 1.0 - 0.22 * np.clip(dy_up / lip_span, 0.0, 1.0) ** 1.5
+    r_eff = np.hypot(dx_c / np.maximum(float(w_chin) * lip_pinch * wav, 1e-3),
+                     dz_c / np.maximum(d_back * wav, 1e-3))
+    radial = 1.0 - np.clip((r_eff - 0.58) / 0.60, 0.0, 1.0)
+    radial = radial * radial * (3.0 - 2.0 * radial)
+    below_lip = np.clip((float(lower_lip_y) - 0.004 - pos[:, 1]) / 0.010, 0.0, 1.0)
+    not_throat = np.clip((pos[:, 1] - (float(chin_xyz[1]) - 0.024)) / 0.014, 0.0, 1.0)
+    return (radial * below_lip * not_throat).astype(np.float32)
+
+
 def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount=1.0, force=False, pattern=None,
           allow_beard=None, allow_moustache=None):
     """The photo's moustache / beard on the whole beard zone of the face texture (the photo only reaches
@@ -466,18 +492,29 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         ext = ext * usual
     else:
         ext = ext * cut
-    if goatee:  # not carried round the jaw: the chin below the lip, about as wide as the mouth
+    if goatee:  # not carried round the jaw: organic rounded U/oval under the chin, tapered naturally from photo width!
+        # Measure actual goatee half-width from the front-visible chin beard so compact goatees (e.g. Zanaga)
+        # never balloon into a wide rectangular strip under the chin.
+        vis_chin = (K[ys, xs] > 0.35) & (smooth[ys, xs] > 0.22) & (pos[:, 1] < L3[LOWER_LIP, 1] - 0.002)
+        if int(vis_chin.sum()) > 30:
+            w_chin = float(np.clip(np.percentile(np.abs(pos[vis_chin, 0] - cx), 88) * 1.12,
+                                   0.62 * half, 1.04 * half))
+        else:
+            w_chin = 0.85 * half
         chin_only = np.zeros_like(zone_w)
-        chin_only[ys, xs] = (np.clip((1.1 * half - np.abs(pos[:, 0] - cx)) / 0.016, 0, 1)
-                             * np.clip((L3[LOWER_LIP, 1] - 0.004 - pos[:, 1]) / 0.008, 0, 1))
-        chin_only = cv2.GaussianBlur(chin_only, (0, 0), 6 * scale)   # a soft edge, not a box
+        chin_only[ys, xs] = _goatee_chin_envelope(pos, L3[CHIN], L3[LOWER_LIP, 1], cx, w_chin)
+        chin_only = cv2.GaussianBlur(chin_only, (0, 0), 7 * scale)
         ext = ext * chin_only
     # below the jaw line (chin up to the jaw angle) only what faces down: under the chin, not the neck
     jaw_y = L3[CHIN, 1] + (np.mean(L3[list(JAW_ANGLE), 1]) - L3[CHIN, 1]) * side
-    below = np.clip((jaw_y - pos[:, 1]) / 0.01, 0, 1)
+    below = np.clip((jaw_y - pos[:, 1]) / 0.012, 0, 1)
+    # Soft curved anatomical neckline depth under the chin/jaw (prevents flat horizontal throat cutoff)
+    dz_neck = np.maximum(0.0, float(L3[CHIN, 2]) - pos[:, 2])
+    neck_lim = 0.042 + 0.032 * side
+    neck_depth = 1.0 - np.clip((dz_neck - neck_lim * 0.72) / np.maximum(neck_lim * 0.45, 0.012), 0.0, 1.0)
     neck = np.zeros_like(zone_w)
-    neck[ys, xs] = (1 - below) + below * np.clip((-up - 0.3) / 0.3, 0, 1)
-    part = zone_w * cv2.GaussianBlur(neck, (0, 0), 2 * scale)
+    neck[ys, xs] = (1 - below) + below * np.clip((-up - 0.25) / 0.42, 0, 1) * neck_depth
+    part = zone_w * cv2.GaussianBlur(neck, (0, 0), 4 * scale)
     if not (moustache_on and beard_on):  # only the part the photo has: moustache, or beard without one
         mou = cv2.remap(mou_photo.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderValue=0)
         mou = cv2.GaussianBlur(cv2.dilate(mou, np.ones((3, 3), np.uint8), iterations=max(1, int(4 * scale))), (0, 0), 2 * scale)
@@ -528,9 +565,13 @@ def paint(tex_rgba, nrm_rgba, cover, zone_w, photo, verts, uvs, tris, L3, amount
         dens = np.maximum(dens, 0.6 * (pattern[1] if pattern is not None else cut) * part)
     # a beard is solid inside: its outline from the density (smoothed, thresholded), single strands where
     # it thins out at the edge; following the density's own ups and downs left blotches (a small photo)
-    dens = cv2.GaussianBlur(dens, (0, 0), 6 * scale)
-    shape = np.clip((dens - 0.08) / 0.4, 0, 1)
+    dens = cv2.GaussianBlur(dens, (0, 0), (7 if goatee else 6) * scale)
+    shape = np.clip((dens - 0.08) / (0.52 if goatee else 0.40), 0, 1)
     shape = shape * shape * (3 - 2 * shape)
+    if goatee:
+        # Preserve gradual organic fade at the unseen underside rim of goatees (prevents threshold-sharpened box edge!)
+        unseen_g = np.clip(1.0 - K, 0.0, 1.0)
+        shape = shape * (1.0 - unseen_g * (1.0 - chin_only))
     # at the sideburn's top the beard fades into the head hair: a soft gradient, no outline lined with single strands
     shape = shape * (1 - soft_top) + np.clip(dens / 0.5, 0, 1) * soft_top
     # hairs are dark; a light beard in the photo is fewer of them, not lighter ones: stubble is sparse dark

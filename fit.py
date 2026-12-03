@@ -917,10 +917,18 @@ def make(base_dir, rgb, out_root, player_id, hair_dir=None, lib='library', slide
                 allow = None
                 # a goatee, or only moustache / only beard toggled on: restrict preset strictly to the active part!
                 if rep.get('goatee') or (rep['has_beard'] != rep['has_moustache']):
-                    d = np.abs(tex[..., :3].astype(np.float32) - projected[..., :3]).max(2) > 12
-                    k = max(int(size / 128), 1) * (1 if rep.get('goatee') else 3)
-                    allow = cv2.GaussianBlur(cv2.dilate(d.astype(np.float32), np.ones((2 * k + 1, 2 * k + 1), np.uint8)),
-                                             (0, 0), k)
+                    diff_b = np.abs(tex[..., :3].astype(np.float32) - projected[..., :3]).max(2)
+                    if rep.get('goatee'):
+                        # Smooth organic elliptic mask (no hard binary threshold or square dilation kernel!)
+                        d_soft = np.clip((diff_b - 6.0) / 22.0, 0.0, 1.0)
+                        k = max(int(size / 128), 2)
+                        ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
+                        allow = cv2.GaussianBlur(cv2.dilate(d_soft, ker), (0, 0), max(1.5 * k, 4.0))
+                    else:
+                        d = diff_b > 12
+                        k = max(int(size / 128), 1) * 3
+                        ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
+                        allow = cv2.GaussianBlur(cv2.dilate(d.astype(np.float32), ker), (0, 0), k)
                     if sb2 == 0 or sm2 == 0:
                         mm_ = mou_m if mou_m is not None else beard.moustache_mask(b['verts'], b['uvs'], b['tris'], P, size)
                         allow = allow * (mm_ if sm2 != 0 else (1.0 - mm_))

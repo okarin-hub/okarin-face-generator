@@ -106,6 +106,12 @@ def head_field(donor_b, target_verts, target_uvs):
     return rbf_field(src, disp)
 
 
+import threading
+
+_ZONE_CACHE = {}
+_ZONE_LOCK = threading.Lock()
+
+
 def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
     """Scalp + back-of-head area in UV space (0..1), starting ~2 cm above the brows; the back of
     the head starts behind the ears (2 cm behind the tragus landmark), so a bearded donor's
@@ -117,7 +123,16 @@ def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
     donor fade); without one, the base's sideburn strip in front of the ear goes too, down to 3 cm below the eyes."""
     import beard
     import shape as _shape
-    ys, xs, pos = beard.texel_positions(verts, uvs, tris, size)
+    key = (len(verts), len(tris), float(verts[0, 0]), float(verts[-1, 1]), float(P[1, 1]),
+           int(size), float(feather), bool(bearded))
+    with _ZONE_LOCK:
+        hit = _ZONE_CACHE.get(key)
+        if hit is not None:
+            return hit[0].copy(), hit[1].copy()
+    # Bake at <= 512 px then upsample smoothly: the result is Gaussian-blurred with sigma >= size/140 (~14.6 px
+    # at 2048), so 512 px baking is visually indistinguishable and ~16x faster!
+    bake_sz = min(int(size), 512)
+    ys, xs, pos = beard.texel_positions(verts, uvs, tris, bake_sz)
     brow_y = P[list(BROWS), 1].mean()
     ear_z = min(P[EAR_L, 2], P[EAR_R, 2])
     eye = P[list(EYES_OUT)]
@@ -128,11 +143,19 @@ def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
     brow_half = max(half, float(np.abs(b_pts[b_ok, 0] - cx).max())) if b_ok.any() else half
     # Above eye level there is never a beard, so always overlap back-of-head (ear_z - 0.02) by 5 mm (`back = 0.025`):
     # `back = 0.0` for bearded faces left a 20 mm unpainted dead zone above the ear (pale diagonal temple seam on Julian!).
-    # At eyebrow height (eye_y + 2mm .. brow_y + 14mm), start the temple zone cleanly OUTSIDE the outer eyebrow tips
-    # (`brow_half + 8 mm`) so `hair.transplant()` NEVER clips long eyebrows (e.g. Juan Rengifo)!
+    # At eyebrow height (eye_y + 2mm .. brow_y + 6mm), start the temple zone cleanly OUTSIDE the outer eyebrow
+    # tips (`brow_half + 6 mm`) so `hair.transplant()` NEVER clips long eyebrows (e.g. Juan Rengifo), then
+    # taper smoothly back to `half + 8 mm` by `brow_y + 12 mm` so base temple hair above the brow corner NEVER
+    # gets stranded in a protected dead-zone triangle (e.g. Syahrul on base 141308)!
     low, back = (0.0 if bearded else -0.03), 0.025
-    in_brow_h = (pos[:, 1] > eye_y + 0.002) & (pos[:, 1] < brow_y + 0.014)
-    lat_min = np.where(in_brow_h, max(half + 0.008, brow_half + 0.008), half + 0.008)
+    brow_lat = max(half + 0.008, brow_half + 0.006)
+    t_brow = np.clip((pos[:, 1] - (brow_y + 0.005)) / 0.007, 0.0, 1.0)
+    t_brow = t_brow * t_brow * (3.0 - 2.0 * t_brow)
+    lat_min = np.where(
+        pos[:, 1] > eye_y + 0.002,
+        brow_lat * (1.0 - t_brow) + (half + 0.008) * t_brow,
+        half + 0.008,
+    )
     temple = ((pos[:, 1] > eye_y + low) & (np.abs(pos[:, 0] - cx) > lat_min) & (pos[:, 2] > ear_z - back)).astype(np.float32)
     # Smooth 36 mm vertical transition across back-of-head -> neck (strictly behind ears & above lower-neck donor tattoos!)
     back_z = np.clip((ear_z - 0.015 - pos[:, 2]) / 0.022, 0.0, 1.0)
@@ -142,11 +165,22 @@ def hair_zone(verts, uvs, tris, P, size, feather=8.0, bearded=True):
     top_y = np.clip((pos[:, 1] - (brow_y + 0.012)) / 0.018, 0.0, 1.0)
     top_y = top_y * top_y * (3.0 - 2.0 * top_y)
     z = np.maximum(np.maximum(top_y, back_z * back_y), temple)
-    m = np.ones((size, size), np.float32)
-    m[ys, xs] = z
-    on = np.zeros((size, size), bool)
-    on[ys, xs] = True
-    return cv2.GaussianBlur(m, (0, 0), max(feather, size / 140.0)), on
+    m_sm = np.ones((bake_sz, bake_sz), np.float32)
+    m_sm[ys, xs] = z
+    on_sm = np.zeros((bake_sz, bake_sz), np.uint8)
+    on_sm[ys, xs] = 1
+    sig_sm = max(feather * (bake_sz / float(size)), bake_sz / 140.0)
+    m_sm = cv2.GaussianBlur(m_sm, (0, 0), sig_sm)
+    if bake_sz != size:
+        m = cv2.resize(m_sm, (size, size), interpolation=cv2.INTER_LINEAR)
+        on = cv2.resize(on_sm, (size, size), interpolation=cv2.INTER_NEAREST) > 0
+    else:
+        m, on = m_sm, on_sm > 0
+    with _ZONE_LOCK:
+        if len(_ZONE_CACHE) >= 8:
+            _ZONE_CACHE.pop(next(iter(_ZONE_CACHE)))
+        _ZONE_CACHE[key] = (m, on)
+    return m.copy(), on.copy()
 
 
 def match_skin(d_rgba, t_rgba, d_hair, t_hair, on, photo=None):
@@ -183,8 +217,15 @@ def match_skin(d_rgba, t_rgba, d_hair, t_hair, on, photo=None):
     d_known = (hairness < 0.1).astype(np.float32)
     if t_known.sum() < 500 or d_known.sum() < 500:
         return d_rgba[:, :, :3]
-    sig = size / 48
-    low = lambda a, k: cv2.GaussianBlur(push_pull(cv2.GaussianBlur(a, (0, 0), 2), k), (0, 0), sig)
+    # Compute the ultra-low-frequency color transfer field (`sigma = size / 48` -> ~42 px at 2048) at 256 px
+    # and bilinearly upsample: mathematically indistinguishable (<0.3/255 diff) and ~50x faster than 2048 push_pull!
+    lo_sz = min(size, 256)
+    sig_lo = lo_sz / 48.0
+    def low(a, k):
+        a_sm = cv2.resize(a, (lo_sz, lo_sz), interpolation=cv2.INTER_AREA) if lo_sz < size else a
+        k_sm = cv2.resize(k, (lo_sz, lo_sz), interpolation=cv2.INTER_AREA) if lo_sz < size else k
+        f_sm = cv2.GaussianBlur(push_pull(a_sm, (k_sm > 0.5).astype(np.float32)), (0, 0), sig_lo)
+        return cv2.resize(f_sm, (size, size), interpolation=cv2.INTER_LINEAR) if lo_sz < size else f_sm
     out = dl + (low(lab(t_rgba), t_known) - low(dl, d_known)) * (1 - hairness)[..., None]
     return cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
 

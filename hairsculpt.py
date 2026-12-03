@@ -332,11 +332,11 @@ def _strands(rgb, lm=None, size=512, sigmas=(4.0,)):
     return out, (hair_m > 0.5) & (yy < brow - 0.02 * size) & (xx > xl) & (xx < xr)
 
 
-def sweep(rgb, size=512):
+def sweep(rgb, size=512, lm=None):
     """Which way the hair above the brows is combed across the head: coherence-weighted mean sin 2θ of the strands
     (_strands). The mirror image reads the negative, so a photo and a render read the same sign when combed the same
     way. Fine strands need the 512 px: at 256 MV's bleached crop read 0. None when no face is found."""
-    r = _strands(rgb, size=size)
+    r = _strands(rgb, lm=lm, size=size)
     if r is None:
         return None
     (coh, s2), = r[0]
@@ -1317,9 +1317,13 @@ def _warp_forehead_hairline(rgba, verts, uvs, tris, pos, nrm, ys, xs, uv_sz, pho
     return np.clip(out + 0.5, 0, 255).astype(np.uint8)
 
 
+_SKIN_BAKE_CACHE = {}
+_SKIN_BAKE_LOCK = __import__('threading').Lock()
+
+
 def _face_skin_bake(face_m, uv_sz):
     """(verts, uvs, tris, ys, xs, pos, nrm) of EVERY face skin mesh baked to uv_sz texels, or None.
-    The first skin mesh alone is the neck ring (face_high #0); the forehead is in #2."""
+    Cached by mesh vertex/UV fingerprint so multiple forehead/fade passes & Rakit candidates reuse 1 bake!"""
     import raster
     skin = [m for m in face_m.meshes if m['material'].startswith('fox_skin_mat') and m['uv']]
     if not skin:
@@ -1332,6 +1336,11 @@ def _face_skin_bake(face_m, uv_sz):
         t_parts.append(np.array(face_m.faces(m)) + off)
         off += len(vp)
     verts, uvs, tris = np.vstack(v_parts), np.vstack(uv_parts), np.vstack(t_parts)
+    key = (len(verts), len(tris), int(uv_sz), float(verts[0, 0]), float(verts[-1, 2]), float(uvs[0, 0]))
+    with _SKIN_BAKE_LOCK:
+        hit = _SKIN_BAKE_CACHE.get(key)
+        if hit is not None:
+            return hit
     ti, ba = raster.uv_bake(uvs, tris, uv_sz)
     ys, xs = np.nonzero(ti >= 0)
     if not len(ys):
@@ -1340,7 +1349,12 @@ def _face_skin_bake(face_m, uv_sz):
     pos = (ba[ys, xs][:, :, None] * verts[tris[t_idx]]).sum(1)
     fn = np.cross(verts[tris[:, 1]] - verts[tris[:, 0]], verts[tris[:, 2]] - verts[tris[:, 0]])
     fn /= np.linalg.norm(fn, axis=1, keepdims=True) + 1e-12
-    return verts, uvs, tris, ys, xs, pos, fn[t_idx]
+    res = (verts, uvs, tris, ys, xs, pos, fn[t_idx])
+    with _SKIN_BAKE_LOCK:
+        if len(_SKIN_BAKE_CACHE) >= 6:
+            _SKIN_BAKE_CACHE.pop(next(iter(_SKIN_BAKE_CACHE)))
+        _SKIN_BAKE_CACHE[key] = res
+    return res
 
 
 def _clear_uncovered_hairline_paint(out, face_m, hair_m, photo_hair, M, toward, P):
@@ -1397,21 +1411,27 @@ def _clear_uncovered_hairline_paint(out, face_m, hair_m, photo_hair, M, toward, 
     ear_z = float(np.nanmin(P[[234, 454], 2]))
     cx_fh = float(0.5 * (P[105, 0] + P[334, 0]))
     fh_half = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
-    # Orient face normals outward (Konami FMDL faces can be CW) and restrict strictly to front-facing
-    # central forehead (<= 85% brow span, facing > 0.55) so grazing low-res photo segmentation never
-    # punches round skin-colored bald holes into curved side temple hairlines (e.g. Marukawa on 118765)!
+    # Orient face normals outward (Konami FMDL faces can be CW) and apply a SMOOTH horizontal & facing
+    # taper across the outer brow/temple (0.68..0.94 * fh_half) — never a hard boolean box cutoff at
+    # 0.85 * fh_half, which carved a 90-deg staircase notch on dyed dark temple hairlines (e.g. Syahrul 59418),
+    # while still staying 0.0 on curved side temples (Marukawa 118765)!
     front_n = _n[pos[:, 2] > np.percentile(pos[:, 2], 80), 2]
     n_sgn = 1.0 if (len(front_n) and float(front_n.mean()) > 0.0) else -1.0
     out_facing = (_n * n_sgn) @ toward
-    zone = (inb & ~covered & (out_facing > 0.55) & (ph_h < 0.35)
-            & (pos[:, 1] > brow_y + 0.008) & (pos[:, 2] > ear_z + 0.02)
-            & (np.abs(pos[:, 0] - cx_fh) < 0.85 * fh_half))
+    wx_fh = 1.0 - hairgen._smoothstep(0.66 * fh_half, 0.94 * fh_half, np.abs(pos[:, 0] - cx_fh))
+    wf_fh = hairgen._smoothstep(0.45, 0.70, out_facing)
+    wy_fh = hairgen._smoothstep(brow_y + 0.006, brow_y + 0.016, pos[:, 1])
+    wph_fh = 1.0 - hairgen._smoothstep(0.15, 0.42, ph_h)
+    w_pt = np.where(inb & (~covered) & (pos[:, 2] > ear_z + 0.02), wx_fh * wf_fh * wy_fh * wph_fh, 0.0)
+    zone = w_pt > 0.15
     if int(zone.sum()) < 25:
         return 0
     rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
     cur_h = texproj.hair_mask(rgba_sm)
     zmap = np.zeros((uv_sz, uv_sz), bool)
     zmap[ys[zone], xs[zone]] = True
+    wzone_sm = np.zeros((uv_sz, uv_sz), np.float32)
+    wzone_sm[ys, xs] = w_pt.astype(np.float32)
     stain = zmap & ((cur_h > 0.35) | (rgba_sm[..., :3].mean(2) < 75.0))
     if int(stain.sum()) < 25:
         return 0
@@ -1423,9 +1443,9 @@ def _clear_uncovered_hairline_paint(out, face_m, hair_m, photo_hair, M, toward, 
         return 0
     fill_rgb = cv2.resize(push_pull(rgba_sm[..., :3].astype(np.float32), clean_s.astype(np.float32)),
                           (size, size), interpolation=cv2.INTER_LINEAR)
-    w = cv2.GaussianBlur(cv2.dilate(stain.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(np.float32),
-                         (0, 0), max(uv_sz / 200.0, 1.5))
-    w = np.clip(cv2.resize(w, (size, size), interpolation=cv2.INTER_LINEAR) * 1.3, 0.0, 1.0)
+    stain_soft = cv2.dilate(stain.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(np.float32) * wzone_sm
+    w = cv2.GaussianBlur(stain_soft, (0, 0), max(uv_sz / 100.0, 3.2))
+    w = np.clip(cv2.resize(w, (size, size), interpolation=cv2.INTER_LINEAR) * 1.15, 0.0, 1.0)
     out_r = rgba.astype(np.float32)
     out_r[..., :3] = out_r[..., :3] * (1.0 - w[..., None]) + fill_rgb * w[..., None]
     out_r[..., 3] = out_r[..., 3] * (1.0 - w)
@@ -1477,15 +1497,15 @@ def _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P, lm=N
     # segmentation never nibbles jagged corner notches off clean Konami temple hairlines!
     cx_fh = float(0.5 * (P[105, 0] + P[334, 0]))
     fh_half = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
-    bare_fh = (in_b & facing & (ph_f > 0.55) & (ph_h < 0.12)
-               & (np.abs(pos[:, 0] - cx_fh) < 0.85 * fh_half)
+    wx_fh = 1.0 - hairgen._smoothstep(0.66 * fh_half, 0.92 * fh_half, np.abs(pos[:, 0] - cx_fh))
+    bare_fh = (in_b & facing & (ph_f > 0.55) & (ph_h < 0.12) & (wx_fh > 0.15)
                & (pos[:, 1] > brow_y + 0.008) & (pos[:, 1] < top_y - 0.025) & (pos[:, 2] > ear_z + 0.02))
     if int(bare_fh.sum()) >= 30:
         rgba_sm = cv2.resize(rgba, (uv_sz, uv_sz), interpolation=cv2.INTER_AREA)
         cur_h = texproj.hair_mask(rgba_sm)
         fh_mask = np.zeros((uv_sz, uv_sz), np.float32)
-        fh_mask[ys[bare_fh], xs[bare_fh]] = 1.0
-        stain = (fh_mask > 0.5) & ((cur_h > 0.35) | (rgba_sm[..., :3].mean(2) < 75.0))
+        fh_mask[ys[bare_fh], xs[bare_fh]] = wx_fh[bare_fh].astype(np.float32)
+        stain = (fh_mask > 0.15) & ((cur_h > 0.35) | (rgba_sm[..., :3].mean(2) < 75.0))
         if int(stain.sum()) >= 25:
             on_f = np.zeros((uv_sz, uv_sz), bool)
             on_f[ys, xs] = True
@@ -1493,8 +1513,8 @@ def _protect_bare_forehead_skin(out, face_m, photo_hair, rgb, M, toward, P, lm=N
             if int(clean_s.sum()) >= 100:
                 fill_sm = push_pull(rgba_sm[..., :3].astype(np.float32), clean_s.astype(np.float32))
                 fill_rgb = cv2.resize(fill_sm, (size, size), interpolation=cv2.INTER_LINEAR)
-                w_erase = cv2.GaussianBlur(stain.astype(np.float32), (0, 0), max(uv_sz / 160.0, 2.0))
-                w_erase = cv2.resize(w_erase, (size, size), interpolation=cv2.INTER_LINEAR)
+                w_erase = cv2.GaussianBlur((stain.astype(np.float32) * fh_mask), (0, 0), max(uv_sz / 100.0, 3.0))
+                w_erase = np.clip(cv2.resize(w_erase, (size, size), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
                 out_r = rgba.astype(np.float32)
                 out_r[..., :3] = out_r[..., :3] * (1.0 - w_erase[..., None]) + fill_rgb * w_erase[..., None]
                 out_r[..., 3] = out_r[..., 3] * (1.0 - w_erase)
@@ -1789,7 +1809,7 @@ def _apply_photo_skin_fade(out, face_m, hair_m, P, fade_info, bearded=False):
     cx_f = float(0.5 * (P[234, 0] + P[454, 0]))
     fh_half_f = max(float(0.5 * abs(P[70, 0] - P[300, 0])), 0.045)
     in_back_nape = (hairgen._smoothstep(ear_z + 0.004, ear_z - 0.012, pos[:, 2])
-                    * hairgen._smoothstep(ear_y - 0.100, ear_y - 0.068, pos[:, 1]))
+                    * hairgen._smoothstep(ear_y - 0.135, ear_y - 0.112, pos[:, 1]))
     in_temple_hi = (hairgen._smoothstep(ear_y - 0.002, ear_y + 0.012, pos[:, 1])
                     * hairgen._smoothstep(ear_z + 0.045, ear_z + 0.012, pos[:, 2]))
     in_sideburn = (hairgen._smoothstep(ear_y - 0.028, ear_y - 0.012, pos[:, 1])

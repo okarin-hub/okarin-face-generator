@@ -722,6 +722,51 @@ def rakit_manual_ui_check():
         lang.LANG = old_lang
 check('Tab 02 Rakit Manual 2-Bagian button, queue steps & EN i18n', rakit_manual_ui_check)
 
+
+def dual_mode_variant_picker_check():
+    import json
+    from PIL import Image
+    pid = '99999'
+    win.pid.setText(pid)
+    # Hidden when no variants manifest exists
+    win._refresh_variant_picker(pid)
+    assert win.variant_card_prev.isHidden() and win.variant_card_edit.isHidden()
+    # Create mock Dual-Mode snapshots + manifest
+    vroot = tmp / f'_variants_{pid}'
+    for tag, marker in (('nonrakit', b'NR'), ('rakit', b'RK')):
+        (vroot / tag / pid / '#Win').mkdir(parents=True, exist_ok=True)
+        (vroot / tag / pid / '#Win' / 'face.fpk').write_bytes(marker)
+        Image.new('RGB', (64, 64), (80, 90, 110)).save(vroot / tag / 'thumb.png')
+    (tmp / pid / '#Win').mkdir(parents=True, exist_ok=True)
+    (tmp / pid / '#Win' / 'face.fpk').write_bytes(b'RK')
+    (tmp / f'variants_{pid}.json').write_text(json.dumps({
+        'active': 'rakit',
+        'variants': {
+            'nonrakit': {'label': '37531_M', 'score': 0.828},
+            'rakit': {'label': '103036', 'score': 0.855, 'assembled': False},
+        },
+    }), encoding='utf-8')
+    win._refresh_variant_picker(pid)
+    assert not win.variant_card_prev.isHidden() and not win.variant_card_edit.isHidden()
+    assert win.var_prev_btns['rakit'].isChecked() and not win.var_prev_btns['nonrakit'].isChecked()
+    assert win.var_edit_btns['rakit'].isChecked() and not win.var_edit_btns['nonrakit'].isChecked()
+    # Switch to nonrakit -> swaps face.fpk, updates checked buttons, queues preview render
+    win.queue = []
+    win._select_hair_variant('nonrakit')
+    assert (tmp / pid / '#Win' / 'face.fpk').read_bytes() == b'NR'
+    assert win.var_prev_btns['nonrakit'].isChecked() and win.var_edit_btns['nonrakit'].isChecked()
+    assert win.queue and win.queue[0][0] == 'Merender preview'
+    # Verify EN translations for Dual-Mode strings
+    old_lang = lang.LANG
+    try:
+        lang.LANG = 'en'
+        for s_id in ('PILIH VERSI RAMBUT (AI HYBRID 3D)', 'VERSI RAMBUT (NON-RAKIT vs RAKIT)',
+                     'Non-Rakit (Cepat)', 'Rakit (AI Hybrid)', 'Versi rambut aktif:'):
+            assert lang.T(s_id) != s_id, f'missing EN translation for {s_id}'
+    finally:
+        lang.LANG = old_lang
+check('Tab 05 & Tab 03 Dual-Mode Non-Rakit vs Rakit variant picker & EN i18n', dual_mode_variant_picker_check)
+
 print(f'{len(checks)} ok: ' + ', '.join(checks))
 for name, tb in errors:
     print(f'\nFAILED {name}\n{tb}')

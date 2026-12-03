@@ -935,6 +935,22 @@ EN = {
         '.\nIn Blender, make sure "Keep Vertex Order" is enabled on OBJ Import & Export and do not add/delete vertices.',
     'Tidak ada grup mesh PES (`face_high__m0`, `hair_high__m0`, ...) yang cocok di file OBJ ini.\nGunakan file .obj hasil Export dari Okarin (jangan ubah nama objek di Blender).':
         'No matching PES mesh groups (`face_high__m0`, `hair_high__m0`, ...) in this OBJ.\nUse an .obj exported by Okarin (do not rename objects in Blender).',
+    'Kualitas tinggi (Dual: Non-Rakit & Rakit — bisa pilih hasil terbaik)':
+        'High quality (Dual: Non-Assembled & Assembled — pick the best result)',
+    'AI Hybrid 3D Dual-Mode: membangun versi Non-Rakit sekaligus versi Rakit (membandingkan kandidat teratas, rakitan 2/3-bagian & bentuk ke foto), lalu menyimpan keduanya agar Anda bisa membandingkan dan memilih hasil yang paling cocok di Tab 05 Preview atau Tab 03 3D. Hanya saat "AI pilih otomatis".':
+        'AI Hybrid 3D Dual-Mode: builds both Non-Assembled and Assembled versions (comparing top candidates, 2/3-part assembly & shaping to the photo), and saves both so you can compare and pick whichever fits best in Tab 05 Preview or Tab 03 3D. Active only with "AI auto-pick".',
+    'PILIH VERSI RAMBUT (AI HYBRID 3D)': 'CHOOSE HAIR VERSION (AI HYBRID 3D)',
+    'Klik untuk mengganti instan di 3D, Editor & Export': 'Click to switch instantly in 3D, Editor & Export',
+    'VERSI RAMBUT (NON-RAKIT vs RAKIT)': 'HAIR VERSION (NON-ASSEMBLED vs ASSEMBLED)',
+    'Non-Rakit (Cepat)': 'Non-Assembled (Fast)',
+    'Rakit (AI Hybrid)': 'Assembled (AI Hybrid)',
+    'Non-Rakit': 'Non-Assembled',
+    'Rakit (AI)': 'Assembled (AI)',
+    'Gabungan': 'Combined',
+    'Donor': 'Donor',
+    'skor': 'score',
+    'Aktif': 'Active',
+    'Versi rambut aktif:': 'Active hair version:',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

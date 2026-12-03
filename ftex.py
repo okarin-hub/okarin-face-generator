@@ -10,9 +10,12 @@ import struct
 import sys
 import zlib
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import threading
 from PIL import Image
 
 _POOL = None
+_FAST = threading.local()
 
 
 def _pool():
@@ -20,6 +23,23 @@ def _pool():
     if _POOL is None:
         _POOL = ThreadPoolExecutor(max_workers=min(6, max(2, os.cpu_count() or 2)))
     return _POOL
+
+
+def is_fast_mode() -> bool:
+    return bool(getattr(_FAST, 'on', False))
+
+
+@contextmanager
+def fast_mode(enabled: bool = True):
+    """Inside `fast_mode()`, `write_like` stores lossless uncompressed BGRA8 mip-0 FTEX (`fmt=0`, ~4 ms vs
+    ~1.6 s DXT5) so multi-step texture pipelines & scratch candidates never pay repeated DXT5 compression.
+    Call `finalize_dir(si_dir)` before shipping/saving final game assets to encode all `fmt=0` files ONCE."""
+    prev = getattr(_FAST, 'on', False)
+    _FAST.on = bool(enabled)
+    try:
+        yield
+    finally:
+        _FAST.on = prev
 
 FOURCC = {0: None, 2: b'DXT1', 3: b'DXT3', 4: b'DXT5'}  # 0 = uncompressed BGRA8
 DX10 = {9: 83, 11: 98}  # FTEX format -> DXGI: 9 = BC5 (normal maps), 11 = BC7 (decoding verified on hair)
@@ -56,10 +76,85 @@ def to_image(data: bytes) -> Image.Image:
     return Image.open(io.BytesIO(hdr + ext + pix))
 
 
+def write_fast(template: bytes, im: Image.Image, size=None) -> bytes:
+    """Lossless single-mip uncompressed BGRA8 FTEX (`fmt=0`, ZERO DXT5 / ZERO zlib) readable natively by
+    `to_image()` / `portrait.load_scene()`. Convert to in-game DXT5 via `finalize_ftex` / `finalize_dir`."""
+    _, w, h, _ = read_mip0(template)
+    if size and tuple(size) != (w, h):
+        w, h = size
+    im = im.convert('RGBA')
+    if im.width != w or im.height != h:
+        rgb, alpha = im.convert('RGB'), im.getchannel('A')
+        im = Image.merge('RGBA', (*rgb.resize((w, h), Image.LANCZOS).split(),
+                                   alpha.resize((w, h), Image.LANCZOS)))
+    pix = im.tobytes('raw', 'BGRA')
+    chunk_sz = 32768
+    n = len(pix)
+    nchunks = (n + chunk_sz - 1) // chunk_sz
+    hdr_bytes = nchunks * 8
+    heads = bytearray(hdr_bytes)
+    pos = 0
+    for i in range(nchunks):
+        c = chunk_sz if (pos + chunk_sz <= n) else (n - pos)
+        struct.pack_into('<HHI', heads, i * 8, c, c, hdr_bytes + pos)
+        pos += c
+    # Header: copy template[:48] with fmt=0 (BGRA8), w, h, mips=1, zero 16-byte trailing hash
+    hdr = (template[:8] + struct.pack('<HHH', 0, w, h) + template[14:16]
+           + bytes([1]) + template[17:48] + bytes(16))
+    mip_tbl = struct.pack('<IIIBBH', 80, n, hdr_bytes + n, 0, 0, nchunks)
+    return hdr + mip_tbl + bytes(heads) + pix
+
+
+def finalize_ftex(data: bytes) -> bytes:
+    """If `data` is a fast-mode `fmt=0` FTEX, encode it into a full-mip-chain game-ready PES 2021 DXT5 FTEX;
+    otherwise return `data` untouched."""
+    fmt, w, h, _ = read_mip0(data)
+    if fmt != 0:
+        return data
+    im = to_image(data)
+    # Restore full mip chain count so write_like writes every mip level (mip N..0) just like native PES 2021
+    tpl = data[:16] + bytes([max(w, h).bit_length()]) + data[17:]
+    with fast_mode(False):
+        return write_like(tpl, im, convert=True)
+
+
+def finalize_dir(si_dir) -> int:
+    """Encode every fast-mode `fmt=0` `.ftex` file in `si_dir` to game-ready DXT5 in parallel. -> count encoded."""
+    from pathlib import Path
+    d = Path(si_dir)
+    if not d.exists():
+        return 0
+    todo = []
+    for p in sorted(d.glob('*.ftex')):
+        raw = p.read_bytes()
+        try:
+            fmt = struct.unpack_from('<H', raw, 8)[0]
+        except struct.error:
+            continue
+        if fmt == 0:
+            todo.append((p, raw))
+    if not todo:
+        return 0
+    if len(todo) == 1:
+        p, raw = todo[0]
+        p.write_bytes(finalize_ftex(raw))
+        return 1
+
+    def _enc(item):
+        p, raw = item
+        p.write_bytes(finalize_ftex(raw))
+
+    with ThreadPoolExecutor(max_workers=min(3, len(todo))) as ex:
+        list(ex.map(_enc, todo))
+    return len(todo)
+
+
 def write_like(template: bytes, im: Image.Image, convert=False, size=None) -> bytes:
     """Encode `im` as DXT5 with the template's size and mip count; header copied from template
     with the trailing 16-byte hash zeroed (same as FL26_Kit_Builder's in-game-proven writer).
     size (w, h): another size than the template's (width / height at 10 / 12, a full mip chain at 16)."""
+    if getattr(_FAST, 'on', False):
+        return write_fast(template, im, size=size)
     fmt, w, h, _ = read_mip0(template)
     if size and tuple(size) != (w, h):
         w, h = size

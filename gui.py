@@ -503,13 +503,13 @@ class DropLabel(FitLabel):
 
 
 def work_files(pid, saved=False):
-    """Every work file of one face: its build folder and <kind>_<id>.* / <kind>_<id>_<part>.* files. saved: the
-    ones a project keeps - not prehair_<id>.pkl (a pickle: a project from someone else could run code with it;
-    without it the first hair change after opening is a full generate)."""
+    """Every work file of one face: its build folder, optional Dual-Mode `_variants_<id>` folder, and
+    <kind>_<id>.* / <kind>_<id>_<part>.* files. saved: the ones a project keeps - not prehair_<id>.pkl."""
     files = set(WORK.glob(f'*_{pid}.*')) | set(WORK.glob(f'*_{pid}_*.*'))
     if saved:
         files = {f for f in files if f.suffix != '.pkl'}
-    return ([WORK / pid] if (WORK / pid).is_dir() else []) + sorted(files)
+    dirs = [d for d in (WORK / pid, WORK / f'_variants_{pid}') if d.is_dir()]
+    return dirs + sorted(files)
 
 
 def write_project_files(pid, name, photos, state):
@@ -1136,13 +1136,12 @@ class Main(QMainWindow):
         )
         self.tex['hair_multi_view'] = self.hair_multi_view
         hl.addWidget(self.hair_multi_view)
-        self.hair_rb = CheckValue('Kualitas tinggi: bandingkan rambut teratas, rakit & bentuk ke foto (+±2 menit)')
+        self.hair_rb = CheckValue('Kualitas tinggi (Dual: Non-Rakit & Rakit — bisa pilih hasil terbaik)')
         self.hair_rb.setValue(texproj.DEFAULTS['hair_rb'])
         self.hair_rb.setToolTip(
-            'AI Hybrid 3D: 6 kandidat rambut teratas + spesialis poni & ekor dibuat semua, juga rambut rakitan '
-            '(atas, samping, belakang dari kandidat yang paling cocok di sana); yang siluetnya paling mirip foto '
-            'dipakai, lalu poni, volume & ekornya dibentuk ke foto (tiap langkah dicek lewat render). '
-            'Hanya saat "AI pilih otomatis"; pilihan manual tetap dipakai apa adanya.'
+            'AI Hybrid 3D Dual-Mode: membangun versi Non-Rakit sekaligus versi Rakit (membandingkan kandidat teratas, '
+            'rakitan 2/3-bagian & bentuk ke foto), lalu menyimpan keduanya agar Anda bisa membandingkan dan memilih '
+            'hasil yang paling cocok di Tab 05 Preview atau Tab 03 3D. Hanya saat "AI pilih otomatis".'
         )
         self.tex['hair_rb'] = self.hair_rb
         hl.addWidget(self.hair_rb)
@@ -3151,6 +3150,25 @@ class Main(QMainWindow):
                 v.set_color(self.tex_values())
             self._hair_color_changed()
 
+        # Dual-Mode Hair Variant Switcher (Tab 03 Hair Inspector — synced with Tab 05 Preview!)
+        self.variant_card_edit = QFrame(objectName='studioCard')
+        vel = QVBoxLayout(self.variant_card_edit)
+        vel.setContentsMargins(10, 8, 10, 8)
+        vel.setSpacing(6)
+        vel.addWidget(QLabel('VERSI RAMBUT (NON-RAKIT vs RAKIT)', objectName='sectionTag'))
+        ve_row = QHBoxLayout()
+        ve_row.setSpacing(6)
+        self.var_edit_btns = {}
+        for vtag, vtitle in (('nonrakit', 'Non-Rakit'), ('rakit', 'Rakit (AI)')):
+            vb = QPushButton(vtitle, checkable=True, objectName='camBtn')
+            vb.setMinimumHeight(32)
+            vb.clicked.connect(lambda _c=False, t=vtag: self._select_hair_variant(t))
+            ve_row.addWidget(vb, 1)
+            self.var_edit_btns[vtag] = vb
+        vel.addLayout(ve_row)
+        self.variant_card_edit.hide()
+        col.addWidget(self.variant_card_edit)
+
         # Quick Hair Color Swatches Bar (1-click instant color!)
         sw_card = QFrame(objectName='studioCard')
         swl = QVBoxLayout(sw_card)
@@ -3607,9 +3625,65 @@ class Main(QMainWindow):
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(12)
 
-        # Left 9/12: Head Turnaround Card + Body Preview Card
+        # Left 9/12: Dual-Mode Hair Variant Picker (when both Non-Rakit & Rakit exist) + Head Turnaround + Body Preview
         views = QVBoxLayout()
         views.setSpacing(10)
+
+        self.variant_card_prev = QFrame(objectName='studioCard')
+        vpl = QVBoxLayout(self.variant_card_prev)
+        vpl.setContentsMargins(10, 8, 10, 8)
+        vpl.setSpacing(6)
+        vp_hdr = QHBoxLayout()
+        vp_hdr.setSpacing(6)
+        vp_hdr.addWidget(QLabel('PILIH VERSI RAMBUT (AI HYBRID 3D)', objectName='sectionTag'))
+        vp_hdr.addStretch()
+        vp_hint = QLabel('Klik untuk mengganti instan di 3D, Editor & Export')
+        vp_hint.setObjectName('hint')
+        vp_hdr.addWidget(vp_hint)
+        vpl.addLayout(vp_hdr)
+        vp_row = QHBoxLayout()
+        vp_row.setSpacing(8)
+        self.var_prev_btns = {}
+        self.var_prev_thumbs = {}
+        self.var_prev_titles = {}
+        self.var_prev_subs = {}
+        for vtag, vtitle in (('nonrakit', 'Non-Rakit (Cepat)'), ('rakit', 'Rakit (AI Hybrid)')):
+            btn = QPushButton(checkable=True, objectName='camBtn')
+            btn.setMinimumHeight(70)
+            btn.setStyleSheet(
+                'QPushButton { text-align: left; padding: 6px 10px; border-radius: 8px; '
+                'background: #141822; border: 1.5px solid #2b3346; }'
+                'QPushButton:hover { border-color: #5b6d92; background: #1a2030; }'
+                'QPushButton:checked { border: 2px solid #e63c9c; background: #1d1a2c; }'
+            )
+            bl = QHBoxLayout(btn)
+            bl.setContentsMargins(6, 4, 8, 4)
+            bl.setSpacing(10)
+            th = QLabel()
+            th.setFixedSize(56, 56)
+            th.setAlignment(Qt.AlignCenter)
+            th.setStyleSheet('background: #0f131c; border: 1px solid #282f40; border-radius: 6px;')
+            bl.addWidget(th)
+            txt_col = QVBoxLayout()
+            txt_col.setSpacing(2)
+            t_lbl = QLabel(vtitle)
+            t_lbl.setStyleSheet('font-weight: 700; font-size: 12.5px; background: transparent; border: none;')
+            s_lbl = QLabel('—')
+            s_lbl.setObjectName('hint')
+            s_lbl.setStyleSheet('font-size: 11px; background: transparent; border: none;')
+            txt_col.addWidget(t_lbl)
+            txt_col.addWidget(s_lbl)
+            bl.addLayout(txt_col, 1)
+            btn.clicked.connect(lambda _c=False, t=vtag: self._select_hair_variant(t))
+            vp_row.addWidget(btn, 1)
+            self.var_prev_btns[vtag] = btn
+            self.var_prev_thumbs[vtag] = th
+            self.var_prev_titles[vtag] = t_lbl
+            self.var_prev_subs[vtag] = s_lbl
+        vpl.addLayout(vp_row)
+        self.variant_card_prev.hide()
+        views.addWidget(self.variant_card_prev)
+
         head_card = QFrame(objectName='studioCard')
         hcl = QVBoxLayout(head_card)
         hcl.setContentsMargins(10, 8, 10, 10)
@@ -4740,8 +4814,108 @@ class Main(QMainWindow):
             self.mini_photo.setText('Wajah tidak\nterdeteksi di foto')
         if self.tabs.currentWidget() is self.gen_tab:  # stay where the user is shaping / editing
             self.tabs.setCurrentWidget(self.preview_tab)
+        self._refresh_variant_picker(pid)
         # Auto-sync edits made via TERAPKAN (Tab 03) or SIMPAN EDITAN (Tab 04) back into active Batch session!
         self._sync_batch_edit_link(pid)
+
+    def _refresh_variant_picker(self, pid):
+        """Show/sync the Dual-Mode Non-Rakit vs Rakit variant cards in Tab 05 & Tab 03 when both exist."""
+        if not hasattr(self, 'variant_card_prev'):
+            return
+        mpath = WORK / f'variants_{pid}.json'
+        if not pid or not mpath.exists():
+            self.variant_card_prev.hide()
+            if hasattr(self, 'variant_card_edit'):
+                self.variant_card_edit.hide()
+            return
+        try:
+            meta = json.loads(mpath.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            self.variant_card_prev.hide()
+            if hasattr(self, 'variant_card_edit'):
+                self.variant_card_edit.hide()
+            return
+        variants = meta.get('variants') or {}
+        if not ({'nonrakit', 'rakit'} <= set(variants)):
+            self.variant_card_prev.hide()
+            if hasattr(self, 'variant_card_edit'):
+                self.variant_card_edit.hide()
+            return
+        active = meta.get('active', 'rakit')
+        self.variant_card_prev.show()
+        if hasattr(self, 'variant_card_edit'):
+            self.variant_card_edit.show()
+        for tag, base_title in (('nonrakit', 'Non-Rakit (Cepat)'), ('rakit', 'Rakit (AI Hybrid)')):
+            info = variants.get(tag) or {}
+            is_act = (tag == active)
+            lbl = info.get('label', '')
+            sc = info.get('score')
+            kind_txt = lang.T('Gabungan') if info.get('assembled') else lang.T('Donor')
+            sub = f'{kind_txt} {lbl}' if lbl else ''
+            if sc is not None:
+                sub += f" · {lang.T('skor')} {float(sc):.3f}"
+            if is_act:
+                sub += f" · {lang.T('Aktif')}"
+            self.var_prev_titles[tag].setText(lang.T(base_title))
+            self.var_prev_subs[tag].setText(sub)
+            btn = self.var_prev_btns[tag]
+            btn.blockSignals(True)
+            btn.setChecked(is_act)
+            btn.blockSignals(False)
+            th_path = WORK / f'_variants_{pid}' / tag / 'thumb.png'
+            if not th_path.exists() and info.get('thumb'):
+                th_path = Path(info['thumb'])
+            if th_path.exists():
+                px = QPixmap(str(th_path)).scaled(54, 54, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                self.var_prev_thumbs[tag].setPixmap(px)
+            if hasattr(self, 'var_edit_btns') and tag in self.var_edit_btns:
+                eb = self.var_edit_btns[tag]
+                short_t = lang.T('Non-Rakit') if tag == 'nonrakit' else lang.T('Rakit (AI)')
+                eb.setText(f'{short_t} ({lbl})' if lbl else short_t)
+                eb.blockSignals(True)
+                eb.setChecked(is_act)
+                eb.blockSignals(False)
+
+    def _select_hair_variant(self, tag):
+        """Instantly switch the active face work files between saved Dual-Mode Non-Rakit and Rakit results."""
+        pid = self.pid.text().strip()
+        if not pid:
+            return
+        if self.queue or self._is_busy_proc():
+            self._refresh_variant_picker(pid)
+            self.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
+            return
+        mpath = WORK / f'variants_{pid}.json'
+        if not mpath.exists():
+            return
+        try:
+            cur = json.loads(mpath.read_text(encoding='utf-8')).get('active')
+        except (OSError, ValueError):
+            cur = None
+        if cur == tag:
+            self._refresh_variant_picker(pid)
+            return
+        import fit as _fit
+        res = _fit.switch_variant(WORK, pid, tag)
+        if not res:
+            return
+        cache = WORK / f'fitcache_{pid}.npz'
+        if cache.exists():
+            self._sync_from_fitcache(pid, sync_colors=True)
+            for v in self.views():
+                v.load(WORK / pid, cache, WORK / f'texraw_{pid}.png', WORK / f'hairraw_{pid}_')
+                v.set_sliders(self.slider_values())
+                v.set_sculpt(self._sculpt_load(self._sculpt_file(pid)), self._sculpt_load(self._sculpt_file(pid, True)))
+                v.set_color(self.tex_values())
+            self._load_editor(pid)
+        self._refresh_variant_picker(pid)
+        lbl = lang.T('Non-Rakit') if tag == 'nonrakit' else lang.T('Rakit (AI Hybrid)')
+        self.statusBar().showMessage(f"{lang.T('Versi rambut aktif:') } {lbl}")
+        face = WORK / pid
+        pargs = ['portrait.py', face, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png']
+        if self.photo:
+            pargs += ['--photo', self.photo, WORK / f'miniphoto_{pid}.png']
+        self.run([('Merender preview', pargs, lambda _o: self._show_preview(pid, reload_3d=False))])
 
     def _sync_batch_edit_link(self, pid, saved_dir=None):
         link = getattr(self, '_batch_edit_link', None)
@@ -4878,7 +5052,7 @@ class Main(QMainWindow):
         for f in self._work_files(pid):
             shutil.rmtree(f) if f.is_dir() else f.unlink()
         import fnmatch
-        mine = (pid, f'*_{pid}.*', f'*_{pid}_*.*')   # only this ID's work files; never a pickle, in any case or depth
+        mine = (pid, f'_variants_{pid}', f'*_{pid}.*', f'*_{pid}_*.*')   # only this ID's work files; never a pickle, in any case or depth
 
         def no_pickle(_dir, names):
             return [n for n in names if n.lower().endswith('.pkl')]

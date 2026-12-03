@@ -230,3 +230,58 @@ if _tr_dir is not None:
     _u0_mir = np.array(_hm_mir.uvs(_hm_mir.meshes[0]), float)[:, 0]
     assert np.allclose(_u0_mir, 1.0 - _u0_orig, atol=2e-3), 'fox_skin_mat UV0.u was not mirrored'
     print(f'hair_cards_plain & mirror UV flip ok (donor {_tr_dir.name})')
+
+# ftex.fast_mode lossless fmt=0 round-trip + finalize_ftex/finalize_dir -> authentic PES 2021 DXT5 full mip chain!
+import ftex as _ftex  # noqa: E402
+_sample_ft = next((_tr_dir / 'sourceimages' / '#windx11').glob('face_bsm_alp.ftex'), None) if _tr_dir else None
+if _sample_ft is not None:
+    _tpl_raw = _sample_ft.read_bytes()
+    _img_test = _PILImage.fromarray(np.random.default_rng(7).integers(0, 256, (256, 256, 4), dtype=np.uint8))
+    with _ftex.fast_mode(True):
+        _fast_bytes = _ftex.write_like(_tpl_raw, _img_test, convert=True, size=(256, 256))
+    _f0, _w0, _h0, _ = _ftex.read_mip0(_fast_bytes)
+    assert _f0 == 0 and (_w0, _h0) == (256, 256), (_f0, _w0, _h0)
+    assert np.array_equal(np.asarray(_ftex.to_image(_fast_bytes)), np.asarray(_img_test)), 'fast_mode must be lossless'
+    _fin_bytes = _ftex.finalize_ftex(_fast_bytes)
+    _f1, _w1, _h1, _ = _ftex.read_mip0(_fin_bytes)
+    assert _f1 == 4 and (_w1, _h1) == (256, 256) and _fin_bytes[16] == (256).bit_length(), (_f1, _w1, _h1, _fin_bytes[16])
+    # Already-DXT5 bytes must pass through finalize_ftex untouched
+    assert _ftex.finalize_ftex(_fin_bytes) is _fin_bytes
+    with tempfile.TemporaryDirectory(prefix='ftex_fin_') as _td:
+        _tp = Path(_td) / 'test_bsm.ftex'
+        _tp.write_bytes(_fast_bytes)
+        assert _ftex.finalize_dir(_td) == 1
+        assert _ftex.read_mip0(_tp.read_bytes())[0] == 4
+        assert _ftex.finalize_dir(_td) == 0
+    print('ftex fast_mode & finalize_dir DXT5 round-trip ok')
+
+# Dual-Mode variant snapshot & instant switch_variant round-trip
+import json as _json  # noqa: E402
+with tempfile.TemporaryDirectory(prefix='dual_var_') as _vd:
+    _vr = Path(_vd)
+    _pid = '99123'
+    (_vr / _pid / '#Win').mkdir(parents=True)
+    (_vr / _pid / '#Win' / 'face.fpk').write_bytes(b'NONRAKIT_FPK')
+    (_vr / f'fitcache_{_pid}.npz').write_bytes(b'NR_CACHE')
+    (_vr / f'texraw_{_pid}.png').write_bytes(b'NR_TEX')
+    (_vr / f'hairraw_{_pid}_nr.png').write_bytes(b'NR_HAIR')
+    fit._save_variant_snapshot(_vr, _pid, 'nonrakit')
+    (_vr / _pid / '#Win' / 'face.fpk').write_bytes(b'RAKIT_FPK')
+    (_vr / f'fitcache_{_pid}.npz').write_bytes(b'RK_CACHE')
+    (_vr / f'texraw_{_pid}.png').write_bytes(b'RK_TEX')
+    (_vr / f'hairraw_{_pid}_nr.png').unlink()
+    (_vr / f'hairraw_{_pid}_rk.png').write_bytes(b'RK_HAIR')
+    fit._save_variant_snapshot(_vr, _pid, 'rakit')
+    (_vr / f'variants_{_pid}.json').write_text(
+        _json.dumps({'active': 'rakit', 'variants': {'nonrakit': {'label': '111'}, 'rakit': {'label': '222'}}}),
+        encoding='utf-8',
+    )
+    _m_nr = fit.switch_variant(_vr, _pid, 'nonrakit')
+    assert _m_nr['active'] == 'nonrakit'
+    assert (_vr / _pid / '#Win' / 'face.fpk').read_bytes() == b'NONRAKIT_FPK'
+    assert (_vr / f'hairraw_{_pid}_nr.png').exists() and not (_vr / f'hairraw_{_pid}_rk.png').exists()
+    _m_rk = fit.switch_variant(_vr, _pid, 'rakit')
+    assert _m_rk['active'] == 'rakit'
+    assert (_vr / _pid / '#Win' / 'face.fpk').read_bytes() == b'RAKIT_FPK'
+    assert (_vr / f'hairraw_{_pid}_rk.png').exists() and not (_vr / f'hairraw_{_pid}_nr.png').exists()
+    print('dual-mode switch_variant ok')

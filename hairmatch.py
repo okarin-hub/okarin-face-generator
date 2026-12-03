@@ -42,8 +42,11 @@ FOREHEAD = (BROW_Y - int(0.9 * EYE_GAP), BROW_Y, int(EYE_MID[0] - 0.6 * EYE_GAP)
 # keeps full weight.
 PHOTO_HAIR_L_BIAS = 5.0
 DARK_L = 45.0  # (OpenCV Lab) hair this dark or darker counts as the same black / near-black
+import threading
+
 _seg = None
-_seg_cache = {}  # (shape, fast_hash) -> tuple of 6 float32 confidence masks (avoids 6-12 redundant TFLite runs per photo!)
+_seg_cache = {}
+_seg_lock = threading.Lock()  # (shape, fast_hash) -> tuple of 6 float32 confidence masks (avoids 6-12 redundant TFLite runs per photo!)
 
 
 def eye_centers(lm):
@@ -73,20 +76,21 @@ def segment(rgb, cls):
     # Fast collision-free fingerprint (shape + strided sample + corners)
     step = max(1, arr.shape[0] // 32)
     key = (arr.shape, arr[::step, ::step].tobytes(), arr[-1, -1].tobytes())
-    cached = _seg_cache.get(key)
-    if cached is not None:
-        return cached[cls].copy()
-    import mediapipe as mp
-    from mediapipe.tasks.python import BaseOptions, vision
-    if _seg is None:
-        _seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
-            base_options=BaseOptions(model_asset_path=str(MODEL)), output_confidence_masks=True))
-    res = _seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=arr))
-    masks = tuple(m.numpy_view().reshape(arr.shape[:2]).astype(np.float32).copy() for m in res.confidence_masks)
-    if len(_seg_cache) >= 8:
-        _seg_cache.pop(next(iter(_seg_cache)))
-    _seg_cache[key] = masks
-    return masks[cls].copy()
+    with _seg_lock:
+        cached = _seg_cache.get(key)
+        if cached is not None:
+            return cached[cls].copy()
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+        if _seg is None:
+            _seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+                base_options=BaseOptions(model_asset_path=str(MODEL)), output_confidence_masks=True))
+        res = _seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=arr))
+        masks = tuple(m.numpy_view().reshape(arr.shape[:2]).astype(np.float32).copy() for m in res.confidence_masks)
+        if len(_seg_cache) >= 8:
+            _seg_cache.pop(next(iter(_seg_cache)))
+        _seg_cache[key] = masks
+        return masks[cls].copy()
 
 
 def lab_median(pixels):

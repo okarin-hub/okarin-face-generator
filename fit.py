@@ -1021,6 +1021,7 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
       so hair too low over the ears, seams at the temples and the back count (Matheus: the best front, 144737,
       grew hair low on faded sides: 0.72 front, 0.61 sides); with side photos and the fade on auto, the fade level
       is read from them (rakit.fade_from_sides) and every hair is built with it."""
+    _clear_variants(Path(out_root), player_id)
     finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
     opts = texproj.options(tex_opts)
     pick = st.get('optb_pick')
@@ -1069,18 +1070,30 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     def score(face):
         s, info, rf = rakit.judge_score(photo_feats, face, views=views, plain=plain,
                                         busy_max=busy_max, curl_p=curl_p, check_back_hole=check_hole,
-                                        dreads=is_dreads)
+                                        dreads=is_dreads, need_curl=bool(pick.get('is_long') or pick.get('ranked_low')))
         cand_feats[str(face)] = rf
         return s, info
 
-    out_face = Path(out_root) / player_id
+    out_root_p = Path(out_root)
+    out_face = out_root_p / player_id
     first = best_pid = pick['pid']
     best, info = score(out_face)
+    nr_score = best
     print(f'high quality hair: {first} {info} -> {best:.3f}', flush=True)
+    # Cache rendered front landmarks from candidate #0 so parallel workers NEVER load MediaPipe TFLite for sweep!
+    if cand_feats.get(str(out_face), {}).get('lm') is not None:
+        st['_ren_lm_384'] = cand_feats[str(out_face)]['lm']
+    # Snapshot complete Non-Rakit result (0.04s) so the user can compare & pick Non-Rakit vs Rakit in the GUI!
+    nr_fpk_before = (out_face / '#Win' / 'face.fpk').read_bytes() if (out_face / '#Win' / 'face.fpk').exists() else b''
+    nr_label = f"{first}{'_M' if pick.get('mirror') else ''}"
+    _save_variant_snapshot(out_root_p, player_id, 'nonrakit')
     tmp = Path(tempfile.mkdtemp(prefix='hq_hair_', dir=out_root))
+    rakit_label = nr_label
+    rakit_score = best
+    rakit_is_asm = False
     try:
         faces = {first: out_face}
-        # Diverse candidate pool (capped at 8 unique extras -> max 2 parallel waves of 4 workers!):
+        # Diverse candidate pool (capped at 8 unique extras -> fast parallel workers):
         # top whole-head AI picks + gate-free visual picks + appearance/hairline specialists + cap/sides/tail specialists!
         n_rank = max(4, k - 2)
         pool = (
@@ -1120,24 +1133,29 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
                 asm_modes.append('mullet')
             if not pick.get('is_long'):
                 asm_modes.append('twoblock')
-            for amode in asm_modes:
-                adst = tmp / f'rakit_{amode}' / player_id
-                try:
-                    a_info, a_part = rakit.assemble(list(faces.values()), rgb, adst, st,
-                                                    photo_feats=photo_feats, cand_feats=cand_feats, mode=amode)
-                except Exception as e:  # noqa: BLE001
-                    print(f'high quality hair: assembly({amode}) skipped ({e})', flush=True)
-                    continue
-                if a_info:
-                    s_a, info_a = score(adst)
-                    print(f'high quality hair: assembled[{amode}] (cap {names[a_part["cap"]]}, sides '
-                          f'{names[a_part["sides"]]}, back {names[a_part["back"]]}) {info_a} -> {s_a:.3f}', flush=True)
-                    if best_asm is None or s_a > best_asm[0]:
-                        best_asm = (s_a, a_info, a_part, adst)
+            with ftex.fast_mode(True):
+                for amode in asm_modes:
+                    adst = tmp / f'rakit_{amode}' / player_id
+                    try:
+                        a_info, a_part = rakit.assemble(list(faces.values()), rgb, adst, st,
+                                                        photo_feats=photo_feats, cand_feats=cand_feats, mode=amode)
+                    except Exception as e:  # noqa: BLE001
+                        print(f'high quality hair: assembly({amode}) skipped ({e})', flush=True)
+                        continue
+                    if a_info:
+                        s_a, info_a = score(adst)
+                        print(f'high quality hair: assembled[{amode}] (cap {names[a_part["cap"]]}, sides '
+                              f'{names[a_part["sides"]]}, back {names[a_part["back"]]}) {info_a} -> {s_a:.3f}', flush=True)
+                        if best_asm is None or s_a > best_asm[0]:
+                            best_asm = (s_a, a_info, a_part, adst)
         if best_asm and best_asm[0] > best + 0.012:
             s_a, assembled, part, adst = best_asm
             base_pid = names[part['cap']]
-            if base_pid != first:   # full build of the cap donor (reuse pick_for + crown=False to keep exact skull!)
+            # Promote cap donor directly from tmp/<base_pid> (no full rebuild!) if base_pid != first
+            if base_pid != first and (tmp / base_pid / f'cand_meta_{player_id}.npz').exists():
+                _promote_candidate(tmp / base_pid, out_root_p, player_id, st, lib,
+                                   b=kw.get('b'), field=kw.get('field'), sliders=kw.get('sliders'), finalize=False)
+            elif base_pid != first:
                 p_b = hairsculpt.pick_for(pick, base_pid, lib_map)
                 st_b = {**st, 'optb_pick': p_b, 'optb_force': str(base_pid)} if p_b is not None else dict(st)
                 finish_hair(st_b, str(lib_map[base_pid]), lib, tex_opts, tex_edit, out_root, player_id,
@@ -1153,28 +1171,59 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
                 st_l = ft.stem.lower()
                 if st_l == 'face_bsm_alp' or st_l in ren_stems or not (si_dst / ft.name).exists():
                     shutil.copy2(ft, si_dst / ft.name)
-            weld_skin_normals(out_face)
             _assembled_raw_strands(assembled, out_root, player_id)
+            if base_pid != first and (tmp / base_pid / f'cand_meta_{player_id}.npz').exists():
+                _promote_candidate(tmp / base_pid, out_root_p, player_id, st, lib,
+                                   b=kw.get('b'), field=kw.get('field'), sliders=kw.get('sliders'),
+                                   copy_files=False, finalize=True)
+            else:
+                ftex.finalize_dir(si_dst)
+                weld_skin_normals(out_face)
             best_pid = None
+            rakit_is_asm = True
+            rakit_score = s_a
+            rakit_label = f"{names[part['cap']]}+{names[part['sides']]}"
             print(f'high quality hair: assembled[{part["mode"]}] hair kept ({s_a:.3f})', flush=True)
         if best_pid not in (first, None):
             print(f'high quality hair: {best_pid} kept ({best:.3f})', flush=True)
-            p_w = hairsculpt.pick_for(pick, best_pid, lib_map)
-            st_w = {**st, 'optb_pick': p_w, 'optb_force': str(best_pid)} if p_w is not None else dict(st)
-            finish_hair(st_w, str(lib_map[best_pid]), lib, tex_opts, tex_edit, out_root, player_id,
-                        crown=False, **{k: v for k, v in kw.items() if k != 'crown'})
+            rakit_score = best
+            if (tmp / best_pid / f'cand_meta_{player_id}.npz').exists():
+                meta = _promote_candidate(tmp / best_pid, out_root_p, player_id, st, lib,
+                                          b=kw.get('b'), field=kw.get('field'), sliders=kw.get('sliders'),
+                                          copy_files=True, finalize=True)
+                rakit_label = meta.get('label', str(best_pid))
+            else:
+                p_w = hairsculpt.pick_for(pick, best_pid, lib_map)
+                st_w = {**st, 'optb_pick': p_w, 'optb_force': str(best_pid)} if p_w is not None else dict(st)
+                finish_hair(st_w, str(lib_map[best_pid]), lib, tex_opts, tex_edit, out_root, player_id,
+                            crown=False, **{k: v for k, v in kw.items() if k != 'crown'})
+                rakit_label = str(best_pid)
     finally:
         st.pop('_photo_hair', None)
         st.pop('_photo_face', None)
+        st.pop('_ren_lm_384', None)
         shutil.rmtree(tmp, ignore_errors=True)
     try:
         # Tuck ear-draping hair when photo shows bare ears even on single winners (e.g. Hansamu mullet!)
         if not (pick.get('is_buzz') or pick.get('is_pulled')):
             rakit.tuck_ears(out_face, rgb, st)
         rakit.shape_to_photo(out_face, rgb, st['P'], log=lambda m: print(f'high quality hair: {m}', flush=True),
-                             views=views)
+                             views=views, photo_feats=photo_feats)
     except Exception as e:  # noqa: BLE001 (shaping is a refinement: the built hair stays as it is)
         print(f'high quality hair: shaping skipped ({e})', flush=True)
+    # Finalize Dual-Mode variants: keep BOTH Non-Rakit & Rakit snapshots if they actually differ, else clean up!
+    rk_fpk_after = (out_face / '#Win' / 'face.fpk').read_bytes() if (out_face / '#Win' / 'face.fpk').exists() else b''
+    if rakit_is_asm or (best_pid not in (first, None)) or (rk_fpk_after != nr_fpk_before):
+        _save_variant_snapshot(out_root_p, player_id, 'rakit')
+        _write_variant_manifest(
+            out_root_p, player_id, active='rakit',
+            variants={
+                'nonrakit': {'label': nr_label, 'score': round(float(nr_score), 3)},
+                'rakit': {'label': rakit_label, 'score': round(float(rakit_score), 3), 'assembled': bool(rakit_is_asm)},
+            },
+        )
+    else:
+        _clear_variants(out_root_p, player_id)
 
 
 def finish_hair_rakit(st, cap_dir, side_dir, mode, lib, tex_opts, tex_edit, out_root, player_id, sliders=None):
@@ -1189,6 +1238,7 @@ def finish_hair_rakit(st, cap_dir, side_dir, mode, lib, tex_opts, tex_edit, out_
     import rakit
     mode = mode if mode in ('mullet', 'twoblock') else 'twoblock'
     out_root_p = Path(out_root)
+    _clear_variants(out_root_p, player_id)
     out_face = out_root_p / player_id
     # Build cap donor fully onto out_face (crown=False preserves existing head_auto skull geometry!)
     st_cap = {k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force', 'photo_sweep')}
@@ -1250,7 +1300,168 @@ def _assembled_raw_strands(assembled, out_root, player_id):
         src = Path(assembled['faces'][d]).parent / f'hairraw_{player_id}_{Path(old).stem}.png'
         if src.exists():
             im = Image.open(src).convert('RGBA')
-            (rakit.match_colour(im, ref) if ref is not None else im).save(out_root / f'hairraw_{player_id}_{Path(new).stem}.png')
+            (rakit.match_colour(im, ref) if ref is not None else im).save(
+                out_root / f'hairraw_{player_id}_{Path(new).stem}.png', compress_level=1
+            )
+
+
+def _variant_root(out_root, player_id):
+    return Path(out_root) / f'_variants_{player_id}'
+
+
+def _clear_variants(out_root, player_id):
+    import shutil
+    shutil.rmtree(_variant_root(out_root, player_id), ignore_errors=True)
+    (Path(out_root) / f'variants_{player_id}.json').unlink(missing_ok=True)
+
+
+def _save_variant_snapshot(out_root, player_id, tag):
+    """Snapshot the active face folder + fitcache + texraw + hairraw_<id>_*.png under `_variants_<id>/<tag>`."""
+    import shutil
+    out_root = Path(out_root)
+    src_face = out_root / player_id
+    if not src_face.exists():
+        return
+    dst = _variant_root(out_root, player_id) / tag
+    if dst.exists():
+        shutil.rmtree(dst)
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src_face, dst / player_id)
+    for nm in (f'fitcache_{player_id}.npz', f'texraw_{player_id}.png'):
+        p = out_root / nm
+        if p.exists():
+            shutil.copy2(p, dst / nm)
+    for p in out_root.glob(f'hairraw_{player_id}_*.png'):
+        shutil.copy2(p, dst / p.name)
+
+
+def _write_variant_manifest(out_root, player_id, active, variants):
+    """Write `variants_<id>.json` and render compact front thumbnails for each saved variant."""
+    import portrait
+    out_root = Path(out_root)
+    vroot = _variant_root(out_root, player_id)
+    meta = {'active': active, 'variants': {}}
+    for tag, info in variants.items():
+        vdir = vroot / tag
+        face_d = vdir / player_id
+        if not face_d.exists():
+            continue
+        thumb = vdir / 'thumb.png'
+        try:
+            parts = portrait.load_scene(str(face_d))
+            im_f, _ = portrait.render(parts, np.eye(3), size=220)
+            bg = np.array([0.16, 0.18, 0.21], np.float32)
+            comp = np.clip(im_f[..., :3] + bg * (1.0 - im_f[..., 3:4]), 0.0, 1.0)
+            Image.fromarray(np.clip(comp * 255 + 0.5, 0, 255).astype(np.uint8)).save(thumb, compress_level=1)
+        except Exception:  # noqa: BLE001
+            pass
+        meta['variants'][tag] = {**info, 'thumb': str(thumb) if thumb.exists() else ''}
+    (out_root / f'variants_{player_id}.json').write_text(json.dumps(meta, indent=2), encoding='utf-8')
+
+
+def switch_variant(out_root, player_id, tag):
+    """Instantly swap `out_root/<player_id>` (and fitcache/texraw/hairraw) to saved variant `tag` ('nonrakit'|'rakit')."""
+    import shutil
+    out_root = Path(out_root)
+    vdir = _variant_root(out_root, player_id) / tag
+    src_face = vdir / player_id
+    if not src_face.exists():
+        return None
+    dst_face = out_root / player_id
+    if dst_face.exists():
+        shutil.rmtree(dst_face)
+    shutil.copytree(src_face, dst_face)
+    for nm in (f'fitcache_{player_id}.npz', f'texraw_{player_id}.png'):
+        p = vdir / nm
+        if p.exists():
+            shutil.copy2(p, out_root / nm)
+    for p in out_root.glob(f'hairraw_{player_id}_*.png'):
+        p.unlink(missing_ok=True)
+    for p in vdir.glob(f'hairraw_{player_id}_*.png'):
+        shutil.copy2(p, out_root / p.name)
+    mpath = out_root / f'variants_{player_id}.json'
+    meta = json.loads(mpath.read_text(encoding='utf-8')) if mpath.exists() else {'variants': {}}
+    meta['active'] = tag
+    mpath.write_text(json.dumps(meta, indent=2), encoding='utf-8')
+    return meta
+
+
+def _finalize_face_output(out, out_root, player_id, st, field, fit, P, tex, tex_opts, sliders, hair_dir, lib):
+    """Run final game-ready output steps ONCE (guaranteed outside ftex.fast_mode):
+    parallel DXT5 encode of any fmt=0 FTEX -> eye_color -> own_eyes -> sculpt_head -> weld_skin_normals ->
+    body.prepare (reusing cached skin Lab!) -> fitcache_<id>.npz."""
+    rgb, base_dir, photo = st['rgb'], st['base_dir'], st['photo']
+    with ftex.fast_mode(False):
+        ftex.finalize_dir(Path(out) / 'sourceimages' / '#windx11')
+        auto_iris = eye_color(out, tex_opts, out_root, player_id, lib,
+                              photo_rgb=st.get('rgb_raw', rgb), lm_photo=fit.get('lm_photo'))
+        o = texproj.options(tex_opts)
+        if o['own_eyes']:  # eyeballs of its own, iris in the chosen (or auto-sampled photo) colour (owneye.py)
+            import owneye
+            Pf = P + field(P)
+            lids = {}
+            for idx in facediff.EYE_CONTOURS:
+                pts = Pf[idx][~np.isnan(Pf[idx][:, 0])]
+                lids['R' if pts[:, 0].mean() < 0 else 'L'] = pts
+            ec = o['eye_color'] if o['eye_amount'] else (auto_iris if auto_iris is not None else o['eye_color'])
+            ea = o['eye_amount'] if o['eye_amount'] else (90 if auto_iris is not None else 0)
+            owneye.graft(out, (lids['R'], lids['L']), ec, ea, lib)
+        sculpt_head(out, out_root, player_id)   # last: everything on the skin, the own eyeballs too, follows it
+        weld_skin_normals(out)
+        import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
+        b_src, b_skin = body.prepare(out, tex, out_root, player_id, lib,
+                                     prev_skin=st.get('body_skin_lab'), prev_src=st.get('body_src_map'))
+        st['body_skin_lab'], st['body_src_map'] = b_skin, b_src
+        fit['cache']['body_src'] = json.dumps(b_src)
+        cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
+        np.savez(Path(out_root) / f'fitcache_{player_id}.npz', sliders=json.dumps(sliders or {}),
+                 tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
+                 base_dir=str(base_dir), hair_dir=str(hair_dir or ''), **fit['cache'])
+        print('written', out)
+
+
+def _promote_candidate(cand_root, out_root, player_id, st, lib, b=None, field=None, sliders=None,
+                       copy_files=True, finalize=True):
+    """Promote an already-built fast_cand winner from `cand_root` into `out_root/player_id` without rebuilding
+    transplant/sculpt/nape/color from scratch — saves ~10–12 s on every Rakit win!"""
+    import shutil
+    cand_root = Path(cand_root)
+    out_root = Path(out_root)
+    out_face = out_root / player_id
+    if copy_files:
+        if out_face.exists():
+            shutil.rmtree(out_face)
+        shutil.copytree(cand_root / player_id, out_face)
+        for p in out_root.glob(f'hairraw_{player_id}_*.png'):
+            p.unlink(missing_ok=True)
+        for p in cand_root.glob(f'hairraw_{player_id}_*.png'):
+            shutil.copy2(p, out_root / p.name)
+        npy_raw = cand_root / f'texraw_{player_id}.npy'
+        if npy_raw.exists():
+            Image.fromarray(np.load(npy_raw)).save(out_root / f'texraw_{player_id}.png', compress_level=1)
+    meta = {}
+    meta_path = cand_root / f'cand_meta_{player_id}.npz'
+    if not finalize or not meta_path.exists():
+        return meta
+    with np.load(meta_path, allow_pickle=False) as z:
+        tex_opts = json.loads(str(z['tex_opts'])) if 'tex_opts' in z else {}
+        hair_dir = str(z['hair_dir']) if 'hair_dir' in z else ''
+        hair_guard = str(z['hair_guard']) if 'hair_guard' in z else ''
+        meta['label'] = str(z['label']) if 'label' in z else Path(hair_dir).name
+        post_cache = {k[5:]: z[k] for k in z.files if k.startswith('post_')}
+    if field is None:
+        field, _ = shape.build_field(st['fit']['cache'], st['sliders'])
+    field_no_ear = shape.without_ears(st['fit']['cache'], st['sliders'], field)
+    fit_w = {**st['fit'], 'cache': {**st['fit']['cache'], **post_cache}}
+    if hair_guard:
+        fit_w['cache']['hair_guard'] = hair_guard
+    eff_sliders = {**{k: v for k, v in (st['sliders'] or {}).items() if k not in hairshape.ALL},
+                   **{k: v for k, v in (sliders or {}).items() if k in hairshape.ALL}}
+    f_face_tex = out_face / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+    tex_fin = np.asarray(ftex.to_image(f_face_tex.read_bytes()).convert('RGBA')) if f_face_tex.exists() else st['tex']
+    _finalize_face_output(out_face, out_root, player_id, st, field_no_ear, fit_w, st['P'],
+                          tex_fin, tex_opts, eff_sliders, hair_dir, lib)
+    return meta
 
 
 def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=None, field=None, fit=None,
@@ -1433,14 +1644,12 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         tex = tex.copy()
         tex[:, :, 3] = np.clip(tex[:, :, 3].astype(np.float32) * (1.0 - np.clip(bm_a, 0.0, 1.0)), 0, 255).astype(np.uint8)
     Path(out_root).mkdir(parents=True, exist_ok=True)
-    if not fast_cand:
-        Image.fromarray(tex).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)  # GUI recolors this live
-        Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png', compress_level=1)  # "kulit base" brush
     if not use_opt_b:
         # Color adjustments first, then Tab 04 edits on top (matching texedit.bake & Tab 04 live canvas!)
+        tex_raw_save = tex
         tex = texedit.composite(texproj.adjust(tex, tex_opts, fit['cache']), texedit.load_layer(tex_edit))
-    if not fast_cand and 'render' in fit:  # make's own run (the quick hair swap has no first-pass render)
-        save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
+    else:
+        tex_raw_save = None
 
     eye_move = {}   # 'R' / 'L': the eyeball's shift; its eyeOcclusion layer (lying on it) moves the same
 
@@ -1533,178 +1742,163 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         st['synth_srm'] = srm_tex_out
     srm_tex_out = st['synth_srm']
 
-    out = build(base_dir, out_root, player_id, edit, fpk_files=fpk_files,
-                # convert: BC7 / BC5 / DXT1 bases are written as DXT5 (channel layout preserved per base)
-                textures=extra_tex | srm_tex_out | {
-                    'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
-                    'face_nrm.ftex': st['synth_nrm'],
-                })
-    # the head's height above the brows, hair included, as the photo's: the skull up there is the base's (Nicola's
-    # tall dome came out as base 104265's round, low one). Measured on this build, since the top of a PES head is
-    # often the hair model's head shell, and before the hair is fitted to the photo: that fit raised the crown of a
-    # short head with a tuft (jambul) of hair standing up, which then read as hair volume (635336: 11 mm). The slider
-    # (Tinggi kepala atas) adds to it, as in the GUI's live view (shape.build_field): this build had the slider's
-    # height only, so the photo's crown is that much higher again
-    if crown and hair_dir and hair_dir != 'auto':
-        Pf = P + field(np.nan_to_num(P))
-        has_bangs = bool(use_opt_b and optb_pick
-                         and (optb_pick.get('is_french_crop') or float(optb_pick.get('fh_cov', 0.0)) >= 0.25))
-        gap = crown_gap(out, st.get('rgb_raw', rgb), np.linalg.norm(Pf[234, :2] - Pf[454, :2]),
-                        has_bangs=has_bangs)
-        # Automatic head_height capped: +8 mm upward (prevents stretched alien foreheads / shell creases) and
-        # -12 mm downward (compresses overly tall/elongated skulls cleanly); manual GUI slider keeps full +-20 mm.
-        lim_up = min(shape.limit('head_height') / 1000, HEAD_AUTO_MAX)
-        # Protect spiky/quiff Option B builds from overly aggressive -12 mm downward skull squashing!
-        quiff_cap = 0.006 if (use_opt_b and optb_pick and (optb_pick.get('is_spiky_fade') or optb_pick.get('is_short_quiff'))) else HEAD_AUTO_DOWN
-        lim_dn = min(shape.limit('head_height') / 1000, quiff_cap)
-        h = 0.0 if gap is None else float(np.clip(gap, -lim_dn, lim_up))
-        if abs(h) >= CROWN_MIN:
-            st['fit']['cache']['head_auto'] = h
-            print(f'head height to the photo: {h * 1000:+.1f} mm, built again')
-            return finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders,
-                               crown=False, sweep=sweep)
-    # AI Hybrid 3D: the hair combed the photo's way. The AI's mirror choice weighs strand direction lightly and a
-    # donor is combed its own way (MV: photo to the left, both builds to the right, neither mirrored)
-    if sweep and use_opt_b and optb_pick is not None:
-        if 'photo_sweep' not in st:
-            st['photo_sweep'] = hairsculpt.sweep(st.get('rgb_raw', rgb))
-        ps = st['photo_sweep']
-        if ps is not None and abs(ps) >= hairsculpt.SWEEP_MIN:
-            import hairgen
-            rs = hairsculpt.sweep(hairgen._render_fast_photo(str(out), size=384 if fast_cand else 800))
-            if rs is not None and abs(rs) >= hairsculpt.SWEEP_MIN and ps * rs < 0:
-                print(f"hair combed the other way than the photo ({rs:+.2f}, photo {ps:+.2f}): "
-                      f"{optb_pick['pid']} {'unmirrored' if optb_pick['mirror'] else 'mirrored'}, built again", flush=True)
-                st['optb_pick'] = {**optb_pick, 'mirror': not optb_pick['mirror']}
-                st['optb_force'] = Path(hair_dir).name   # the next build takes this pick as it is, no new search
+    # Inside ftex.fast_mode(), ALL intermediate face_bsm_alp / face_nrm / hair_parts writes use lossless fmt=0
+    # (~4 ms vs ~1.6 s DXT5) so crown_gap/sweep retries, Option B post-hair passes, and fast_cand Rakit workers
+    # never waste CPU on repeated DXT5 compression; _finalize_face_output encodes final DXT5 ONCE at the end!
+    with ftex.fast_mode(True):
+        out = build(base_dir, out_root, player_id, edit, fpk_files=fpk_files,
+                    # convert: BC7 / BC5 / DXT1 bases are written as DXT5 (channel layout preserved per base)
+                    textures=extra_tex | srm_tex_out | {
+                        'face_bsm_alp.ftex': ftex.write_like(b['tex_raw'], Image.fromarray(tex), convert=True),
+                        'face_nrm.ftex': st['synth_nrm'],
+                    })
+        # the head's height above the brows, hair included, as the photo's: the skull up there is the base's
+        if crown and hair_dir and hair_dir != 'auto':
+            Pf = P + field(np.nan_to_num(P))
+            has_bangs = bool(use_opt_b and optb_pick
+                             and (optb_pick.get('is_french_crop') or float(optb_pick.get('fh_cov', 0.0)) >= 0.25))
+            gap = crown_gap(out, st.get('rgb_raw', rgb), np.linalg.norm(Pf[234, :2] - Pf[454, :2]),
+                            has_bangs=has_bangs)
+            lim_up = min(shape.limit('head_height') / 1000, HEAD_AUTO_MAX)
+            quiff_cap = 0.006 if (use_opt_b and optb_pick and (optb_pick.get('is_spiky_fade') or optb_pick.get('is_short_quiff'))) else HEAD_AUTO_DOWN
+            lim_dn = min(shape.limit('head_height') / 1000, quiff_cap)
+            h = 0.0 if gap is None else float(np.clip(gap, -lim_dn, lim_up))
+            if abs(h) >= CROWN_MIN:
+                st['fit']['cache']['head_auto'] = h
+                print(f'head height to the photo: {h * 1000:+.1f} mm, built again')
                 return finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders,
-                                   crown=False, sweep=False, fast_cand=fast_cand)
-    import hairmatch
-    photo_hair = st['_photo_hair'] if '_photo_hair' in st else hairmatch.segment_hair(rgb)
-    cam_M, cam_dir = texproj.fit_camera(fit['points'], fit['lm_photo'][fit['ok']])
-    if hair_dir and hg_mode in (1, 2):   # AI hair v5 from photo (hairgen.py)
-        import hairgen
-        files = fpk.files((Path(out) / '#Win' / 'face.fpk').read_bytes())
-        hm, fm = Fmdl(files['hair_high.fmdl']), Fmdl(files['face_high.fmdl'])
-        skin = np.vstack([np.array(f_.positions(m)) for f_ in (fm, hm) for m in f_.meshes
-                          if m['material'].startswith('fox_skin_mat')])
-        keep = {}   # the 3D beard / moustache stays
-        for m in hm.meshes:
-            if m['material'].startswith('fox_hair'):
-                f_ = np.array(hm.faces(m))
-                kind_t = hair.beard_faces(np.array(hm.positions(m)), f_, skin, P)
-                if kind_t.any():
-                    k = np.zeros(m['vcount'], bool)
-                    k[f_[kind_t > 0].ravel()] = True
-                    keep[m['index']] = k
-        comb_mode = int(texproj.options(tex_opts)['hair_gen_dir'])
-        if hg_mode == 1:
-            fit_hair_shape(out, photo_hair, fit, P)
-            done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
-            fit['cache']['hair_guard'] = json.dumps({'final': f'Adaptive({Path(hair_dir).name})'})
-        elif use_opt_b:
-            # Multi-Sudut v2 opt-in (`hair_multi_view`, OFF default): keeps golden 1-photo & default multi-angle
-            # calibration 100% untouched unless user explicitly enables side/180-deg hair sculpting (long/mullet)!
-            mv_hair = bool(int(texproj.options(tex_opts).get('hair_multi_view', 0)))
-            done = hairsculpt.sculpt_to_photo(
-                out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep,
-                pick=optb_pick, used_template_uv=optb_tpl_uv,
-                extra_photos=st.get('side_photos', ()) if mv_hair else (),
-                bearded=bearded,
-                fade_override=int(texproj.options(tex_opts).get('hair_fade', 0)),
-                face_skin_ph=st.get('_photo_face'),
-            )
-            Pf_optb = P + field(np.nan_to_num(P))
-            clean_orphaned_nape_band(out, Pf_optb, base_tex=base_tex)
-            soften_high_nape_hairline(out, Pf_optb, pick=optb_pick,
-                                      fade_override=int(texproj.options(tex_opts).get('hair_fade', 0)))
-            if photo_hair_on_top(st.get('rgb_raw', rgb), fit['lm_photo']) < 0.05:   # a shaved head: no scalp grain
-                tdir = Path(out) / 'sourceimages' / '#windx11'
-                f_t, f_n = tdir / 'face_bsm_alp.ftex', tdir / 'face_nrm.ftex'
-                t_b, n_b = clean_bald_scalp(np.asarray(ftex.to_image(f_t.read_bytes()).convert('RGBA')),
-                                            np.asarray(ftex.to_image(f_n.read_bytes()).convert('RGBA')) if f_n.exists() else None,
-                                            new_verts, b['uvs'], b['tris'], P, cover=weight)
-                f_t.write_bytes(ftex.write_like(f_t.read_bytes(), Image.fromarray(t_b), convert=True))
-                if n_b is not None:
-                    f_n.write_bytes(ftex.write_like(f_n.read_bytes(), Image.fromarray(n_b), convert=True))
-            # Re-save authoritative texraw AFTER hairline warp + bare-forehead cleanup + skin-fade + scalp paint
-            # (and BEFORE color sliders / Tab 04 edits!) so Tab 03 3D and Tab 04 2D Canvas share the exact same base!
-            f_face_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
-            tex_optb_raw = np.asarray(ftex.to_image(f_face_tex.read_bytes()).convert('RGBA')) if f_face_tex.exists() else tex
-            if not fast_cand:
-                Image.fromarray(tex_optb_raw).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)
-            two_tone_baked = False
-            if not texproj.options(tex_opts).get('hair_color_user'):
-                col_rec, two_tone_baked = hairsculpt.apply_color_and_two_tone(
-                    out, st.get('rgb_raw', rgb), fit['lm_photo'], photo_hair, pick=optb_pick,
-                    masks=fit['cache'], used_template_uv=optb_tpl_uv, apply_scalp=False
+                                   crown=False, sweep=sweep)
+        # AI Hybrid 3D: the hair combed the photo's way (512 px matches hairsculpt.sweep; workers reuse _ren_lm_384!)
+        if sweep and use_opt_b and optb_pick is not None:
+            if 'photo_sweep' not in st:
+                st['photo_sweep'] = hairsculpt.sweep(st.get('rgb_raw', rgb), lm=fit.get('lm_photo'))
+            ps = st['photo_sweep']
+            if ps is not None and abs(ps) >= hairsculpt.SWEEP_MIN:
+                import hairgen
+                sw_sz = 384 if fast_cand else 800
+                sw_lm = st.get('_ren_lm_384') if fast_cand else None
+                rs = hairsculpt.sweep(hairgen._render_fast_photo(str(out), size=sw_sz), lm=sw_lm)
+                if rs is not None and abs(rs) >= hairsculpt.SWEEP_MIN and ps * rs < 0:
+                    print(f"hair combed the other way than the photo ({rs:+.2f}, photo {ps:+.2f}): "
+                          f"{optb_pick['pid']} {'unmirrored' if optb_pick['mirror'] else 'mirrored'}, built again", flush=True)
+                    st['optb_pick'] = {**optb_pick, 'mirror': not optb_pick['mirror']}
+                    st['optb_force'] = Path(hair_dir).name   # the next build takes this pick as it is, no new search
+                    return finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders,
+                                       crown=False, sweep=False, fast_cand=fast_cand)
+        # Write non-Option-B texraw / texbase / debug AFTER crown_gap & sweep so retries never write them twice!
+        if not fast_cand:
+            if tex_raw_save is not None:
+                Image.fromarray(tex_raw_save).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)
+            Image.fromarray(base_tex).save(Path(out_root) / f'texbase_{player_id}.png', compress_level=1)
+            if 'render' in fit:
+                save_debug(out_root, fit, rgb, b, new_verts, tex, weight)
+        import hairmatch
+        photo_hair = st['_photo_hair'] if '_photo_hair' in st else hairmatch.segment_hair(rgb)
+        tex_optb_raw = None
+        if hair_dir and hg_mode in (1, 2):   # AI hair v5 from photo (hairgen.py)
+            import hairgen
+            files = fpk.files((Path(out) / '#Win' / 'face.fpk').read_bytes())
+            hm, fm = Fmdl(files['hair_high.fmdl']), Fmdl(files['face_high.fmdl'])
+            skin = np.vstack([np.array(f_.positions(m)) for f_ in (fm, hm) for m in f_.meshes
+                              if m['material'].startswith('fox_skin_mat')])
+            keep = {}   # the 3D beard / moustache stays
+            for m in hm.meshes:
+                if m['material'].startswith('fox_hair'):
+                    f_ = np.array(hm.faces(m))
+                    kind_t = hair.beard_faces(np.array(hm.positions(m)), f_, skin, P)
+                    if kind_t.any():
+                        k = np.zeros(m['vcount'], bool)
+                        k[f_[kind_t > 0].ravel()] = True
+                        keep[m['index']] = k
+            comb_mode = int(texproj.options(tex_opts)['hair_gen_dir'])
+            if hg_mode == 1:
+                fit_hair_shape(out, photo_hair, fit, P)
+                done = hairgen.adapt_to_photo(out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep, mode=comb_mode)
+                fit['cache']['hair_guard'] = json.dumps({'final': f'Adaptive({Path(hair_dir).name})'})
+            elif use_opt_b:
+                mv_hair = bool(int(texproj.options(tex_opts).get('hair_multi_view', 0)))
+                done = hairsculpt.sculpt_to_photo(
+                    out, photo_hair, st.get('rgb_raw', rgb), fit, P + field(P), keep,
+                    pick=optb_pick, used_template_uv=optb_tpl_uv,
+                    extra_photos=st.get('side_photos', ()) if mv_hair else (),
+                    bearded=bearded,
+                    fade_override=int(texproj.options(tex_opts).get('hair_fade', 0)),
+                    face_skin_ph=st.get('_photo_face'),
                 )
-                if col_rec:
-                    tex_opts = {**(tex_opts or {}), **col_rec}
+                Pf_optb = P + field(np.nan_to_num(P))
+                clean_orphaned_nape_band(out, Pf_optb, base_tex=base_tex)
+                soften_high_nape_hairline(out, Pf_optb, pick=optb_pick,
+                                          fade_override=int(texproj.options(tex_opts).get('hair_fade', 0)))
+                if photo_hair_on_top(st.get('rgb_raw', rgb), fit['lm_photo']) < 0.05:   # a shaved head: no scalp grain
+                    tdir = Path(out) / 'sourceimages' / '#windx11'
+                    f_t, f_n = tdir / 'face_bsm_alp.ftex', tdir / 'face_nrm.ftex'
+                    t_b, n_b = clean_bald_scalp(np.asarray(ftex.to_image(f_t.read_bytes()).convert('RGBA')),
+                                                np.asarray(ftex.to_image(f_n.read_bytes()).convert('RGBA')) if f_n.exists() else None,
+                                                new_verts, b['uvs'], b['tris'], P, cover=weight)
+                    f_t.write_bytes(ftex.write_like(f_t.read_bytes(), Image.fromarray(t_b), convert=True))
+                    if n_b is not None:
+                        f_n.write_bytes(ftex.write_like(f_n.read_bytes(), Image.fromarray(n_b), convert=True))
+                # Re-save authoritative texraw AFTER hairline warp + bare-forehead cleanup + skin-fade + scalp paint
+                f_face_tex = Path(out) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+                tex_optb_raw = np.asarray(ftex.to_image(f_face_tex.read_bytes()).convert('RGBA')) if f_face_tex.exists() else tex
+                if not fast_cand:
+                    Image.fromarray(tex_optb_raw).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)
+                two_tone_baked = False
+                if not texproj.options(tex_opts).get('hair_color_user'):
+                    col_rec, two_tone_baked = hairsculpt.apply_color_and_two_tone(
+                        out, st.get('rgb_raw', rgb), fit['lm_photo'], photo_hair, pick=optb_pick,
+                        masks=fit['cache'], used_template_uv=optb_tpl_uv, apply_scalp=False
+                    )
+                    if col_rec:
+                        tex_opts = {**(tex_opts or {}), **col_rec}
+                else:
+                    kept = {k: tex_opts.get(k) for k in texproj.HAIR if tex_opts.get(k)}
+                    print('Option B: preserving user custom hair/scalp dye:', kept, flush=True)
+                # Apply color adjustments ONCE + Tab 04 edits on top so scalp color is NEVER double-darkened!
+                tex = texedit.composite(texproj.adjust(tex_optb_raw, tex_opts, fit['cache']), texedit.load_layer(tex_edit))
+                if f_face_tex.exists():
+                    f_face_tex.write_bytes(ftex.write_like(f_face_tex.read_bytes(), Image.fromarray(tex), convert=True))
+                fit['cache']['hair_guard'] = json.dumps({'final': f"OptB-Sculpt({optb_pick['pid']}{'_M' if optb_pick['mirror'] else ''})"})
             else:
-                kept = {k: tex_opts.get(k) for k in texproj.HAIR if tex_opts.get(k)}
-                print('Option B: preserving user custom hair/scalp dye:', kept, flush=True)
-            # Apply color adjustments ONCE + Tab 04 edits on top so scalp color is NEVER double-darkened!
-            tex = texedit.composite(texproj.adjust(tex_optb_raw, tex_opts, fit['cache']), texedit.load_layer(tex_edit))
-            if f_face_tex.exists():
-                f_face_tex.write_bytes(ftex.write_like(f_face_tex.read_bytes(), Image.fromarray(tex), convert=True))
-            fit['cache']['hair_guard'] = json.dumps({'final': f"OptB-Sculpt({optb_pick['pid']}{'_M' if optb_pick['mirror'] else ''})"})
+                import peshair_infer
+                done = hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=comb_mode,
+                                      rgb=st.get('rgb_raw', rgb), mat_dir=ai_mat_dir, style_flags=ai_flags, lib=lib or 'library')
+                if ai_flags.get('two_tone_baked'):
+                    tex_opts = {**(tex_opts or {}),
+                                **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
+                fit['cache']['hair_guard'] = json.dumps({'final': 'PES-HairNet-v7' if peshair_infer.is_available() else 'AI-v6'})
+            if not done:
+                fit_hair_shape(out, photo_hair, fit, P)
         else:
-            import peshair_infer
-            done = hairgen.regrow(out, photo_hair, fit, P + field(P), keep, mode=comb_mode,
-                                  rgb=st.get('rgb_raw', rgb), mat_dir=ai_mat_dir, style_flags=ai_flags, lib=lib or 'library')
-            # If regrow baked a custom two-tone root-to-tip photo ombre directly onto hair_parts_bsm_alp
-            # (e.g. black roots + golden-orange tips on 701961), skip flat single-color hair_dye in post_hair!
-            if ai_flags.get('two_tone_baked'):
-                tex_opts = {**(tex_opts or {}),
-                            **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
-            fit['cache']['hair_guard'] = json.dumps({'final': 'PES-HairNet-v7' if peshair_infer.is_available() else 'AI-v6'})
-        if not done:
             fit_hair_shape(out, photo_hair, fit, P)
-    else:
-        fit_hair_shape(out, photo_hair, fit, P)
-    if hair_dir:
-        Pf_h = P + field(np.nan_to_num(P))
-        conform_nape_to_base(out, base_dir, field, Pf_h)
-    if ear_field is not field:
-        move_ears(out, b, ear_field(b['verts']) - field(b['verts']))
-    if hair_dir:
-        if use_opt_b:
-            clear_exposed_ears(out, st.get('rgb_raw', rgb), fit, Pf_h, pick=optb_pick)
-            drop_face_shell(out, Pf_h)
-            if int(texproj.options(tex_opts).get('hair_multi_view', 0)) and st.get('back_photos'):
-                sculpt_back_hair_180(out, st['back_photos'][0], Pf_h)
-    fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P,
-                                  force_plain_hair=bool(use_opt_b and locals().get('two_tone_baked'))))
-    if fast_cand:
-        return   # scratch candidate for rakit scoring/merge: skip body, eyes, weld & fitcache (winner builds full!)
-    auto_iris = eye_color(out, tex_opts, out_root, player_id, lib,
-                          photo_rgb=st.get('rgb_raw', rgb), lm_photo=fit.get('lm_photo'))
-    o = texproj.options(tex_opts)
-    if o['own_eyes']:  # eyeballs of its own, iris in the chosen (or auto-sampled photo) colour (owneye.py)
-        import owneye
-        Pf = P + field(P)
-        lids = {}
-        for idx in facediff.EYE_CONTOURS:
-            pts = Pf[idx][~np.isnan(Pf[idx][:, 0])]
-            lids['R' if pts[:, 0].mean() < 0 else 'L'] = pts
-        ec = o['eye_color'] if o['eye_amount'] else (auto_iris if auto_iris is not None else o['eye_color'])
-        ea = o['eye_amount'] if o['eye_amount'] else (90 if auto_iris is not None else 0)
-        owneye.graft(out, (lids['R'], lids['L']), ec, ea, lib)
-    sculpt_head(out, out_root, player_id)   # last: everything on the skin, the own eyeballs too, follows it
-    weld_skin_normals(out)
-    import body  # arm / thigh tattoos: the base's own never come along; painted ones are written
-    b_src, b_skin = body.prepare(out, tex, out_root, player_id, lib,
-                                 prev_skin=st.get('body_skin_lab'), prev_src=st.get('body_src_map'))
-    st['body_skin_lab'], st['body_src_map'] = b_skin, b_src
-    fit['cache']['body_src'] = json.dumps(b_src)
-    # lets the GUI viewport re-shape this build live (shape.build_field) and view it through the
-    # photo's own camera (Bandingkan foto); tex_opts tells it which hair color is baked in; base_dir: whether
-    # tab 04's beard presets fit its UV layout
-    np.savez(Path(out_root) / f'fitcache_{player_id}.npz', sliders=json.dumps(sliders or {}),
-             tex_opts=json.dumps(tex_opts or {}), cam_M=cam_M, cam_dir=cam_dir, photo=str(photo or ''),
-             base_dir=str(base_dir), hair_dir=str(hair_dir or ''), **fit['cache'])
-    print('written', out)
+        if hair_dir:
+            Pf_h = P + field(np.nan_to_num(P))
+            conform_nape_to_base(out, base_dir, field, Pf_h)
+        if ear_field is not field:
+            move_ears(out, b, ear_field(b['verts']) - field(b['verts']))
+        if hair_dir:
+            if use_opt_b:
+                clear_exposed_ears(out, st.get('rgb_raw', rgb), fit, Pf_h, pick=optb_pick)
+                drop_face_shell(out, Pf_h)
+                if int(texproj.options(tex_opts).get('hair_multi_view', 0)) and st.get('back_photos'):
+                    sculpt_back_hair_180(out, st['back_photos'][0], Pf_h)
+        post_c = post_hair(out, sliders, tex_opts, out_root, player_id, P,
+                           force_plain_hair=bool(use_opt_b and locals().get('two_tone_baked')))
+        fit['cache'].update(post_c)
+        if fast_cand:
+            # Save lightweight metadata + raw tex array (~6 ms) so finish_hair_best can promote the winner directly
+            # without rebuilding it from scratch! FTEX stays fmt=0 until promoted.
+            if tex_optb_raw is not None:
+                np.save(Path(out_root) / f'texraw_{player_id}.npy', tex_optb_raw)
+            lbl = (f"{optb_pick['pid']}{'_M' if optb_pick.get('mirror') else ''}"
+                   if (use_opt_b and optb_pick) else Path(hair_dir or '').name)
+            meta_d = {'tex_opts': json.dumps(tex_opts or {}), 'hair_dir': str(hair_dir or ''),
+                      'hair_guard': str(fit['cache'].get('hair_guard', '')), 'label': lbl}
+            for k, v in post_c.items():
+                meta_d[f'post_{k}'] = v
+            np.savez(Path(out_root) / f'cand_meta_{player_id}.npz', **meta_d)
+            return
+    _finalize_face_output(out, out_root, player_id, st, field, fit, P, tex, tex_opts, sliders, hair_dir, lib)
 
 
 # m an eye may move in depth for the AI depth reading alone, and the two eyes apart: a reading deep-setting or
@@ -1904,20 +2098,24 @@ def clean_orphaned_nape_band(out, Pf, base_tex=None):
         ys_s = pos[sel_s, 1]
         Ls_s = L_pt[sel_s]
         as_s = a_pt[sel_s]
+        hs_s = h_pt[sel_s]
         bi = np.clip(((ys_s - y_lo_scan) / dy_bin).astype(np.int32), 0, n_yb - 1)
         clean_run = 0
-        # Walk downward from ear_y - 0.015 -> collar; require >= 3 consecutive clean bare-skin bins (~7.5 mm)
+        # Walk downward from ear_y - 0.015 -> collar; require >= 4 consecutive truly bare-skin bins (~10 mm)
+        # with low hair_mask (`med_h < 0.06`), low alpha (`med_a < 10`), and bare-neck luminance (`>= L_neck - 9`)
+        # so tapered light-brown V-napes (e.g. 141492_M / Borsani) are NEVER mistaken for bare skin!
         for b_i in range(n_yb - 1, -1, -1):
             mb = (bi == b_i)
             if int(mb.sum()) < 3:
                 continue
             med_L = float(np.median(Ls_s[mb]))
             med_a = float(np.median(as_s[mb]))
-            if med_a < 14.0 and med_L >= L_neck - 12.0:
+            med_h = float(np.median(hs_s[mb]))
+            if med_h < 0.06 and med_a < 10.0 and med_L >= L_neck - 9.0:
                 clean_run += 1
-                if clean_run >= 3:
-                    # Top of the confirmed clean bare-skin band sits 2 bins above current b_i
-                    sl_y_clear[s] = y_lo_scan + (b_i + 1.5) * dy_bin
+                if clean_run >= 4:
+                    # Top of the confirmed clean bare-skin band sits 2.5 bins above current b_i
+                    sl_y_clear[s] = y_lo_scan + (b_i + 2.5) * dy_bin
                     break
             else:
                 clean_run = 0
@@ -1925,19 +2123,21 @@ def clean_orphaned_nape_band(out, Pf, base_tex=None):
     ok_sl = np.isfinite(sl_y_clear)
     if int(ok_sl.sum()) < 4:
         return
-    # Gently smooth y_clear across neighbouring slices (never extrapolating far past confirmed clean slices)
-    sl_y_clear_s = sl_y_clear.copy()
-    for s in range(n_sl):
-        if not ok_sl[s]:
-            nbrs = [sl_y_clear[j] for j in (s - 1, s + 1) if 0 <= j < n_sl and ok_sl[j]]
-            if nbrs:
-                sl_y_clear_s[s] = float(np.mean(nbrs))
+    # Continuously smooth y_clear AND compute a soft azimuth validity weight across slices (never a 1-slice
+    # vertical cliff at theta = 0 when only one side crosses threshold!).
+    sl_idx_arr = np.arange(n_sl, dtype=np.float64)
+    sl_y_interp = np.interp(sl_idx_arr, sl_idx_arr[ok_sl], sl_y_clear[ok_sl])
+    sl_y_clear_s = cv2.GaussianBlur(sl_y_interp.astype(np.float32)[None], (1, 5), 1.1)[0].astype(np.float64)
+    sl_w = cv2.GaussianBlur(ok_sl.astype(np.float32)[None], (1, 5), 1.2)[0].astype(np.float64)
+    sl_w = np.clip((sl_w - 0.15) / 0.65, 0.0, 1.0)
 
-    sl_idx = np.clip(np.searchsorted(th_edges, theta, side='right') - 1, 0, n_sl - 1)
-    y_clr_pt = sl_y_clear_s[sl_idx]
-    below_clean = back_pt & np.isfinite(y_clr_pt) & (pos[:, 1] < y_clr_pt - 0.002) & (pos[:, 1] > ear_y - 0.125)
-    is_orphan_pt = below_clean & ((a_pt > 6.0) | (L_pt < L_neck - 9.5))
-    if int(is_orphan_pt.sum()) < 20:
+    # Smooth linear interpolation of y_clear & slice weight at every texel's exact azimuth theta
+    sl_centers = 0.5 * (th_edges[:-1] + th_edges[1:])
+    y_clr_pt = np.interp(theta, sl_centers, sl_y_clear_s)
+    w_sl_pt = np.interp(theta, sl_centers, sl_w)
+    below_clean = back_pt & (w_sl_pt > 0.35) & (pos[:, 1] < y_clr_pt - 0.003) & (pos[:, 1] > ear_y - 0.125)
+    is_orphan_pt = below_clean & ((a_pt > 8.0) | ((h_pt > 0.18) & (L_pt < L_neck - 11.0)))
+    if int(is_orphan_pt.sum()) < 25:
         return
 
     on_f = np.zeros((uv_sz, uv_sz), bool)
@@ -1946,8 +2146,9 @@ def clean_orphaned_nape_band(out, Pf, base_tex=None):
     orphan_sm[ys[is_orphan_pt], xs[is_orphan_pt]] = 1
     below_map = np.zeros((uv_sz, uv_sz), np.float32)
     below_map[ys, xs] = np.where(
-        back_pt & np.isfinite(y_clr_pt),
-        texproj.smoothstep(y_clr_pt + 0.003, y_clr_pt - 0.005, pos[:, 1])
+        back_pt,
+        w_sl_pt
+        * texproj.smoothstep(y_clr_pt + 0.003, y_clr_pt - 0.006, pos[:, 1])
         * texproj.smoothstep(ear_y - 0.130, ear_y - 0.112, pos[:, 1]),
         0.0,
     )
@@ -2074,6 +2275,17 @@ def conform_nape_to_base(out, base_dir, field, Pf):
         b_rad = b_rad[b_ok]
         has_dome = len(b_u) >= 30
 
+    # Check whether this head actually has active 3D hair cards; bald heads have no back cards to clip
+    # into, so both Zone 1 & Zone 2 can conform bidirectionally to the base's round skull without creating
+    # a beak/shelf at the Zone 1 -> Zone 2 handoff!
+    has_3d_hair = False
+    for m in om.meshes:
+        if m['material'].startswith('fox_hair'):
+            f_arr = np.array(om.faces(m), dtype=np.int64)
+            if len(f_arr) and int((~((f_arr[:, 0] == f_arr[:, 1]) | (f_arr[:, 1] == f_arr[:, 2]))).sum()) >= 20:
+                has_3d_hair = True
+                break
+
     def _skin_disp(pts):
         p = np.asarray(pts, np.float64)
         # Watertight seam pin: ALL perimeter vertices near face_high stay strictly at 0.00 mm shift!
@@ -2099,7 +2311,19 @@ def conform_nape_to_base(out, base_dir, field, Pf):
             ok = dk.min(1) < 0.022
             inv = 1.0 / np.maximum(dk, 1e-4)
             z_ref = (inv * b_z[nn]).sum(1) / inv.sum(1)
-            raw_dz = np.where(ok, np.clip(z_ref - p[idx_n, 2], -0.016, 0.016), 0.0)
+            dz_req = z_ref - p[idx_n, 2]
+            if has_3d_hair:
+                # On hairy heads, Zone 2 above is inward-only (so scalp never inflates into donor back hair).
+                # Taper outward (-Z) lower-nape pull smoothly to 0 below ear_y so Zone 1 -> Zone 2 NEVER forms
+                # a sharp triangular beak/shelf at the occiput transition, while pinched lower necks still fill!
+                w_out = 1.0 - texproj.smoothstep(ear_y - 0.040, ear_y - 0.005, p[idx_n, 1])
+                raw_dz = np.where(
+                    ok,
+                    np.where(dz_req < 0.0, np.clip(dz_req, -0.010, 0.0) * w_out, np.clip(dz_req, 0.0, 0.016)),
+                    0.0,
+                )
+            else:
+                raw_dz = np.where(ok, np.clip(dz_req, -0.020, 0.020), 0.0)
             disp[idx_n, 2] += raw_dz * w_nape[idx_n]
 
         # 2. Upper-rear occiput + top-crown spherical conformation (smooth continuous dome, zero z=ear_z ridge!)
@@ -2125,10 +2349,11 @@ def conform_nape_to_base(out, base_dir, field, Pf):
                 ok_o = (rad > 0.045) & (ang_d.min(1) < 0.30)
                 inv = 1.0 / np.maximum(ang_d, 1e-4)
                 r_ref = (inv * b_rad[nn]).sum(1) / inv.sum(1)
-                # Pull ONLY protruding donor conehead occiputs smoothly INWARD to base's round skull
-                # (never inflate a clean round donor outward onto an unusually deep base skull like 131007,
-                # which would push scalp skin out into the donor's back hair cards!).
-                dr = np.where(ok_o, np.clip(r_ref - rad, -0.022, 0.0), 0.0)
+                # On hairy heads, pull ONLY protruding donor conehead occiputs smoothly INWARD to base's round
+                # skull (never inflate scalp skin outward into donor back hair cards). On bald heads (no 3D
+                # hair cards), allow smooth bidirectional conformation so the bald skull is perfectly round!
+                dr_hi = 0.0 if has_3d_hair else 0.020
+                dr = np.where(ok_o, np.clip(r_ref - rad, -0.022, dr_hi), 0.0)
                 disp[idx_o] += u * (dr * w_occ[idx_o])[:, None]
 
         w_tot = np.clip(np.maximum(w_nape, w_occ), 0.0, 1.0)
@@ -2986,7 +3211,7 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None, force_plain_h
         if name in split:  # left: hair, right: the 3D moustache / beard's own copy
             img = np.hstack([img, img])
             recolor = recolor or any(texproj.part_opts(texproj.options(tex_opts), 'beard3d').values())
-        Image.fromarray(img).save(Path(out_root) / f'hairraw_{player_id}_{name}.png')
+        Image.fromarray(img).save(Path(out_root) / f'hairraw_{player_id}_{name}.png', compress_level=1)
         layer = texedit.load_layer(texedit.hair_layer_path(out_root, player_id, name), img)  # same donor only
         edited = layer is not None and layer['mask'].any()  # tab 04 edits, on top of the hair colors
         if recolor or edited or name in split:

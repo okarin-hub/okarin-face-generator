@@ -347,12 +347,12 @@ def _pool_init(threads):
 
 
 def build_candidates(st, pids, lib_map, lib, tex_opts, tex_edit, tmp, player_id, sliders=None, b=None, field=None):
-    """The high-quality hair candidates pids built side by side, each into tmp/<pid>/<player id> (fit.finish_hair_best):
-    up to 4 processes, each with its own copy of the state and the candidate's pick taken from the first one
-    (hairsculpt.pick_for: the photo is not read again). A pool that cannot start or breaks leaves the rest to be
-    built here one by one, as before. Each build is the one finish_hair makes alone, so the choice is unchanged;
-    Hanif's 8 extra candidates took 124 s one by one, 60 s so. Yields (pid, face folder) as each build finishes."""
+    """Build the high-quality hair candidates `pids` concurrently into `tmp/<pid>/<player_id>` using a zero-spawn
+    ThreadPoolExecutor (all heavy work — NumPy/SciPy/OpenCV/raster/TFLite — releases the GIL; sharing `b`, `field`,
+    `synth_nrm`, and TFLite models in RAM eliminates Windows Python process-spawn & model-reload overhead completely!).
+    Falls back to sequential on any thread error. Yields `(pid, face_folder)` as each build completes."""
     import os
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     import fit
     import hairsculpt
     tmp = Path(tmp)
@@ -360,38 +360,42 @@ def build_candidates(st, pids, lib_map, lib, tex_opts, tex_edit, tmp, player_id,
     for pid in pids:
         p = hairsculpt.pick_for(st.get('optb_pick'), pid, lib_map)
         over[pid] = {'optb_pick': p, 'optb_force': str(pid)} if p is not None else {}
+    # Preload shared read-only base & deformation field ONCE so every worker thread skips base.load & RBF rebuild!
+    if b is None and st.get('base_dir'):
+        import base as _base
+        b = _base.load(st['base_dir'])
+    if field is None and isinstance(st.get('fit'), dict) and isinstance(st['fit'].get('cache'), dict) and 'P' in st['fit']['cache']:
+        import shape as _shape
+        field, _ = _shape.build_field(st['fit']['cache'], st.get('sliders'))
     done = set()
     cpus = int(os.environ.get('OKARIN_WORKER_THREADS', '0').strip() or 0) or os.cpu_count() or 2   # batch: 2 workers share
-    workers = min(4, len(pids), max(1, cpus // 3))
+    workers = min(4, len(pids), max(1, cpus // 2))
+
+    def _run_thread(pid):
+        st_c = {**st, **over[pid]}
+        st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
+        fit.finish_hair(st_c, str(lib_map[pid]), lib, tex_opts, tex_edit, tmp / pid, player_id,
+                        b=b, field=field, sliders=sliders, crown=False, fast_cand=True)
+        return pid
+
     if workers > 1:
-        state = tmp / 'state.pkl'
         try:
-            with open(state, 'wb') as f:
-                pickle.dump({k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force')}, f,
-                            protocol=pickle.HIGHEST_PROTOCOL)
-            import multiprocessing
-            from concurrent.futures import ProcessPoolExecutor, as_completed
-            threads = max(1, cpus // workers)
-            with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context('spawn'),
-                                     initializer=_pool_init, initargs=(threads,)) as ex:
-                futs = {ex.submit(_build_one, (str(state), pid, over[pid], str(lib_map[pid]), lib, tex_opts, tex_edit,
-                                               str(tmp / pid), player_id, sliders)): pid for pid in pids}
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = {ex.submit(_run_thread, pid): pid for pid in pids}
                 for fu in as_completed(futs):
                     pid = futs[fu]
                     try:
                         fu.result()
-                    except Exception as e:  # noqa: BLE001 (built again below, here)
-                        print(f'high quality hair: {pid} in parallel failed ({e}), building it here', flush=True)
+                    except Exception as e:  # noqa: BLE001 (built again below, sequentially)
+                        print(f'high quality hair: {pid} in thread failed ({e}), building it here', flush=True)
                         continue
                     done.add(pid)
                     yield pid, tmp / pid / player_id
-        except Exception as e:  # noqa: BLE001 (no pool: the old one-by-one way)
-            print(f'high quality hair: parallel builds unavailable ({e}), one by one', flush=True)
-        finally:
-            state.unlink(missing_ok=True)
+        except Exception as e:  # noqa: BLE001
+            print(f'high quality hair: threaded builds unavailable ({e}), one by one', flush=True)
     for pid in [p for p in pids if p not in done]:
         st_c = {**st, **over[pid]}
-        st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}   # finish_hair stores head_auto there
+        st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
         fit.finish_hair(st_c, str(lib_map[pid]), lib, tex_opts, tex_edit, tmp / pid, player_id, b=b, field=field,
                         sliders=sliders, crown=False, fast_cand=True)
         yield pid, tmp / pid / player_id
@@ -682,7 +686,8 @@ def is_face_shell_buzz(face, parts=None):
     return False
 
 
-def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, check_back_hole=True, dreads=False):
+def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, check_back_hole=True, dreads=False,
+                need_curl=True):
     """Unified Multi-Signal Candidate Judge for `fit.finish_hair_best`:
     combines outer hair silhouette (`SegIoU`, plus side/back views when provided), bare-forehead opening
     geometry (`fh_iou`), color-invariant hair+forehead DINOv2 structure (`dino_sim`), fast Back-180
@@ -754,13 +759,14 @@ def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, che
         if d3_bonus > 0.005:
             s += d3_bonus
             info += f' (+3d {d3_bonus:.3f} t={n_htris})'
+    c_val = None
     if curl_p is not None:
-        c = hairsculpt.curl_ratio(ren, rf.get('lm'))
-        if c is not None:
-            c_pen = 0.35 * max(0.0, c - curl_p)
+        c_val = hairsculpt.curl_ratio(ren, rf.get('lm'))
+        if c_val is not None:
+            c_pen = 0.35 * max(0.0, c_val - curl_p)
             s -= c_pen
-            info += f' curl {c:.3f}'
-    rf['curl'] = hairsculpt.curl_ratio(ren, rf.get('lm'))
+            info += f' curl {c_val:.3f}'
+    rf['curl'] = c_val if (c_val is not None or not need_curl) else hairsculpt.curl_ratio(ren, rf.get('lm'))
     return float(s), info, rf
 
 
@@ -966,7 +972,7 @@ def _tails_from_back(face, ph, hm, P):
     return k, f'tails x{k:.2f} (back photo: hair ends {dy * 1000:+.0f} mm from the render)'
 
 
-def shape_to_photo(face, rgb, P, log=print, views=()):
+def shape_to_photo(face, rgb, P, log=print, views=(), photo_feats=None):
     """Card modification to the photo on a built or assembled face folder (<root>/<player id>), P the head's
     landmarks: blunt bangs cut at the
     photo's bangs line, hair height on the crown and at the temples, tails lengthened or shortened to where the
@@ -982,17 +988,21 @@ def shape_to_photo(face, rgb, P, log=print, views=()):
     import portrait
     face = Path(face)
     fp = face / '#Win' / 'face.fpk'
-    lm = landmarks.detect(rgb)
-    hp = _canon_hair(rgb, lm)
+    if photo_feats is not None and photo_feats.get('lm') is not None and photo_feats.get('hm') is not None:
+        lm = photo_feats['lm']
+        hp = photo_feats['hm']
+    else:
+        lm = landmarks.detect(rgb)
+        hp = _canon_hair(rgb, lm)
     tp, wp, lp = _measures(hp)
 
     def render():
-        ren = np.ascontiguousarray(portrait.as_photo(str(face)))
+        ren = np.ascontiguousarray(portrait.as_photo(str(face), size=384))
         A = hairmatch.to_canonical(landmarks.detect(ren))
         return _canon(hairmatch.segment_hair(ren), A) > 0.5, A
 
     def volume(hm, hr, A):
-        bald = np.ascontiguousarray(portrait.as_photo(str(face), cards=False))   # same framing, no hair cards
+        bald = np.ascontiguousarray(portrait.as_photo(str(face), size=384, cards=False))   # same framing, no hair cards
         th, wh, _ = _measures(_canon((np.abs(bald.astype(int) - 235).sum(2) > 12).astype(np.float32), A, cv2.INTER_NEAREST) > 0.5)
         tr, wr, _ = _measures(hr)
         if None in (tp, wp, tr, wr, th, wh):
@@ -1033,25 +1043,35 @@ def shape_to_photo(face, rgb, P, log=print, views=()):
         return 0.5 * s + 0.5 * float(np.mean(view_scores(face, views))) if views else s
 
     out = {}
+    cached_ren = None   # reuse (hr, A) across steps whenever face.fpk was not modified!
+    cached_score = None
     for name, apply, need in (('bangs', bangs, -0.02), ('volume', volume, 0.002), ('tails', tails, 0.002)):
         raw = fp.read_bytes()
         try:
-            hr, A = render()
+            if cached_ren is None:
+                cached_ren = render()
+                cached_score = None
+            hr, A = cached_ren
             hm = Fmdl(fpk.files(raw)['hair_high.fmdl'])
             what = apply(hm, hr, A)
             if what is None:
                 out[name] = None
                 continue
-            before = score(hr)
+            before = cached_score if cached_score is not None else score(hr)
+            cached_score = before
             fp.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hm.data)}))
-            after = score(render()[0])
+            new_ren = render()
+            after = score(new_ren[0])
         except Exception as e:  # noqa: BLE001 (a failed render or landmark read leaves the face as it was)
             fp.write_bytes(raw)
             out[name] = None
             log(f'rakit {name}: skipped ({e})')
             continue
         kept = after >= before + need
-        if not kept:
+        if kept:
+            cached_ren = new_ren
+            cached_score = after
+        else:
             fp.write_bytes(raw)
         out[name] = (kept, round(before, 3), round(after, 3), what)
         log(f'rakit {name}: {what}; silhouette {before:.3f} -> {after:.3f}, {"kept" if kept else "undone"}')

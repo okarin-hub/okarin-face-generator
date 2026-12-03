@@ -440,3 +440,35 @@ assert int((_w_under > 0.35).sum()) < int((_w_front > 0.35).sum()) * 0.80, (
 assert float(_w_throat.max()) == 0.0, float(_w_throat.max())
 assert float(_w_lip.max()) == 0.0, float(_w_lip.max())
 print('beard._goatee_chin_envelope organic U-taper (no boxy chin rectangle) ok')
+
+# Regression test: hair.correspondence rejects inverted UV-X handedness (e.g. modded donor 121433)
+import hair as _hair  # noqa: E402
+_sym_u = np.linspace(0.1, 0.9, 41, dtype=np.float32)
+_sym_uv = np.column_stack([_sym_u, np.full_like(_sym_u, 0.5)])
+_sym_v = np.column_stack([(_sym_u - 0.5) * 0.16, np.zeros_like(_sym_u), np.zeros_like(_sym_u)])
+_j_ok = _hair.correspondence(_sym_uv, _sym_uv, _sym_v, _sym_v)
+assert len(_j_ok) == 41
+_inv_uv = np.column_stack([1.0 - _sym_u, np.full_like(_sym_u, 0.5)])  # same UV set, opposite X-handedness!
+try:
+    _hair.correspondence(_inv_uv, _sym_uv, _sym_v, _sym_v)
+    raise AssertionError('inverted UV-X handedness must be rejected!')
+except AssertionError as _e_hand:
+    assert 'handedness' in str(_e_hand), str(_e_hand)
+# Regression test: _detect_photo_skin_fade does NOT misclassify thick full-sided two-block cuts (pred_los >= 6mm) as mid fade
+_syn_rgb = np.full((256, 256, 3), 185, np.uint8)
+_syn_hm = np.zeros((256, 256), np.float32)
+_syn_fm = np.zeros((256, 256), np.float32)
+_syn_lm = np.zeros((468, 2), np.float32)
+_syn_lm[234], _syn_lm[454] = [78.0, 140.0], [178.0, 140.0]  # ears
+_syn_lm[33], _syn_lm[263] = [100.0, 118.0], [156.0, 118.0]  # eyes
+_syn_lm[105], _syn_lm[334] = [100.0, 100.0], [156.0, 100.0] # brows
+_syn_lm[152] = [128.0, 195.0]                               # chin
+_syn_fm[90:200, 74:182] = 1.0
+_syn_hm[30:109, 70:186] = 1.0          # dense crown + ~55% mid-temple hair (above eyes)
+_syn_hm[118:122, 72:184] = 0.6         # ~10% short lower-temple hair (puts score in 0.48..0.60 mid-fade band!)
+_syn_rgb[_syn_hm > 0.4] = 28           # dark hair
+_fd_fade = hairsculpt._detect_photo_skin_fade(_syn_rgb, _syn_lm, _syn_hm, _syn_fm, pick_hint={'pred_los': 0.0020})
+_fd_thick = hairsculpt._detect_photo_skin_fade(_syn_rgb, _syn_lm, _syn_hm, _syn_fm, pick_hint={'pred_los': 0.0085})
+assert _fd_fade['level'] == 'mid', _fd_fade
+assert _fd_thick['level'] == 'none', _fd_thick
+print('hair.correspondence UV-X handedness guard & thick-side fade guard ok')

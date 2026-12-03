@@ -667,7 +667,8 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     fade_info = _detect_photo_skin_fade(
         rgb, lm, photo_hair, face_skin_ph,
         pick_hint={'is_buzz': is_buzz_q, 'is_long': is_long_q, 'is_pulled': is_pulled_q,
-                   'is_dreads': is_dreads_q, 'is_curly': is_curly_q, 'side_lo': side_lo_q}
+                   'is_dreads': is_dreads_q, 'is_curly': is_curly_q, 'side_lo': side_lo_q,
+                   'pred_los': float(pred_los_q)}
     )
 
     # v9.5 Crown Volume & Fade-Contrast Gate (fixes Julian flat-top & Syahrul buzz-mismatch!)
@@ -908,6 +909,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         'pc': pc,
         'fh_cov': fh_cov_q,
         'side_lo': side_lo_q,
+        'pred_los': float(pred_los_q),
         'fade': fade_info,
         'donor_lo_side': float(lo_s_db[chosen]),
         'ranked': [str(pids[int(i)]) for i in np.argsort(sc_best)[::-1][:60]],
@@ -1165,18 +1167,18 @@ def transplant_universal(donor_dir, target_base_dir, target_verts, target_b, P, 
         except AssertionError:
             pass
     else:
-        # Mirrored transplant: check if UV correspondence works on horizontally-mirrored template UVs!
+        # Mirrored transplant: check if UV correspondence AND 3D X-handedness match on mirrored template UVs!
         try:
+            x0_d = float(np.mean(donor_b['verts'][:, 0]))
             d_uv_m = donor_b['uvs'].copy()
             d_uv_m[:, 0] = 1.0 - d_uv_m[:, 0]
-            hair.correspondence(d_uv_m, target_b['uvs'])
-            x0_d = float(np.mean(donor_b['verts'][:, 0]))
+            d_v_m = donor_b['verts'].copy()
+            d_v_m[:, 0] = 2.0 * x0_d - d_v_m[:, 0]
+            hair.correspondence(d_uv_m, target_b['uvs'], d_v_m, target_verts)
             hm = Fmdl(donor_raw)
             _strip_3d_headband(hm, donor_dir)
             _mirror_fmdl_inplace(hm, x0=x0_d)
             d_b_mir = dict(donor_b)
-            d_v_m = donor_b['verts'].copy()
-            d_v_m[:, 0] = 2.0 * x0_d - d_v_m[:, 0]
             d_b_mir['verts'] = d_v_m
             d_b_mir['uvs'] = d_uv_m
             d_b_mir['tex'] = donor_b['tex'][:, ::-1].copy()
@@ -1800,6 +1802,10 @@ def _detect_photo_skin_fade(rgb, lm, photo_hair, face_skin_ph, pick_hint=None, e
                 'bot_off': side_bot_off, 'top_off': side_top_off, 'score': round(score, 3),
                 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
 
+    pred_los = float(ph.get('pred_los', 0.0) or 0.0)
+    # Thick full-sided cuts (e.g. Japanese two-block Marukawa pred_los=8.5mm dh_mid=0.55, Castiello 10.5mm/0.80)
+    # have clean visible ears below heavy mid-temple hair — NEVER misclassify them as a mid barber skin-fade!
+    thick_mid_sides = (pred_los >= 0.0060) and (dh_mid >= 0.48)
     if score >= 0.60 and dh_lo < 0.16 and oh_lo < 0.14 and dh_mid < 0.40 and (bs_lo >= 0.10 or dh_mid < 0.30):
         # Smooth High Barber Taper-Fade (e.g. Julian/Witan: clean mid-temple too, NOT overhanging curly fringe!)
         return {'level': 'high', 'strength': 0.90, 'bot_off': 0.008, 'top_off': 0.052, 'score': round(score, 3),
@@ -1808,11 +1814,11 @@ def _detect_photo_skin_fade(rgb, lm, photo_hair, face_skin_ph, pick_hint=None, e
         # Clean ears under heavy overhanging curly/fringe top (e.g. Borsani): gentle low nape taper preserving back hair!
         return {'level': 'low', 'strength': 0.55, 'bot_off': -0.016, 'top_off': 0.010, 'score': round(score, 3),
                 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
-    if score >= 0.48 and dh_lo < 0.32 and oh_lo < 0.20:
-        # Smooth Mid Barber Taper-Fade (e.g. Syahrul, Marukawa, Saddil!)
+    if score >= 0.48 and dh_lo < 0.32 and oh_lo < 0.20 and not thick_mid_sides:
+        # Smooth Mid Barber Taper-Fade (e.g. Syahrul 1.5mm, b5a7 3.1mm — guarded against thick two-block sides!)
         return {'level': 'mid', 'strength': 0.84, 'bot_off': 0.006, 'top_off': 0.032, 'score': round(score, 3),
                 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}
-    if score >= 0.36 and dh_lo < 0.40 and oh_lo < 0.24 and (dh_hi > dh_lo + 0.06):
+    if score >= 0.36 and dh_lo < 0.40 and oh_lo < 0.24 and (dh_hi > dh_lo + 0.06) and not thick_mid_sides:
         # Subtle Low Taper-Fade around ears & nape (e.g. Ronaldo / 302214028!)
         return {'level': 'low', 'strength': 0.65, 'bot_off': -0.004, 'top_off': 0.018, 'score': round(score, 3),
                 'dh_lo': round(dh_lo, 2), 'dh_mid': round(dh_mid, 2), 'oh_lo': round(oh_lo, 2)}

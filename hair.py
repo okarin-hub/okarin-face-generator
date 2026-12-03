@@ -64,17 +64,26 @@ def beard_faces(pts, faces, skin, P, reach=0.02):
     return kind
 
 
-def correspondence(donor_uvs, target_uvs):
-    """Index into donor verts for every target vert (same UV), asserting the layouts match."""
+def correspondence(donor_uvs, target_uvs, donor_verts=None, target_verts=None):
+    """Index into donor verts for every target vert (same UV), asserting layouts AND 3D X-handedness match.
+    Catches rare modded/re-exported donors whose symmetric template UV has flipped u (u -> 1 - u, e.g. 121433)
+    so head_field() can NEVER turn a 3D hair mesh inside-out across x = 0."""
     d = np.linalg.norm(target_uvs[:, None] - donor_uvs[None], axis=-1)
     j = d.argmin(1)
     assert np.percentile(d[np.arange(len(j)), j], 95) < 1e-3, 'donor and target UV layouts differ'
+    if donor_verts is not None and target_verts is not None:
+        dv_x = np.asarray(donor_verts, np.float64)[j, 0]
+        tv_x = np.asarray(target_verts, np.float64)[:, 0]
+        dv_x = dv_x - float(dv_x.mean())
+        tv_x = tv_x - float(tv_x.mean())
+        corr_x = float(np.dot(dv_x, tv_x) / (np.linalg.norm(dv_x) * np.linalg.norm(tv_x) + 1e-12))
+        assert corr_x > 0.5, f'donor and target UV X-handedness differ (corr_x={corr_x:.3f})'
     return j
 
 
 def head_field(donor_b, target_verts, target_uvs):
     from shape import rbf_field
-    j = correspondence(donor_b['uvs'], target_uvs)
+    j = correspondence(donor_b['uvs'], target_uvs, donor_b['verts'], target_verts)
     src, dst = donor_b['verts'][j], target_verts
     src, keep = np.unique(np.round(src, 5), axis=0, return_index=True)  # UV seams duplicate verts
     disp = dst[keep] - src

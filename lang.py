@@ -951,6 +951,9 @@ EN = {
     'skor': 'score',
     'Aktif': 'Active',
     'Versi rambut aktif:': 'Active hair version:',
+    'Model tidak bisa diambil:': 'Could not fetch models:',
+    'Pastikan memilih folder game atau folder Data (mis. eFootball PES 2021\\Data). Bila data game terenkripsi, preview perkiraan tetap dipakai.':
+        'Make sure you select the game folder or its Data folder (e.g. eFootball PES 2021\\Data). If the game data is encrypted, the approximate preview is still used.',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

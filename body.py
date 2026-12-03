@@ -352,7 +352,21 @@ def fetch_models(data_dir, lib):
                 (out / name).write_bytes(data)
                 found.add(name)
     from_pack = packs[0] if packs and found else None
-    for c in sorted(Path(data_dir).glob('*.cpk')):
+    d_in = Path(data_dir)
+    cpk_dirs = [d_in]
+    if (d_in / 'Data').is_dir():
+        cpk_dirs.append(d_in / 'Data')
+    # If the user selected a subfolder inside the game (e.g. eFootball PES 2021/livecpk/Faces), also check parent Data/
+    for anc in list(d_in.parents)[:3]:
+        if (anc / 'Data').is_dir() and (anc / 'Data') not in cpk_dirs:
+            cpk_dirs.append(anc / 'Data')
+    cpk_files = []
+    for cd in cpk_dirs:
+        hits = sorted(cd.glob('*.cpk'))
+        if hits:
+            cpk_files = hits
+            break
+    for c in cpk_files:
         if want <= found:
             break
         try:
@@ -379,7 +393,7 @@ def _sider_packs(data_dir):
     import re
     d = Path(data_dir)
     out = []
-    for base in (d, d.parent):
+    for base in [d, *list(d.parents)[:3]]:
         for ini in (base / 'SiderAddons' / 'sider.ini', base / 'sider.ini'):
             if not ini.is_file():
                 continue

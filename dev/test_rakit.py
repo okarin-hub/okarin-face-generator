@@ -285,3 +285,72 @@ with tempfile.TemporaryDirectory(prefix='dual_var_') as _vd:
     assert (_vr / _pid / '#Win' / 'face.fpk').read_bytes() == b'RAKIT_FPK'
     assert (_vr / f'hairraw_{_pid}_rk.png').exists() and not (_vr / f'hairraw_{_pid}_nr.png').exists()
     print('dual-mode switch_variant ok')
+
+# Regression test: FTEX 64KB-chunk u16 overflow (usize=0 / csize=0 == 65536, fixes Alfiansyah (983040, 1048576))
+import zlib as _zlib  # noqa: E402
+_raw_1m = np.random.default_rng(11).integers(0, 256, 1048576, dtype=np.uint8).tobytes()
+_hdr64 = _struct.pack('<4sfHHHHB', b'FTEX', 2.04, 4, 1024, 1024, 1, 1) + bytes(64 - 17)
+_ch_tbl, _ch_dat = bytearray(), bytearray()
+_nch = 16
+for _ci in range(_nch):
+    _sl = _raw_1m[_ci * 65536:(_ci + 1) * 65536]
+    if _ci == 15:  # 1 uncompressed 64KB chunk -> csize=0, usize=0 (u16 wrap!)
+        _ch_tbl += _struct.pack('<HHI', 0, 0, _nch * 8 + len(_ch_dat))
+        _ch_dat += _sl
+    else:
+        _z = _zlib.compress(_sl, 1)
+        if len(_z) >= 65536:
+            _ch_tbl += _struct.pack('<HHI', 0, 0, _nch * 8 + len(_ch_dat))
+            _ch_dat += _sl
+        else:
+            _ch_tbl += _struct.pack('<HHI', len(_z), 0, _nch * 8 + len(_ch_dat))
+            _ch_dat += _z
+_mip_ent = _struct.pack('<IIIBBH', 80, 1048576, len(_ch_tbl) + len(_ch_dat), 0, 0, _nch)
+_ftex_64k = _hdr64 + _mip_ent + bytes(_ch_tbl) + bytes(_ch_dat)
+_f64, _w64, _h64, _pix64 = _ftex.read_mip0(_ftex_64k)
+assert _f64 == 4 and (_w64, _h64) == (1024, 1024) and _pix64 == _raw_1m, 'FTEX 64KB chunk u16 overflow failed'
+print('ftex 64KB chunk u16 overflow (csize/usize=0 -> 65536) ok')
+
+# Regression test: make_test.retarget normalizes PES15 / custom subfolders / missing slash / backslashes to 1 folder
+import make_test as _mt  # noqa: E402
+if _tr_dir is not None:
+    _fm_t = _Fmdl(_fpk.files((_tr_dir / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+    for _bad_dir in (
+        '/Assets/pes15/model/character/face/real/999/sourceimages/',
+        '/Assets/pes16/model/character/face/real/999/sourceimage/',
+        '/Assets/pes16/model/character/face/real/999/pelomarkg/',
+        '/Assets/pes16/model/character/face/real138171/sourceimages/',
+        r'\Assets\pes16\model\character\face\real\999\sourceimages\\',
+    ):
+        _fm_c = _Fmdl(bytes(_fm_t.data))
+        _fm_c.rename_strings(lambda s, bd=_bad_dir: bd if '/face/real/' in s else s)
+        _mt.retarget(_fm_c, '187740')
+        _real_dirs = {s for s in _fm_c.strings if '/face/real/' in s.lower()}
+        assert _real_dirs == {'/Assets/pes16/model/character/face/real/187740/sourceimages/'}, (_bad_dir, _real_dirs)
+    print('make_test.retarget single-canonical-folder normalization ok')
+
+# Regression test: beard._tile with edge-touching beard mask (fixes ValueError broadcast (96,76) vs (96,96))
+import beard as _beard  # noqa: E402
+_det_edge = np.ones((512, 512), np.float32)
+_msk_edge = np.zeros((512, 512), bool)
+_msk_edge[260:512, 410:512] = True  # touches BOTH right (x=511) and bottom (y=511) UV borders!
+_tiled_ok = _beard._tile(_det_edge, _msk_edge, 96, np.random.default_rng(1))
+assert _tiled_ok is not None and _tiled_ok.shape == (512, 512), getattr(_tiled_ok, 'shape', None)
+# Even a thin strip right on the border (too narrow for 96px patch) must return None cleanly instead of crashing!
+_msk_thin = np.zeros((512, 512), bool)
+_msk_thin[300:460, 440:512] = True
+assert _beard._tile(_det_edge, _msk_thin, 96, np.random.default_rng(1)) is None
+print('beard._tile border-erode & bounds guard ok')
+
+# Regression test: body._sider_packs walks up ancestor folders (e.g. eFootball PES 2021/livecpk/Faces -> sider.ini)
+import body as _body  # noqa: E402
+with tempfile.TemporaryDirectory(prefix='body_anc_') as _bd:
+    _root = Path(_bd) / 'eFootball PES 2021'
+    (_root / 'livecpk' / 'Faces').mkdir(parents=True)
+    _cp = _root / 'livecpk' / 'Model' / 'Asset' / 'model' / 'character' / '#Win' / 'common_package.fpk'
+    _cp.parent.mkdir(parents=True)
+    _cp.write_bytes(b'foxfpk')
+    (_root / 'sider.ini').write_text('cpk.root = ".\\livecpk\\Model"\n', encoding='utf-8')
+    _found_p = _body._sider_packs(_root / 'livecpk' / 'Faces')
+    assert _found_p and _found_p[0].resolve() == _cp.resolve(), _found_p
+print('body._sider_packs ancestor search ok')

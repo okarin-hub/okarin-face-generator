@@ -12,7 +12,9 @@ from pathlib import Path
 from fmdl import Fmdl
 import fpk
 
-ID_PATH = re.compile(r'/face/real/(\d+)/')
+ID_PATH = re.compile(r'/face/real/?(\d+)/', re.IGNORECASE)
+REAL_TEX_DIR = re.compile(r'^(?:/Assets?/pes\d+|/?Asset)?/model/character/face/real/?[^/]+/[^.]*$', re.IGNORECASE)
+COMMON_TEX_DIR = re.compile(r'^(?:/Assets?/pes\d+|/?Asset)?/model/character/common/sourceimages/?$', re.IGNORECASE)
 
 
 def rmtree(p):
@@ -30,8 +32,22 @@ def copytree(src, dst):
 
 
 def retarget(fm: Fmdl, player_id: str):
-    """Point texture paths (/face/real/<id>/sourceimages/) at the new player ID (any ID length)."""
-    fm.rename_strings(lambda s: ID_PATH.sub(f'/face/real/{player_id}/', s))
+    """Normalize EVERY player texture folder path (/Assets/pes15|pes16/.../face/real/<id>/<sub?>/) to the
+    single canonical PES 2021 folder `/Assets/pes16/model/character/face/real/<player_id>/sourceimages/`
+    (and common texture folders to `/Assets/pes16/model/character/common/sourceimages/`) so mixing PES15/PES16
+    or modded patch donors never leaves 2 conflicting texture folders inside face.fpk!"""
+    canon_real = f'/Assets/pes16/model/character/face/real/{player_id}/sourceimages/'
+    canon_common = '/Assets/pes16/model/character/common/sourceimages/'
+
+    def _norm(s):
+        sn = s.replace('\\', '/') if '\\' in s else s
+        if REAL_TEX_DIR.match(sn):
+            return canon_real
+        if COMMON_TEX_DIR.match(sn):
+            return canon_common
+        return ID_PATH.sub(f'/face/real/{player_id}/', sn) if ID_PATH.search(sn) else s
+
+    fm.rename_strings(_norm)
 
 
 def build(src, out_root, player_id, edit, textures=None, fpk_files=None):

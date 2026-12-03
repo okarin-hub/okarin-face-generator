@@ -756,12 +756,20 @@ def dual_mode_variant_picker_check():
     assert (tmp / pid / '#Win' / 'face.fpk').read_bytes() == b'NR'
     assert win.var_prev_btns['nonrakit'].isChecked() and win.var_edit_btns['nonrakit'].isChecked()
     assert win.queue and win.queue[0][0] == 'Merender preview'
-    # Verify EN translations for Dual-Mode strings
+    # Verify gui.py & batch.py NEVER import heavy pipeline/matplotlib modules directly (fixes ModuleNotFoundError in GUI!)
+    import re as _re
+    for _fn in ('gui.py', 'batch.py'):
+        _src = (ROOT / _fn).read_text(encoding='utf-8')
+        _bad = _re.findall(r'^\s*(?:import|from)\s+(fit|beard|landmarks|mediapipe|matplotlib|torch|onnxruntime)\b', _src, _re.M)
+        assert not _bad, f'{_fn} must not import pipeline modules directly: {_bad}'
+    # Verify EN translations for Dual-Mode + Tab 07 Fetch arm/thigh warning strings
     old_lang = lang.LANG
     try:
         lang.LANG = 'en'
         for s_id in ('PILIH VERSI RAMBUT (AI HYBRID 3D)', 'VERSI RAMBUT (NON-RAKIT vs RAKIT)',
-                     'Non-Rakit (Cepat)', 'Rakit (AI Hybrid)', 'Versi rambut aktif:'):
+                     'Non-Rakit (Cepat)', 'Rakit (AI Hybrid)', 'Versi rambut aktif:',
+                     'Model tidak bisa diambil:',
+                     'Pastikan memilih folder game atau folder Data (mis. eFootball PES 2021\\Data). Bila data game terenkripsi, preview perkiraan tetap dipakai.'):
             assert lang.T(s_id) != s_id, f'missing EN translation for {s_id}'
     finally:
         lang.LANG = old_lang

@@ -502,6 +502,33 @@ class DropLabel(FitLabel):
             self.on_files(paths)
 
 
+def _switch_work_variant(work_dir, player_id, tag):
+    """Pure-stdlib Dual-Mode variant swap (ZERO pipeline/matplotlib imports so GUI & frozen exe never crash)."""
+    import shutil
+    work_dir = Path(work_dir)
+    vdir = work_dir / f'_variants_{player_id}' / tag
+    src_face = vdir / player_id
+    if not src_face.exists():
+        return None
+    dst_face = work_dir / player_id
+    if dst_face.exists():
+        shutil.rmtree(dst_face)
+    shutil.copytree(src_face, dst_face)
+    for nm in (f'fitcache_{player_id}.npz', f'texraw_{player_id}.png'):
+        p = vdir / nm
+        if p.exists():
+            shutil.copy2(p, work_dir / nm)
+    for p in work_dir.glob(f'hairraw_{player_id}_*.png'):
+        p.unlink(missing_ok=True)
+    for p in vdir.glob(f'hairraw_{player_id}_*.png'):
+        shutil.copy2(p, work_dir / p.name)
+    mpath = work_dir / f'variants_{player_id}.json'
+    meta = json.loads(mpath.read_text(encoding='utf-8')) if mpath.exists() else {'variants': {}}
+    meta['active'] = tag
+    mpath.write_text(json.dumps(meta, indent=2), encoding='utf-8')
+    return meta
+
+
 def work_files(pid, saved=False):
     """Every work file of one face: its build folder, optional Dual-Mode `_variants_<id>` folder, and
     <kind>_<id>.* / <kind>_<id>_<part>.* files. saved: the ones a project keeps - not prehair_<id>.pkl."""
@@ -3893,8 +3920,12 @@ class Main(QMainWindow):
         try:
             n, src = body.fetch_models(self.game_data.text(), self.lib.text())
         except (ValueError, OSError) as e:
-            QMessageBox.warning(self, 'Model lengan & paha', f'Model tidak bisa diambil: {e}\n\n'
-                                'Data game ini mungkin terenkripsi; preview perkiraan tetap dipakai.')
+            QMessageBox.warning(
+                self, lang.T('Model lengan & paha'),
+                f"{lang.T('Model tidak bisa diambil:')} {e}\n\n"
+                + lang.T('Pastikan memilih folder game atau folder Data (mis. eFootball PES 2021\\Data). '
+                         'Bila data game terenkripsi, preview perkiraan tetap dipakai.'),
+            )
             return
         self.statusBar().showMessage(f'{n} model lengan / tangan / paha disalin ke library.')
         if src:
@@ -4895,8 +4926,7 @@ class Main(QMainWindow):
         if cur == tag:
             self._refresh_variant_picker(pid)
             return
-        import fit as _fit
-        res = _fit.switch_variant(WORK, pid, tag)
+        res = _switch_work_variant(WORK, pid, tag)
         if not res:
             return
         cache = WORK / f'fitcache_{pid}.npz'

@@ -53,10 +53,15 @@ def read_mip0(data: bytes):
     out = bytearray()
     for c in range(nchunks):
         csize, usize, coff = struct.unpack_from('<HHI', data, off + c * 8)
+        raw_flag = bool(coff & 0x80000000)
         coff &= 0x7FFFFFFF  # top bit marks "not compressed" in some files
+        # u16 overflows 65536 -> 0 in 64KB-chunk FTEX files (e.g. FtexTool / Konami 16-chunk 1MB textures!)
+        usize = usize or 65536
+        csize = csize or 65536
         chunk = data[off + coff:off + coff + csize]
-        out += chunk if csize == usize else zlib.decompress(chunk)
-    assert len(out) == size, (len(out), size)
+        out += chunk if (raw_flag or csize == usize) else zlib.decompress(chunk)
+    if len(out) != size:
+        raise ValueError(f'corrupt FTEX mip0 ({len(out)} != {size})')
     return fmt, w, h, bytes(out)
 
 

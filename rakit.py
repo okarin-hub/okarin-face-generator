@@ -36,7 +36,7 @@ import hair
 from fmdl import Fmdl, append_meshes, plain_hair_material
 
 PREFIX = 'rakit{}_'   # no texture of the 12,956 Garuda donor faces starts with 'rakit': never clashes with a donor
-FACE_FOLDER = re.compile(r'/face/real/(\d+)/sourceimages/')
+FACE_FOLDER = re.compile(r'/face/real/?(\d+)/', re.IGNORECASE)
 FRAGMENT = 0.25   # a card cut to less than this share of its triangles is dropped whole
 
 
@@ -302,7 +302,10 @@ def merge(faces, dst, P, owners=(0, 1, 1), mode='mullet'):
             else:
                 shutil.copy(src, out)
         renamed.update({new: (d, old) for old, new in rename.items()})
-    fa.write_bytes(fpk.replace(raw, {'hair_high.fmdl': data}))
+    from make_test import retarget
+    out_fm = Fmdl(data)
+    retarget(out_fm, dst.name)
+    fa.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(out_fm.data)}))
     # only what the assembly broke: a gap the first face already has (base 174692's eye_srm) is there without it too
     bad = sorted(set(missing_textures(dst, dst.name)) - set(missing_textures(faces[0], dst.name)))
     if bad:

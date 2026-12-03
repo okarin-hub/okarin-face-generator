@@ -598,9 +598,18 @@ def _skin_ratio(rgb, hair_mask):
 def _tile(detail, src_mask, patch, rng):
     """detail (HxW) everywhere, from overlapping patches taken at random inside src_mask (feathered)."""
     h, w = detail.shape
-    step = patch * 2 // 3
+    if patch < 2 or h <= patch or w <= patch:
+        return None
+    step = max(1, patch * 2 // 3)
     win = np.outer(np.hanning(patch), np.hanning(patch)).astype(np.float32) + 1e-3
-    cy, cx = np.nonzero(cv2.erode(src_mask.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=patch // 2 + 1))
+    # borderValue=0 forces masks touching the UV edge to erode inward (OpenCV defaults to 255, leaving edge centers
+    # whose patch slice came out narrower than `patch`, e.g. (96, 76) vs (96, 96)!).
+    half = patch // 2
+    er = cv2.erode(src_mask.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=half + 1,
+                   borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    cy, cx = np.nonzero(er)
+    inb = (cy >= half) & (cy + (patch - half) <= h) & (cx >= half) & (cx + (patch - half) <= w)
+    cy, cx = cy[inb], cx[inb]
     if not len(cy):
         return None
     acc = np.zeros((h + 2 * patch, w + 2 * patch), np.float32)
@@ -608,11 +617,11 @@ def _tile(detail, src_mask, patch, rng):
     for y in range(0, h + patch, step):
         for x in range(0, w + patch, step):
             k = rng.integers(len(cy))
-            sy, sx = cy[k] - patch // 2, cx[k] - patch // 2
+            sy, sx = int(cy[k]) - half, int(cx[k]) - half
             acc[y:y + patch, x:x + patch] += detail[sy:sy + patch, sx:sx + patch] * win
             wt[y:y + patch, x:x + patch] += win
     out = acc / np.maximum(wt, 1e-6)
-    return out[patch // 2:patch // 2 + h, patch // 2:patch // 2 + w]
+    return out[half:half + h, half:half + w]
 
 
 def library_pattern(lib, size, limit=800):
@@ -644,7 +653,7 @@ def library_pattern(lib, size, limit=800):
             try:
                 im = np.asarray(ftex.to_image((Path(p) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex').read_bytes())
                                 .convert('RGBA'))
-            except (OSError, ValueError):
+            except (OSError, ValueError, AssertionError):
                 continue
             hh = im.shape[0]
             if im.shape[1] != hh:

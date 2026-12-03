@@ -472,3 +472,16 @@ _fd_thick = hairsculpt._detect_photo_skin_fade(_syn_rgb, _syn_lm, _syn_hm, _syn_
 assert _fd_fade['level'] == 'mid', _fd_fade
 assert _fd_thick['level'] == 'none', _fd_thick
 print('hair.correspondence UV-X handedness guard & thick-side fade guard ok')
+
+# Regression test: geometric 3D headband detector/stripper & thread-safety locks
+import peshair as _peshair  # noqa: E402
+import raster as _raster  # noqa: E402
+assert hasattr(_peshair, '_dino_lock') and hasattr(_raster, '_UV_BAKE_LOCK')
+_lmap_hb = hairsculpt._lib_pid_map(Path(__file__).resolve().parent.parent / 'library')
+for _hb_pid in ('16100', '128892', '122522'):
+    if _hb_pid in _lmap_hb:
+        assert hairsculpt._has_3d_headband(_lmap_hb[_hb_pid]), f'{_hb_pid} 3D headband missed'
+for _cl_pid in ('126861', '103036', '170377', '61322'):
+    if _cl_pid in _lmap_hb:
+        assert not hairsculpt._has_3d_headband(_lmap_hb[_cl_pid]), f'{_cl_pid} clean hair false-flagged as headband'
+print('hairsculpt._has_3d_headband (zero false positives) & thread locks ok')

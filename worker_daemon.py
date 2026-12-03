@@ -20,7 +20,10 @@ HANDLED = {'fit', 'portrait', 'export', 'texedit'}
 
 
 def _configure_threads():
-    """Respect optional OKARIN_WORKER_THREADS cap when Batch runs 2 parallel workers."""
+    """Keep BLAS/OMP single-threaded per worker thread (prevents Windows 0xC0000005 crashes under
+    rakit.build_candidates ThreadPoolExecutor) and respect optional OKARIN_WORKER_THREADS cap."""
+    for k in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+        os.environ.setdefault(k, '1')
     raw = os.environ.get('OKARIN_WORKER_THREADS', '').strip()
     if not raw.isdigit():
         return

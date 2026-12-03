@@ -382,6 +382,8 @@ def build_candidates(st, pids, lib_map, lib, tex_opts, tex_edit, tmp, player_id,
         return pid
 
     if workers > 1:
+        prev_cv_t = cv2.getNumThreads()
+        cv2.setNumThreads(1)
         try:
             with ThreadPoolExecutor(max_workers=workers) as ex:
                 futs = {ex.submit(_run_thread, pid): pid for pid in pids}
@@ -396,6 +398,8 @@ def build_candidates(st, pids, lib_map, lib, tex_opts, tex_edit, tmp, player_id,
                     yield pid, tmp / pid / player_id
         except Exception as e:  # noqa: BLE001
             print(f'high quality hair: threaded builds unavailable ({e}), one by one', flush=True)
+        finally:
+            cv2.setNumThreads(prev_cv_t)
     for pid in [p for p in pids if p not in done]:
         st_c = {**st, **over[pid]}
         st_c['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
@@ -546,8 +550,9 @@ def judge_features(rgb, lm=None):
     x0 = ((img3 / 255.0 - mean) / std).transpose(2, 0, 1)[None].astype(np.float32)
     dino_s = None
     try:
-        sess = peshair._get_dino_session()
-        out_d = sess.run(None, {'pixel_values': x0})[0]
+        with peshair._dino_lock:
+            sess = peshair._get_dino_session()
+            out_d = sess.run(None, {'pixel_values': x0})[0]
         e = np.concatenate([out_d[0, 0], out_d[0, 1:].mean(0)])
         dino_s = (e / (np.linalg.norm(e) + 1e-8)).astype(np.float32)
     except Exception:  # noqa: BLE001 (fallback to mask-only scoring if DINO unavailable)

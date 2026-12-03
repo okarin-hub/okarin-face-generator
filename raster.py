@@ -9,10 +9,12 @@ rasterize() is exact (per-pixel z-buffer) and slow (Python loop, ~0.4 s per face
 makes everything that ends up in the game (textures, mesh fit). rasterize_fast() is ~4x faster
 (OpenCV fill, far-to-near order) and is only used to index the base library.
 """
+import threading
 import cv2
 import numpy as np
 
 _UV_BAKE_CACHE = {}  # key -> (tri_id, bary) read-only cached arrays (max 8 entries)
+_UV_BAKE_LOCK = threading.Lock()
 
 
 def rasterize(px, py, depth, tris, size, keep=None):
@@ -202,15 +204,17 @@ def uv_bake(uvs, tris, size):
     uvs = np.ascontiguousarray(uvs, np.float64)
     tris = np.ascontiguousarray(tris, np.int64)
     key = (uvs.shape, tris.shape, int(size), hash(uvs.tobytes()), hash(tris.tobytes()))
-    cached = _UV_BAKE_CACHE.get(key)
+    with _UV_BAKE_LOCK:
+        cached = _UV_BAKE_CACHE.get(key)
     if cached is not None:
         return cached
     tri_id, bary = rasterize(uvs[:, 0] % 1 * size, uvs[:, 1] % 1 * size, np.zeros(len(uvs)), tris, size)
     tri_id.flags.writeable = False
     bary.flags.writeable = False
-    if len(_UV_BAKE_CACHE) >= 8:
-        _UV_BAKE_CACHE.pop(next(iter(_UV_BAKE_CACHE)))
-    _UV_BAKE_CACHE[key] = (tri_id, bary)
+    with _UV_BAKE_LOCK:
+        if len(_UV_BAKE_CACHE) >= 8:
+            _UV_BAKE_CACHE.pop(next(iter(_UV_BAKE_CACHE)))
+        _UV_BAKE_CACHE[key] = (tri_id, bary)
     return tri_id, bary
 
 

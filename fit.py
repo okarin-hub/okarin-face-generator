@@ -18,8 +18,13 @@ usage: python fit.py <base face dir | auto> <photo> <out root> <player id> [libr
         hair "auto" picks the donor by silhouette + color, see hairmatch.py)
 """
 import json
+import os
 import sys
 from pathlib import Path
+# Prevent OpenBLAS/OMP multi-thread pool over-subscription & 0xC0000005 access violations
+# when rakit.build_candidates runs 4 parallel Python worker threads on Windows!
+for _k_thr in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_k_thr, '1')
 import cv2
 import numpy as np
 from PIL import Image
@@ -1116,14 +1121,18 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
             + (pick.get('ranked_cap') or [])[:2]
             + (pick.get('ranked_sides') or [])[:1]
             + (pick.get('ranked_low') or [])[:1]
+            + (pick.get('ranked') or [])[n_rank:n_rank + 4]
         )
         todo, seen = [], {rakit.hair_key(lib_map[first]): first} if first in lib_map else {}
+        is_buzz_hb = bool(pick.get('is_buzz'))
         for p in [p for p in dict.fromkeys(pool) if p != first and p in lib_map]:
             if len(todo) >= 8:
                 break
             key = rakit.hair_key(lib_map[p])
             if key in seen:   # a library twin builds the same face again: no new candidate
                 print(f'high quality hair: {p} skipped (same hair as {seen[key]})', flush=True)
+            elif not is_buzz_hb and hairsculpt._has_3d_headband(lib_map[p]):
+                print(f'high quality hair: {p} skipped (3D headband)', flush=True)
             else:
                 seen[key] = p
                 todo.append(p)

@@ -2240,6 +2240,7 @@ def write_groom_to_face(out_dir, G, style, atlas_dir, recolor_opts=None, two_ton
 
 MAP_SIZE = 64
 _dino_sess = None
+_dino_lock = __import__('threading').Lock()
 _depth_sess = None
 _depth_prov = None
 
@@ -2252,9 +2253,8 @@ def _get_dino_session():
         p = Path(__file__).with_name('models') / 'dinov2_small_q.onnx'
         so = ort.SessionOptions()
         nt = int(os.environ.get('PESHAIR_ORT_THREADS', '0') or '0')
-        if nt > 0:
-            so.intra_op_num_threads = nt
-            so.inter_op_num_threads = 1
+        so.intra_op_num_threads = nt if nt > 0 else min(4, max(1, (os.cpu_count() or 2) // 2))
+        so.inter_op_num_threads = 1
         # CPU on purpose: fast (~40ms) and int8 quantized DINOv2 can fail on DirectML
         _dino_sess = ort.InferenceSession(str(p), sess_options=so, providers=['CPUExecutionProvider'])
     return _dino_sess
@@ -2399,20 +2399,21 @@ def extract_photo_inputs(rgb, lm, use_dml=False, include_flip=False, skip_depth=
     mean = np.array([0.485, 0.456, 0.406], np.float32)
     std = np.array([0.229, 0.224, 0.225], np.float32)
     x0 = ((crop224 / 255.0 - mean) / std).transpose(2, 0, 1)
-    sess_d = _get_dino_session()
-    if include_flip:
-        x1 = ((crop224[:, ::-1] / 255.0 - mean) / std).transpose(2, 0, 1)
-        xb = np.stack([x0, x1], axis=0).astype(np.float32)
-        out_d = sess_d.run(None, {'pixel_values': xb})[0]
-        e0 = np.concatenate([out_d[0, 0], out_d[0, 1:].mean(0)])
-        e1 = np.concatenate([out_d[1, 0], out_d[1, 1:].mean(0)])
-        dino = (e0 / (np.linalg.norm(e0) + 1e-8)).astype(np.float32)
-        dino_flip = (e1 / (np.linalg.norm(e1) + 1e-8)).astype(np.float32)
-    else:
-        out_d = sess_d.run(None, {'pixel_values': x0[None].astype(np.float32)})[0]
-        e0 = np.concatenate([out_d[0, 0], out_d[0, 1:].mean(0)])
-        dino = (e0 / (np.linalg.norm(e0) + 1e-8)).astype(np.float32)
-        dino_flip = None
+    with _dino_lock:
+        sess_d = _get_dino_session()
+        if include_flip:
+            x1 = ((crop224[:, ::-1] / 255.0 - mean) / std).transpose(2, 0, 1)
+            xb = np.stack([x0, x1], axis=0).astype(np.float32)
+            out_d = sess_d.run(None, {'pixel_values': xb})[0]
+            e0 = np.concatenate([out_d[0, 0], out_d[0, 1:].mean(0)])
+            e1 = np.concatenate([out_d[1, 0], out_d[1, 1:].mean(0)])
+            dino = (e0 / (np.linalg.norm(e0) + 1e-8)).astype(np.float32)
+            dino_flip = (e1 / (np.linalg.norm(e1) + 1e-8)).astype(np.float32)
+        else:
+            out_d = sess_d.run(None, {'pixel_values': x0[None].astype(np.float32)})[0]
+            e0 = np.concatenate([out_d[0, 0], out_d[0, 1:].mean(0)])
+            dino = (e0 / (np.linalg.norm(e0) + 1e-8)).astype(np.float32)
+            dino_flip = None
 
     # 3. Relative Depth Anything V2 Small (channel 5)
     depth_in = _depth_crop_box(rgb, lm)

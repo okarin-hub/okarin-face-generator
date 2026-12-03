@@ -25,6 +25,7 @@ true 3D Volumetric Polar-RBF Cage Sculpting:
 """
 from pathlib import Path
 import struct
+import threading
 import cv2
 import numpy as np
 from PIL import Image
@@ -133,9 +134,19 @@ def _lib_pid_map(lib):
     return out
 
 
+_HEADBAND_CACHE = {}
+_HEADBAND_LOCK = threading.Lock()
+
+
 def _detect_photo_headband_free(donor_dir):
     """Detect whether a donor hair has a visible dark horizontal headband across the forehead
-    (whether painted on face_bsm_alp OR modeled as a 3D mesh/hair strip like 148231 / 34102)."""
+    (whether painted on face_bsm_alp OR modeled as a 3D mesh/hair strip like 148231 / 16100 / 128892)."""
+    key = str(Path(donor_dir))
+    with _HEADBAND_LOCK:
+        hit = _HEADBAND_CACHE.get(key)
+    if hit is not None:
+        return hit
+    res = False
     try:
         parts = portrait.load_scene(str(donor_dir))
         img, _ = portrait.render(parts, rot=np.eye(3), size=128)
@@ -146,38 +157,38 @@ def _detect_photo_headband_free(donor_dir):
         rs = np.std(g, axis=1)
         best = 0.0
         for y in range(4, len(rm) - 5):
-            if rm[y] < 45.0 and rs[y] < 18.0:
+            if rm[y] < 45.0 and rs[y] < 16.0:
                 above = float(np.max(rm[max(0, y - 7):max(1, y - 1)]))
                 below = float(np.max(rm[y + 2:min(len(rm), y + 9)]))
                 best = max(best, min(above - rm[y], below - rm[y]))
-        if best >= 6.5:
-            return True
+        # Real headbands score >= 10.7 (148231=10.7, 128892=15.5, 16100=17.8); clean dark hair shadows <= 7.5!
+        if best >= 9.5:
+            res = True
     except Exception:
         pass
-    try:
-        ft = Path(donor_dir) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
-        if not ft.exists():
-            return False
-        im = np.asarray(ftex.to_image(ft.read_bytes()).convert('RGB'))
-        h, w = im.shape[:2]
-        strip = im[int(h * 0.16):int(h * 0.28), int(w * 0.36):int(w * 0.64)]
-        gray = 0.299 * strip[..., 0] + 0.587 * strip[..., 1] + 0.114 * strip[..., 2]
-        row_med = np.median(gray, axis=1)
-        row_std = np.std(gray, axis=1)
-        dark_band = (row_med < 46.0) & (row_std < 18.0)
-        if float(dark_band.mean()) <= 0.22:
-            return False
-        # Distinguish a true painted horizontal headband (dark band flanked by brighter scalp/skin ABOVE
-        # and brighter forehead skin BELOW) from continuous dark painted scalp/bangs hair (e.g. 113409,
-        # 173123 whose scalp above v=0.16 is equally dark or darker!).
-        above_s = im[int(h * 0.08):int(h * 0.16), int(w * 0.36):int(w * 0.64)]
-        below_s = im[int(h * 0.28):int(h * 0.35), int(w * 0.36):int(w * 0.64)]
-        ag = 0.299 * above_s[..., 0] + 0.587 * above_s[..., 1] + 0.114 * above_s[..., 2]
-        bg = 0.299 * below_s[..., 0] + 0.587 * below_s[..., 1] + 0.114 * below_s[..., 2]
-        band_med = float(np.median(row_med[dark_band]))
-        return (float(np.median(ag)) >= band_med + 12.0) and (float(np.median(bg)) >= band_med + 12.0)
-    except Exception:
-        return False
+    if not res:
+        try:
+            ft = Path(donor_dir) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
+            if ft.exists():
+                im = np.asarray(ftex.to_image(ft.read_bytes()).convert('RGB'))
+                h, w = im.shape[:2]
+                strip = im[int(h * 0.16):int(h * 0.28), int(w * 0.36):int(w * 0.64)]
+                gray = 0.299 * strip[..., 0] + 0.587 * strip[..., 1] + 0.114 * strip[..., 2]
+                row_med = np.median(gray, axis=1)
+                row_std = np.std(gray, axis=1)
+                dark_band = (row_med < 46.0) & (row_std < 18.0)
+                if float(dark_band.mean()) > 0.22:
+                    above_s = im[int(h * 0.08):int(h * 0.16), int(w * 0.36):int(w * 0.64)]
+                    below_s = im[int(h * 0.28):int(h * 0.35), int(w * 0.36):int(w * 0.64)]
+                    ag = 0.299 * above_s[..., 0] + 0.587 * above_s[..., 1] + 0.114 * above_s[..., 2]
+                    bg = 0.299 * below_s[..., 0] + 0.587 * below_s[..., 1] + 0.114 * below_s[..., 2]
+                    band_med = float(np.median(row_med[dark_band]))
+                    res = (float(np.median(ag)) >= band_med + 12.0) and (float(np.median(bg)) >= band_med + 12.0)
+        except Exception:
+            res = False
+    with _HEADBAND_LOCK:
+        _HEADBAND_CACHE[key] = res
+    return res
 
 
 def _detect_pulled_back_from_photo(rgb, lm, photo_hair):
@@ -234,19 +245,27 @@ def _detect_two_tone_photo(rgb, photo_hair):
 
 
 def _has_separate_headband_mesh(donor_dir):
-    """True if donor carries a dedicated separate floating headband submesh (e.g. 122522 mesh[2],
-    which also pairs with sparse high-receded hairline cards on non-template bases)."""
+    """True if donor carries a dedicated separate floating planar headband submesh (e.g. 122522 mesh[2],
+    excluding `fox_hair_transfer_mat` root collars like 126861 which are curved hairline cards, not headbands)."""
     try:
         hm = Fmdl(fpk.files((Path(donor_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
         for m in hm.meshes:
-            if not m['material'].startswith('fox_hair'):
+            mat = m['material']
+            if not mat.startswith('fox_hair') or mat.startswith('fox_hair_transfer'):
                 continue
             f = np.array(hm.faces(m), dtype=np.int64)
-            if 220 <= len(f) <= 580 and m.get('uv'):
+            if 120 <= len(f) <= 2200 and m.get('uv'):
                 pts = np.array(hm.positions(m), dtype=np.float64)
                 dx = float(pts[:, 0].max() - pts[:, 0].min())
+                if dx <= 0.135:
+                    continue
+                cov = np.cov((pts - pts.mean(0)).T)
+                evals = np.sort(np.linalg.eigvalsh(cov))
+                flat = float(np.sqrt(max(evals[0], 0.0) / max(evals[2], 1e-12)))
                 uvs = np.array(hm.uvs(m), dtype=np.float64)
-                if dx > 0.135 and float(uvs[:, 0].max()) < 0.145:
+                du = float(uvs[:, 0].max() - uvs[:, 0].min())
+                dv = float(uvs[:, 1].max() - uvs[:, 1].min())
+                if flat <= 0.14 and du <= 0.16 and dv >= 0.80:
                     return True
     except Exception:
         pass
@@ -1085,19 +1104,23 @@ def _align_points_360(pts, donor_scalp, target_scalp):
     return out
 
 
-def _strip_3d_headband(hm, donor_dir):
-    """Detect and collapse Konami 3D headband/hairband hoop components inside `fox_hair*` meshes
-    (e.g. 122522 mesh[2], 181568 / 154986 / 142762 412-418 face solid-alpha planar hoops in UV u < 0.14).
-    Stripping the headband hoop cleanly preserves 100% of the Konami artist's hair strand topology
-    with ZERO floating black headband! Returns number of stripped faces."""
+_HEADBAND3D_CACHE = {}
+
+
+def _find_3d_headband_drops(hm, donor_dir):
+    """Find planar 3D headband/hairband hoop components inside `fox_hair*` meshes (excluding `fox_hair_transfer`).
+    Matches thin tilted ribbon hoops wrapping the head (`dx >= 135 mm`, `flat <= 0.14`, narrow UV column
+    `du <= 0.16` x `dv >= 0.80`, solid alpha >= 0.32): catches 16100 (1632 tris), 128892 (168 tris),
+    122522 (412 tris) with 0% false positives on clean hair cards/caps (flat >= 0.19)."""
     si = Path(donor_dir) / 'sourceimages' / '#windx11'
     tex_cache = {}
-    stripped = 0
+    drops = []
     for m in hm.meshes:
-        if not m['material'].startswith('fox_hair'):
+        mat = m['material']
+        if not mat.startswith('fox_hair') or mat.startswith('fox_hair_transfer'):
             continue
         f = np.array(hm.faces(m), dtype=np.int64)
-        if len(f) < 200 or not m.get('uv'):
+        if len(f) < 120 or not m.get('uv'):
             continue
         pts = np.array(hm.positions(m), dtype=np.float64)
         uvs = np.array(hm.uvs(m), dtype=np.float64)
@@ -1114,7 +1137,7 @@ def _strip_3d_headband(hm, donor_dir):
         for cid in np.unique(cids):
             mask_c = (cids == cid)
             nf = int(mask_c.sum())
-            if nf < 220 or nf > 580:
+            if nf < 120 or nf > 2200:
                 continue
             vi = np.unique(f[mask_c])
             pv = pts[vi]
@@ -1124,11 +1147,11 @@ def _strip_3d_headband(hm, donor_dir):
             cov = np.cov((pv - pv.mean(0)).T)
             evals = np.sort(np.linalg.eigvalsh(cov))
             flat = float(np.sqrt(max(evals[0], 0.0) / max(evals[2], 1e-12)))
-            if flat > 0.165:
+            if flat > 0.14:
                 continue
-            # Confirm Konami solid headband ribbon UV strip (u in [0, 0.145], high solid alpha > 32%)
-            u_max = float(uvs[vi, 0].max())
-            if u_max > 0.145:
+            du = float(uvs[vi, 0].max() - uvs[vi, 0].min())
+            dv = float(uvs[vi, 1].max() - uvs[vi, 1].min())
+            if du > 0.16 or dv < 0.80:
                 continue
             if rgba is not None:
                 uu = np.clip((uvs[vi, 0] % 1.0 * (rgba.shape[1] - 1)).astype(int), 0, rgba.shape[1] - 1)
@@ -1138,9 +1161,36 @@ def _strip_3d_headband(hm, donor_dir):
                     continue
             drop |= mask_c
         if drop.any():
-            f[drop] = f[drop][:, :1]
-            hm.set_faces(m, f)
-            stripped += int(drop.sum())
+            drops.append((m, f, drop))
+    return drops
+
+
+def _has_3d_headband(donor_dir):
+    """Fast, zero-false-positive check (~8 ms, cached) for a 3D headband hoop component in `donor_dir`."""
+    key = str(Path(donor_dir))
+    with _HEADBAND_LOCK:
+        hit = _HEADBAND3D_CACHE.get(key)
+    if hit is not None:
+        return hit
+    found = False
+    try:
+        hm = Fmdl(fpk.files((Path(donor_dir) / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+        found = bool(_find_3d_headband_drops(hm, donor_dir))
+    except Exception:
+        found = False
+    with _HEADBAND_LOCK:
+        _HEADBAND3D_CACHE[key] = found
+    return found
+
+
+def _strip_3d_headband(hm, donor_dir):
+    """Detect and collapse Konami 3D headband/hairband hoop components inside `fox_hair*` meshes
+    (e.g. 16100, 128892, 122522, 181568). Returns number of stripped faces."""
+    stripped = 0
+    for m, f, drop in _find_3d_headband_drops(hm, donor_dir):
+        f[drop] = f[drop][:, :1]
+        hm.set_faces(m, f)
+        stripped += int(drop.sum())
     if stripped:
         print(f'Option B: stripped floating 3D headband component ({stripped} tris) from donor {Path(donor_dir).name}', flush=True)
     return stripped

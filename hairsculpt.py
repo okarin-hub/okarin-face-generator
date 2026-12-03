@@ -833,9 +833,14 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
 
 def _mirror_fmdl_inplace(hm, x0=0.0):
     """Exact binary horizontal mirror of a Konami FMDL across `x = x0`:
-    flips positions.x, normals.x, tangents.x + tangents.w handedness, AND reverses CW triangle winding!"""
+    flips positions.x, normals.x, tangents.x + tangents.w handedness, reverses CW triangle winding,
+    flips face-mapped UV0 (`fox_skin_mat` / `fox_head_shell`) and UV1 (`fox_hair_transfer` -> `face_bsm_alp`)
+    horizontally (`u -> 1 - u`) so the back skull seam and transfer roots stay aligned with mirrored
+    `face_bsm_alp`, and collapses tiny one-sided facial-bone eyebrow shells rigged to opposite-side bones."""
     blob = hm.s1[2][0]
     buf_offs = [struct.unpack('<III4x', r)[2] for r in hm.s0[14]]
+    bones_s0 = hm.s0.get(0, [])
+    bgs_s0 = hm.s0.get(5, [])
     for m in hm.meshes:
         # 1. Flip vertex positions x -> 2*x0 - x
         pts = np.array(hm.positions(m), dtype=np.float64)
@@ -843,12 +848,26 @@ def _mirror_fmdl_inplace(hm, x0=0.0):
         hm.set_positions(m, [tuple(p) for p in pts])
         # 2. Reverse face triangle winding (a, b, c) -> (a, c, b) to keep outward FMDL CW winding
         f = np.array(hm.faces(m), dtype=np.int64)
-        if len(f):
-            f_rev = f[:, [0, 2, 1]]
-            hm.set_faces(m, f_rev)
-        # 3. Flip normal.x and tangent.x/w directly in vertex buffer (half4)
         rec = hm.s0[3][m['index']]
-        _, _, _, _, fmt_id, vcount, _, _, _ = struct.unpack('<BB2xHHHH4xIIQ16x', rec)
+        _, _, _, bg_id, fmt_id, vcount, _, _, _ = struct.unpack('<BB2xHHHH4xIIQ16x', rec)
+        mat_nm = m.get('material', '')
+        tex0 = m.get('textures', {}).get('Base_Tex_SRGB', '').lower()
+        tex2 = m.get('textures', {}).get('Base_Tex_2_SRGB', '').lower()
+        drop_asym_shell = False
+        if mat_nm.startswith('fox_head_shell') and 0 < len(f) <= 200 and bg_id < len(bgs_s0):
+            _, n_b = struct.unpack_from('<HH', bgs_s0[bg_id], 0)
+            bids = struct.unpack_from(f'<{min(n_b, 32)}H', bgs_s0[bg_id], 4)
+            bnames = [hm.strings[struct.unpack_from('<H', bones_s0[bi], 0)[0]] for bi in bids if bi < len(bones_s0)]
+            has_l = any(bn.startswith('skf_') and bn.endswith('_l') for bn in bnames)
+            has_r = any(bn.startswith('skf_') and bn.endswith('_r') for bn in bnames)
+            if has_l != has_r:
+                drop_asym_shell = True
+        if len(f):
+            f_rev = f[:, :1].repeat(3, axis=1) if drop_asym_shell else f[:, [0, 2, 1]]
+            hm.set_faces(m, f_rev)
+        # 3. Flip normal.x, tangent.x/w, and face-mapped UV0 / UV1 directly in vertex buffer
+        flip_uv0 = mat_nm.startswith(('fox_skin_mat', 'fox_head_shell')) and ('face_bsm' in tex0 or 'skin' in tex0 or not tex0)
+        flip_uv1 = mat_nm.startswith('fox_hair_transfer') or ('face_bsm' in tex2)
         n_mf, n_vf, _, _, first_mf, first_vf = struct.unpack('<BBBBHH', hm.s0[9][fmt_id])
         mfs = [struct.unpack('<BBBBI', hm.s0[10][first_mf + k]) for k in range(n_mf)]
         vfs = [struct.unpack('<BBH', hm.s0[11][first_vf + k]) for k in range(n_vf)]
@@ -866,6 +885,12 @@ def _mirror_fmdl_inplace(hm, x0=0.0):
                         o = base_off + v * stride + el_off
                         tx, ty, tz, tw = struct.unpack_from('<4e', hm.data, o)
                         struct.pack_into('<4e', hm.data, o, -tx, ty, tz, -tw)
+                elif ((flip_uv0 and dtype == 8) or (flip_uv1 and dtype == 9)) and dfmt in (7, 2):
+                    uv_fmt = '<2e' if dfmt == 7 else '<2f'
+                    for v in range(vcount):
+                        o = base_off + v * stride + el_off
+                        uu, vv = struct.unpack_from(uv_fmt, hm.data, o)
+                        struct.pack_into(uv_fmt, hm.data, o, 1.0 - uu, vv)
             vf_i += n_el
     return bytes(hm.data)
 
@@ -1064,25 +1089,12 @@ def transplant_universal(donor_dir, target_base_dir, target_verts, target_b, P, 
             for m in hm.meshes:
                 pts = np.array(hm.positions(m))
                 hm.set_positions(m, [tuple(p) for p in pts + field_m(pts)])
-            # Blend mirrored donor scalp texture using hair.transplant's exact zone logic
-            size = tex.shape[0]
-            zone, on = hair.hair_zone(target_verts, target_b['uvs'], target_b['tris'], P, size, bearded=bearded)
-            d_tex = cv2.resize(d_b_mir['tex'], (size, size), interpolation=cv2.INTER_AREA)
-            d_hair, t_hair = texproj.hair_mask(d_tex), texproj.hair_mask(tex)
-            take = np.maximum(d_hair, t_hair)
-            if cover is not None:
-                take = np.maximum(take, np.clip((0.6 - cover) / 0.3, 0, 1))
-            take = np.where(on, take, 1.0).astype(np.float32)
-            take = cv2.GaussianBlur(cv2.dilate(take, np.ones((5, 5), np.uint8)), (0, 0), max(3, size / 100))
-            d_tex = d_tex.astype(np.float32)
-            d_tex[:, :, :3] = hair.match_skin(d_tex, tex, d_hair, t_hair, on, cover)
-            w = zone[..., None]
-            rgb_w = (zone * np.clip(take, 0, 1))[..., None]
-            out_t = tex.astype(np.float32)
-            out_t[:, :, :3] = tex[:, :, :3] * (1 - rgb_w) + d_tex[:, :, :3] * rgb_w
-            out_t[:, :, 3:] = tex[:, :, 3:] * (1 - w) + d_tex[:, :, 3:] * w
-            tex_m = np.clip(out_t, 0, 255).astype(np.uint8)
-            return bytes(hm.data), hair.donor_textures(donor_dir, hm), tex_m, nrm, True
+            # Blend mirrored donor scalp & face_nrm with full eyebrow/sideburn cleanup (shared with hair.transplant!)
+            tex_m, nrm_m = hair._blend_donor_scalp(
+                donor_dir, d_b_mir['tex'], target_verts, target_b, P, tex, nrm,
+                cover=cover, bearded=bearded, mirror=True,
+            )
+            return bytes(hm.data), hair.donor_textures(donor_dir, hm), tex_m, nrm_m, True
         except AssertionError:
             pass
 
@@ -2265,20 +2277,22 @@ def sculpt_to_photo(out, photo_hair, rgb, fit, P, keep, pick=None, used_template
         sd = ((v - sv[q]) * sn[q]).sum(1)
         sd0 = ((orig_v[pi] - sv[q]) * sn[q]).sum(1)
         is_back_side = v[:, 2] < float(np.nanmin(P[[234, 454], 2])) + 0.025
+        is_crown_top = v[:, 1] > brow_y + 0.045
         # Only protect vertices that originally cleared the skull (sd0 >= 0.6 mm); keep tucked roots tucked!
-        min_req = np.where(is_back_side, np.minimum(sd0, 0.0022), np.minimum(sd0, 0.0012))
+        # Keep >= 2.2 mm clearance on back/sides AND top crown dome so sculpted cards never sink onto the scalp.
+        min_req = np.where(is_back_side | is_crown_top, np.minimum(sd0, 0.0022), np.minimum(sd0, 0.0012))
         need_push = (~bm) & (sd0 >= 0.0006) & (sd < min_req)
         if need_push.any():
             v[need_push] = v[need_push] + sn[q[need_push]] * np.maximum(min_req[need_push] - sd[need_push], 0.0)[:, None]
         # Relative triangle-centroid chord guard: lifts ONLY triangles whose original centroid cleared the
-        # curved skull (sdc0 >= 0.5 mm) yet got pushed below min(sdc0, 1.2 mm) during sculpting/tapering!
+        # curved skull (sdc0 >= 0.5 mm) yet got pushed below min(sdc0, 1.2/2.0 mm) during sculpting/tapering!
         f_p = parts[pi]['t']
         if len(f_p):
             tri_bm = bm[f_p].any(1)
             tc0 = orig_v[pi][f_p].mean(1)
             qc0 = hairgen._nearest(tc0, sv)
             sdc0 = ((tc0 - sv[qc0]) * sn[qc0]).sum(1)
-            tri_req = np.minimum(sdc0, 0.0012)
+            tri_req = np.where(tc0[:, 1] > brow_y + 0.045, np.minimum(sdc0, 0.0020), np.minimum(sdc0, 0.0012))
             tri_ok = (~tri_bm) & (sdc0 >= 0.0005)
             for _gpass in range(2):
                 tc = v[f_p].mean(1)
@@ -2467,9 +2481,13 @@ def apply_color_and_two_tone(out, rgb, lm, photo_hair, pick=None, masks=None, us
                     'scalp_dye_amount': int(np.clip(40 + dL_up * 1.5, 45, 70)),
                     'scalp_bright': int(np.clip(dL_up * 1.1, 8, 22)),
                 }
-            # For buzz cuts (pure scalp paint), allow wider scalp_bright so dark charcoal buzz locks cleanly!
-            if is_buzz and 'hair_bright' in rec:
-                rec['scalp_bright'] = int(np.clip(rec['hair_bright'], -60, 60))
+            # For buzz cuts (pure scalp paint), allow wider scalp_bright & scalp_grey so bleached/dark buzz locks cleanly;
+            # for 3D haircuts, keep scalp_grey gentle so side fade & temple skin never turn into a chalky grey smudge!
+            if is_buzz:
+                if 'hair_bright' in rec:
+                    rec['scalp_bright'] = int(np.clip(rec['hair_bright'], -60, 60))
+                if 'hair_grey' in rec:
+                    rec['scalp_grey'] = min(int(rec['hair_grey']), 65)
             # On non-template bases where _paint_scalp_undercoat painted the scalp, calibrate scalp separately if too light/warm!
             if (not used_template_uv) and (seg_lab is not None):
                 s_rec = hairmatch.recolor_to(seg_lab, ph_lab) or {}

@@ -1633,8 +1633,9 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             tex_optb_raw = np.asarray(ftex.to_image(f_face_tex.read_bytes()).convert('RGBA')) if f_face_tex.exists() else tex
             if not fast_cand:
                 Image.fromarray(tex_optb_raw).save(Path(out_root) / f'texraw_{player_id}.png', compress_level=1)
+            two_tone_baked = False
             if not texproj.options(tex_opts).get('hair_color_user'):
-                col_rec, _tt = hairsculpt.apply_color_and_two_tone(
+                col_rec, two_tone_baked = hairsculpt.apply_color_and_two_tone(
                     out, st.get('rgb_raw', rgb), fit['lm_photo'], photo_hair, pick=optb_pick,
                     masks=fit['cache'], used_template_uv=optb_tpl_uv, apply_scalp=False
                 )
@@ -1673,7 +1674,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             drop_face_shell(out, Pf_h)
             if int(texproj.options(tex_opts).get('hair_multi_view', 0)) and st.get('back_photos'):
                 sculpt_back_hair_180(out, st['back_photos'][0], Pf_h)
-    fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P))
+    fit['cache'].update(post_hair(out, sliders, tex_opts, out_root, player_id, P,
+                                  force_plain_hair=bool(use_opt_b and locals().get('two_tone_baked'))))
     if fast_cand:
         return   # scratch candidate for rakit scoring/merge: skip body, eyes, weld & fitcache (winner builds full!)
     auto_iris = eye_color(out, tex_opts, out_root, player_id, lib,
@@ -2886,7 +2888,7 @@ def sculpt_head(out, out_root, player_id):
     return len(used)
 
 
-def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
+def post_hair(out, sliders, tex_opts, out_root, player_id, P=None, force_plain_hair=False):
     """Hair sliders on the built folder: reshape the hair meshes of hair_high.fmdl (hairshape.py)
     and recolor the strand textures. The unrecolored strand textures are kept as
     hairraw_<id>_<name>.png so the GUI viewport can preview colors live."""
@@ -2947,7 +2949,22 @@ def post_hair(out, sliders, tex_opts, out_root, player_id, P=None):
     split = split_atlas(hair_m, beard, Fmdl(files['face_high.fmdl']), texdir) if beard else set()
     colored = any(texproj.part_opts(texproj.options(tex_opts), 'beard3d').values())
     moved, hair_m = beard_cards_plain(hair_m, beard) if beard and colored else (0, hair_m)
-    if keys or dropped or split or moved or sculpted:
+    o_tx0 = texproj.options(tex_opts)
+    hair_colored = (bool(force_plain_hair)
+                    or any(texproj.part_opts(o_tx0, 'hair').values())
+                    or bool(o_tx0.get('hair_ombre_amount')))
+    hair_edited = set()
+    for m in hair_m.meshes:
+        if m['material'].startswith('fox_hair_transfer'):
+            sn = Path(m['textures'].get('Base_Tex_SRGB', '')).stem
+            if sn and texproj.strand_part(sn) == 'hair':
+                lp = texedit.hair_layer_path(out_root, player_id, sn)
+                if lp.exists():
+                    hair_edited.add(sn)
+    moved_h = 0
+    if hair_colored or hair_edited:
+        moved_h, hair_m = hair_cards_plain(hair_m, beard, only_stems=None if hair_colored else hair_edited)
+    if keys or dropped or split or moved or moved_h or sculpted:
         fpk_path.write_bytes(fpk.replace(raw, {'hair_high.fmdl': bytes(hair_m.data)}))
     names = {Path(m['textures'].get('Base_Tex_SRGB', '')).stem for m in hair_m.meshes
              if hairshape.is_hair(m['material'], tex_of(m))} - {'', 'face_bsm_alp'}
@@ -3010,6 +3027,45 @@ def beard_cards_plain(hair_m, beard):
         hair_m = Fmdl(plain_hair_material(bytes(hair_m.data), make))
     if n:
         print('moustache / beard cards drawn with the strand material (their own color, not the skin under them):', n)
+    return n, hair_m
+
+
+def hair_cards_plain(hair_m, beard=None, only_stems=None):
+    """Non-beard hair cards on `fox_hair_transfer*` get the plain strand material (`fox_hair_mat`) of the same
+    atlas whenever the hair texture is recolored / bleached / ombre-baked / edited: in PES 2021 Fox Engine the
+    transfer shader colors cards from `face_bsm_alp` (`Base_Tex_2_SRGB`, UV1) instead of `hair_parts_bsm_alp`,
+    so un-bleached 2D scalp patches collide with recolored 3D hair cards in game while the preview looks clean.
+    -> (meshes changed, hair_m)."""
+    plain = {m['textures'].get('Base_Tex_SRGB'): m['mat_id'] for m in hair_m.meshes
+             if m['material'].startswith('fox_hair_mat')}
+    beard = beard or {}
+    n, make = 0, []
+    for m in hair_m.meshes:
+        if not m['material'].startswith('fox_hair_transfer'):
+            continue
+        tex_s = m['textures'].get('Base_Tex_SRGB', '')
+        stem = Path(tex_s).stem
+        if not stem or texproj.strand_part(stem) != 'hair':
+            continue
+        if only_stems is not None and stem not in only_stems:
+            continue
+        if m['index'] in beard:
+            f = np.array(hair_m.faces(m))
+            f = f[~((f[:, 0] == f[:, 1]) & (f[:, 1] == f[:, 2]))]
+            k = beard[m['index']][0][f].max(1) if len(f) else np.zeros(0)
+            if len(k) and (k > 0).all():
+                continue
+        mat = plain.get(tex_s)
+        if mat is not None:
+            hair_m.set_material(m, mat)
+        else:
+            make.append(m['index'])
+        n += 1
+    if make:
+        from fmdl import plain_hair_material
+        hair_m = Fmdl(plain_hair_material(bytes(hair_m.data), make))
+    if n:
+        print('hair transfer cards switched to plain strand material (recolored hair keeps its strand color in game):', n)
     return n, hair_m
 
 

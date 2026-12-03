@@ -766,7 +766,7 @@ def recolor_to(donor_lab, photo_lab):
     out = {'bright': b, 'sat': sat, 'hue': int(round(h)), 'grey': grey_v}
     rec = {f'{part}_{k}': v for part in ('hair', 'scalp') for k, v in out.items() if v}
     if 'scalp_grey' in rec:
-        rec['scalp_grey'] = min(rec['scalp_grey'], 60)
+        rec['scalp_grey'] = min(rec['scalp_grey'], 20)
     for k in ('scalp_bright', 'scalp_sat'):   # painted scalp hair is strands over skin: keep both positive AND negative
         if k in rec:                          # shifts bounded to [-SCALP_MAX, +SCALP_MAX] so buzz/hairline never turns grey
             rec[k] = int(np.clip(rec[k], -SCALP_MAX, SCALP_MAX))

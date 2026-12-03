@@ -697,15 +697,35 @@ def bake(face_dir, raw_png, layer_path=None, tex_opts=None):
 
 
 def bake_hair(face_dir, raw_png, layer_path, tex_opts=None):
-    """Write a hair strand texture: raw recolored (texproj, its color set) + edit layer (final_hair)."""
+    """Write a hair strand texture: raw recolored (texproj, its color set) + edit layer (final_hair).
+    When hair strands are recolored/edited, also switch `fox_hair_transfer` hair meshes using this atlas
+    to plain `fox_hair_mat` so Fox Engine draws the new strand color instead of un-recolored `face_bsm_alp`."""
+    import fpk
     import ftex
     import texproj
+    from fmdl import Fmdl
     pid, name = Path(raw_png).stem.split('_', 2)[1:]  # hairraw_<id>_<name>
     raw = np.asarray(Image.open(raw_png).convert('RGBA'))
     split = name in split_atlases(Path(raw_png).with_name(f'fitcache_{pid}.npz'))  # right half: beard colors
-    tex = final_hair(raw, load_layer(layer_path, raw), tex_opts, name, split)
+    layer = load_layer(layer_path, raw)
+    tex = final_hair(raw, layer, tex_opts, name, split)
     f = Path(face_dir) / 'sourceimages' / '#windx11' / f'{name}.ftex'
     f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex), convert=True, size=tex.shape[1::-1]))
+    o = texproj.options(tex_opts)
+    hair_mod = (texproj.strand_part(name) == 'hair'
+                and (any(texproj.part_opts(o, 'hair').values())
+                     or bool(o.get('hair_ombre_amount'))
+                     or (layer is not None and layer['mask'].any())))
+    fpk_path = Path(face_dir) / '#Win' / 'face.fpk'
+    if hair_mod and fpk_path.exists():
+        import fit
+        raw_fpk = fpk_path.read_bytes()
+        files = fpk.files(raw_fpk)
+        if 'hair_high.fmdl' in files:
+            hm = Fmdl(files['hair_high.fmdl'])
+            moved_h, hm = fit.hair_cards_plain(hm, only_stems={name})
+            if moved_h:
+                fpk_path.write_bytes(fpk.replace(raw_fpk, {'hair_high.fmdl': bytes(hm.data)}))
     return f
 
 

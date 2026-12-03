@@ -173,3 +173,57 @@ if '121859' in lib_map and '37531' in lib_map:
     _, g_ok = rakit.back_stats(portrait.load_scene(str(lib_map['37531'])), sk_lab, None, 240)
     assert g_bad > 0.16 and g_ok < 0.05, (g_bad, g_ok)
     print(f'rakit back-hole guard ok (121859 gap={g_bad:.2f}, 37531 gap={g_ok:.2f})')
+
+# is_face_shell_buzz: catches Konami 2D face-shell buzz atlas even AFTER bleach/desat (via hairraw_* + shell fallback)
+from PIL import Image as _PILImage  # noqa: E402
+with tempfile.TemporaryDirectory() as tmp:
+    tdir = Path(tmp) / '30898'
+    tdir.mkdir()
+    # Synthetic desaturated (grey) face-shell texture paired with raw skin-toned hairraw_30898_hair_parts_bsm_alp.png
+    rng = np.random.default_rng(7)
+    raw_skin = np.zeros((64, 128, 4), np.uint8)
+    raw_skin[..., :3] = (182, 132, 108)  # warm skin RGB (L~60, a*~16, b*~18)
+    raw_skin[..., 3] = (rng.random((64, 128)) > 0.85).astype(np.uint8) * 255
+    desat_tex = raw_skin.copy()
+    desat_tex[..., :3] = 215  # bleached neutral white/grey (sk_f == 0 on pt['tex']!)
+    _PILImage.fromarray(raw_skin).save(Path(tmp) / 'hairraw_30898_hair_parts_bsm_alp.png')
+    pts_fs = [{'material': 'fox_hair_mat', 'tex_name': 'hair_parts_bsm_alp.ftex', 'tex': desat_tex, 't': np.zeros((2000, 3), int)}]
+    assert rakit.is_face_shell_buzz(tdir, pts_fs), 'bleached face-shell buzz must still be detected via hairraw_*'
+    # Synthetic real 3D vertical strand atlas -> must NOT be flagged
+    strand = np.zeros((64, 128, 4), np.uint8)
+    strand[..., :3] = 220
+    strand[:, ::4, 3] = 255
+    _PILImage.fromarray(strand).save(Path(tmp) / 'hairraw_30898_real_strands.png')
+    pts_ok = [{'material': 'fox_hair_mat', 'tex_name': 'real_strands.ftex', 'tex': strand, 't': np.zeros((2400, 3), int)}]
+    assert not rakit.is_face_shell_buzz(tdir, pts_ok), 'real 3D vertical strand atlas must not be flagged'
+print('rakit face-shell buzz guard ok')
+
+# hair_cards_plain + _mirror_fmdl_inplace UV0/UV1 mirror & asymmetric brow-shell cleanup (on real transfer donor)
+import struct as _struct  # noqa: E402
+import fpk as _fpk  # noqa: E402
+from fmdl import Fmdl as _Fmdl  # noqa: E402
+_tr_dir = None
+for _cand_pid in ('143428', *list(lib_map.keys())[:40]):
+    _p = lib_map.get(_cand_pid)
+    if not _p:
+        continue
+    _hm_c = _Fmdl(_fpk.files((_p / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl'])
+    if any(m['material'].startswith('fox_hair_transfer') for m in _hm_c.meshes):
+        _tr_dir = _p
+        break
+if _tr_dir is not None:
+    _raw_h = _fpk.files((_tr_dir / '#Win' / 'face.fpk').read_bytes())['hair_high.fmdl']
+    _hm1 = _Fmdl(_raw_h)
+    _n_tr_before = sum(1 for m in _hm1.meshes if m['material'].startswith('fox_hair_transfer'))
+    _n_sw, _hm2 = fit.hair_cards_plain(_hm1)
+    assert _n_sw == _n_tr_before and _n_sw > 0, (_n_sw, _n_tr_before)
+    _hm2_re = _Fmdl(bytes(_hm2.data))
+    assert not any(m['material'].startswith('fox_hair_transfer') for m in _hm2_re.meshes), 'transfer mat still present'
+    # Mirror check: skin UV0 u -> 1 - u AND transfer UV1 u -> 1 - u
+    _hm_orig = _Fmdl(_raw_h)
+    _u0_orig = np.array(_hm_orig.uvs(_hm_orig.meshes[0]), float)[:, 0]
+    _hm_mir = _Fmdl(_raw_h)
+    hairsculpt._mirror_fmdl_inplace(_hm_mir, x0=0.0)
+    _u0_mir = np.array(_hm_mir.uvs(_hm_mir.meshes[0]), float)[:, 0]
+    assert np.allclose(_u0_mir, 1.0 - _u0_orig, atol=2e-3), 'fox_skin_mat UV0.u was not mirrored'
+    print(f'hair_cards_plain & mirror UV flip ok (donor {_tr_dir.name})')

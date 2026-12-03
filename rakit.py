@@ -634,6 +634,52 @@ def back_stats(parts, skin_lab, frame, size=240):
         return 0.0, 0.0
 
 
+def is_face_shell_buzz(face, parts=None):
+    """True when a built candidate's `fox_hair` strand texture is a Konami 2D face-shell buzz atlas
+    (e.g. 106628, 45300: face+scalp skin canvas with stippled buzz alpha dots instead of real 3D strand cards).
+    Reads the un-recolored `hairraw_<id>_<stem>.png` next to `face` when present so heavy bleach / desat
+    (e.g. MV platinum white `hair_sat=-80, hair_grey=55`) cannot hide warm face-skin pixels (`sk_f` dropped
+    0.387 -> 0.000 on 106628!), plus a color-invariant shell-ratio + isotropic-alpha fallback."""
+    face_p = Path(face)
+    if parts is None:
+        import portrait
+        parts = portrait.load_scene(str(face_p))
+    pid = face_p.name
+    n_hair_t = n_shell_t = 0
+    low_aniso = False
+    for pt in parts:
+        mat = pt.get('material', '')
+        tn = str(pt.get('tex_name', '')).lower()
+        if mat.startswith('fox_head_shell'):
+            n_shell_t += len(pt.get('t', ()))
+            continue
+        if not mat.startswith('fox_hair') or any(k in tn for k in ('beard', 'barba', 'bigote', 'moust', 'musta')):
+            continue
+        n_hair_t += len(pt.get('t', ()))
+        tex = pt.get('tex')
+        if tex is None or tex.ndim != 3 or tex.shape[2] != 4:
+            continue
+        # Prefer the un-recolored raw strand texture saved by fit.post_hair (immune to bleach/desat/dye!)
+        raw_rgb = tex[..., :3]
+        raw_p = face_p.parent / f'hairraw_{pid}_{Path(pt.get("tex_name", "")).stem}.png'
+        if raw_p.exists():
+            try:
+                raw_rgb = np.asarray(Image.open(raw_p).convert('RGB'))
+            except Exception:  # noqa: BLE001
+                pass
+        t_sm = cv2.resize(raw_rgb, (128, 64), interpolation=cv2.INTER_AREA)
+        tl = cv2.cvtColor(t_sm.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+        sk_f = float(((tl[..., 0] > 42.0) & (tl[..., 0] < 85.0) & (tl[..., 1] > 7.5) & (tl[..., 2] > 7.5)).mean())
+        if sk_f > 0.22:
+            return True
+        a_sm = cv2.resize(tex[..., 3].astype(np.float32) / 255.0, (256, 64), interpolation=cv2.INTER_AREA)
+        gx = float(np.abs(cv2.Sobel(a_sm, cv2.CV_32F, 1, 0, ksize=3)).mean())
+        gy = float(np.abs(cv2.Sobel(a_sm, cv2.CV_32F, 0, 1, ksize=3)).mean())
+        if (gx / max(gy, 1e-6)) < 1.55:
+            low_aniso = True
+    return bool(low_aniso and n_shell_t >= 1500 and n_hair_t > 0 and n_shell_t >= 0.75 * n_hair_t)
+
+
 def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, check_back_hole=True, dreads=False):
     """Unified Multi-Signal Candidate Judge for `fit.finish_hair_best`:
     combines outer hair silhouette (`SegIoU`, plus side/back views when provided), bare-forehead opening
@@ -677,9 +723,17 @@ def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, che
         hpen = float(np.clip((back_gap - 0.14) / 0.14, 0.0, 1.0) * 0.15)
         s -= hpen
         info += f' (-hole {hpen:.3f})'
+    # Face-shell buzz atlas guard (color-invariant via hairraw_* + shell-ratio/alpha anisotropy):
+    # Konami 2D face-shell buzz donors (106628/45300) lack real 3D combed locks and paint a flat chalky cap
+    # down the sides/back when the photo is a real 3D haircut (`check_back_hole` is False on buzz cuts).
+    is_fs = check_back_hole and is_face_shell_buzz(face, parts)
+    rf['face_shell'] = bool(is_fs)
+    if is_fs:
+        fpen = 0.085 if (pf.get('hair_lab') is not None and float(pf['hair_lab'][0]) > 56.0) else 0.045
+        s -= fpen
+        info += f' (-shell {fpen:.3f})'
     # Light / bleached / platinum hair fidelity guard (ONLY fires when photo hair is genuinely bright L* > 56,
-    # leaving 100% of dark/black/brown-haired players untouched): penalize dark/muddy candidates and 2D
-    # face-shell buzz atlases (45300/106628) that cannot cleanly bleach to platinum-white like real 3D cards (112172)!
+    # leaving 100% of dark/black/brown-haired players untouched): penalize dark/muddy candidates!
     ph_hl, rn_hl = pf.get('hair_lab'), rf.get('hair_lab')
     if ph_hl is not None and rn_hl is not None and float(ph_hl[0]) > 56.0:
         dL_col = max(0.0, float(ph_hl[0] - rn_hl[0]) - 12.0)
@@ -688,16 +742,6 @@ def judge_score(pf, face, views=(), plain=True, busy_max=0.062, curl_p=None, che
         cpen = float(np.clip(dL_col / 28.0, 0.0, 1.0) * 0.095)
         if ph_c < 9.5 and rn_c > 13.0:
             cpen += float(np.clip((rn_c - 13.0) / 14.0, 0.0, 1.0) * 0.045)
-        if check_back_hole:
-            # Check if candidate's hair strand atlas is a Konami face-shell texture (>22% warm face skin pixels)
-            for pt in parts:
-                if pt.get('material', '').startswith('fox_hair') and 'tex' in pt and pt['tex'].ndim == 3 and pt['tex'].shape[2] == 4:
-                    t_sm = cv2.resize(pt['tex'][..., :3], (128, 64), interpolation=cv2.INTER_AREA)
-                    tl = cv2.cvtColor(t_sm.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
-                    sk_f = float(((tl[..., 0] > 42.0) & (tl[..., 0] < 85.0) & (tl[..., 1] > 7.5) & (tl[..., 2] > 7.5)).mean())
-                    if sk_f > 0.22:
-                        cpen += 0.060
-                        break
         if cpen > 0.005:
             s -= cpen
             info += f' (-col {cpen:.3f})'
@@ -744,19 +788,20 @@ def assemble(faces, rgb, dst, st, margin=0.025, photo_feats=None, cand_feats=Non
             z['cap'] = float(0.45 * z['cap'] + 0.25 * fh_i + 0.30 * dino_i)
         z['all'] = comb
         z['bad_back'] = float(rf.get('bgap') or 0.0) > 0.14
+        z['face_shell'] = bool(rf.get('face_shell'))
         sc.append(z)
-    single = max(range(len(faces)), key=lambda i: sc[i]['all'] - (0.15 if sc[i]['bad_back'] else 0.0))
+    single = max(range(len(faces)), key=lambda i: sc[i]['all'] - (0.15 if sc[i]['bad_back'] else 0.0) - (0.08 if sc[i]['face_shell'] else 0.0))
 
-    def winner(zone, fallback, need_clean_back=False):
+    def winner(zone, fallback, need_clean_back=False, no_shell=False):
         if all(s[zone] is None for s in sc):
             return fallback
-        elig = [i for i in range(len(faces)) if (not need_clean_back) or (not sc[i]['bad_back'])]
+        elig = [i for i in range(len(faces)) if ((not need_clean_back) or (not sc[i]['bad_back'])) and ((not no_shell) or (not sc[i]['face_shell']))]
         if not elig:
             return fallback
         w = max(elig, key=lambda i: sc[i][zone] or 0)
         return w if (sc[w][zone] or 0) > (sc[single][zone] or 0) + margin else fallback
 
-    cap = winner('cap', single)
+    cap = winner('cap', single, no_shell=True)
     sides = winner('sides', single, need_clean_back=(mode == 'twoblock'))
     back = sides if mode == 'twoblock' else winner('neck', sides, need_clean_back=True)
 
@@ -866,7 +911,12 @@ def _scale_volume(hm, skull, P, s_top, s_side):
         q = skull[hairgen._nearest(p, skull)]
         up = np.clip((p[:, 1] - (brow + 0.25 * eye)) / (0.5 * eye), 0.0, 1.0)
         s = np.where(p[:, 1] > ear_y, up * s_top + (1 - up) * s_side, 1.0)
-        hm.set_positions(m, [tuple(v) for v in q + (p - q) * s[:, None]])
+        rel = p - q
+        d0 = np.linalg.norm(rel, axis=1)
+        # Never squash floating 3D cards closer than 2.2 mm to the skull dome (prevents chord clipping!)
+        d1 = np.where(s < 1.0, np.maximum(d0 * s, np.minimum(d0, 0.0022)), d0 * s)
+        scale_eff = np.where(d0 > 1e-6, d1 / np.maximum(d0, 1e-6), 1.0)
+        hm.set_positions(m, [tuple(v) for v in q + rel * scale_eff[:, None]])
 
 
 def _scale_tails(hm, P, k):

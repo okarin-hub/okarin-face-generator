@@ -214,13 +214,19 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
         pts = np.array(hair.positions(m))
         hair.set_positions(m, [tuple(p) for p in pts + field(pts)])
 
-    # scalp paint + hair mask from the donor, by UV (identical layouts). On the face mesh, skin
-    # stays the target's (the photo's forehead) unless the donor paints hair there or the target
-    # (the base) has hair the donor doesn't; the scalp (off the face mesh) is all donor.
+    tex, nrm = _blend_donor_scalp(donor_dir, donor_b['tex'], target_verts, target_b, P, tex, nrm,
+                                  cover=cover, bearded=bearded, mirror=False)
+    return bytes(hair.data), donor_textures(donor_dir, hair), tex, nrm
+
+
+def _blend_donor_scalp(donor_dir, donor_tex, target_verts, target_b, P, tex, nrm, cover=None, bearded=False, mirror=False):
+    """Blend the donor's scalp paint & face_nrm into the target texture by UV (shared by both unmirrored
+    `hair.transplant` and mirrored `hairsculpt.transplant_universal`, so mirrored builds also strip donor
+    eyebrows/sideburns, protect the player's own long eyebrows, and mirror `face_nrm` X channels cleanly)."""
     import texproj
     size = tex.shape[0]
     zone, on = hair_zone(target_verts, target_b['uvs'], target_b['tris'], P, size, bearded=bearded)
-    d_tex = cv2.resize(donor_b['tex'], (size, size), interpolation=cv2.INTER_AREA)
+    d_tex = cv2.resize(donor_tex, (size, size), interpolation=cv2.INTER_AREA)
     d_hair, t_hair = texproj.hair_mask(d_tex), texproj.hair_mask(tex)
     # 4C-1: Strip 100% of the donor's painted eyebrows (including extra-long western outer brow tails like 59418
     # on Syahrul!) via connected-component island detection seeded by brow_mask — catches the entire brow island
@@ -428,6 +434,10 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
     d_nrm_raw = (Path(donor_dir) / 'sourceimages' / '#windx11' / 'face_nrm.ftex').read_bytes()
     d_nrm = np.asarray(ftex.to_image(d_nrm_raw).convert('RGBA'))
     d_nrm = texproj.remap_nrm_layout(d_nrm, nrm)
+    if mirror:
+        d_nrm = d_nrm[:, ::-1].copy()
+        xc_n, _ = texproj.nrm_channels(nrm)
+        d_nrm[..., xc_n] = 255 - d_nrm[..., xc_n]
     n = nrm.shape[0]
     wn = cv2.resize(rgb_w[..., 0], (n, n), interpolation=cv2.INTER_AREA)[..., None]
     d_nrm = cv2.resize(d_nrm, (n, n), interpolation=cv2.INTER_AREA).astype(np.float32)
@@ -436,7 +446,7 @@ def transplant(donor_dir, donor_b, target_verts, target_b, P, tex, nrm, cover=No
         im_n = cv2.resize(inpaint_m, (n, n), interpolation=cv2.INTER_AREA)[..., None]
         d_nrm = d_nrm * (1.0 - im_n) + cv2.GaussianBlur(d_nrm, (0, 0), max(4.0, n / 96.0)) * im_n
     nrm = np.clip(nrm * (1 - wn) + d_nrm * wn, 0, 255).astype(np.uint8)
-    return bytes(hair.data), donor_textures(donor_dir, hair), tex, nrm
+    return tex, nrm
 
 
 def _beard_off(fm, skin, P, keep_beard):

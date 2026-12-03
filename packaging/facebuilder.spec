@@ -13,9 +13,9 @@ ort_datas, ort_bins, ort_hidden = collect_all('onnxruntime')
 # modules started by name through `OkarinFaceGeneratorWorker.exe --run <script>.py` (runpy), so the
 # import scan can't see them (includes all lazy-imported modules so zero ModuleNotFoundError in frozen exe)
 PIPELINE = ['worker_daemon', 'objbridge', 'fit', 'portrait', 'export', 'library', 'hairmatch', 'texedit', 'make_test', 'base', 'raster',
-            'landmarks', 'shape', 'hairshape', 'texproj', 'beard', 'hair', 'hairfit', 'donorstyle', 'owneye',
-            'hairgen', 'hairsculpt', 'peshair', 'peshair_infer', 'depthface', 'flame', 'sidepoints', 'silhouette',
-            'beard3d', 'body', 'tape', 'mouth', 'cpk', 'facediff', 'fmdl', 'fpk', 'ftex', 'render', 'lang', 'version']
+            'landmarks', 'shape', 'ears', 'hairshape', 'texproj', 'beard', 'hair', 'hairfit', 'donorstyle', 'owneye',
+            'hairgen', 'hairsculpt', 'rakit', 'peshair', 'peshair_infer', 'depthface', 'flame', 'sidepoints', 'silhouette',
+            'beard3d', 'body', 'tape', 'aging', 'mouth', 'cpk', 'facediff', 'fmdl', 'fpk', 'ftex', 'render', 'lang', 'version']
 ICON = os.path.join(ROOT, 'packaging', 'app_icon.ico')
 LOGO_DATAS = [
     (os.path.join(ROOT, 'packaging', 'app_logo.png'), 'packaging'),
@@ -30,7 +30,7 @@ a = Analysis(
     binaries=mp_bins + ort_bins,
     datas=mp_datas + ort_datas + [(os.path.join(ROOT, 'models'), 'models')] + LOGO_DATAS + SKIN_DATAS,
     hiddenimports=mp_hidden + ort_hidden + PIPELINE + ['gui', 'icons', 'batch', 'roster', 'picker', 'tex_editor',
-                                                        'viewport', 'PySide6.QtSvg'],
+                                                        'storage_mgr', 'viewport', 'PySide6.QtSvg'],
     excludes=['tkinter', 'IPython', 'pytest'],  # matplotlib stays: beard.py uses matplotlib.path
     noarchive=False,
 )

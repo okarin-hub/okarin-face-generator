@@ -45,8 +45,9 @@ DEFAULTS = {
     'face_model': 1,    # 1 = face shape from the FLAME head model fitted to the photos (flame.py; v2 phase 3b;
                         # dense face error 1.44 vs 1.62 mm front only, 1.67 vs 1.82 front + pitched side)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
+    'aging': 0,         # %, anatomical facial aging & wrinkles (albedo + 3D face_nrm relief, aging.py)
 }
-POST = ('brightness', 'contrast', 'saturation', 'warmth')
+POST = ('brightness', 'contrast', 'saturation', 'warmth', 'aging')
 # hair colors, one set each: hair = 3D strands, scalp = hair painted on face_bsm_alp, brow = brows,
 # beard = moustache / beard painted on the face texture; beard3d = 3D moustache / beard cards (a texture of their own:
 # strand_part, or the right half of a split atlas) - one set coloured both and the user could not tell them apart
@@ -1153,6 +1154,9 @@ def adjust(tex_rgba, opts, masks=None):
             mixed = mixed + (hair_color(c, po) - c) * w[:, :, None]
     out = tex_rgba.copy()
     out[:, :, :3] = np.clip(mixed * 255 + 0.5, 0, 255).astype(np.uint8)
+    if o.get('aging', 0) > 0:
+        import aging
+        out = aging.apply_albedo(out, o['aging'], masks=masks)
     return out
 
 

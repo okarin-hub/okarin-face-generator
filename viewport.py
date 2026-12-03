@@ -428,6 +428,27 @@ class Viewport(QOpenGLWidget):
                     pass
         if self.nrm_rgba is not None:
             self.nrm_is_ag = (texproj.nrm_channels(self.nrm_rgba)[0] == 3)
+        # Keep clean pre-aging copies of face_bsm_alp & face_nrm for live Tab 03 Aging/Wrinkles 3D PBR preview!
+        self._raw_skin_rgba = next((p['tex'].copy() for p in parts if p['tex_name'] == 'face_bsm_alp.ftex'), None)
+        self._raw_nrm_rgba = None
+        if texraw:
+            nr_p = Path(texraw).with_name(Path(texraw).name.replace('texraw_', 'nrmraw_'))
+            if nr_p.exists():
+                try:
+                    self._raw_nrm_rgba = np.asarray(Image.open(nr_p).convert('RGBA'))
+                except Exception:  # noqa: BLE001
+                    self._raw_nrm_rgba = None
+        if self._raw_nrm_rgba is None and self.nrm_rgba is not None:
+            self._raw_nrm_rgba = self.nrm_rgba.copy()
+        self._live_aging = 0
+        self.new_nrm = None
+        if getattr(self, '_pending_aging', 0) > 0 and self._raw_skin_rgba is not None:
+            import aging
+            ag0 = int(self._pending_aging)
+            self.new_skin = aging.apply_albedo(self._raw_skin_rgba, ag0, masks=self.masks)
+            if self._raw_nrm_rgba is not None:
+                self.new_nrm = aging.apply_normal(self._raw_nrm_rgba, ag0, tex_rgba=self._raw_skin_rgba, masks=self.masks)
+            self._live_aging = ag0
         skin = np.vstack([p['v'] for p in parts if p['opaque']])
         c = (skin.min(0) + skin.max(0)) / 2
         self.center = QVector3D(float(c[0]), float(skin[:, 1].max() - 0.12), float(c[2]))
@@ -526,14 +547,16 @@ class Viewport(QOpenGLWidget):
     def _upload_skin(self):
         # texture-editor strokes keep the hair weight of the loaded texture (recomputing it per
         # stroke would lag; strokes rarely repaint hair)
-        if self.new_skin is None:
-            return
-        tex = self._make_texture(self.new_skin)
-        for g in self.gpu:
-            if g['skin']:
-                g['tex'] = tex
-        self.skin_tex = tex  # keep a reference
-        self.new_skin = None
+        if self.new_skin is not None:
+            tex = self._make_texture(self.new_skin)
+            for g in self.gpu:
+                if g['skin']:
+                    g['tex'] = tex
+            self.skin_tex = tex  # keep a reference
+            self.new_skin = None
+        if getattr(self, 'new_nrm', None) is not None:
+            self.nrm_tex = self._make_texture(self.new_nrm)
+            self.new_nrm = None
 
     @staticmethod
     def _make_texture(rgba):
@@ -546,8 +569,22 @@ class Viewport(QOpenGLWidget):
         return tex
 
     def set_color(self, opts):
-        """Live skin color correction + hair recolor + Two-Tone Ombre: mirrors texproj.adjust() / recolor_hair_texture()."""
+        """Live skin color correction + hair recolor + Two-Tone Ombre + live 3D PBR Aging/Wrinkles."""
         self.adj, self.cols, self.ombre, self.ombre_split = self._parse_color_opts(opts)
+        ag = int(np.clip((opts or {}).get('aging', 0), 0, 100))
+        self._pending_aging = ag
+        if ag != getattr(self, '_live_aging', 0) and getattr(self, '_raw_skin_rgba', None) is not None:
+            import aging
+            if 'face_bsm_alp.ftex' not in getattr(self, 'final_tex', set()):
+                self.new_skin = aging.apply_albedo(self._raw_skin_rgba, ag, masks=getattr(self, 'masks', None))
+            if getattr(self, '_raw_nrm_rgba', None) is not None:
+                self.new_nrm = aging.apply_normal(self._raw_nrm_rgba, ag, tex_rgba=self._raw_skin_rgba,
+                                                  masks=getattr(self, 'masks', None))
+            self._live_aging = ag
+            if self.isValid() and self.gpu:
+                self.makeCurrent()
+                self._upload_skin()
+                self.doneCurrent()
         self.update()
 
     @staticmethod

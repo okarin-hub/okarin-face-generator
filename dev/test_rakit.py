@@ -485,3 +485,80 @@ for _cl_pid in ('126861', '103036', '170377', '61322'):
     if _cl_pid in _lmap_hb:
         assert not hairsculpt._has_3d_headband(_lmap_hb[_cl_pid]), f'{_cl_pid} clean hair false-flagged as headband'
 print('hairsculpt._has_3d_headband (zero false positives) & thread locks ok')
+
+# Regression test: facial aging / wrinkles (albedo + RGB & DXT5nm normal + texedit.bake idempotency)
+import tempfile as _tempfile  # noqa: E402
+from PIL import Image as _Image  # noqa: E402
+import aging as _aging  # noqa: E402
+import ftex as _ftex  # noqa: E402
+import texedit as _texedit  # noqa: E402
+import texproj as _texproj  # noqa: E402
+
+_sk_rg = np.full((512, 512, 4), (190, 146, 118, 0), np.uint8)
+_nm_rg = np.full((512, 512, 4), (128, 128, 255, 128), np.uint8)
+assert np.array_equal(_aging.apply_albedo(_sk_rg, 0), _sk_rg)
+assert np.array_equal(_aging.apply_normal(_nm_rg, 0), _nm_rg)
+_ag_a = _aging.apply_albedo(_sk_rg, 70)
+_ag_n = _aging.apply_normal(_nm_rg, 70, tex_rgba=_sk_rg)
+assert float(np.abs(_ag_a[105:138, 180:332, :3].astype(float) - _sk_rg[105:138, 180:332, :3].astype(float)).mean()) > 1.5
+assert float(np.abs(_ag_a[185:198, 194:210, :3].astype(float) - _sk_rg[185:198, 194:210, :3].astype(float)).max()) < 1.0
+assert float(np.abs(_ag_n[105:138, 180:332, :2].astype(float) - 128.0).max()) > 6.0
+assert np.array_equal(_texproj.adjust(_sk_rg, {'aging': 70}), _ag_a)
+_nm_ag = np.full((512, 512, 4), (255, 128, 255, 128), np.uint8)
+_nm_ag[:, :256, 3] = 122
+_nm_ag[:, 256:, 3] = 134
+_ag_nm_ag = _aging.apply_normal(_nm_ag, 70, tex_rgba=_sk_rg)
+assert float(np.abs(_ag_nm_ag[105:138, 180:332, 3].astype(float) - _nm_ag[105:138, 180:332, 3].astype(float)).max()) > 6.0
+assert float(np.abs(_ag_nm_ag[105:138, 180:332, 0].astype(float) - 255.0).max()) == 0.0
+with _tempfile.TemporaryDirectory(prefix='test_aging_') as _td_ag:
+    _tp = Path(_td_ag)
+    _si = _tp / '99998' / 'sourceimages' / '#windx11'
+    _si.mkdir(parents=True)
+    _tpl = (Path(__file__).resolve().parent.parent / 'library' / 'skin' / 'arm_light.ftex').read_bytes()
+    (_si / 'face_bsm_alp.ftex').write_bytes(_ftex.write_like(_tpl, _Image.fromarray(_sk_rg), convert=True, size=(512, 512)))
+    _n0_b = _ftex.write_like(_tpl, _Image.fromarray(_nm_rg), convert=True, size=(512, 512))
+    (_si / 'face_nrm.ftex').write_bytes(_n0_b)
+    _n0_rt = np.asarray(_ftex.to_image(_n0_b).convert('RGBA'))
+    _Image.fromarray(_sk_rg).save(_tp / 'texraw_99998.png')
+    _Image.fromarray(_nm_rg).save(_tp / 'nrmraw_99998.png')
+    _texedit.bake(_tp / '99998', _tp / 'texraw_99998.png', None, {'aging': 80})
+    _bk_n = np.asarray(_ftex.to_image((_si / 'face_nrm.ftex').read_bytes()).convert('RGBA'))
+    assert float(np.abs(_bk_n[105:138, 180:332, :2].astype(float) - _n0_rt[105:138, 180:332, :2].astype(float)).max()) > 5.0
+    _texedit.bake(_tp / '99998', _tp / 'texraw_99998.png', None, {'aging': 0})
+    _rs_n = np.asarray(_ftex.to_image((_si / 'face_nrm.ftex').read_bytes()).convert('RGBA'))
+    assert float(np.abs(_rs_n[105:138, 180:332, :2].astype(float) - _n0_rt[105:138, 180:332, :2].astype(float)).max()) <= 1.0
+print('aging (albedo + RGB/DXT5nm normal + texedit.bake round-trip) ok')
+
+# Regression test: storage_mgr scanner, temp cache cleaner, path-jail & read-only delete safety
+import stat as _stat  # noqa: E402
+import storage_mgr as _sm  # noqa: E402
+
+with _tempfile.TemporaryDirectory(prefix='test_storage_') as _td_st:
+    _sp = Path(_td_st)
+    (_sp / 'proyek' / 'Pemain A (12345)').mkdir(parents=True)
+    (_sp / 'proyek' / 'Pemain A (12345)' / 'proyek.json').write_text(
+        '{"pid":"12345","name":"Pemain A","photos":["a.png"]}', encoding='utf-8')
+    (_sp / 'work' / '12345').mkdir(parents=True)
+    (_sp / 'work' / '12345' / 'a.bin').write_bytes(b'x' * 2048)
+    (_sp / 'work' / 'prehair_12345.pkl').write_bytes(b'p' * 1024)
+    (_sp / 'work' / 'hq_hair_tmp').mkdir(parents=True)
+    _ro = _sp / 'work' / 'hq_hair_tmp' / 'ro.bin'
+    _ro.write_bytes(b'r' * 512)
+    _ro.chmod(_stat.S_IREAD)
+    (_sp / 'HASIL' / 'Pemain A_12345.zip').parent.mkdir(parents=True)
+    (_sp / 'HASIL' / 'Pemain A_12345.zip').write_bytes(b'z' * 4096)
+    _ps = _sm.scan_projects(_sp / 'proyek')
+    _ws = _sm.scan_work(_sp / 'work', active_pid='12345')
+    _es = _sm.scan_exports(_sp / 'HASIL')
+    assert len(_ps) == 1 and _ps[0]['can_open'], _ps
+    assert len(_ws) == 2 and any(x['is_active'] for x in _ws) and any(x['is_temp'] for x in _ws), _ws
+    assert len(_es) == 1, _es
+    _out = _sp / 'outside.txt'
+    _out.write_text('safe', encoding='utf-8')
+    _d0, _, _e0 = _sm.delete_paths([_out, _sp / 'work'], [_sp / 'proyek', _sp / 'work', _sp / 'HASIL'])
+    assert _d0 == 0 and _out.exists() and (_sp / 'work').exists() and len(_e0) == 2
+    _cl = _sm.find_work_cleanup_paths(_sp / 'work')
+    assert len(_cl) == 2, _cl
+    _d1, _, _e1 = _sm.delete_paths(_cl, [_sp / 'work'])
+    assert _d1 == 2 and not _e1 and (_sp / 'work' / '12345').exists(), (_d1, _e1)
+print('storage_mgr scanner, temp cleaner, path-jail & read-only delete ok')

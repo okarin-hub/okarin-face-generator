@@ -881,6 +881,50 @@ def hair_mirror_ui_check():
         lang.LANG = old_lang
 check('Tab 03 & Tab 05 manual Mirror Rambut controls, fit.py mirror queue & EN i18n', hair_mirror_ui_check)
 
+
+def aging_and_storage_ui_check():
+    import storage_mgr
+    assert 'aging' in win.tex and win.tex['aging'].minimum() == 0 and win.tex['aging'].maximum() == 100
+    assert win.tex_values()['aging'] == 0
+    win.tex['aging'].setValue(65)
+    assert win.tex_values()['aging'] == 65
+    win._reset_tex_controls()
+    assert win.tex_values()['aging'] == 0
+
+    # Storage Manager dialog open, filter & safe path-jail check in isolated temp dir
+    st_root = tmp / 'stor_smoke'
+    (st_root / 'proyek' / 'Pemain Uji (88888)').mkdir(parents=True, exist_ok=True)
+    (st_root / 'proyek' / 'Pemain Uji (88888)' / 'proyek.json').write_text(
+        '{"pid":"88888","name":"Pemain Uji","photos":["a.png"]}', encoding='utf-8')
+    (st_root / 'work' / '88888').mkdir(parents=True, exist_ok=True)
+    (st_root / 'work' / '88888' / 'dummy.bin').write_bytes(b'0' * 1024)
+    (st_root / 'HASIL').mkdir(parents=True, exist_ok=True)
+    (st_root / 'HASIL' / 'Pemain Uji_88888.zip').write_bytes(b'0' * 2048)
+    dlg = storage_mgr.StorageManagerDialog(st_root / 'proyek', st_root / 'work', st_root / 'HASIL', active_pid='88888', parent=win)
+    assert dlg.tab_proj.tbl.rowCount() == 1 and dlg.tab_work.tbl.rowCount() == 1 and dlg.tab_exp.tbl.rowCount() == 1
+    dlg.search.setText('nonexistent_xyz')
+    assert dlg.tab_proj.tbl.rowCount() == 0
+    dlg.search.setText('88888')
+    assert dlg.tab_proj.tbl.rowCount() == 1
+    dlg.close()
+
+    # Verify File menu action (ID or EN depending on current test lang) & EN translations for Aging + Storage Manager
+    act_texts = [a.text() for a in win.menuBar().actions()[0].menu().actions()]
+    assert any('Penyimpanan' in t or 'Storage Manager' in t for t in act_texts), act_texts
+    old_lang = lang.LANG
+    try:
+        lang.LANG = 'en'
+        for s_id in ('Penuaan / keriput (%)', 'Manajemen Penyimpanan (Hasil / Work / Proyek)…',
+                     'Manajemen Penyimpanan (Proyek / Work / Hasil)', 'Kelola Hasil / Work / Proyek…',
+                     'Total Penggunaan Disk', 'Hasil Export', 'Bersihkan Cache & Temp', 'Hapus Terpilih',
+                     'Muat Proyek', 'Tampilkan di Explorer'):
+            assert lang.T(s_id) != s_id, f'missing EN translation for {s_id}'
+    finally:
+        lang.LANG = old_lang
+        import shutil
+        shutil.rmtree(st_root, ignore_errors=True)
+check('Tab 03 Aging/Wrinkles slider + Storage Manager UI (Proyek/Work/Hasil) & EN i18n', aging_and_storage_ui_check)
+
 print(f'{len(checks)} ok: ' + ', '.join(checks))
 for name, tb in errors:
     print(f'\nFAILED {name}\n{tb}')

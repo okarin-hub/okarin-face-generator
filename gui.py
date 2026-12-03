@@ -514,7 +514,7 @@ def _switch_work_variant(work_dir, player_id, tag):
     if dst_face.exists():
         shutil.rmtree(dst_face)
     shutil.copytree(src_face, dst_face)
-    for nm in (f'fitcache_{player_id}.npz', f'texraw_{player_id}.png'):
+    for nm in (f'fitcache_{player_id}.npz', f'texraw_{player_id}.png', f'nrmraw_{player_id}.png'):
         p = vdir / nm
         if p.exists():
             shutil.copy2(p, work_dir / nm)
@@ -768,6 +768,9 @@ class Main(QMainWindow):
         a_batch = QAction('Generate Massal (Excel / CSV)…', self)
         a_batch.setShortcut(QKeySequence('Ctrl+B'))
         a_batch.triggered.connect(self.open_batch)
+        a_stor = QAction('Manajemen Penyimpanan (Hasil / Work / Proyek)…', self)
+        a_stor.setShortcut(QKeySequence('Ctrl+Shift+M'))
+        a_stor.triggered.connect(lambda: self.open_storage_manager(0))
         a_exp = QAction('Export & Pasang ke Game', self)
         a_exp.setShortcut(QKeySequence('Ctrl+E'))
         a_exp.triggered.connect(self.export)
@@ -777,6 +780,7 @@ class Main(QMainWindow):
             m_file.addAction(act)
         m_file.addSeparator()
         m_file.addAction(a_batch)
+        m_file.addAction(a_stor)
         m_file.addSeparator()
         m_file.addAction(a_exp)
         m_file.addAction(a_quit)
@@ -3193,6 +3197,7 @@ class Main(QMainWindow):
         'contrast':   ('Warna kulit (Live)', 'Kontras (%)', -50, 50),
         'saturation': ('Warna kulit (Live)', 'Saturasi (%)', -60, 60),
         'warmth':     ('Warna kulit (Live)', 'Hangat / dingin', -30, 30),
+        'aging':      ('Warna kulit (Live)', 'Penuaan / keriput (%)', 0, 100),
         'eye_amount': ('Warna mata / iris', 'Kekuatan iris (%)', 0, 100),
         'eye_bright': ('Warna mata / iris', 'Kecerahan iris (%)', -50, 50),
     }
@@ -3316,6 +3321,9 @@ class Main(QMainWindow):
                     groups[group] = fl_g
                 groups[group].addRow(label, row)
             self.tex[key] = s
+            if key == 'aging':
+                s.setToolTip('Tambahkan keriput & penuaan kulit anatomis (dahi, sudut mata, kantung mata, lipatan senyum & normal map 3D) '
+                             'meski foto asli masih muda/mulus. Live di 3D; klik TERAPKAN untuk menyimpan.')
             if key in texproj.EYE:
                 s.valueChanged.connect(lambda _x: self._eye_preview())
 
@@ -4132,7 +4140,10 @@ class Main(QMainWindow):
         self.btn_restore.clicked.connect(self.restore)
         opn = QPushButton('Buka folder hasil')
         opn.clicked.connect(lambda: os.startfile(self.out_root.text()) if Path(self.out_root.text()).exists() else None)
-        for b in (self.btn_export, self.btn_restore, opn):
+        btn_mgr = QPushButton('Kelola Hasil / Work / Proyek…')
+        btn_mgr.setToolTip('Lihat ukuran disk & hapus file lama di Proyek, Work, atau Hasil Export agar penyimpanan tidak penuh.')
+        btn_mgr.clicked.connect(lambda: self.open_storage_manager(2))
+        for b in (self.btn_export, self.btn_restore, opn, btn_mgr):
             row.addWidget(b)
         lay.addLayout(row)
         note = QLabel('Python, library, sumber base dan bahasa ada di tab 07 PENGATURAN.')
@@ -4196,12 +4207,32 @@ class Main(QMainWindow):
         self.lang_box.setCurrentIndex(max(0, self.lang_box.findData(self.s.get('lang', 'id'))))
         self.lang_box.currentIndexChanged.connect(self._set_lang)
         cl.addWidget(self.lang_box)
+        btn_stor = QPushButton('Manajemen Penyimpanan (Proyek / Work / Hasil)…')
+        btn_stor.setToolTip('Cek penggunaan ruang disk folder proyek\\, work\\, dan HASIL\\; bersihkan cache sementara atau hapus proyek/export lama.')
+        btn_stor.clicked.connect(lambda: self.open_storage_manager(0))
+        cl.addWidget(btn_stor)
         lay.addWidget(cfg)
         lay.addWidget(self._sources_box())
         lay.addStretch()
         area = QScrollArea(widgetResizable=True)
         area.setWidget(w)
         return area
+
+    def open_storage_manager(self, start_tab=0):
+        """Open Storage & Workspace Manager dialog (Proyek, Work, Hasil Export)."""
+        if self._is_busy_proc():
+            QMessageBox.warning(self, lang.T('Manajemen Penyimpanan'),
+                                lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
+            return
+        import storage_mgr
+        out_dir = Path(self.out_root.text().strip() or str(APP / 'HASIL'))
+        dlg = storage_mgr.StorageManagerDialog(
+            PROJECTS, WORK, out_dir, active_pid=self.pid.text().strip(), parent=self,
+        )
+        if 0 <= int(start_tab) < dlg.tabs.count():
+            dlg.tabs.setCurrentIndex(int(start_tab))
+        if dlg.exec() and dlg.chosen_project:
+            self.open_project(dlg.chosen_project)
 
     def _fetch_body_models(self):
         """Copy the game's arm / hand / thigh models into the library (read only from the game)."""
@@ -4839,7 +4870,7 @@ class Main(QMainWindow):
         try:
             for s in list(self.sliders.values()) + list(getattr(self, 'hair', {}).values()):
                 s.setValue(0)
-            for k in ('brightness', 'contrast', 'saturation', 'warmth', 'eye_color', 'eye_amount', 'eye_bright',
+            for k in ('brightness', 'contrast', 'saturation', 'warmth', 'aging', 'eye_color', 'eye_amount', 'eye_bright',
                       'show_beard_2d', 'show_moustache_2d', 'show_beard_3d', 'show_moustache_3d',
                       'hair_color_user', 'hair_fade') + texproj.HAIR:
                 if k in self.tex:

@@ -684,15 +684,26 @@ def dab(layer, visible, tool, x, y, radius, hardness, opacity, color=None, offse
 
 
 def bake(face_dir, raw_png, layer_path=None, tex_opts=None):
-    """Write raw (recolored with texproj.adjust first, then Tab 04 edits on top so painted colors stay
-    exact and 2D Edit Texture matches 3D & Preview 100%) into <face_dir>/sourceimages face_bsm_alp.ftex."""
+    """Write raw (recolored with texproj.adjust + aging first, then Tab 04 edits on top so painted colors stay
+    exact and 2D Edit Texture matches 3D & Preview 100%) into <face_dir>/sourceimages face_bsm_alp.ftex,
+    and update face_nrm.ftex from nrmraw_<id>.png when present so 3D aging wrinkles match albedo."""
+    import aging
     import ftex
     import texproj
-    raw = np.asarray(Image.open(raw_png).convert('RGBA'))
-    masks = texproj.load_masks(Path(raw_png).with_name(Path(raw_png).stem.replace('texraw_', 'fitcache_') + '.npz'))
+    raw_p = Path(raw_png)
+    raw = np.asarray(Image.open(raw_p).convert('RGBA'))
+    masks = texproj.load_masks(raw_p.with_name(raw_p.stem.replace('texraw_', 'fitcache_') + '.npz'))
     tex = composite(texproj.adjust(raw, tex_opts, masks), load_layer(layer_path))
-    f = Path(face_dir) / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
-    f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex)))
+    si = Path(face_dir) / 'sourceimages' / '#windx11'
+    f = si / 'face_bsm_alp.ftex'
+    f.write_bytes(ftex.write_like(f.read_bytes(), Image.fromarray(tex), convert=True))
+    nrm_raw_p = raw_p.with_name(raw_p.name.replace('texraw_', 'nrmraw_'))
+    f_nrm = si / 'face_nrm.ftex'
+    if nrm_raw_p.exists() and f_nrm.exists():
+        nrm0 = np.asarray(Image.open(nrm_raw_p).convert('RGBA'))
+        o = texproj.options(tex_opts)
+        nrm_out = aging.apply_normal(nrm0, o.get('aging', 0), tex_rgba=raw, masks=masks) if o.get('aging', 0) > 0 else nrm0
+        f_nrm.write_bytes(ftex.write_like(f_nrm.read_bytes(), Image.fromarray(nrm_out), convert=True))
     return f
 
 

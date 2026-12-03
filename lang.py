@@ -1047,6 +1047,71 @@ EN = {
     'Mirror Rambut': 'Mirror Hair',
     'Buat face terlebih dahulu (BUAT FACE OTOMATIS) sebelum membalik arah rambut.':
         'Generate the face first (CREATE FACE AUTOMATICALLY) before mirroring the hair.',
+    # Facial Aging / Wrinkles (Tab 03 Tekstur)
+    'Penuaan / keriput (%)': 'Aging / wrinkles (%)',
+    'Tambahkan keriput & penuaan kulit anatomis (dahi, sudut mata, kantung mata, lipatan senyum & normal map 3D) meski foto asli masih muda/mulus. Live di 3D; klik TERAPKAN untuk menyimpan.':
+        'Add anatomical facial wrinkles & mature skin aging (forehead, crow\'s feet, under-eye bags, smile lines & 3D normal map) even on smooth young photos. Live in 3D; click APPLY to save.',
+    # Storage & Workspace Manager (Proyek / Work / Hasil)
+    'Manajemen Penyimpanan (Hasil / Work / Proyek)…': 'Storage Manager (Exports / Work / Projects)…',
+    'Manajemen Penyimpanan (Proyek / Work / Hasil)…': 'Storage Manager (Projects / Work / Exports)…',
+    'Manajemen Penyimpanan (Proyek / Work / Hasil)': 'Storage Manager (Projects / Work / Exports)',
+    'Manajemen Penyimpanan': 'Storage Manager',
+    'Kelola Hasil / Work / Proyek…': 'Manage Exports / Work / Projects…',
+    'Lihat ukuran disk & hapus file lama di Proyek, Work, atau Hasil Export agar penyimpanan tidak penuh.':
+        'Inspect disk usage & delete old Projects, Work caches, or Exports to free up disk space.',
+    'Cek penggunaan ruang disk folder proyek\\, work\\, dan HASIL\\; bersihkan cache sementara atau hapus proyek/export lama.':
+        'Inspect disk usage of proyek\\, work\\, and HASIL\\; clean temporary caches or delete old projects/exports.',
+    'Total Penggunaan Disk': 'Total Disk Usage',
+    'Proyek': 'Projects',
+    'Work': 'Work',
+    'Hasil Export': 'Exports',
+    'Muat Ulang': 'Refresh',
+    'Cari nama pemain, ID, atau file…': 'Search player name, ID, or file…',
+    'Buka Folder': 'Open Folder',
+    'Nama / ID': 'Name / ID',
+    'Keterangan': 'Details',
+    'Terakhir Diubah': 'Last Modified',
+    'Pilih Semua': 'Select All',
+    'Batal Pilih': 'Deselect All',
+    'Tampilkan di Explorer': 'Show in Explorer',
+    'Muat Proyek': 'Load Project',
+    'Bersihkan Cache & Temp': 'Clean Cache & Temp',
+    'Menghapus sisa temp (hq_hair_*, debug_*, work/photos, prehair_*.pkl) tanpa menghapus proyek tersimpan.':
+        'Removes temporary leftovers (hq_hair_*, debug_*, work/photos, prehair_*.pkl) without touching saved projects.',
+    'Hapus Terpilih': 'Delete Selected',
+    'Tips: menghapus file di Work tidak menghapus Proyek tersimpan maupun Hasil Export.':
+        'Tip: deleting files in Work never deletes your saved Projects or Exported results.',
+    'Folder proyek': 'Project folder',
+    'foto': 'photos',
+    'Proyek (proyek.json rusak)': 'Project (corrupt proyek.json)',
+    'Sisa simpan sementara (.tmp)': 'Incomplete temp save (.tmp)',
+    'file/folder': 'files/folders',
+    'Cache & File Sementara (temp/debug/photos)': 'Temporary Cache & Files (temp/debug/photos)',
+    'item sementara (aman dihapus)': 'temporary items (safe to delete)',
+    'Folder lain': 'Other folder',
+    'File lain': 'Other file',
+    'Folder Export (CPK)': 'Export Folder (CPK)',
+    'Arsip ZIP': 'ZIP Archive',
+    'File': 'File',
+    'ditolak (di luar folder aman)': 'rejected (outside safe folder)',
+    'Pilih proyek valid yang ingin dibuka dulu.': 'Please select a valid project to open first.',
+    'lainnya': 'more',
+    'Perhatian: salah satu item adalah ID pemain yang sedang aktif di editor.':
+        'Warning: one of the selected items belongs to the player currently open in the editor.',
+    'Hapus permanen': 'Permanently delete',
+    'item terpilih': 'selected item(s)',
+    'Konfirmasi Hapus': 'Confirm Deletion',
+    'Sebagian gagal dihapus': 'Some items failed to delete',
+    'Berhasil dihapus': 'Deleted',
+    'Berhasil menghapus': 'Successfully deleted',
+    'Ruang bebas': 'Space freed',
+    'Folder Work sudah bersih — tidak ada file cache sementara.':
+        'Work folder is already clean — no temporary cache files found.',
+    'file/folder cache sementara di Work': 'temporary cache file(s)/folder(s) in Work',
+    'Proyek tersimpan di proyek\\ dan Hasil Export di HASIL\\ tidak tersentuh.':
+        'Saved projects in proyek\\ and exported faces in HASIL\\ will not be touched.',
+    'Cache dibersihkan:': 'Cache cleaned:',
+    'item': 'items',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

@@ -1450,7 +1450,7 @@ def _save_variant_snapshot(out_root, player_id, tag):
         shutil.rmtree(dst)
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src_face, dst / player_id)
-    for nm in (f'fitcache_{player_id}.npz', f'texraw_{player_id}.png'):
+    for nm in (f'fitcache_{player_id}.npz', f'texraw_{player_id}.png', f'nrmraw_{player_id}.png'):
         p = out_root / nm
         if p.exists():
             shutil.copy2(p, dst / nm)
@@ -1494,7 +1494,7 @@ def switch_variant(out_root, player_id, tag):
     if dst_face.exists():
         shutil.rmtree(dst_face)
     shutil.copytree(src_face, dst_face)
-    for nm in (f'fitcache_{player_id}.npz', f'texraw_{player_id}.png'):
+    for nm in (f'fitcache_{player_id}.npz', f'texraw_{player_id}.png', f'nrmraw_{player_id}.png'):
         p = vdir / nm
         if p.exists():
             shutil.copy2(p, out_root / nm)
@@ -1515,10 +1515,25 @@ def _finalize_face_output(out, out_root, player_id, st, field, fit, P, tex, tex_
     body.prepare (reusing cached skin Lab!) -> fitcache_<id>.npz."""
     rgb, base_dir, photo = st['rgb'], st['base_dir'], st['photo']
     with ftex.fast_mode(False):
-        ftex.finalize_dir(Path(out) / 'sourceimages' / '#windx11')
+        si_dir = Path(out) / 'sourceimages' / '#windx11'
+        o = texproj.options(tex_opts)
+        # Save clean pre-aging face_nrm as nrmraw_<id>.png so Tab 03 aging slider can re-bake 3D wrinkles non-destructively
+        f_nrm = si_dir / 'face_nrm.ftex'
+        if f_nrm.exists():
+            try:
+                nrm_clean = np.asarray(ftex.to_image(f_nrm.read_bytes()).convert('RGBA'))
+                Image.fromarray(nrm_clean).save(Path(out_root) / f'nrmraw_{player_id}.png', compress_level=1)
+                if o.get('aging', 0) > 0:
+                    import aging
+                    tr_p = Path(out_root) / f'texraw_{player_id}.png'
+                    tr_ref = np.asarray(Image.open(tr_p).convert('RGBA')) if tr_p.exists() else tex
+                    nrm_aged = aging.apply_normal(nrm_clean, o['aging'], tex_rgba=tr_ref, masks=fit['cache'])
+                    f_nrm.write_bytes(ftex.write_like(f_nrm.read_bytes(), Image.fromarray(nrm_aged), convert=True))
+            except Exception:  # noqa: BLE001
+                pass
+        ftex.finalize_dir(si_dir)
         auto_iris = eye_color(out, tex_opts, out_root, player_id, lib,
                               photo_rgb=st.get('rgb_raw', rgb), lm_photo=fit.get('lm_photo'))
-        o = texproj.options(tex_opts)
         if o['own_eyes']:  # eyeballs of its own, iris in the chosen (or auto-sampled photo) colour (owneye.py)
             import owneye
             Pf = P + field(P)

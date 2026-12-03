@@ -1014,7 +1014,9 @@ EN = {
     'Layer tape dihapus.': 'Tape layer removed.',
     'Belum ada layer tape di tekstur ini.': 'No tape layer on this texture yet.',
     'Lengan (arm_bsm) - tato & tape tangan': 'Arm (arm_bsm) - arm tattoos & hand tape',
-    'Paha (thigh_bsm) - tato & kinesio kaki': 'Thigh (thigh_bsm) - leg tattoos & kinesio tape',
+    'Paha (thigh_bsm) - tato & kinesio (perlu Thighmod)': 'Thigh (thigh_bsm) - leg tattoos & kinesio (needs Thighmod)',
+    'Catatan kaki: tekstur kaki per pemain (thigh_bsm) tampil di game yang terpasang Thighmod / Leg Tattoo Mod; tape lengan & tangan (arm_bsm) langsung tampil di semua game.':
+        'Leg note: per-player leg textures (thigh_bsm) appear only in games with Thighmod / Leg Tattoo Mod installed; arm & hand tape (arm_bsm) works in all games.',
     'Model 3D lengan / paha aktif. Seret = putar, roda = zoom, T = tempel tato, A = pasang sports tape / kinesio.':
         '3D arm / thigh models active. Drag = orbit, wheel = zoom, T = place tattoo, A = apply sports / kinesio tape.',
     'Folder game atau Data-nya (opsional — ganti model 3D lengan & paha dari patch Sider)':

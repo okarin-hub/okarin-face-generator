@@ -830,9 +830,10 @@ def tape_and_skin_bundle_check():
     win._tape_remove()
     assert len(win.canvas.layers) == 2
 
-    # Switch to thigh -> preset list switches to Kinesio presets & applies knee_x
+    # Switch to thigh -> preset list switches to Kinesio presets, shows Thighmod note & applies knee_x
+    assert win.tape_thigh_note.isHidden()
     win._tape_switch_part('thigh')
-    assert win.edit_target == 'thigh' and win.tape_preset.findData('knee_x') >= 0
+    assert win.edit_target == 'thigh' and win.tape_preset.findData('knee_x') >= 0 and not win.tape_thigh_note.isHidden()
     win.tape_preset.setCurrentIndex(win.tape_preset.findData('knee_x'))
     win._tape_apply(new_layer=False)
     assert len(win.canvas.layers) == 2 and int((win.canvas.layer['mask'] > 128).sum()) > 500

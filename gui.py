@@ -2496,6 +2496,12 @@ class Main(QMainWindow):
         arow.addWidget(btn_t_del)
         p3l.addLayout(arow)
 
+        self.tape_thigh_note = QLabel('Catatan kaki: tekstur kaki per pemain (thigh_bsm) tampil di game yang terpasang Thighmod / Leg Tattoo Mod; tape lengan & tangan (arm_bsm) langsung tampil di semua game.')
+        self.tape_thigh_note.setWordWrap(True)
+        self.tape_thigh_note.setObjectName('hint')
+        self.tape_thigh_note.hide()
+        p3l.addWidget(self.tape_thigh_note)
+
         thint3 = QLabel('Dipasang pada layer terpisah (non-destruktif, aman bersama tato). Atur Opacity atau sembunyikan di panel Layer; Ctrl+Z batal.')
         thint3.setWordWrap(True)
         thint3.setObjectName('hint')
@@ -2678,6 +2684,8 @@ class Main(QMainWindow):
         if hasattr(self, 'tape_part_arm'):
             self.tape_part_arm.setChecked(part == 'arm')
             self.tape_part_thigh.setChecked(part == 'thigh')
+        if hasattr(self, 'tape_thigh_note'):
+            self.tape_thigh_note.setVisible(part == 'thigh')
         want = _tape_mod.ARM_PRESETS if part == 'arm' else _tape_mod.THIGH_PRESETS
         if getattr(self, '_tape_panel_part', None) != part:
             self._tape_panel_part = part
@@ -2884,7 +2892,7 @@ class Main(QMainWindow):
         self.edit_box.blockSignals(False)
         self._show_edit(target)
 
-    BODY = {'arm': 'Lengan (arm_bsm) - tato & tape tangan', 'thigh': 'Paha (thigh_bsm) - tato & kinesio kaki'}
+    BODY = {'arm': 'Lengan (arm_bsm) - tato & tape tangan', 'thigh': 'Paha (thigh_bsm) - tato & kinesio (perlu Thighmod)'}
 
     def _show_edit(self, target):
         pid = self.pid.text()

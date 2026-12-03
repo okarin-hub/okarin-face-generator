@@ -18,14 +18,14 @@ import numpy as np
 import body
 
 COLORS = (
-    ('Putih',  (240, 238, 232)),
-    ('Krem',   (232, 222, 198)),
-    ('Hitam',  (30, 32, 36)),
-    ('Biru',   (32, 114, 218)),
-    ('Kuning', (240, 206, 36)),
-    ('Merah',  (214, 42, 42)),
-    ('Pink',   (230, 62, 152)),
-    ('Hijau',  (34, 168, 92)),
+    ('Putih',  (232, 229, 222)),
+    ('Krem',   (220, 208, 182)),
+    ('Hitam',  (36, 38, 42)),
+    ('Biru',   (36, 98, 186)),
+    ('Kuning', (224, 190, 44)),
+    ('Merah',  (176, 36, 38)),
+    ('Pink',   (206, 62, 134)),
+    ('Hijau',  (34, 140, 82)),
 )
 
 ARM_PRESETS = (
@@ -409,7 +409,7 @@ def _arm_masks(P, anat, preset, width=1.0, fingers=('ring', 'pinky'), finger_rin
             cov = cov * (1.0 - in_thumb)
 
         across = s.astype(np.float32)
-        wrap_phase = ((s + 0.18 * np.abs(w)) / 0.0155 + phi / (2.0 * np.pi)).astype(np.float32)
+        wrap_phase = ((s + 0.12 * w) / 0.0155 + phi / (2.0 * np.pi)).astype(np.float32)
 
     elif preset == 'fingers':
         # Individual finger athletic tape rings (Photo 1 cream 2-ring & Photo 2 black 4-finger rings)
@@ -544,58 +544,131 @@ def _thigh_strips(P, anat, preset, width=1.0):
     return cov, along, across, overlap_sh
 
 
-def _shade_fabric(base_rgb, along, across, wrap_phase, overlap_sh, is_bandage=True):
-    """Photorealistic woven cotton / cohesive sports bandage & kinesio twill material shader.
-    Works across the entire luminance range from bright white (#F0EEE8) to jet black (#1E2024)."""
+def _aniso_wrinkles(along, across):
+    """Multi-octave stretched fabric tension wrinkles & irregular overlapping pleats aligned along the
+    bandage wrap direction — reproduces the authentic 3D cloth folds seen in real hand bandages."""
+    # Warp coordinate smoothly so pleats bend organically rather than looking like synthetic parallel stripes
+    warp = (0.0022 * np.sin(along * 42.0 + across * 35.0)
+            + 0.0014 * np.cos(along * 78.0 - across * 55.0))
+    ac_w = across + warp
+    # Sharp pinched cloth folds (1 - |sin| creates narrow shadowed creases + broad rounded cloth ridges!)
+    p1 = 1.0 - np.abs(np.sin(ac_w * (np.pi / 0.0052) + 0.55 * np.sin(along * 26.0)))
+    p2 = 1.0 - np.abs(np.sin((ac_w + 0.0019) * (np.pi / 0.0031) - 0.70 * np.sin(along * 44.0 + 1.1)))
+    p3 = np.sin(ac_w * (2.0 * np.pi / 0.0095) + 0.9 * np.sin(along * 18.0 + 2.3))
+    # Combine into a realistic cloth wrinkle heightfield (-1..+1, narrower deep crevices!)
+    h_wr = (0.50 * (p1 ** 1.4 - 0.45) + 0.32 * (p2 ** 1.6 - 0.42) + 0.18 * p3).astype(np.float32)
+    return h_wr
+
+
+def _shade_fabric(base_rgb, cov, along, across, wrap_phase, overlap_sh, is_bandage=True):
+    """True 3D heightfield cloth & athletic bandage material shader.
+    Synthesizes physical cloth thickness bevels, irregular crisscrossed overlapping bandage steps,
+    stretched fabric tension pleats, fine woven cotton gauze micro-texture, directional top-down
+    normal lighting (dH/dx, dH/dy), deep crevice AO, and matte cotton fiber scatter — so textures
+    read as genuine 3D wrapped fabric under Fox Engine lighting instead of flat body paint."""
     h, w = along.shape
-    c = np.asarray(base_rgb, np.float32).reshape(1, 1, 3)
+    c_raw = np.asarray(base_rgb, np.float32).reshape(1, 1, 3)
+    # Soft matte-cotton saturation/headroom guard: prevents neon custom colors (e.g. #FF0000) from
+    # blowing out highlights and losing 3D fold contrast under Fox Engine's bright stadium tone curve.
+    c_gray = 0.299 * c_raw[..., 0:1] + 0.587 * c_raw[..., 1:2] + 0.114 * c_raw[..., 2:3]
+    c = c_gray + (c_raw - c_gray) * 0.88
+    c = np.minimum(c, 232.0)
     lum = float(0.299 * c[0, 0, 0] + 0.587 * c[0, 0, 1] + 0.114 * c[0, 0, 2]) / 255.0
 
-    # Deterministic fine textile fiber micro-grain (seeded so output is reproducible & flicker-free)
+    # Deterministic fine textile fiber micro-grain
     rng = np.random.default_rng(2026)
-    noise = rng.normal(0.0, 1.0, (h // 2, w // 2)).astype(np.float32)
-    noise = cv2.resize(noise, (w, h), interpolation=cv2.INTER_LINEAR)
+    noise_hi = rng.normal(0.0, 1.0, (h, w)).astype(np.float32)
+    noise_md = cv2.resize(rng.normal(0.0, 1.0, (max(2, h // 4), max(2, w // 4))).astype(np.float32),
+                          (w, h), interpolation=cv2.INTER_LINEAR)
+
+    # Physical 3D border bevel (raised cloth thickness at outer edge of tape/bandage!)
+    # Smoothly ramps from 0 at cov=0 to 1.0 inside core, creating a crisp 3D rounded fabric edge!
+    k_bev = max(5, (min(h, w) // 90) | 1)
+    edge_h = np.clip(cv2.GaussianBlur(cov, (k_bev, k_bev), max(1.2, k_bev * 0.35)), 0.0, 1.0)
+    # Border AO darkens the extreme outer 1-2 px lip slightly to separate cloth from skin
+    lip_ao = np.clip(1.0 - cov, 0.0, 1.0) * cov * 4.0
 
     if is_bandage:
-        # Cohesive sports bandage: crinkled elastic-cotton cross-ribs + fine longitudinal weave
-        # Frequencies in meters: ~1.2 mm rib pitch across wrap, ~0.8 mm weave thread pitch
-        rib = np.sin(along * (2.0 * np.pi / 0.0016) + 0.35 * np.sin(across * (2.0 * np.pi / 0.006)))
-        cross_thread = np.sin(across * (2.0 * np.pi / 0.0011))
-        weave = 0.52 * rib + 0.28 * cross_thread + 0.20 * (rib * cross_thread)
+        # 1. Multi-layer irregular crisscrossed wrapped bandage steps (just like real hand-wrapped cloth!)
+        # Layer A: primary diagonal wrap; Layer B: slight counter-angled cross-wrap with organic phase wobble
+        wobble_a = 0.16 * np.sin(along * 22.0 + across * 48.0) + 0.09 * np.cos(along * 49.0)
+        wobble_b = 0.18 * np.cos(along * 27.0 - across * 52.0)
+        ph_a = wrap_phase + wobble_a
+        ph_b = wrap_phase * 0.78 - along * 11.5 + wobble_b + 0.37
 
-        # Helical overlapping wrap seam ridges (each spiral turn casts a crease shadow + folded highlight!)
-        frac = wrap_phase - np.floor(wrap_phase)  # 0..1 within each overlapping bandage turn
-        # Sharp drop shadow right at seam edge (frac near 0.0), slight rounded ridge highlight at frac ~0.92
-        seam_dark = np.exp(-((frac / 0.095) ** 2))
-        ridge_hi = np.exp(-(((1.0 - frac) / 0.075) ** 2))
-        gentle_dome = 0.035 * np.sin(frac * np.pi)
+        fa = ph_a - np.floor(ph_a)  # 0..1 within each primary strip turn
+        fb = ph_b - np.floor(ph_b)  # 0..1 within secondary cross-wrapped turn
 
-        # Subtle cloth crinkle macro-folds
-        crinkle = 0.028 * np.sin(along * 160.0 + across * 95.0) * np.cos(across * 130.0)
+        # Sawtooth 3D physical cloth thickness step (sharp drop at overlap edge, gentle rounded cloth dome)
+        step_a = np.power(np.clip(fa, 0.0, 1.0), 0.55) * 0.80 + 0.20 * np.sin(fa * np.pi)
+        step_b = np.power(np.clip(fb, 0.0, 1.0), 0.60) * 0.80 + 0.20 * np.sin(fb * np.pi)
+        # Blend primary & secondary crisscrossed strip layers organically across the bandage
+        cross_w = 0.28 + 0.22 * np.sin(across * 62.0 + along * 15.0)
+        step_h = (1.0 - cross_w) * step_a + cross_w * step_b
 
-        shade = (0.042 * weave
-                 + 0.018 * noise
-                 + crinkle
-                 + gentle_dome
-                 + 0.048 * ridge_hi
-                 - 0.145 * seam_dark)
+        # Deep physical undercut shadow right beneath each overlapping folded strip edge + bright folded lip!
+        seam_ao_a = np.exp(-((fa / 0.115) ** 2))
+        seam_ao_b = np.exp(-((fb / 0.105) ** 2))
+        seam_ao = np.clip(seam_ao_a * 0.92 + seam_ao_b * 0.48 * cross_w * 2.2, 0.0, 1.15)
+        ridge_hi = np.clip(
+            np.exp(-(((1.0 - fa) / 0.085) ** 2)) * 0.85
+            + np.exp(-(((1.0 - fb) / 0.085) ** 2)) * 0.35 * cross_w * 2.0,
+            0.0, 1.0,
+        )
+
+        # 2. Longitudinal stretched cloth tension pleats / wrinkles
+        wr_h = _aniso_wrinkles(along, across)
+        wr_crevice = np.clip(-wr_h, 0.0, 1.0) ** 1.35
+
+        # 3. Crisp woven cohesive cotton-gauze micro-texture
+        rib = np.sin(along * (2.0 * np.pi / 0.0017) + 0.38 * np.sin(across * (2.0 * np.pi / 0.006)))
+        cross_th = np.sin(across * (2.0 * np.pi / 0.00115))
+        weave = 0.54 * rib + 0.28 * cross_th + 0.18 * (rib * cross_th)
+
+        # 4. Assemble physical 3D cloth heightfield & compute directional top-down normal shading!
+        height = (1.35 * step_h + 0.65 * wr_h + 0.55 * edge_h + 0.14 * weave + 0.10 * noise_md).astype(np.float32)
+        gx = cv2.Sobel(height, cv2.CV_32F, 1, 0, ksize=3) * 0.25
+        gy = cv2.Sobel(height, cv2.CV_32F, 0, 1, ksize=3) * 0.25
+        # Top-front studio/stadium lighting direction (-0.25, -0.78, +0.58) in UV/image space (top-lit!)
+        inv_len = 1.0 / np.sqrt(gx * gx + gy * gy + 0.35 * 0.35)
+        ndotl = np.clip((-gx * 0.28 - gy * 0.82 + 0.35 * 0.50) * inv_len, -0.65, 0.85)
+
+        # Combine directional 3D relief + deep crevice/overlap AO + cotton weave + bevel highlight
+        ao = 1.0 - np.clip(0.38 * seam_ao + 0.24 * wr_crevice + 0.14 * lip_ao, 0.0, 0.58)
+        rel = 0.24 * ndotl + 0.13 * ridge_hi + 0.055 * weave + 0.022 * noise_hi + 0.030 * noise_md
+        # Matte cotton micro-fiber scatter on sunlit fold crests (gives fabric tactile chalkiness, never plastic!)
+        crest_sheen = np.clip(0.55 * ridge_hi + 0.45 * np.maximum(ndotl, 0.0) + 0.20 * np.maximum(weave, 0.0), 0.0, 1.0)
     else:
-        # Kinesio tape (KT Tape): smooth matte cotton-twill weave + very subtle fiber grain + crisp overlap shadow
-        twill = np.sin((along + across) * (2.0 * np.pi / 0.0018))
-        fine_y = np.sin(along * (2.0 * np.pi / 0.0011))
-        # Ultra-subtle longitudinal cotton tension micro-ripple (silky matte look, never zebra-striped!)
-        ripple = 0.007 * np.sin(along * (2.0 * np.pi / 0.018) + 0.35 * np.sin(across * 95.0))
+        # Kinesio tape (KT Tape): embossed 3D die-cut strip bevel + matte cotton-twill weave +
+        # subtle stretched tension waves + deep strip-over-strip drop shadow!
+        twill = np.sin((along + across) * (2.0 * np.pi / 0.0016))
+        fine_y = np.sin(along * (2.0 * np.pi / 0.0010))
+        wave = 0.35 * np.sin(along * (2.0 * np.pi / 0.015) + 0.45 * np.sin(across * 90.0))
         weave = 0.55 * twill + 0.45 * fine_y
-        shade = 0.022 * weave + 0.018 * noise + ripple - 0.20 * overlap_sh
 
-    # Color-preserving luminance response:
-    # - Mid/light colors use natural multiplicative shading (never washes out saturation!)
-    # - Very dark colors (e.g. jet black) add subtle cloth micro-sheen so the woven texture stays visible!
-    dark_boost = max(0.0, 1.0 - lum * 2.5)
-    rgb = c * (1.0 + shade[..., None] * (0.95 + 0.35 * (1.0 - dark_boost)))
+        height = (1.25 * edge_h + 0.22 * wave + 0.10 * weave + 0.08 * noise_md).astype(np.float32)
+        gx = cv2.Sobel(height, cv2.CV_32F, 1, 0, ksize=3) * 0.25
+        gy = cv2.Sobel(height, cv2.CV_32F, 0, 1, ksize=3) * 0.25
+        inv_len = 1.0 / np.sqrt(gx * gx + gy * gy + 0.38 * 0.38)
+        ndotl = np.clip((-gx * 0.30 - gy * 0.80 + 0.38 * 0.52) * inv_len, -0.60, 0.80)
+
+        ao = 1.0 - np.clip(0.36 * overlap_sh + 0.16 * lip_ao, 0.0, 0.52)
+        rel = 0.22 * ndotl + 0.040 * weave + 0.020 * noise_hi + 0.024 * noise_md
+        crest_sheen = np.clip(0.55 * np.maximum(ndotl, 0.0) + 0.18 * np.maximum(weave, 0.0), 0.0, 1.0)
+
+    # Color-preserving 3D cloth shading across full luminance range (White -> Red/Blue -> Jet Black!):
+    # 1. Multiply base cloth by crevice AO & directional relief
+    rgb = c * (ao * (1.0 + rel))[..., None]
+    # 2. Add subtle neutral-warm matte cotton fiber highlight on crests (makes red/black/blue look like
+    #    real fibrous cloth instead of glossy painted skin!)
+    sheen_amt = (16.0 + 18.0 * (1.0 - lum)) if is_bandage else (11.0 + 14.0 * (1.0 - lum))
+    sheen_col = np.array([[[1.0, 0.99, 0.97]]], np.float32)
+    rgb = rgb + (crest_sheen * ao)[..., None] * sheen_amt * sheen_col
+    # 3. Keep dark fabrics (e.g. jet black) readable in creases & ridges
+    dark_boost = max(0.0, 1.0 - lum * 2.4)
     if dark_boost > 0.01:
-        rgb = rgb + (shade[..., None] * 26.0 * dark_boost)
-    return np.clip(np.nan_to_num(rgb, nan=0.0), 0.0, 250.0).astype(np.uint8)
+        rgb = rgb + (rel * ao)[..., None] * (22.0 * dark_boost)
+    return np.clip(np.nan_to_num(rgb, nan=0.0), 0.0, 248.0).astype(np.uint8)
 
 
 def render_layer(lib, part, shape, preset, side='right', color=(240, 238, 232),
@@ -683,16 +756,19 @@ def render_layer(lib, part, shape, preset, side='right', color=(240, 238, 232),
             cov_hi, along_hi, across_hi = cov[sl], along[sl], across[sl]
             wrap_hi, ov_hi, val_hi = wrap_phase[sl], overlap_sh[sl], valid[sl]
 
-        fabric_rgb = _shade_fabric(color, along_hi, across_hi, wrap_hi, ov_hi, is_bandage=is_bandage)
+        fabric_rgb = _shade_fabric(color, cov_hi, along_hi, across_hi, wrap_hi, ov_hi, is_bandage=is_bandage)
 
-        # Soft contact drop shadow (2-4 px) onto skin immediately outside the tape edge
-        k_sh = max(5, (W // 256) | 1)
-        dilated = cv2.GaussianBlur(cov_hi, (k_sh, k_sh), max(1.0, W / 700.0))
-        sh_alpha = np.clip((dilated - cov_hi) * 0.42, 0.0, 0.24) * val_hi
+        # Bold 3D physical cast shadow onto the skin immediately outside the tape edge (sharp dark undercut +
+        # soft ambient shadow) so the tape visibly sits ON TOP of the skin with real physical thickness!
+        k_tight = max(5, (W // 320) | 1)
+        k_wide = max(9, (W // 140) | 1)
+        sh_tight = cv2.GaussianBlur(cov_hi, (k_tight, k_tight), max(1.0, W / 850.0))
+        sh_wide = cv2.GaussianBlur(cov_hi, (k_wide, k_wide), max(2.2, W / 380.0))
+        sh_alpha = np.clip((sh_tight - cov_hi) * 0.72 + (sh_wide - cov_hi) * 0.48, 0.0, 0.46) * val_hi
         total_alpha = np.clip(cov_hi + sh_alpha * (1.0 - cov_hi), 0.0, 1.0)
 
         w_fab = np.where(total_alpha > 1e-4, cov_hi / np.maximum(total_alpha, 1e-4), 1.0)[..., None]
-        sh_col = np.array([[[20.0, 15.0, 12.0]]], np.float32)
+        sh_col = np.array([[[14.0, 10.0, 8.0]]], np.float32)
         out_rgb[y0:y1, x0:x1] = np.clip(
             fabric_rgb.astype(np.float32) * w_fab + sh_col * (1.0 - w_fab) + 0.5, 0, 255
         ).astype(np.uint8)

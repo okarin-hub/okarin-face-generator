@@ -395,3 +395,27 @@ for _tp, _ in _tape.THIGH_PRESETS:
 _merged = _tape.merge_into_layer(_l_r, _l_l)
 assert int((_merged['mask'][:, :256] > 128).sum()) > 100 and int((_merged['mask'][:, 256:] > 128).sum()) > 100
 print('3D sports tape & kinesio tape (all 7 presets + L/R/Both + fabric texture) ok')
+
+# Regression test: center-32 profile flip & 3-signal auto-mirror consensus (hairsculpt)
+_m_test = np.zeros((64, 64), np.float32)
+_m_test[6:24, 17:48] = 1.0  # exact symmetric span 32 +- 15 around face centerline x = 32.0
+_tp0, _, _ = hairsculpt._extract_profiles_64(_m_test, np.zeros((64, 64), np.float32))
+_tp1, _, _ = hairsculpt._extract_profiles_64(hairsculpt._flip_x_center(_m_test), np.zeros((64, 64), np.float32))
+assert float(np.abs(_tp0 - _tp1).max()) < 0.05, (_tp0, _tp1)
+# 3-signal side-part consensus triggers on opposite Zanaga-like signals, stays False on same-sign or symmetric hair
+_ok_flip, _why = hairsculpt.should_mirror_hair(
+    {'sweep': -0.065, 'mass_asym': -0.134, 'hl_asym': -0.033},
+    {'sweep': +0.176, 'mass_asym': +0.087, 'hl_asym': +0.027},
+)
+assert _ok_flip and 'consensus' in _why, (_ok_flip, _why)
+_no_same, _ = hairsculpt.should_mirror_hair(
+    {'sweep': -0.065, 'mass_asym': -0.134, 'hl_asym': -0.033},
+    {'sweep': -0.175, 'mass_asym': -0.096, 'hl_asym': -0.024},
+)
+assert not _no_same
+_no_sym, _ = hairsculpt.should_mirror_hair(
+    {'sweep': -0.009, 'mass_asym': -0.070, 'hl_asym': -0.031},
+    {'sweep': +0.180, 'mass_asym': +0.090, 'hl_asym': +0.030},
+)
+assert not _no_sym
+print('hairsculpt center-32 flip & 3-signal auto-mirror consensus ok')

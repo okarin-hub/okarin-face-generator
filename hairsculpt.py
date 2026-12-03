@@ -52,6 +52,16 @@ def is_available():
     return BANK_PATH.exists() and peshair_infer.is_available()
 
 
+def _flip_x_center(arr):
+    """Exact horizontal mirror around face centerline `x = W / 2` (e.g. x = 32.0 on 64x64).
+    Plain `arr[:, ::-1]` reflects around `(W - 1) / 2` (31.5), shifting canonical profiles by ~1 bin
+    and falsely penalizing mirrored donors in `pick_best_topology`."""
+    h, w = arr.shape[:2]
+    M = np.array([[-1.0, 0.0, float(w)], [0.0, 1.0, 0.0]], np.float32)
+    return cv2.warpAffine(arr, M, (w, h), flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+
+
 def _extract_profiles_64(m64, f64):
     """Exact 64x64 top-crown contour `top_prof16`, forehead hairline contour `bot_prof16`,
     and crown thickness span `crown_span` (hair height above bare forehead top)."""
@@ -333,15 +343,95 @@ def _strands(rgb, lm=None, size=512, sigmas=(4.0,)):
 
 
 def sweep(rgb, size=512, lm=None):
-    """Which way the hair above the brows is combed across the head: coherence-weighted mean sin 2θ of the strands
-    (_strands). The mirror image reads the negative, so a photo and a render read the same sign when combed the same
-    way. Fine strands need the 512 px: at 256 MV's bleached crop read 0. None when no face is found."""
+    """Which way the hair above the brows is combed across the head: coherence-weighted mean sin 2θ of the
+    interior strands (_strands). Gently erodes the outer silhouette border (9 px ellipse when >=600 px remain)
+    so strong hair-to-background contour gradients do not cancel out interior combed strands; mirrors to the
+    exact negative. None when no face is found."""
     r = _strands(rgb, lm=lm, size=size)
     if r is None:
         return None
     (coh, s2), = r[0]
-    w = coh * r[1]
+    reg = r[1]
+    k_er = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    inner = (cv2.erode(reg.astype(np.uint8), k_er) > 0)
+    use = inner if int(inner.sum()) >= 600 else reg
+    w = coh * use
     return float((w * s2).sum() / max(float(w.sum()), 1e-6))
+
+
+def hair_direction(rgb, size=512, lm=None):
+    """Multi-signal anti-symmetric hair direction reading above the brows:
+      - `sweep`: interior strand sin 2θ (eroded 9 px, -1..+1)
+      - `mass_asym`: left vs right upper-forehead hair mass asymmetry `(L - R) / (L + R)`
+      - `hl_asym`: left vs right hairline vertical drop asymmetry `(bot_L - bot_R) / face_w`
+    All three flip sign cleanly on a horizontal mirror. Returns dict or None when no face is found."""
+    import hairmatch
+    import landmarks
+    import peshair
+    if lm is None:
+        try:
+            lm = landmarks.detect(rgb)
+        except ValueError:
+            return None
+    r = _strands(rgb, lm=lm, size=size)
+    if r is None:
+        return None
+    (coh, s2), = r[0]
+    reg = r[1]
+    k_er = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    inner = (cv2.erode(reg.astype(np.uint8), k_er) > 0)
+    use = inner if int(inner.sum()) >= 600 else reg
+    w = coh * use
+    sw = float((w * s2).sum() / max(float(w.sum()), 1e-6))
+
+    A = peshair.canonical_square_affine(lm, size)
+    hair_m = cv2.warpAffine(hairmatch.segment_hair(rgb).astype(np.float32), A, (size, size), borderValue=0)
+    P = np.c_[lm[:, :2], np.ones(len(lm))] @ A.T
+    brow = float(P[[105, 334], 1].mean())
+    xl, xr = sorted(P[[234, 454], 0])
+    cx = 0.5 * (xl + xr)
+    bw = max(float(xr - xl), 1.0)
+    yy, xx = np.mgrid[:size, :size]
+    above = (hair_m > 0.5) & (yy < brow - 0.01 * size)
+    l_cols = (xx[0] >= cx - 0.36 * bw) & (xx[0] < cx - 0.06 * bw)
+    r_cols = (xx[0] > cx + 0.06 * bw) & (xx[0] <= cx + 0.36 * bw)
+    l_mass = float(above[:, l_cols].mean()) if l_cols.any() else 0.0
+    r_mass = float(above[:, r_cols].mean()) if r_cols.any() else 0.0
+    mass_asym = (l_mass - r_mass) / max(l_mass + r_mass, 1e-4)
+
+    bot_l, bot_r = [], []
+    for xi in np.nonzero(l_cols)[0]:
+        ys = np.nonzero(above[:, xi])[0]
+        if len(ys):
+            bot_l.append(float(ys.max()))
+    for xi in np.nonzero(r_cols)[0]:
+        ys = np.nonzero(above[:, xi])[0]
+        if len(ys):
+            bot_r.append(float(ys.max()))
+    hl_asym = (float(np.mean(bot_l)) - float(np.mean(bot_r))) / bw if (bot_l and bot_r) else 0.0
+    return {'sweep': sw, 'mass_asym': float(mass_asym), 'hl_asym': float(hl_asym)}
+
+
+def should_mirror_hair(photo_dir, render_dir):
+    """Decide whether a rendered hair is combed/parted opposite to the photo.
+    Triggers on EITHER:
+      1. Strong opposite strand sweep (`|ps| >= 0.15`, `|rs| >= 0.15`, opposite sign), OR
+      2. Unanimous 3-of-3 side-part consensus (interior sweep + forehead hair mass asymmetry +
+         hairline corner drop asymmetry ALL clearly opposite between photo and render).
+    Never triggers on symmetric/center-parted/ambiguous hair."""
+    if not photo_dir or not render_dir:
+        return False, ''
+    ps, pm, ph = photo_dir['sweep'], photo_dir['mass_asym'], photo_dir['hl_asym']
+    rs, rm, rh = render_dir['sweep'], render_dir['mass_asym'], render_dir['hl_asym']
+    if abs(ps) >= SWEEP_MIN and abs(rs) >= SWEEP_MIN and ps * rs < 0:
+        return True, f'sweep {rs:+.2f} vs photo {ps:+.2f}'
+    if (ps * rs < 0 and pm * rm < 0 and ph * rh < 0
+            and abs(ps) >= 0.055 and abs(rs) >= 0.08
+            and abs(pm) >= 0.06 and abs(rm) >= 0.05
+            and abs(ph) >= 0.015 and abs(rh) >= 0.015):
+        return True, (f'part+sweep consensus (sw {rs:+.2f}/{ps:+.2f}, '
+                      f'mass {rm:+.2f}/{pm:+.2f}, hl {rh:+.3f}/{ph:+.3f})')
+    return False, ''
 
 
 # Loose curls: strands turn within a few mm, so their coherence drops from a 3 px to an 8 px window.
@@ -403,8 +493,12 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
 
     m64 = maps_q[..., 0]
     f64 = maps_q[..., 1]
+    m64_f = _flip_x_center(m64)
+    f64_f = _flip_x_center(f64)
     m32_q = (cv2.resize(m64, (32, 32), interpolation=cv2.INTER_AREA) > 0.35).astype(np.float32)
     f32_q = (cv2.resize(f64, (32, 32), interpolation=cv2.INTER_AREA) > 0.35).astype(np.float32)
+    m32_qf = (cv2.resize(m64_f, (32, 32), interpolation=cv2.INTER_AREA) > 0.35).astype(np.float32)
+    f32_qf = (cv2.resize(f64_f, (32, 32), interpolation=cv2.INTER_AREA) > 0.35).astype(np.float32)
     o16_q = np.stack([
         cv2.resize(maps_q[..., 2], (16, 16), interpolation=cv2.INTER_AREA),
         cv2.resize(maps_q[..., 3], (16, 16), interpolation=cv2.INTER_AREA),
@@ -416,6 +510,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     side_lo_q = 0.5 * (float((m64[32:56, :20] > 0.40).mean()) + float((m64[32:56, 44:] > 0.40).mean()))
     fh_cov_q = float((m64[12:28, 20:44] > 0.35).mean())
     tp_q, bp_q, cs_q = _extract_profiles_64(m64, f64)
+    tp_qf, bp_qf, _ = _extract_profiles_64(m64_f, f64_f)
     pb_geo, upper_side_q, _lower_neck_q = _detect_pulled_back_from_photo(rgb, lm, photo_hair)
     is_buzz_q = (float(st_pred[2]) > 0.72 and top_area < 0.22) or (top_area < 0.085 and side_lo_q < 0.02)
     is_dreads_q = (not is_buzz_q) and ((float(st_pred[1]) > 0.45 and pc > 0.52) or (pc > 0.72 and side_lo_q > 0.07))
@@ -513,9 +608,9 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     sim_d0 = bank['dino'] @ dino_q
     sim_d1 = bank['dino'] @ dino_qf
     iou_h0 = zone_iou(bank['m32'], m32_q)
-    iou_h1 = zone_iou(bank['m32_flip'], m32_q)
+    iou_h1 = zone_iou(bank['m32'], m32_qf)
     iou_f0 = fh_skin_iou(bank['f32'], f32_q)
-    iou_f1 = fh_skin_iou(bank['f32_flip'], f32_q)
+    iou_f1 = fh_skin_iou(bank['f32'], f32_qf)
     osim0 = orient_sim(bank['o16'], o16_q)
     osim1 = orient_sim(bank['o16_flip'], o16_q)
 
@@ -640,9 +735,9 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     # Julian->15329, Syahrul->59418, Pablo->46237, 701961->164474!) + targeted style refinements only!
     if bank.get('has_v95_profiles'):
         sim_top0 = np.clip(1.0 - np.abs(bank['top_prof'] - tp_q[None]).mean(axis=1) * 3.5, 0.0, 1.0)
-        sim_top1 = np.clip(1.0 - np.abs(bank['top_prof_flip'] - tp_q[None]).mean(axis=1) * 3.5, 0.0, 1.0)
+        sim_top1 = np.clip(1.0 - np.abs(bank['top_prof'] - tp_qf[None]).mean(axis=1) * 3.5, 0.0, 1.0)
         sim_bot0 = np.clip(1.0 - np.abs(bank['bot_prof'] - bp_q[None]).mean(axis=1) * 3.2, 0.0, 1.0)
-        sim_bot1 = np.clip(1.0 - np.abs(bank['bot_prof_flip'] - bp_q[None]).mean(axis=1) * 3.2, 0.0, 1.0)
+        sim_bot1 = np.clip(1.0 - np.abs(bank['bot_prof'] - bp_qf[None]).mean(axis=1) * 3.2, 0.0, 1.0)
         sim_vol = np.clip(1.0 - np.abs(top_h_db - pred_top_q) * 42.0 - np.abs(lo_s_db - pred_los_q) * 32.0, 0.0, 1.0)
         sim_fh_open = np.clip(1.0 - np.abs(fh_cov_db - fh_cov_q) * 3.0, 0.0, 1.0)
         # Targeted crown-span & hairline bonuses ONLY on pulled-back (4cb434e7->181568) & buzz (camarda hairline)
@@ -659,10 +754,10 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         sc0 = (0.22 * sim_d0 + 0.22 * iou_h0 + 0.14 * iou_f0 + 0.09 * osim0 + 0.11 * sim_g
                + 0.08 * sim_top0 + 0.05 * sim_bot0 + 0.06 * sim_vol + 0.03 * sim_fh_open + extra0 + st_pen)
         sc1 = (0.22 * sim_d1 + 0.22 * iou_h1 + 0.14 * iou_f1 + 0.09 * osim1 + 0.11 * sim_g
-               + 0.08 * sim_top1 + 0.05 * sim_bot1 + 0.06 * sim_vol + 0.03 * sim_fh_open + extra1 + st_pen - 0.015)
+               + 0.08 * sim_top1 + 0.05 * sim_bot1 + 0.06 * sim_vol + 0.03 * sim_fh_open + extra1 + st_pen - 0.006)
     else:
         sc0 = 0.32 * sim_d0 + 0.26 * iou_h0 + 0.18 * iou_f0 + 0.10 * osim0 + 0.14 * sim_g + st_pen
-        sc1 = 0.32 * sim_d1 + 0.26 * iou_h1 + 0.18 * iou_f1 + 0.10 * osim1 + 0.14 * sim_g + st_pen - 0.015
+        sc1 = 0.32 * sim_d1 + 0.26 * iou_h1 + 0.18 * iou_f1 + 0.10 * osim1 + 0.14 * sim_g + st_pen - 0.006
     sc_best = np.maximum(sc0, sc1)
     is_mir = sc1 > sc0
     sc_best[~avail] = -999.0
@@ -728,7 +823,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
 
     # 1. Diverse gate-free whole-head candidates (visual appearance + outer hair + bare forehead notch!)
     ng0 = 0.38 * sim_d0 + 0.30 * iou_h0 + 0.24 * iou_f0 + 0.08 * osim0 + cap_pen
-    ng1 = 0.38 * sim_d1 + 0.30 * iou_h1 + 0.24 * iou_f1 + 0.08 * osim1 + cap_pen - 0.015
+    ng1 = 0.38 * sim_d1 + 0.30 * iou_h1 + 0.24 * iou_f1 + 0.08 * osim1 + cap_pen - 0.006
     ng_best = np.maximum(ng0, ng1)
     ng_mir = ng1 > ng0
     ranked_nogate = [str(pids[int(i)]) for i in np.argsort(np.where(avail, ng_best, -999.0))[::-1][:8]]
@@ -736,17 +831,17 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     # 1b. Appearance-first style specialists (DINOv2 + hairline contour + 3D top/side taper, immune to raw 2D mask width noise)
     if bank.get('has_v95_profiles'):
         sty0 = 0.44 * sim_d0 + 0.20 * sim_bot0 + 0.18 * sim_vol + 0.10 * iou_f0 + 0.08 * sim_fh_open + cap_pen + fc_pen
-        sty1 = 0.44 * sim_d1 + 0.20 * sim_bot1 + 0.18 * sim_vol + 0.10 * iou_f1 + 0.08 * sim_fh_open + cap_pen + fc_pen - 0.015
+        sty1 = 0.44 * sim_d1 + 0.20 * sim_bot1 + 0.18 * sim_vol + 0.10 * iou_f1 + 0.08 * sim_fh_open + cap_pen + fc_pen - 0.006
     else:
         sty0 = 0.65 * sim_d0 + 0.35 * iou_f0 + cap_pen
-        sty1 = 0.65 * sim_d1 + 0.35 * iou_f1 + cap_pen - 0.015
+        sty1 = 0.65 * sim_d1 + 0.35 * iou_f1 + cap_pen - 0.006
     sty_best = np.maximum(sty0, sty1)
     sty_mir = sty1 > sty0
     ranked_style = [str(pids[int(i)]) for i in np.argsort(np.where(avail, sty_best, -999.0))[::-1][:6]]
 
     # 2. Cross-penalty-free Cap (Top + Fringe + Forehead Opening) specialists for rakit
     cap0 = 0.32 * sim_d0 + 0.24 * ziou(bank['m32'], m32_q, z_top) + 0.22 * ziou(bank['m32'], m32_q, z_fh) + 0.22 * iou_f0 + cap_pen + fc_pen
-    cap1 = 0.32 * sim_d1 + 0.24 * ziou(bank['m32_flip'], m32_q, z_top) + 0.22 * ziou(bank['m32_flip'], m32_q, z_fh) + 0.22 * iou_f1 + cap_pen + fc_pen - 0.015
+    cap1 = 0.32 * sim_d1 + 0.24 * ziou(bank['m32'], m32_qf, z_top) + 0.22 * ziou(bank['m32'], m32_qf, z_fh) + 0.22 * iou_f1 + cap_pen + fc_pen - 0.006
     cap_best = np.maximum(cap0, cap1)
     cap_mir = cap1 > cap0
     ranked_cap = [str(pids[int(i)]) for i in np.argsort(np.where(avail, cap_best, -999.0))[::-1][:5]]

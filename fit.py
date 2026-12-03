@@ -1091,6 +1091,11 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     rakit_label = nr_label
     rakit_score = best
     rakit_is_asm = False
+    rakit_asm_info = None
+    nr_hair_dir = str(pick.get('path') or hair_dir or '')
+    rakit_hair_dir = nr_hair_dir
+    nr_mirrored = bool(pick.get('mirror'))
+    rakit_mirrored = nr_mirrored
     try:
         faces = {first: out_face}
         # Diverse candidate pool (capped at 8 unique extras -> fast parallel workers):
@@ -1183,21 +1188,27 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
             rakit_is_asm = True
             rakit_score = s_a
             rakit_label = f"{names[part['cap']]}+{names[part['sides']]}"
+            rakit_asm_info = {'cap': str(lib_map[names[part['cap']]]), 'side': str(lib_map[names[part['sides']]]),
+                              'mode': str(part['mode'])}
+            rakit_mirrored = bool(int(texproj.options(tex_opts).get('hair_mirror', 0)) == 2)
             print(f'high quality hair: assembled[{part["mode"]}] hair kept ({s_a:.3f})', flush=True)
         if best_pid not in (first, None):
             print(f'high quality hair: {best_pid} kept ({best:.3f})', flush=True)
             rakit_score = best
+            rakit_hair_dir = str(lib_map[best_pid])
             if (tmp / best_pid / f'cand_meta_{player_id}.npz').exists():
                 meta = _promote_candidate(tmp / best_pid, out_root_p, player_id, st, lib,
                                           b=kw.get('b'), field=kw.get('field'), sliders=kw.get('sliders'),
                                           copy_files=True, finalize=True)
                 rakit_label = meta.get('label', str(best_pid))
+                rakit_mirrored = bool(meta.get('mirrored', '_M' in rakit_label))
             else:
                 p_w = hairsculpt.pick_for(pick, best_pid, lib_map)
                 st_w = {**st, 'optb_pick': p_w, 'optb_force': str(best_pid)} if p_w is not None else dict(st)
                 finish_hair(st_w, str(lib_map[best_pid]), lib, tex_opts, tex_edit, out_root, player_id,
                             crown=False, **{k: v for k, v in kw.items() if k != 'crown'})
-                rakit_label = str(best_pid)
+                rakit_mirrored = bool((st_w.get('optb_pick') or {}).get('mirror'))
+                rakit_label = f"{best_pid}{'_M' if rakit_mirrored else ''}"
     finally:
         st.pop('_photo_hair', None)
         st.pop('_photo_face', None)
@@ -1218,15 +1229,20 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
         _write_variant_manifest(
             out_root_p, player_id, active='rakit',
             variants={
-                'nonrakit': {'label': nr_label, 'score': round(float(nr_score), 3)},
-                'rakit': {'label': rakit_label, 'score': round(float(rakit_score), 3), 'assembled': bool(rakit_is_asm)},
+                'nonrakit': {'label': nr_label, 'score': round(float(nr_score), 3),
+                             'hair_dir': nr_hair_dir, 'mirror': bool(nr_mirrored)},
+                'rakit': {'label': rakit_label, 'score': round(float(rakit_score), 3),
+                          'assembled': bool(rakit_is_asm), 'hair_dir': rakit_hair_dir,
+                          'mirror': bool(rakit_mirrored),
+                          **({'asm': rakit_asm_info} if rakit_asm_info else {})},
             },
         )
     else:
         _clear_variants(out_root_p, player_id)
 
 
-def finish_hair_rakit(st, cap_dir, side_dir, mode, lib, tex_opts, tex_edit, out_root, player_id, sliders=None):
+def finish_hair_rakit(st, cap_dir, side_dir, mode, lib, tex_opts, tex_edit, out_root, player_id, sliders=None,
+                      keep_variants=False):
     """Manual 2-part hair assembly on top of a generated face (`prehair_<id>.pkl`):
     builds `cap_dir` (top/fringe) fully onto `out_root/player_id`, builds `side_dir` (sides/back) into a fast
     scratch folder, merges them with `rakit.merge(..., owners=(0, 1, 1), mode=mode)` (matching strand colors
@@ -1238,17 +1254,18 @@ def finish_hair_rakit(st, cap_dir, side_dir, mode, lib, tex_opts, tex_edit, out_
     import rakit
     mode = mode if mode in ('mullet', 'twoblock') else 'twoblock'
     out_root_p = Path(out_root)
-    _clear_variants(out_root_p, player_id)
+    if not keep_variants:
+        _clear_variants(out_root_p, player_id)
     out_face = out_root_p / player_id
     # Build cap donor fully onto out_face (crown=False preserves existing head_auto skull geometry!)
-    st_cap = {k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force', 'photo_sweep')}
+    st_cap = {k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force', 'photo_sweep', 'photo_dir')}
     st_cap['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
     finish_hair(st_cap, cap_dir, lib, tex_opts, tex_edit, out_root, player_id, sliders=sliders, crown=False)
     if not side_dir or Path(side_dir).resolve() == Path(cap_dir).resolve():
         return
     tmp = Path(tempfile.mkdtemp(prefix='rakit_man_', dir=out_root))
     try:
-        st_side = {k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force', 'photo_sweep')}
+        st_side = {k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force', 'photo_sweep', 'photo_dir')}
         st_side['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
         finish_hair(st_side, side_dir, lib, tex_opts, tex_edit, str(tmp / 'side'), player_id,
                     sliders=sliders, crown=False, fast_cand=True)
@@ -1275,17 +1292,106 @@ def finish_hair_rakit(st, cap_dir, side_dir, mode, lib, tex_opts, tex_edit, out_
         bad = rakit.missing_textures(out_face, player_id)
         if bad:
             raise RuntimeError('rakit manual: missing textures:\n  ' + '\n  '.join(bad))
-        # Record assembly tag inside fitcache_<id>.npz cleanly
+        # Record assembly metadata inside fitcache_<id>.npz cleanly (enables instant manual mirror on assembled hair!)
         fc_p = out_root_p / f'fitcache_{player_id}.npz'
         if fc_p.exists():
             with np.load(fc_p, allow_pickle=True) as fc_in:
                 data_fc = {k: fc_in[k] for k in fc_in.files}
+            hm_flag = int(int(texproj.options(tex_opts).get('hair_mirror', 0)) == 2)
             data_fc['hair_guard'] = json.dumps({'final': f'RakitManual({Path(cap_dir).name}+{Path(side_dir).name}, {mode})'})
+            data_fc['hair_mirrored'] = hm_flag
+            data_fc['hair_asm'] = json.dumps({'cap': str(cap_dir), 'side': str(side_dir), 'mode': mode})
             np.savez(fc_p, **data_fc)
         print(f'manual 2-part hair assembly[{mode}]: cap {Path(cap_dir).name} + sides/back {Path(side_dir).name} '
               f'(tris={assembled["triangles"]}, tucked={assembled["tucked_vertices"]})', flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def mirror_current_hair(st, out_root, player_id, mode, lib, tex_opts, tex_edit, sliders=None):
+    """Fast manual horizontal mirror (Kiri <-> Kanan) of the currently active hair (Non-Rakit, Rakit,
+    2-part assembled, or Donor Library) without re-running full face fitting or Rakit candidate search.
+    Updates Dual-Mode active variant snapshot cleanly when present. -> bool (new mirrored state)."""
+    import re as _re
+    out_root_p = Path(out_root)
+    fc_p = out_root_p / f'fitcache_{player_id}.npz'
+    fc_hair_dir, fc_guard, fc_asm, cur_mir = '', '', None, None
+    if fc_p.exists():
+        with np.load(fc_p, allow_pickle=True) as z:
+            if 'hair_dir' in z:
+                fc_hair_dir = str(z['hair_dir'])
+            if 'hair_guard' in z:
+                fc_guard = str(z['hair_guard'])
+            if 'hair_mirrored' in z:
+                cur_mir = bool(int(z['hair_mirrored']))
+            if 'hair_asm' in z and str(z['hair_asm']):
+                try:
+                    fc_asm = json.loads(str(z['hair_asm']))
+                except ValueError:
+                    pass
+    vpath = out_root_p / f'variants_{player_id}.json'
+    vmeta = None
+    act_tag = None
+    if vpath.exists():
+        try:
+            vmeta = json.loads(vpath.read_text(encoding='utf-8'))
+            act_tag = vmeta.get('active')
+        except (OSError, ValueError):
+            vmeta = None
+    act_info = (vmeta or {}).get('variants', {}).get(act_tag) if act_tag else None
+    if cur_mir is None:
+        if act_info and 'mirror' in act_info:
+            cur_mir = bool(act_info['mirror'])
+        elif act_info and '_M' in str(act_info.get('label', '')):
+            cur_mir = True
+        elif '_M)' in fc_guard:
+            cur_mir = True
+        else:
+            cur_mir = False
+
+    if str(mode).lower() == 'toggle':
+        want_mir = not cur_mir
+    else:
+        want_mir = int(mode) == 2
+    hm_val = 2 if want_mir else 1
+    eff_tex = {**(tex_opts or {}), 'hair_mirror': hm_val, 'hair_rb': 0}
+
+    asm_info = (act_info or {}).get('asm') or fc_asm
+    if asm_info and asm_info.get('cap') and asm_info.get('side'):
+        finish_hair_rakit(st, asm_info['cap'], asm_info['side'], asm_info.get('mode', 'twoblock'),
+                          lib, eff_tex, tex_edit, out_root, player_id, sliders=sliders, keep_variants=True)
+    else:
+        # Resolve exact active donor folder (supports current active Dual-Mode variant AND older builds!)
+        donor = (act_info or {}).get('hair_dir') or fc_hair_dir
+        if (not donor or not Path(donor).exists()) and act_info and act_info.get('label'):
+            pid_m = _re.sub(r'_M$', '', str(act_info['label']).split('+')[0])
+            cand = hairsculpt._lib_pid_map(lib).get(pid_m)
+            if cand:
+                donor = str(cand)
+        if (not donor or not Path(donor).exists()) and fc_guard:
+            m_id = _re.search(r'\((\d+)', fc_guard)
+            if m_id:
+                cand = hairsculpt._lib_pid_map(lib).get(m_id.group(1))
+                if cand:
+                    donor = str(cand)
+        if not donor or not Path(donor).exists():
+            donor = st.get('best_hair_dir') or 'auto'
+        st_m = {k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force', 'photo_sweep', 'photo_dir')}
+        st_m['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
+        finish_hair(st_m, donor, lib, eff_tex, tex_edit, out_root, player_id,
+                    sliders=sliders, crown=False, sweep=False)
+
+    # Keep Dual-Mode variant snapshot & manifest synced so switching Non-Rakit <-> Rakit preserves the mirror!
+    if vmeta and act_tag and act_tag in vmeta.get('variants', {}):
+        _save_variant_snapshot(out_root_p, player_id, act_tag)
+        info = dict(vmeta['variants'][act_tag])
+        base_lbl = _re.sub(r'_M$', '', str(info.get('label', '')))
+        info['label'] = f'{base_lbl}_M' if want_mir else base_lbl
+        info['mirror'] = bool(want_mir)
+        vmeta['variants'][act_tag] = info
+        _write_variant_manifest(out_root_p, player_id, active=act_tag, variants=vmeta['variants'])
+    print(f'HAIR_MIRROR_STATE {1 if want_mir else 0}', flush=True)
+    return want_mir
 
 
 def _assembled_raw_strands(assembled, out_root, player_id):
@@ -1448,6 +1554,7 @@ def _promote_candidate(cand_root, out_root, player_id, st, lib, b=None, field=No
         hair_dir = str(z['hair_dir']) if 'hair_dir' in z else ''
         hair_guard = str(z['hair_guard']) if 'hair_guard' in z else ''
         meta['label'] = str(z['label']) if 'label' in z else Path(hair_dir).name
+        meta['mirrored'] = bool(int(z['hair_mirrored'])) if 'hair_mirrored' in z else ('_M' in meta['label'])
         post_cache = {k[5:]: z[k] for k in z.files if k.startswith('post_')}
     if field is None:
         field, _ = shape.build_field(st['fit']['cache'], st['sliders'])
@@ -1455,6 +1562,7 @@ def _promote_candidate(cand_root, out_root, player_id, st, lib, b=None, field=No
     fit_w = {**st['fit'], 'cache': {**st['fit']['cache'], **post_cache}}
     if hair_guard:
         fit_w['cache']['hair_guard'] = hair_guard
+    fit_w['cache']['hair_mirrored'] = int(meta['mirrored'])
     eff_sliders = {**{k: v for k, v in (st['sliders'] or {}).items() if k not in hairshape.ALL},
                    **{k: v for k, v in (sliders or {}).items() if k in hairshape.ALL}}
     f_face_tex = out_face / 'sourceimages' / '#windx11' / 'face_bsm_alp.ftex'
@@ -1509,6 +1617,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     # 3D GroomField + orientation + bare-forehead shape, transplants it universally (template &
     # custom-UV bases!), then sculpts its 3D volume/silhouette/fringe/taper-fade/color directly to the photo!
     ai_mat_dir, ai_flags, optb_pick, optb_tpl_uv = None, {}, None, True
+    hm_mode = int(texproj.options(tex_opts).get('hair_mirror', 0))  # 0=Auto, 1=Force normal, 2=Force mirror
+    actual_mirror = False
     if use_opt_b:
         force = Path(hair_dir).name if hair_dir != 'auto' else None   # a donor chosen in Tab 02: its topology
         if 'optb_pick' not in st or st.get('optb_force') != force:
@@ -1526,6 +1636,13 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             use_opt_b = False
             gen_proc = True
         else:
+            if hm_mode == 1 and optb_pick.get('mirror'):
+                optb_pick = {**optb_pick, 'mirror': False}
+                st['optb_pick'] = optb_pick
+            elif hm_mode == 2 and not optb_pick.get('mirror'):
+                optb_pick = {**optb_pick, 'mirror': True}
+                st['optb_pick'] = optb_pick
+            actual_mirror = bool(optb_pick['mirror'])
             hair_dir = optb_pick['path']
             print(f"Option B Neural Topology: {optb_pick['pid']}{'(mirror)' if optb_pick['mirror'] else ''} "
                   f"sc={optb_pick['score']:.3f} [curly={optb_pick['is_curly']} dreads={optb_pick['is_dreads']} "
@@ -1562,6 +1679,18 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             if not texproj.options(tex_opts).get('hair_color_user'):
                 tex_opts = {**(tex_opts or {}),
                             **{k: texproj.DEFAULTS[k] for k in texproj.HAIR if k.startswith(('hair_', 'scalp_'))}}
+        elif hm_mode == 2 and not gen_proc:
+            # Manual Mirror in Mode 0 (Donor Library): reuse universal mirrored transplant cleanly!
+            hair_bytes, extra_tex, moved, nrm_h, _mir_tpl = hairsculpt.transplant_universal(
+                hair_dir, base_dir, new_verts, b, P, tex, nrm, cover=weight, bearded=bearded,
+                mirror=True, rgb=st.get('rgb_raw', rgb), lm=fit['lm_photo'], target_field=field
+            )
+            actual_mirror = True
+            if _mir_tpl and texture_ok('hair transplant', tex, moved, 0.75):
+                tex, nrm = moved, nrm_h
+                if photo_hair_on_top(st.get('rgb_raw', rgb), st['fit']['lm_photo']) < 0.05:
+                    tex, nrm = clean_bald_scalp(tex, nrm, new_verts, b['uvs'], b['tris'], P, cover=weight)
+            fpk_files['hair_high.fmdl'] = hair_bytes
         else:
             try:
                 hair_bytes, extra_tex, moved, nrm_h = hair.transplant(hair_dir, base.load(hair_dir), new_verts, b, P, tex,
@@ -1768,18 +1897,19 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                 print(f'head height to the photo: {h * 1000:+.1f} mm, built again')
                 return finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=b, sliders=sliders,
                                    crown=False, sweep=sweep)
-        # AI Hybrid 3D: the hair combed the photo's way (512 px matches hairsculpt.sweep; workers reuse _ren_lm_384!)
-        if sweep and use_opt_b and optb_pick is not None:
-            if 'photo_sweep' not in st:
-                st['photo_sweep'] = hairsculpt.sweep(st.get('rgb_raw', rgb), lm=fit.get('lm_photo'))
-            ps = st['photo_sweep']
-            if ps is not None and abs(ps) >= hairsculpt.SWEEP_MIN:
+        # AI Hybrid 3D: auto-verify hair sweep & side-part direction vs photo (skipped when user forced hair_mirror 1/2!)
+        if sweep and use_opt_b and optb_pick is not None and hm_mode == 0:
+            if 'photo_dir' not in st:
+                st['photo_dir'] = hairsculpt.hair_direction(st.get('rgb_raw', rgb), lm=fit.get('lm_photo'))
+            pdir = st['photo_dir']
+            if pdir is not None:
                 import hairgen
                 sw_sz = 384 if fast_cand else 800
                 sw_lm = st.get('_ren_lm_384') if fast_cand else None
-                rs = hairsculpt.sweep(hairgen._render_fast_photo(str(out), size=sw_sz), lm=sw_lm)
-                if rs is not None and abs(rs) >= hairsculpt.SWEEP_MIN and ps * rs < 0:
-                    print(f"hair combed the other way than the photo ({rs:+.2f}, photo {ps:+.2f}): "
+                rdir = hairsculpt.hair_direction(hairgen._render_fast_photo(str(out), size=sw_sz), lm=sw_lm)
+                flip_it, reason = hairsculpt.should_mirror_hair(pdir, rdir)
+                if flip_it:
+                    print(f"hair combed the other way than the photo ({reason}): "
                           f"{optb_pick['pid']} {'unmirrored' if optb_pick['mirror'] else 'mirrored'}, built again", flush=True)
                     st['optb_pick'] = {**optb_pick, 'mirror': not optb_pick['mirror']}
                     st['optb_force'] = Path(hair_dir).name   # the next build takes this pick as it is, no new search
@@ -1885,6 +2015,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
         post_c = post_hair(out, sliders, tex_opts, out_root, player_id, P,
                            force_plain_hair=bool(use_opt_b and locals().get('two_tone_baked')))
         fit['cache'].update(post_c)
+        fit['cache']['hair_mirrored'] = int(actual_mirror)
         if fast_cand:
             # Save lightweight metadata + raw tex array (~6 ms) so finish_hair_best can promote the winner directly
             # without rebuilding it from scratch! FTEX stays fmt=0 until promoted.
@@ -1893,7 +2024,8 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
             lbl = (f"{optb_pick['pid']}{'_M' if optb_pick.get('mirror') else ''}"
                    if (use_opt_b and optb_pick) else Path(hair_dir or '').name)
             meta_d = {'tex_opts': json.dumps(tex_opts or {}), 'hair_dir': str(hair_dir or ''),
-                      'hair_guard': str(fit['cache'].get('hair_guard', '')), 'label': lbl}
+                      'hair_guard': str(fit['cache'].get('hair_guard', '')), 'label': lbl,
+                      'hair_mirrored': int(actual_mirror)}
             for k, v in post_c.items():
                 meta_d[f'post_{k}'] = v
             np.savez(Path(out_root) / f'cand_meta_{player_id}.npz', **meta_d)
@@ -3525,6 +3657,18 @@ def run_cli(argv):
         print('manual 2-part hair assembly: face of the last generate kept', flush=True)
         finish_hair_rakit(st, args[3], args[4], args[5], args[6] if len(args) > 6 else 'library',
                           tex, tex_edit, args[1], args[2], sliders=opt.get('--sliders'))
+        with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'wb') as f:
+            pickle.dump(st, f, protocol=pickle.HIGHEST_PROTOCOL)
+    elif args[0] == 'mirror':  # fit.py mirror <out dir> <player id> <toggle|0|1|2> [library] [--tex f] [--sliders f] [--texedit f]
+        import pickle
+        with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'rb') as f:
+            st = pickle.load(f)
+        tex = opt.get('--tex') or {}
+        tex = {**st['tex_opts'], **{k: v for k, v in tex.items()
+                                    if k in texproj.HAIR + texproj.EYE + texproj.POST + texproj.HAIR_GEN}}
+        print('mirroring active hair: face of the last generate kept', flush=True)
+        mirror_current_hair(st, args[1], args[2], args[3], args[4] if len(args) > 4 else 'library',
+                            tex, tex_edit, sliders=opt.get('--sliders'))
         with open(Path(args[1]) / f'prehair_{args[2]}.pkl', 'wb') as f:
             pickle.dump(st, f, protocol=pickle.HIGHEST_PROTOCOL)
     else:

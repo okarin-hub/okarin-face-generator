@@ -852,6 +852,34 @@ def tape_and_skin_bundle_check():
             f.unlink(missing_ok=True)
 check('Tab 04 Sports Tape / Kinesio UI + Tab 07 bundled library/skin status & EN i18n', tape_and_skin_bundle_check)
 
+
+def hair_mirror_ui_check():
+    assert hasattr(win, 'hair_mirror_box') and 'hair_mirror' in win.tex
+    assert hasattr(win, 'btn_mirror_hair') and hasattr(win, 'btn_mirror_prev')
+    assert win.tex_values()['hair_mirror'] == 0
+    win.hair_mirror_box.setValue(2)
+    assert win.tex_values()['hair_mirror'] == 2
+    steps = win._mirror_steps('99999', 'toggle')
+    assert steps[0][0] == 'Membalik arah rambut (Mirror)'
+    assert steps[0][1][:5] == ['fit.py', 'mirror', tmp, '99999', 'toggle'], steps[0][1][:6]
+    assert steps[1][0] == 'Merender preview'
+    # Verify callback syncs hair_mirror_box cleanly from HAIR_MIRROR_STATE
+    steps[0][2](['HAIR_MIRROR_STATE 0'])
+    assert win.hair_mirror_box.value() == 1
+    steps[0][2](['HAIR_MIRROR_STATE 1'])
+    assert win.hair_mirror_box.value() == 2
+    win.hair_mirror_box.setValue(0)
+    old_lang = lang.LANG
+    try:
+        lang.LANG = 'en'
+        for s_id in ('Arah rambut', 'Otomatis (ikut foto)', 'Asli donor (tanpa mirror)',
+                     'Mirror (kiri ↔ kanan)', '↔ Balik', '↔ Mirror Rambut',
+                     'Membalik arah rambut (Mirror)', 'Mirror Rambut'):
+            assert lang.T(s_id) != s_id, f'missing EN translation for {s_id}'
+    finally:
+        lang.LANG = old_lang
+check('Tab 03 & Tab 05 manual Mirror Rambut controls, fit.py mirror queue & EN i18n', hair_mirror_ui_check)
+
 print(f'{len(checks)} ok: ' + ', '.join(checks))
 for name, tb in errors:
     print(f'\nFAILED {name}\n{tb}')

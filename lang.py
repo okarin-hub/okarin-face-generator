@@ -1028,6 +1028,23 @@ EN = {
     'Model 3D lengan & paha aktif': '3D arm & thigh models active',
     'Library kulit bawaan belum ditemukan — isi folder game lalu klik Ambil, atau tambahkan folder library\\skin.':
         'Bundled skin library not found — set the game folder and click Fetch, or add library\\skin.',
+    # Manual & Auto Hair Mirror (Kiri <-> Kanan)
+    'Arah rambut': 'Hair direction',
+    'Otomatis (ikut foto)': 'Auto (follow photo)',
+    'Asli donor (tanpa mirror)': 'Original donor (no mirror)',
+    'Mirror (kiri ↔ kanan)': 'Mirrored (left ↔ right)',
+    'Arah belahan / sisiran rambut: Otomatis mengikuti foto, atau paksa Asli / Mirror kiri ↔ kanan. Klik "↔ Balik" untuk langsung membalik rambut model saat ini.':
+        'Hair parting / comb direction: Auto follows the photo, or force Original / Mirrored left ↔ right. Click "↔ Flip" to flip the current model hair right away.',
+    '↔ Balik': '↔ Flip',
+    'Langsung balik arah belahan / sisiran rambut kiri ↔ kanan pada model saat ini':
+        'Instantly flip hair parting / sweep direction left ↔ right on the current model',
+    '↔ Mirror Rambut': '↔ Mirror Hair',
+    'Balik arah belahan / sisiran rambut kiri ↔ kanan pada hasil saat ini':
+        'Flip hair parting / sweep direction left ↔ right on the current result',
+    'Membalik arah rambut (Mirror)': 'Mirroring hair direction',
+    'Mirror Rambut': 'Mirror Hair',
+    'Buat face terlebih dahulu (BUAT FACE OTOMATIS) sebelum membalik arah rambut.':
+        'Generate the face first (CREATE FACE AUTOMATICALLY) before mirroring the hair.',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

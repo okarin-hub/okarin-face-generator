@@ -3511,6 +3511,25 @@ class Main(QMainWindow):
         self.tex['hair_fade'] = self.hair_fade_box
         fade_row.addWidget(self.hair_fade_box, 1)
         swl.addLayout(fade_row)
+        # Hair horizontal direction / manual mirror (0=Auto from photo, 1=Original donor, 2=Mirrored L<->R)
+        mir_row = QHBoxLayout()
+        mir_row.setSpacing(6)
+        mir_row.addWidget(QLabel('Arah rambut'))
+        self.hair_mirror_box = ComboValue()
+        for mlbl in ('Otomatis (ikut foto)', 'Asli donor (tanpa mirror)', 'Mirror (kiri ↔ kanan)'):
+            self.hair_mirror_box.addItem(mlbl)
+        self.hair_mirror_box.setValue(texproj.DEFAULTS['hair_mirror'])
+        self.hair_mirror_box.setToolTip(
+            'Arah belahan / sisiran rambut: Otomatis mengikuti foto, atau paksa Asli / Mirror kiri ↔ kanan. '
+            'Klik "↔ Balik" untuk langsung membalik rambut model saat ini.'
+        )
+        self.tex['hair_mirror'] = self.hair_mirror_box
+        mir_row.addWidget(self.hair_mirror_box, 1)
+        self.btn_mirror_hair = QPushButton('↔ Balik', objectName='camBtn')
+        self.btn_mirror_hair.setToolTip('Langsung balik arah belahan / sisiran rambut kiri ↔ kanan pada model saat ini')
+        self.btn_mirror_hair.clicked.connect(lambda: self._mirror_hair_now())
+        mir_row.addWidget(self.btn_mirror_hair)
+        swl.addLayout(mir_row)
         col.addWidget(sw_card)
 
         # Two-Tone / Ombre Hair Color Card (Live root-to-tip gradient!)
@@ -3984,6 +4003,10 @@ class Main(QMainWindow):
         hh.addWidget(p_ico)
         self.preview_sync_pill = QLabel('Warna sinkron dengan Tab 03', objectName='statusOk')
         hh.addWidget(self.preview_sync_pill)
+        self.btn_mirror_prev = QPushButton('↔ Mirror Rambut', objectName='camBtn')
+        self.btn_mirror_prev.setToolTip('Balik arah belahan / sisiran rambut kiri ↔ kanan pada hasil saat ini')
+        self.btn_mirror_prev.clicked.connect(lambda: self._mirror_hair_now())
+        hh.addWidget(self.btn_mirror_prev)
         hcl.addLayout(hh)
         self.preview = FitLabel('Belum ada face. Jalankan Generate dulu.')
         self.preview.setMinimumHeight(280)
@@ -4944,6 +4967,52 @@ class Main(QMainWindow):
                 ('Merender preview', ['portrait.py', face, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png',
                                       '--photo', self.photo, WORK / f'miniphoto_{pid}.png'],
                  lambda _o: self._show_preview(pid))]
+
+    def _mirror_steps(self, pid, mode='toggle'):
+        """Fast manual horizontal mirror (fit.py mirror) of the active hair without full regenerate."""
+        args = ['fit.py', 'mirror', WORK, pid, str(mode), self.lib.text()]
+        if self.hair_type.currentData():
+            args += ['--hairtype', self.hair_type.currentData()]
+        if self.slider_values():
+            sfile = WORK / f'sliders_{pid}.json'
+            sfile.write_text(json.dumps(self.slider_values()), encoding='utf-8')
+            args += ['--sliders', sfile]
+        tfile = WORK / f'tex_{pid}.json'
+        tfile.write_text(json.dumps(self.tex_values()), encoding='utf-8')
+        args += ['--tex', tfile]
+        lfile = WORK / f'texedit_{pid}.npz'
+        self._save_layers(pid)
+        if lfile.exists():
+            args += ['--texedit', lfile]
+
+        def _on_mirrored(lines):
+            for ln in lines or ():
+                if ln.startswith('HAIR_MIRROR_STATE '):
+                    st_val = 2 if ln.split()[-1] == '1' else 1
+                    if hasattr(self, 'hair_mirror_box'):
+                        self.hair_mirror_box.blockSignals(True)
+                        self.hair_mirror_box.setValue(st_val)
+                        self.hair_mirror_box.blockSignals(False)
+
+        face = WORK / pid
+        return [('Membalik arah rambut (Mirror)', args, _on_mirrored),
+                ('Merender preview', ['portrait.py', face, WORK / f'preview_{pid}.png', WORK / f'mini_{pid}.png',
+                                      '--photo', self.photo, WORK / f'miniphoto_{pid}.png'],
+                 lambda _o: self._show_preview(pid))]
+
+    def _mirror_hair_now(self):
+        """1-click instant manual horizontal flip (Kiri <-> Kanan) of the active built hair."""
+        if self.queue or self._is_busy_proc():
+            self.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
+            return
+        pid = self.pid.text().strip()
+        if not pid or not (WORK / f'prehair_{pid}.pkl').exists():
+            QMessageBox.information(
+                self, lang.T('Mirror Rambut'),
+                lang.T('Buat face terlebih dahulu (BUAT FACE OTOMATIS) sebelum membalik arah rambut.'),
+            )
+            return
+        self.run(self._mirror_steps(pid, 'toggle'))
 
     def open_rakit_manual(self):
         """Tab 02 dialog: manually combine 2 Konami hair donors (Top/Fringe Cap + Sides/Back) onto current face."""

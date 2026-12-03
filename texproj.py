@@ -72,7 +72,8 @@ DEFAULTS['hair_ombre_split'] = 50        # Two-Tone / Ombre root->tip transition
 OMBRE = ('hair_ombre_color', 'hair_ombre_amount', 'hair_ombre_split')
 DEFAULTS['hair_rb'] = 1   # 1 (default) = AI Hybrid 3D v2 auto-rakit: builds diverse top candidates, scores with
 #                           multi-signal judge, assembles 2/3-part when clearly better (>+0.012), & shapes to photo
-HAIR_GEN = ('hair_gen', 'hair_gen_dir', 'hair_color_user', 'hair_fade', 'hair_multi_view', 'hair_rb')   # hair step options: changing them needs no full generate
+DEFAULTS['hair_mirror'] = 0  # 0 = Auto (follow photo), 1 = Force unmirrored donor, 2 = Force horizontal mirror (L<->R)
+HAIR_GEN = ('hair_gen', 'hair_gen_dir', 'hair_color_user', 'hair_fade', 'hair_multi_view', 'hair_rb', 'hair_mirror')   # hair step options: changing them needs no full generate
 EYE = ('eye_color', 'eye_amount', 'eye_bright', 'own_eyes')   # own_eyes: owneye.py
 
 

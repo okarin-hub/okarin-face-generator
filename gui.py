@@ -2149,6 +2149,29 @@ class Main(QMainWindow):
         nb3.addStretch()
         self.ps_opts_stack.addWidget(nav_bar)
 
+        # Page 4: Sports Tape / Kinesio Accessories options bar
+        tape_bar = QWidget()
+        tb4 = QHBoxLayout(tape_bar)
+        tb4.setContentsMargins(0, 0, 0, 0)
+        tb4.setSpacing(6)
+        tb4.addWidget(QLabel('Tape / Perban (A)', objectName='playerPill'))
+        self.tape_part_arm = QPushButton('Lengan / Tangan', checkable=True, objectName='camBtn')
+        self.tape_part_thigh = QPushButton('Paha / Lutut', checkable=True, objectName='camBtn')
+        self.tape_part_arm.clicked.connect(lambda: self._tape_switch_part('arm'))
+        self.tape_part_thigh.clicked.connect(lambda: self._tape_switch_part('thigh'))
+        tb4.addWidget(self.tape_part_arm)
+        tb4.addWidget(self.tape_part_thigh)
+        row_tw, self.tape_width = self._val_slider(70, 140, 100, '%')
+        row_tw.setMaximumWidth(135)
+        tb4.addWidget(QLabel('Lebar'))
+        tb4.addWidget(row_tw)
+        btn_tape_top = QPushButton('Pasang ke Layer', objectName='primary')
+        icons.set_icon(btn_tape_top, 'bandage', role='primary', size=14)
+        btn_tape_top.clicked.connect(lambda: self._tape_apply(new_layer=False))
+        tb4.addWidget(btn_tape_top)
+        tb4.addStretch()
+        self.ps_opts_stack.addWidget(tape_bar)
+
         tl_top.addWidget(self.ps_opts_stack, 1)
 
         # Right side of top Photoshop bar: UV Guide, Fit, Undo, Redo, Save
@@ -2194,6 +2217,7 @@ class Main(QMainWindow):
             'restore': ('history',    'H', 'Kembalikan Asli / Hapus Editan (H)'),
             'tattoo':  ('tattoo',     'T', 'Tempel Gambar / Tato (T)'),
             'beard':   ('beard',      'G', 'Preset Janggut Library (G)'),
+            'tape':    ('bandage',    'A', 'Aksesoris Sports Tape / Perban Tangan & Kaki (A)'),
             'pan':     ('grab',       '',  'Geser Kanvas (Space)'),
             'zoom':    ('zoom_in',    '',  'Zoom Kanvas (Z)'),
         }
@@ -2211,7 +2235,7 @@ class Main(QMainWindow):
             self.tool_buttons[key] = b
             group.addButton(b)
             prl.addWidget(b, 0, Qt.AlignHCenter)
-            if key in ('restore', 'beard'):
+            if key in ('restore', 'tape'):
                 sp = QFrame()
                 sp.setFrameShape(QFrame.HLine)
                 sp.setStyleSheet('color: #282f40; margin: 3px 2px;')
@@ -2319,9 +2343,15 @@ class Main(QMainWindow):
         self.body_note.setWordWrap(True)
         self.body_note.setObjectName('hint')
         self.body_note.hide()
+        self.btn_open_tape = QPushButton('Aksesoris Tape / Perban (A)', objectName='camBtn')
+        icons.set_icon(self.btn_open_tape, 'bandage', role='default', size=14)
+        self.btn_open_tape.setToolTip('Pasang sports tape / perban tangan & kinesio tape kaki pada layer terpisah')
+        self.btn_open_tape.clicked.connect(lambda: self.tool_buttons['tape'].click())
+        self.btn_open_tape.hide()
         p0l.addWidget(self.hair_note)
         p0l.addWidget(self.body_note)
-        help_ = QLabel('Pintasan: S = Stamp (Alt+klik) · R = Haluskan · B = Kuas · I = Pipet · E = Base · H = Asli · T = Tato · G = Janggut · [ ] = Ukuran · Ctrl+Z/Y.')
+        p0l.addWidget(self.btn_open_tape)
+        help_ = QLabel('Pintasan: S = Stamp (Alt+klik) · R = Haluskan · B = Kuas · I = Pipet · E = Base · H = Asli · T = Tato · G = Janggut · A = Tape · [ ] = Ukuran · Ctrl+Z/Y.')
         help_.setWordWrap(True)
         help_.setObjectName('hint')
         p0l.addWidget(help_)
@@ -2367,6 +2397,113 @@ class Main(QMainWindow):
         bl.addWidget(self.beard_hint)
         self.ps_drawer_stack.addWidget(self.beard_group)
 
+        # Drawer Page 3: Sports Tape / Hand Bandage & Kinesio Tape Accessories
+        import tape as _tape_mod
+        tape_scroll = QScrollArea(widgetResizable=True)
+        tape_scroll.setFrameShape(QFrame.NoFrame)
+        p3 = QWidget()
+        p3l = QVBoxLayout(p3)
+        p3l.setContentsMargins(8, 6, 8, 8)
+        p3l.setSpacing(6)
+        thdr = QHBoxLayout()
+        thdr.setSpacing(5)
+        t_ico = QLabel()
+        t_ico.setFixedSize(15, 15)
+        icons.set_icon(t_ico, 'bandage', role='accent', size=14)
+        thdr.addWidget(t_ico)
+        thdr.addWidget(QLabel('AKSESORIS TAPE / PERBAN (A)', objectName='sectionTag'))
+        thdr.addStretch()
+        p3l.addLayout(thdr)
+
+        tform = QFormLayout()
+        tform.setSpacing(5)
+        self.tape_side = QComboBox()
+        for code, lbl in _tape_mod.SIDES:
+            self.tape_side.addItem(lbl, code)
+        self.tape_preset = QComboBox()
+        self.tape_preset.currentIndexChanged.connect(lambda _i: self._update_tape_finger_box())
+        tform.addRow('Sisi', self.tape_side)
+        tform.addRow('Model', self.tape_preset)
+        p3l.addLayout(tform)
+
+        # Finger selection sub-panel (shown only when preset == 'fingers' on arm)
+        self.tape_finger_box = QWidget()
+        fbl = QVBoxLayout(self.tape_finger_box)
+        fbl.setContentsMargins(0, 2, 0, 2)
+        fbl.setSpacing(4)
+        frow = QHBoxLayout()
+        frow.setSpacing(6)
+        self.tape_finger_checks = {}
+        for fkey, flbl in _tape_mod.FINGERS:
+            cb = QCheckBox(flbl)
+            cb.setChecked(fkey in ('ring', 'pinky'))
+            self.tape_finger_checks[fkey] = cb
+            frow.addWidget(cb)
+        frow.addStretch()
+        fbl.addLayout(frow)
+        rrow = QHBoxLayout()
+        rrow.setSpacing(6)
+        rrow.addWidget(QLabel('Jumlah lilitan'))
+        self.tape_rings = QComboBox()
+        self.tape_rings.addItem('1 Ring (standar)', 1)
+        self.tape_rings.addItem('2 Ring (perban ganda)', 2)
+        rrow.addWidget(self.tape_rings, 1)
+        fbl.addLayout(rrow)
+        self.tape_finger_box.hide()
+        p3l.addWidget(self.tape_finger_box)
+
+        # Quick color swatches + custom RGB picker
+        crow = QHBoxLayout()
+        crow.setSpacing(4)
+        crow.addWidget(QLabel('Warna'))
+        self._tape_color = _tape_mod.COLORS[0][1]
+        self.tape_color_btns = []
+        for cname, rgb in _tape_mod.COLORS:
+            sb = QPushButton('')
+            sb.setFixedSize(22, 22)
+            sb.setToolTip(cname)
+            sb.clicked.connect(lambda _c=False, rgb=rgb: self._set_tape_color(rgb))
+            self.tape_color_btns.append((sb, rgb))
+            crow.addWidget(sb)
+        self.tape_custom_btn = QPushButton('Custom…', objectName='camBtn')
+        self.tape_custom_btn.setToolTip('Pilih warna tape bebas (RGB)')
+
+        def _pick_tape_color():
+            r, g, b = self._tape_color
+            c = QColorDialog.getColor(QColor(r, g, b), parent=self)
+            if c.isValid():
+                self._set_tape_color((c.red(), c.green(), c.blue()))
+        self.tape_custom_btn.clicked.connect(_pick_tape_color)
+        crow.addWidget(self.tape_custom_btn)
+        crow.addStretch()
+        p3l.addLayout(crow)
+        self._set_tape_color(self._tape_color)
+
+        # Action buttons: apply/update, stack new layer, remove active tape layer
+        arow = QHBoxLayout()
+        arow.setSpacing(5)
+        btn_t_apply = QPushButton('Pasang / Perbarui Tape', objectName='primary')
+        icons.set_icon(btn_t_apply, 'bandage', role='primary', size=14)
+        btn_t_apply.clicked.connect(lambda: self._tape_apply(new_layer=False))
+        btn_t_add = QPushButton('+ Layer Baru', objectName='camBtn')
+        btn_t_add.setToolTip('Tambah sebagai layer tape baru agar bisa menggabungkan beberapa tape (mis. pergelangan + jari)')
+        btn_t_add.clicked.connect(lambda: self._tape_apply(new_layer=True))
+        btn_t_del = QPushButton('Hapus', objectName='dangerBtn')
+        btn_t_del.setToolTip('Hapus layer tape yang sedang aktif')
+        btn_t_del.clicked.connect(self._tape_remove)
+        arow.addWidget(btn_t_apply, 2)
+        arow.addWidget(btn_t_add, 1)
+        arow.addWidget(btn_t_del)
+        p3l.addLayout(arow)
+
+        thint3 = QLabel('Dipasang pada layer terpisah (non-destruktif, aman bersama tato). Atur Opacity atau sembunyikan di panel Layer; Ctrl+Z batal.')
+        thint3.setWordWrap(True)
+        thint3.setObjectName('hint')
+        p3l.addWidget(thint3)
+        p3l.addStretch()
+        tape_scroll.setWidget(p3)
+        self.ps_drawer_stack.addWidget(tape_scroll)
+
         right_split = QSplitter(Qt.Vertical)
         right_split.addWidget(right_top)
         right_split.addWidget(self.ps_drawer_stack)
@@ -2402,6 +2539,16 @@ class Main(QMainWindow):
             if self.edit_target != 'face':
                 self.edit_box.setCurrentIndex(self.edit_box.findData('face'))
             self._beard_presets()
+        elif key == 'tape':
+            self.ps_opts_stack.setCurrentIndex(4)
+            self.ps_drawer_stack.setCurrentIndex(3)
+            if self.edit_target not in self.BODY:
+                for p in ('arm', 'thigh'):
+                    idx = self.edit_box.findData(p)
+                    if idx >= 0:
+                        self.edit_box.setCurrentIndex(idx)
+                        break
+            self._refresh_tape_panel()
         elif key in ('pan', 'zoom'):
             self.ps_opts_stack.setCurrentIndex(3)
             self.ps_drawer_stack.setCurrentIndex(0)
@@ -2493,6 +2640,115 @@ class Main(QMainWindow):
                              self.beard_thick.value() / 100, c.base)
         c.set_layer(layer, undo=not again)
         self._beard_state = {'keep': keep, 'made': layer, 'file': file}
+
+    def _set_tape_color(self, rgb):
+        self._tape_color = tuple(int(c) for c in rgb)
+        for btn, b_rgb in getattr(self, 'tape_color_btns', []):
+            r, g, b = b_rgb
+            sel = b_rgb == self._tape_color
+            bdr = '2px solid #ffffff' if sel else '1px solid #4a5568'
+            btn.setStyleSheet(f'background: rgb({r},{g},{b}); border: {bdr}; border-radius: 5px;')
+        if hasattr(self, 'tape_custom_btn'):
+            r, g, b = self._tape_color
+            preset_hit = any(b_rgb == self._tape_color for _, b_rgb in self.tape_color_btns)
+            if not preset_hit:
+                fg = '#17181b' if r + g + b > 380 else '#f0f0f0'
+                self.tape_custom_btn.setStyleSheet(f'background: rgb({r},{g},{b}); color: {fg}; border: 2px solid #ffffff;')
+            else:
+                self.tape_custom_btn.setStyleSheet('')
+
+    def _tape_switch_part(self, part):
+        idx = self.edit_box.findData(part)
+        if idx >= 0:
+            self.edit_box.setCurrentIndex(idx)
+        else:
+            self.statusBar().showMessage(lang.T('Tekstur lengan / paha belum tersedia. Jalankan Generate dulu.'))
+        self._refresh_tape_panel()
+
+    def _update_tape_finger_box(self):
+        if hasattr(self, 'tape_finger_box'):
+            self.tape_finger_box.setVisible(
+                self.edit_target == 'arm' and self.tape_preset.currentData() == 'fingers')
+
+    def _refresh_tape_panel(self):
+        if not hasattr(self, 'tape_preset'):
+            return
+        import tape as _tape_mod
+        part = self.edit_target if self.edit_target in self.BODY else 'arm'
+        if hasattr(self, 'tape_part_arm'):
+            self.tape_part_arm.setChecked(part == 'arm')
+            self.tape_part_thigh.setChecked(part == 'thigh')
+        want = _tape_mod.ARM_PRESETS if part == 'arm' else _tape_mod.THIGH_PRESETS
+        if getattr(self, '_tape_panel_part', None) != part:
+            self._tape_panel_part = part
+            self.tape_preset.blockSignals(True)
+            self.tape_preset.clear()
+            for code, lbl in want:
+                self.tape_preset.addItem(lang.T(lbl), code)
+            self.tape_preset.blockSignals(False)
+        self._update_tape_finger_box()
+
+    def _tape_apply(self, new_layer=False):
+        """Render selected 3D-mapped sports tape / kinesio preset onto a dedicated non-destructive layer."""
+        import tape as _tape_mod
+        c = self.canvas
+        if self.edit_target not in self.BODY:
+            self._tape_switch_part('arm')
+        if self.edit_target not in self.BODY or c.raw is None:
+            self.statusBar().showMessage(lang.T('Pilih tekstur Lengan atau Paha dulu (jalankan Generate jika belum ada).'))
+            return
+        preset = self.tape_preset.currentData()
+        side = self.tape_side.currentData() or 'right'
+        width = self.tape_width.value() / 100.0 if hasattr(self, 'tape_width') else 1.0
+        sel_fingers = tuple(k for k, cb in self.tape_finger_checks.items() if cb.isChecked()) or ('ring', 'pinky')
+        rings = int(self.tape_rings.currentData() or 1)
+        self.statusBar().showMessage(lang.T('Memasang aksesoris tape 3D…'))
+        QApplication.processEvents()
+        layer = _tape_mod.render_layer(
+            self.lib.text(), self.edit_target, c.raw.shape[:2], preset=preset,
+            side=side, color=self._tape_color, width=width,
+            fingers=sel_fingers, finger_rings=rings,
+        )
+        if layer is None:
+            self.statusBar().showMessage(lang.T('Model 3D lengan / paha belum tersedia (cek library\\skin atau Tab 07).'))
+            return
+        cur = c.layer
+        replace_active = (not new_layer) and (cur is not None) and str(cur.get('name', '')).startswith('Tape:')
+        if replace_active:
+            c.set_layer(layer, undo=True)
+        else:
+            c._push_undo()
+            c.layers.append(layer)
+            c.active_idx = len(c.layers) - 1
+            c._rebuild_vis()
+            c.dirty = True
+            c._refresh()
+            c.edited.emit()
+            c.stack_changed.emit()
+        self.statusBar().showMessage(f"{lang.T('Tape dipasang:')} {layer['name']} · {lang.T('Klik SIMPAN EDITAN untuk menerapkan ke file face.')}")
+
+    def _tape_remove(self):
+        c = self.canvas
+        if c.raw is None or not c.layers:
+            return
+        cur = c.layer
+        if cur is not None and str(cur.get('name', '')).startswith('Tape:'):
+            if len(c.layers) > 1:
+                c.delete_layer(c.active_idx)
+            else:
+                c.clear_edits()
+            self.statusBar().showMessage(lang.T('Layer tape dihapus.'))
+        else:
+            # Find topmost Tape layer if another layer is currently selected
+            for idx in range(len(c.layers) - 1, -1, -1):
+                if str(c.layers[idx].get('name', '')).startswith('Tape:'):
+                    if len(c.layers) > 1:
+                        c.delete_layer(idx)
+                    else:
+                        c.clear_edits()
+                    self.statusBar().showMessage(lang.T('Layer tape dihapus.'))
+                    return
+            self.statusBar().showMessage(lang.T('Belum ada layer tape di tekstur ini.'))
 
     def _set_swatch(self, rgb):
         self.canvas.color = tuple(rgb)
@@ -2628,7 +2884,7 @@ class Main(QMainWindow):
         self.edit_box.blockSignals(False)
         self._show_edit(target)
 
-    BODY = {'arm': 'Lengan (arm_bsm) - tato lengan', 'thigh': 'Paha (thigh_bsm) - perlu Thighmod di game'}
+    BODY = {'arm': 'Lengan (arm_bsm) - tato & tape tangan', 'thigh': 'Paha (thigh_bsm) - tato & kinesio kaki'}
 
     def _show_edit(self, target):
         pid = self.pid.text()
@@ -2692,7 +2948,10 @@ class Main(QMainWindow):
         self.hair_note.setVisible(target not in self.BODY and target != 'face')
         self.edit_stack.setCurrentWidget(self.body_view if body_part else self.edit_view)
         self.body_note.setVisible(body_part)
+        if hasattr(self, 'btn_open_tape'):
+            self.btn_open_tape.setVisible(body_part)
         self.thigh_box.setVisible(target == 'thigh')
+        self._refresh_tape_panel()
 
     def _face_colored(self, pid, path=None):
         """Face texture with live Tab 03 skin/scalp/brow/beard adjustments (texproj.adjust) applied,
@@ -2819,7 +3078,7 @@ class Main(QMainWindow):
         them the layout's panels wrapped as tubes (body.preview_mesh)."""
         import numpy as np
         import body
-        self.body_note.setText(lang.T('Model lengan / paha dari data game. Seret = putar, roda = zoom, klik = tempel tato.') if models else
+        self.body_note.setText(lang.T('Model 3D lengan / paha aktif. Seret = putar, roda = zoom, T = tempel tato, A = pasang sports tape / kinesio.') if models else
                                lang.T('Preview perkiraan: tiap panel dibungkus jadi tabung. Untuk model asli, isi '
                                       'folder Data game di tab 07 lalu klik "Ambil model lengan & paha".'))
         if models:
@@ -3861,13 +4120,17 @@ class Main(QMainWindow):
         else:
             self.py = self._path_row(cl, 'Python pipeline (venv dengan MediaPipe)', 'python', file=True)
         self.lib = self._path_row(cl, 'Folder library (index.jsonl, hair_index.jsonl)', 'library')
-        self.game_data = self._path_row(cl, 'Folder game atau Data-nya (model 3D lengan & paha untuk tab 04), mis. '
-                                            'Football Life 2027/Data', 'game_data')
+        self.lib.editingFinished.connect(lambda: self._refresh_skin_bundle_status())
+        self.game_data = self._path_row(cl, 'Folder game atau Data-nya (opsional — ganti model 3D lengan & paha dari patch Sider)', 'game_data')
         fetch = QPushButton('Ambil model lengan && paha')  # && : a single & would be a shortcut underline
-        fetch.setToolTip('Model diambil dari patch yang dipasang lewat Sider (sider.ini: cpk.root, mis. New Model_Global) '
-                         'karena itu yang digambar game; hanya bila tidak ada, dari CPK di folder Data.')
+        fetch.setToolTip('Opsional: model 3D & template kulit bersih sudah aktif otomatis dari library\\skin. '
+                         'Gunakan tombol ini hanya bila ingin memakai model custom dari patch Sider (sider.ini / Data CPK).')
         fetch.clicked.connect(self._fetch_body_models)
         cl.addWidget(fetch)
+        self.skin_bundle_info = QLabel('')
+        self.skin_bundle_info.setWordWrap(True)
+        cl.addWidget(self.skin_bundle_info)
+        self._refresh_skin_bundle_status()
         cl.addWidget(QLabel('Database pemain PES (Player.bin — opsional, sesuai patch)'))
         pb_row = QHBoxLayout()
         self.player_bin = QLineEdit(self.s.get('player_bin', ''))
@@ -3937,6 +4200,38 @@ class Main(QMainWindow):
                 'bawaan. Bila game memakai patch model, kaki di tab 04 bisa berbeda dari di game (mis. mirror).'))
         if self.edit_target in self.BODY:
             self._show_edit(self.edit_target)
+        self._refresh_skin_bundle_status()
+
+    def _refresh_skin_bundle_status(self):
+        """Show active status of bundled library/skin templates & 3D body models in Tab 07."""
+        if not hasattr(self, 'skin_bundle_info'):
+            return
+        import body
+        lib_txt = self.lib.text() if hasattr(self, 'lib') else ''
+        dirs = body._bundled_skin_dirs(lib_txt)
+        tpls = body._bundled_skin_templates(lib_txt)
+        n_arm, n_th = len(tpls.get('arm', [])), len(tpls.get('thigh', []))
+        has_3d = bool(body.model_parts(lib_txt, 'arm')) and bool(body.model_parts(lib_txt, 'thigh'))
+        sider_dir = (Path(lib_txt) / body.MODEL_DIR) if lib_txt else None
+        sider_n = len(list(sider_dir.glob('*.fmdl'))) if (sider_dir and sider_dir.is_dir()) else 0
+        if dirs and (n_arm or n_th) and has_3d:
+            self.skin_bundle_info.setObjectName('statusOk')
+            if sider_n > 0:
+                msg = (f"✓ {lang.T('Library kulit bawaan aktif')} ({dirs[0].name}: {n_arm} arm, {n_th} thigh) · "
+                       f"{lang.T('Model 3D memakai override patch Sider')} ({sider_n} .fmdl).")
+            else:
+                msg = (f"✓ {lang.T('Library kulit & model 3D lengan/paha aktif otomatis dari')} {dirs[0]} "
+                       f"({n_arm} arm, {n_th} thigh + 6 model 3D). "
+                       f"{lang.T('Folder game & tombol Ambil bersifat opsional.')}")
+        elif has_3d:
+            self.skin_bundle_info.setObjectName('statusOk')
+            msg = f"✓ {lang.T('Model 3D lengan & paha aktif')} ({sider_n} .fmdl)."
+        else:
+            self.skin_bundle_info.setObjectName('hint')
+            msg = lang.T('Library kulit bawaan belum ditemukan — isi folder game lalu klik Ambil, atau tambahkan folder library\\skin.')
+        self.skin_bundle_info.setText(msg)
+        self.skin_bundle_info.style().unpolish(self.skin_bundle_info)
+        self.skin_bundle_info.style().polish(self.skin_bundle_info)
 
     # ---- optional PES Player.bin ID lookup ---------------------------------------------
     def _browse_player_bin(self):
@@ -4260,6 +4555,8 @@ class Main(QMainWindow):
     def _save(self, key, value):
         self.s[key] = value
         SETTINGS.write_text(json.dumps(self.s, indent=2), encoding='utf-8')
+        if key == 'library':
+            self._refresh_skin_bundle_status()
 
     # ---- photo ------------------------------------------------------------------------
     def pick_photo(self):

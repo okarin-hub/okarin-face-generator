@@ -15,7 +15,7 @@ ort_datas, ort_bins, ort_hidden = collect_all('onnxruntime')
 PIPELINE = ['worker_daemon', 'objbridge', 'fit', 'portrait', 'export', 'library', 'hairmatch', 'texedit', 'make_test', 'base', 'raster',
             'landmarks', 'shape', 'hairshape', 'texproj', 'beard', 'hair', 'hairfit', 'donorstyle', 'owneye',
             'hairgen', 'hairsculpt', 'peshair', 'peshair_infer', 'depthface', 'flame', 'sidepoints', 'silhouette',
-            'beard3d', 'body', 'mouth', 'cpk', 'facediff', 'fmdl', 'fpk', 'ftex', 'render', 'lang', 'version']
+            'beard3d', 'body', 'tape', 'mouth', 'cpk', 'facediff', 'fmdl', 'fpk', 'ftex', 'render', 'lang', 'version']
 ICON = os.path.join(ROOT, 'packaging', 'app_icon.ico')
 LOGO_DATAS = [
     (os.path.join(ROOT, 'packaging', 'app_logo.png'), 'packaging'),

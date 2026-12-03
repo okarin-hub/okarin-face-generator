@@ -756,9 +756,9 @@ def dual_mode_variant_picker_check():
     assert (tmp / pid / '#Win' / 'face.fpk').read_bytes() == b'NR'
     assert win.var_prev_btns['nonrakit'].isChecked() and win.var_edit_btns['nonrakit'].isChecked()
     assert win.queue and win.queue[0][0] == 'Merender preview'
-    # Verify gui.py & batch.py NEVER import heavy pipeline/matplotlib modules directly (fixes ModuleNotFoundError in GUI!)
+    # Verify gui.py, batch.py & tape.py NEVER import heavy pipeline/matplotlib modules directly (fixes ModuleNotFoundError in GUI!)
     import re as _re
-    for _fn in ('gui.py', 'batch.py'):
+    for _fn in ('gui.py', 'batch.py', 'tape.py'):
         _src = (ROOT / _fn).read_text(encoding='utf-8')
         _bad = _re.findall(r'^\s*(?:import|from)\s+(fit|beard|landmarks|mediapipe|matplotlib|torch|onnxruntime)\b', _src, _re.M)
         assert not _bad, f'{_fn} must not import pipeline modules directly: {_bad}'
@@ -774,6 +774,83 @@ def dual_mode_variant_picker_check():
     finally:
         lang.LANG = old_lang
 check('Tab 05 & Tab 03 Dual-Mode Non-Rakit vs Rakit variant picker & EN i18n', dual_mode_variant_picker_check)
+
+
+def tape_and_skin_bundle_check():
+    import numpy as np
+    from PIL import Image
+    # 1. Tab 07 bundled library/skin status indicator
+    win._refresh_skin_bundle_status()
+    assert hasattr(win, 'skin_bundle_info') and win.skin_bundle_info.objectName() == 'statusOk', win.skin_bundle_info.text()
+    assert 'arm' in win.skin_bundle_info.text() and 'thigh' in win.skin_bundle_info.text(), win.skin_bundle_info.text()
+
+    # 2. Tab 04 Sports Tape / Hand Bandage & Kinesio Tape non-destructive layers (arm + thigh)
+    pid = '99998'
+    win.pid.setText(pid)
+    raw_arm = np.full((512, 512, 4), (185, 140, 112, 255), np.uint8)
+    raw_thg = np.full((512, 512, 4), (185, 140, 112, 255), np.uint8)
+    Image.fromarray(raw_arm).save(tmp / f'armraw_{pid}.png')
+    Image.fromarray(raw_thg).save(tmp / f'thighraw_{pid}.png')
+    win.edit_box.blockSignals(True)
+    win.edit_box.clear()
+    win.edit_box.addItem('Wajah (face_bsm_alp)', 'face')
+    for p in ('arm', 'thigh'):
+        win.edit_box.addItem(win.BODY[p], p)
+        win.edit_layers[p] = None
+    win.edit_box.blockSignals(False)
+    win._show_edit('arm')
+    assert win.edit_target == 'arm' and not win.btn_open_tape.isHidden()
+
+    # Put a mock tattoo mark on base layer 0 -> tape must NOT overwrite it!
+    win.canvas.layers[0]['mask'][100:120, 100:120] = 255
+    win.canvas.layers[0]['rgb'][100:120, 100:120] = (15, 15, 25)
+    assert len(win.canvas.layers) == 1
+
+    # Activate Tape tool -> switches top bar & right drawer to Tape pages
+    win.tool_buttons['tape'].click()
+    assert win.ps_opts_stack.currentIndex() == 4 and win.ps_drawer_stack.currentIndex() == 3
+    win.tape_preset.setCurrentIndex(win.tape_preset.findData('hand_thumb'))
+    win.tape_side.setCurrentIndex(win.tape_side.findData('right'))
+    win._set_tape_color((232, 222, 198))
+    win._tape_apply(new_layer=False)
+    assert len(win.canvas.layers) == 2 and win.canvas.layer['name'].startswith('Tape:'), [L['name'] for L in win.canvas.layers]
+    assert win.canvas.layers[0]['mask'][110, 110] == 255  # tattoo layer untouched!
+    assert int((win.canvas.layer['mask'] > 128).sum()) > 500
+
+    # Updating active tape replaces active Tape layer (count stays 2); new_layer=True stacks a 3rd layer (fingers)
+    win.tape_preset.setCurrentIndex(win.tape_preset.findData('wrist'))
+    win._tape_apply(new_layer=False)
+    assert len(win.canvas.layers) == 2
+    win.tape_preset.setCurrentIndex(win.tape_preset.findData('fingers'))
+    assert not win.tape_finger_box.isHidden()
+    win._tape_apply(new_layer=True)
+    assert len(win.canvas.layers) == 3
+
+    # Remove active tape layer cleanly
+    win._tape_remove()
+    assert len(win.canvas.layers) == 2
+
+    # Switch to thigh -> preset list switches to Kinesio presets & applies knee_x
+    win._tape_switch_part('thigh')
+    assert win.edit_target == 'thigh' and win.tape_preset.findData('knee_x') >= 0
+    win.tape_preset.setCurrentIndex(win.tape_preset.findData('knee_x'))
+    win._tape_apply(new_layer=False)
+    assert len(win.canvas.layers) == 2 and int((win.canvas.layer['mask'] > 128).sum()) > 500
+
+    # Verify EN translations for all new Sports Tape & Bundled Skin strings
+    old_lang = lang.LANG
+    try:
+        lang.LANG = 'en'
+        for s_id in ('Tape / Perban (A)', 'Aksesoris Tape / Perban (A)', 'AKSESORIS TAPE / PERBAN (A)',
+                     'Wrist Tape (Pergelangan)', 'Finger Tape (Perban Jari)', 'Knee X-Wrap (Kinesio Lutut)',
+                     'Thigh Y-Strip (Kinesio Paha)', 'Pasang / Perbarui Tape',
+                     'Library kulit bawaan aktif', 'Folder game & tombol Ambil bersifat opsional.'):
+            assert lang.T(s_id) != s_id, f'missing EN translation for {s_id}'
+    finally:
+        lang.LANG = old_lang
+        for f in tmp.glob(f'*_{pid}.png'):
+            f.unlink(missing_ok=True)
+check('Tab 04 Sports Tape / Kinesio UI + Tab 07 bundled library/skin status & EN i18n', tape_and_skin_bundle_check)
 
 print(f'{len(checks)} ok: ' + ', '.join(checks))
 for name, tb in errors:

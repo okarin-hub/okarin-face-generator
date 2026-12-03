@@ -15,7 +15,8 @@ import texedit
 TOOLS = {'clone': 'Stamp / clone', 'smooth': 'Haluskan', 'color': 'Kuas warna',
          'eyedrop': 'Pipet warna', 'base': 'Kulit base (hapus foto)',
          'restore': 'Kembalikan (hapus editan)', 'tattoo': 'Tempel gambar (tato)',
-         'beard': 'Janggut (preset)', 'pan': 'Geser kanvas', 'zoom': 'Zoom'}
+         'beard': 'Janggut (preset)', 'tape': 'Tape / Perban (aksesoris)',
+         'pan': 'Geser kanvas', 'zoom': 'Zoom'}
 
 
 class TexCanvas(QWidget):
@@ -345,7 +346,7 @@ class TexCanvas(QWidget):
             p.setOpacity(0.6)
             p.drawImage(QPointF(-iw / 2, -ih / 2), self.stamp_q)
             p.restore()
-        elif self.cursor is not None and self.tool not in ('beard', 'eyedrop', 'pan', 'zoom'):
+        elif self.cursor is not None and self.tool not in ('beard', 'tape', 'eyedrop', 'pan', 'zoom'):
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(230, 60, 156), 1.5))
             p.drawEllipse(self.cursor, self.radius * self.scale, self.radius * self.scale)
@@ -442,7 +443,7 @@ class TexCanvas(QWidget):
             self.scale *= f
             self.update()
             return
-        if self.tool == 'beard':  # presets are picked in the panel, not painted
+        if self.tool in ('beard', 'tape'):  # presets are picked in the panel, not painted
             return
         if self.tool == 'tattoo':  # one click, one tattoo
             self.place_tattoo(x, y)
@@ -519,7 +520,7 @@ class TexCanvas(QWidget):
         elif not (e.modifiers() & (Qt.ControlModifier | Qt.AltModifier)):
             sc = {Qt.Key_S: 'clone', Qt.Key_R: 'smooth', Qt.Key_B: 'color', Qt.Key_I: 'eyedrop',
                   Qt.Key_E: 'base', Qt.Key_H: 'restore', Qt.Key_T: 'tattoo', Qt.Key_G: 'beard',
-                  Qt.Key_Space: 'pan', Qt.Key_Z: 'zoom'}.get(e.key())
+                  Qt.Key_A: 'tape', Qt.Key_Space: 'pan', Qt.Key_Z: 'zoom'}.get(e.key())
             if sc:
                 self.tool_shortcut.emit(sc)
                 return

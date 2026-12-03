@@ -374,3 +374,24 @@ with tempfile.TemporaryDirectory(prefix='bundled_skin_') as _bsd:
         _fp_b = _out_f / 'sourceimages' / '#windx11' / _fn
         assert _fp_b.exists() and _ftex.read_mip0(_fp_b.read_bytes())[0] == 4
 print('bundled library/skin models + arm/thigh templates ok')
+
+# Regression test: 3D-mapped sports tape & kinesio tape presets (tape.py)
+import tape as _tape  # noqa: E402
+for _ap, _ in _tape.ARM_PRESETS:
+    _l_r = _tape.render_layer(None, 'arm', (512, 512), preset=_ap, side='right', color=(240, 238, 232),
+                              fingers=('index', 'ring'), finger_rings=2)
+    _l_l = _tape.render_layer(None, 'arm', (512, 512), preset=_ap, side='left', color=(30, 32, 36),
+                              fingers=('index', 'ring'), finger_rings=1)
+    assert _l_r is not None and _l_l is not None, _ap
+    assert int((_l_r['mask'][:, :256] > 128).sum()) > 100 and int((_l_r['mask'][:, 256:] > 128).sum()) == 0, (_ap, 'right')
+    assert int((_l_l['mask'][:, 256:] > 128).sum()) > 100 and int((_l_l['mask'][:, :256] > 128).sum()) == 0, (_ap, 'left')
+    # Verify woven texture shading has non-zero fabric detail even on jet black!
+    _blk_px = _l_l['rgb'][_l_l['mask'] > 200]
+    assert float(_blk_px.std()) > 2.0, (_ap, 'black fabric detail too flat')
+for _tp, _ in _tape.THIGH_PRESETS:
+    _l_b = _tape.render_layer(None, 'thigh', (512, 512), preset=_tp, side='both', color=(32, 114, 218))
+    assert _l_b is not None, _tp
+    assert int((_l_b['mask'][:, :256] > 128).sum()) > 200 and int((_l_b['mask'][:, 256:] > 128).sum()) > 200, _tp
+_merged = _tape.merge_into_layer(_l_r, _l_l)
+assert int((_merged['mask'][:, :256] > 128).sum()) > 100 and int((_merged['mask'][:, 256:] > 128).sum()) > 100
+print('3D sports tape & kinesio tape (all 7 presets + L/R/Both + fabric texture) ok')

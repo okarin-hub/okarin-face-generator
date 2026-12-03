@@ -954,6 +954,80 @@ EN = {
     'Model tidak bisa diambil:': 'Could not fetch models:',
     'Pastikan memilih folder game atau folder Data (mis. eFootball PES 2021\\Data). Bila data game terenkripsi, preview perkiraan tetap dipakai.':
         'Make sure you select the game folder or its Data folder (e.g. eFootball PES 2021\\Data). If the game data is encrypted, the approximate preview is still used.',
+    # Sports Tape / Hand Bandage & Kinesio Tape + Bundled library/skin status
+    'Tape / Perban (aksesoris)': 'Tape / Bandage (accessories)',
+    'Tape / Perban (A)': 'Tape / Bandage (A)',
+    'Lengan / Tangan': 'Arm / Hand',
+    'Paha / Lutut': 'Thigh / Knee',
+    'Pasang ke Layer': 'Apply to Layer',
+    'Aksesoris Sports Tape / Perban Tangan & Kaki (A)': 'Sports Tape / Hand Bandage & Knee Kinesio Accessories (A)',
+    'Aksesoris Tape / Perban (A)': 'Tape / Bandage Accessories (A)',
+    'Pasang sports tape / perban tangan & kinesio tape kaki pada layer terpisah':
+        'Apply sports hand bandages & knee/thigh kinesio tape on a separate layer',
+    'Pintasan: S = Stamp (Alt+klik) · R = Haluskan · B = Kuas · I = Pipet · E = Base · H = Asli · T = Tato · G = Janggut · A = Tape · [ ] = Ukuran · Ctrl+Z/Y.':
+        'Shortcuts: S = Stamp (Alt+click) · R = Smooth · B = Brush · I = Eyedropper · E = Base · H = Restore · T = Tattoo · G = Beard · A = Tape · [ ] = Size · Ctrl+Z/Y.',
+    'AKSESORIS TAPE / PERBAN (A)': 'SPORTS TAPE / BANDAGE (A)',
+    'Sisi': 'Side',
+    'Model': 'Style',
+    'Kanan pemain': "Player's right",
+    'Kiri pemain': "Player's left",
+    'Keduanya': 'Both',
+    'Wrist Tape (Pergelangan)': 'Wrist Tape',
+    'Hand & Thumb Wrap (Benzema)': 'Hand & Thumb Wrap (Benzema)',
+    'Full Palm / Boxer Wrap': 'Full Palm / Boxer Wrap',
+    'Finger Tape (Perban Jari)': 'Finger Tape',
+    'Knee X-Wrap (Kinesio Lutut)': 'Knee X-Wrap (Kinesio)',
+    'Thigh Y-Strip (Kinesio Paha)': 'Thigh Y-Strip (Kinesio)',
+    'Dual Vertical Strip (2 Pita)': 'Dual Vertical Strip (2 Strips)',
+    'Jempol': 'Thumb',
+    'Telunjuk': 'Index',
+    'Tengah': 'Middle',
+    'Manis': 'Ring',
+    'Kelingking': 'Pinky',
+    'Jumlah lilitan': 'Ring count',
+    '1 Ring (standar)': '1 Ring (standard)',
+    '2 Ring (perban ganda)': '2 Rings (double band)',
+    'Putih': 'White',
+    'Krem': 'Cream',
+    'Kuning': 'Yellow',
+    'Merah': 'Red',
+    'Pink': 'Pink',
+    'Custom…': 'Custom…',
+    'Pilih warna tape bebas (RGB)': 'Pick any custom tape color (RGB)',
+    'Pasang / Perbarui Tape': 'Apply / Update Tape',
+    '+ Layer Baru': '+ New Layer',
+    'Tambah sebagai layer tape baru agar bisa menggabungkan beberapa tape (mis. pergelangan + jari)':
+        'Add as a new tape layer so you can combine multiple wraps (e.g. wrist + finger tape)',
+    'Hapus': 'Remove',
+    'Hapus layer tape yang sedang aktif': 'Remove the active tape layer',
+    'Dipasang pada layer terpisah (non-destruktif, aman bersama tato). Atur Opacity atau sembunyikan di panel Layer; Ctrl+Z batal.':
+        'Placed on its own non-destructive layer (safe alongside tattoos). Adjust Opacity or toggle visibility in the Layers panel; Ctrl+Z undoes.',
+    'Tekstur lengan / paha belum tersedia. Jalankan Generate dulu.':
+        'Arm / thigh textures are not ready yet. Run Generate first.',
+    'Pilih tekstur Lengan atau Paha dulu (jalankan Generate jika belum ada).':
+        'Select the Arm or Thigh texture first (run Generate if not created yet).',
+    'Memasang aksesoris tape 3D…': 'Applying 3D tape accessory…',
+    'Model 3D lengan / paha belum tersedia (cek library\\skin atau Tab 07).':
+        '3D arm / thigh models are unavailable (check library\\skin or Tab 07).',
+    'Tape dipasang:': 'Tape applied:',
+    'Klik SIMPAN EDITAN untuk menerapkan ke file face.': 'Click SAVE EDITS to bake into the face files.',
+    'Layer tape dihapus.': 'Tape layer removed.',
+    'Belum ada layer tape di tekstur ini.': 'No tape layer on this texture yet.',
+    'Lengan (arm_bsm) - tato & tape tangan': 'Arm (arm_bsm) - arm tattoos & hand tape',
+    'Paha (thigh_bsm) - tato & kinesio kaki': 'Thigh (thigh_bsm) - leg tattoos & kinesio tape',
+    'Model 3D lengan / paha aktif. Seret = putar, roda = zoom, T = tempel tato, A = pasang sports tape / kinesio.':
+        '3D arm / thigh models active. Drag = orbit, wheel = zoom, T = place tattoo, A = apply sports / kinesio tape.',
+    'Folder game atau Data-nya (opsional — ganti model 3D lengan & paha dari patch Sider)':
+        'Game or Data folder (optional — override 3D arm & thigh models from Sider patch)',
+    'Opsional: model 3D & template kulit bersih sudah aktif otomatis dari library\\skin. Gunakan tombol ini hanya bila ingin memakai model custom dari patch Sider (sider.ini / Data CPK).':
+        'Optional: 3D models & clean skin templates are already active automatically from library\\skin. Only use this button to override with custom Sider patch models (sider.ini / Data CPK).',
+    'Library kulit bawaan aktif': 'Bundled skin library active',
+    'Model 3D memakai override patch Sider': '3D models using Sider patch override',
+    'Library kulit & model 3D lengan/paha aktif otomatis dari': 'Bundled skin & 3D arm/thigh models active automatically from',
+    'Folder game & tombol Ambil bersifat opsional.': 'Game folder & Fetch button are optional.',
+    'Model 3D lengan & paha aktif': '3D arm & thigh models active',
+    'Library kulit bawaan belum ditemukan — isi folder game lalu klik Ambil, atau tambahkan folder library\\skin.':
+        'Bundled skin library not found — set the game folder and click Fetch, or add library\\skin.',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

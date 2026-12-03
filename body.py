@@ -20,6 +20,7 @@ background - so averaging where many library textures are not background gives t
 approximate preview.
 """
 import json
+import sys
 from pathlib import Path
 import cv2
 import numpy as np
@@ -30,6 +31,91 @@ STRIP = ('arm_bsm.ftex', 'arm.ftex', 'thigh_bsm.ftex')
 CACHE = 'body_skin.json'
 CACHE_VERSION = 2   # 2: + layout masks
 MASKS = 'body_masks'
+_BUNDLED_MODELS = {}
+_BUNDLED_TPLS = {}
+
+
+def _bundled_skin_dirs(lib=None):
+    """Candidate directories holding bundled skin templates (`*arm*.ftex`, `*thigh*.ftex`) and 3D models
+    (`common_package.fpk` or `arm.fmdl` / `thigh_*.fmdl`): works in dev (`library/skin`), user custom
+    `<lib>/skin`, and compiled PyInstaller builds (`_internal/skin` via `sys._MEIPASS`)."""
+    cands = []
+    if lib:
+        cands.append(Path(lib) / 'skin')
+    meipass = getattr(sys, '_MEIPASS', None)
+    if meipass:
+        cands.append(Path(meipass) / 'skin')
+    cands.append(Path(__file__).resolve().parent / 'library' / 'skin')
+    out, seen = [], set()
+    for d in cands:
+        if d.is_dir():
+            k = str(d.resolve()).lower()
+            if k not in seen:
+                seen.add(k)
+                out.append(d)
+    return out
+
+
+def _bundled_skin_templates(lib=None):
+    """Clean arm/thigh `.ftex` skin templates shipped in `library/skin` (or frozen `_internal/skin`)."""
+    import ftex
+    dirs = _bundled_skin_dirs(lib)
+    if not dirs:
+        return {'arm': [], 'thigh': []}
+    files = []
+    for d in dirs:
+        for f in sorted(d.glob('*.ftex')):
+            st = f.stat()
+            files.append((str(f), st.st_mtime_ns, st.st_size))
+        if files:
+            break  # use highest-priority skin folder that actually contains .ftex templates
+    key = tuple(files)
+    if key in _BUNDLED_TPLS:
+        return _BUNDLED_TPLS[key]
+    out = {p: [] for p in PARTS}
+    for f_str, _, _ in files:
+        p = Path(f_str)
+        nm = p.stem.lower()
+        part = 'arm' if 'arm' in nm else ('thigh' if 'thigh' in nm else None)
+        if not part:
+            continue
+        try:
+            rgb = np.asarray(ftex.to_image(p.read_bytes()).convert('RGB'))
+            m = layout(lib or p.parent.parent, part, rgb) > 127
+            tone = np.median(_lab(rgb)[m], axis=0).tolist() if m.any() else describe(rgb, part)[1]
+            out[part].append({'path': str(p), 'lab': [round(float(v), 1) for v in tone], 'bundled': True})
+        except (OSError, ValueError):
+            continue
+    _BUNDLED_TPLS[key] = out
+    return out
+
+
+def _bundled_model_bytes(lib, name):
+    """Read a bundled 3D body `.fmdl` (`arm.fmdl`, `hand_l.fmdl`, `thigh_*.fmdl`) directly from `skin/` or
+    `skin/common_package.fpk` (cached in RAM) when `<lib>/body_models/<name>` was not fetched from Sider."""
+    import fpk
+    for d in _bundled_skin_dirs(lib):
+        direct = d / name
+        if direct.is_file():
+            return direct.read_bytes()
+        pack = d / 'common_package.fpk'
+        if pack.is_file():
+            pk_key = str(pack.resolve()).lower()
+            if pk_key not in _BUNDLED_MODELS:
+                want = {n for names in MODELS.values() for n in names}
+                found = {}
+                try:
+                    for path, data in fpk.files(pack.read_bytes()).items():
+                        nm = path.rsplit('/', 1)[-1]
+                        if '/model/character/common/' in path and nm in want and data[:4] == b'FMDL':
+                            found[nm] = data
+                except (OSError, ValueError, KeyError):
+                    pass
+                _BUNDLED_MODELS[pk_key] = found
+            hit = _BUNDLED_MODELS[pk_key].get(name)
+            if hit is not None:
+                return hit
+    return None
 
 
 def _lab(rgb):
@@ -238,15 +324,41 @@ def prepare(out, tex_rgba, out_root, player_id, lib, prev_skin=None, prev_src=No
             return reused, skin_list
     for n in STRIP:
         (texdir / n).unlink(missing_ok=True)
-    try:
-        tpl = templates(lib)
-    except OSError as e:
-        print(f'body textures skipped: {e}')
-        return {}, skin_list
+    bundled = _bundled_skin_templates(lib)
+    need_lib = any(not bundled.get(part) for part in PARTS)
+    tpl = {p: [] for p in PARTS}
+    if need_lib:
+        try:
+            tpl = templates(lib)
+        except OSError as e:
+            print(f'body textures library scan skipped: {e}')
     _load_ink_cache(lib)
     ink_dirty = False
     src = {}
     for part, name in PARTS.items():
+        if bundled.get(part):
+            # Prefer verified clean bundled skin templates from library/skin (or frozen _internal/skin):
+            # pick closest skin tone (light/medium/dark) and shift Lab cleanly to match the face's exact skin!
+            weight = np.array([0.8, 1.0, 1.0])
+            best = min(bundled[part], key=lambda t: float((((np.array(t['lab']) - skin) * weight) ** 2).sum()))
+            try:
+                data = Path(best['path']).read_bytes()
+                rgb = np.asarray(ftex.to_image(data).convert('RGB'))
+            except (OSError, ValueError):
+                best = None
+            if best is not None:
+                m = layout(lib, part, rgb) > 127
+                tone = np.median(_lab(rgb)[m], axis=0) if m.any() else best['lab']
+                raw = skin_texture(rgb, tone, skin, part)
+                Image.fromarray(raw).save(Path(out_root) / f'{part}raw_{player_id}.png', compress_level=1)
+                Image.fromarray(layout(lib, part, rgb)).save(Path(out_root) / f'{part}mask_{player_id}.png', compress_level=1)
+                src[part] = best['path']
+                layer = texedit.load_layer(texedit.hair_layer_path(out_root, player_id, part), raw)
+                tattoo = layer is not None and layer['mask'].any()
+                (texdir / name).write_bytes(_encode(part, data, texedit.composite(raw, layer) if tattoo else raw))
+                print(f'{part} texture written ({name}, bundled {Path(best["path"]).name}, '
+                      f'skin {np.round(skin).astype(int).tolist()}{", with tattoos" if tattoo else ", plain"})')
+                continue
         if not tpl.get(part):
             continue
         weight = np.array([0.6, 1.0, 1.0])  # tone (a, b) matters more than brightness for picking
@@ -422,16 +534,19 @@ def legs_share_half(lib, variant):
 
 def model_parts(lib, part, only=None):
     """[(verts, uvs, tris)] of the skin meshes of the game's models for this part (only: one model file,
-    e.g. one thigh variant), or [] when they are not in the library."""
+    e.g. one thigh variant). Uses `<lib>/body_models/<name>` first (user's Sider patch override), then
+    falls back automatically to bundled `skin/` (`common_package.fpk` or `.fmdl`) so every user gets 3D
+    arm & thigh previews out of the box without manual fetching."""
     from fmdl import Fmdl
     out = []
     for n in MODELS[part]:
         if only and n != only:
             continue
-        f = Path(lib) / MODEL_DIR / n
-        if not f.exists():
+        f = Path(lib) / MODEL_DIR / n if lib else None
+        raw = f.read_bytes() if (f is not None and f.exists()) else _bundled_model_bytes(lib, n)
+        if not raw:
             continue
-        fm = Fmdl(f.read_bytes())
+        fm = Fmdl(raw)
         for m in fm.meshes:
             if m['material'].startswith(SKIN_MATS[part]) and m['uv']:  # patches rename: thigh_mat.001
                 out.append((np.array(fm.positions(m)), np.array(fm.uvs(m)), np.array(fm.faces(m))))
@@ -569,7 +684,12 @@ def bake(face_dir, raw_png, layer_path, part, fitcache):
     f = Path(face_dir) / 'sourceimages' / '#windx11' / PARTS[part]
     raw = np.asarray(Image.open(raw_png).convert('RGBA'))
     layer = texedit.load_layer(layer_path, raw)
-    src = json.loads(str(np.load(fitcache)['body_src']))[part]
+    src = json.loads(str(np.load(fitcache)['body_src'])).get(part, '')
+    src_p = Path(src) if src else None
+    if src_p is None or not src_p.exists():
+        fb = _bundled_skin_templates(None).get(part) or []
+        if fb:
+            src_p = Path(fb[0]['path'])
     tattoo = layer is not None and layer['mask'].any()
-    f.write_bytes(_encode(part, Path(src).read_bytes(), texedit.composite(raw, layer) if tattoo else raw))
+    f.write_bytes(_encode(part, src_p.read_bytes(), texedit.composite(raw, layer) if tattoo else raw))
     return f

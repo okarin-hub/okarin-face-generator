@@ -354,3 +354,23 @@ with tempfile.TemporaryDirectory(prefix='body_anc_') as _bd:
     _found_p = _body._sider_packs(_root / 'livecpk' / 'Faces')
     assert _found_p and _found_p[0].resolve() == _cp.resolve(), _found_p
 print('body._sider_packs ancestor search ok')
+
+# Regression test: bundled library/skin (common_package.fpk + arm/thigh .ftex) works with an empty user library!
+with tempfile.TemporaryDirectory(prefix='bundled_skin_') as _bsd:
+    _elib = Path(_bsd) / 'empty_lib'
+    _elib.mkdir()
+    _arm_m = _body.model_parts(_elib, 'arm')
+    _thg_m = _body.model_parts(_elib, 'thigh', 'thigh_middle.fmdl')
+    assert len(_arm_m) >= 1 and len(_thg_m) >= 1, (len(_arm_m), len(_thg_m))
+    _btpl = _body._bundled_skin_templates(_elib)
+    assert len(_btpl['arm']) >= 1 and len(_btpl['thigh']) >= 1, _btpl
+    _out_f = Path(_bsd) / '99888'
+    (_out_f / 'sourceimages' / '#windx11').mkdir(parents=True)
+    # Synthetic medium-tan face texture (skin tone ~ RGB 185, 138, 108)
+    _ft = np.full((256, 256, 4), (185, 138, 108, 0), np.uint8)
+    _bsrc, _bskin = _body.prepare(_out_f, _ft, _bsd, '99888', _elib)
+    assert 'arm' in _bsrc and 'thigh' in _bsrc, _bsrc
+    for _fn in ('arm_bsm.ftex', 'thigh_bsm.ftex'):
+        _fp_b = _out_f / 'sourceimages' / '#windx11' / _fn
+        assert _fp_b.exists() and _ftex.read_mip0(_fp_b.read_bytes())[0] == 4
+print('bundled library/skin models + arm/thigh templates ok')

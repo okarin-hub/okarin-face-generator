@@ -21,12 +21,14 @@ LOGO_DATAS = [
     (os.path.join(ROOT, 'packaging', 'app_logo.png'), 'packaging'),
     (os.path.join(ROOT, 'packaging', 'app_icon.ico'), 'packaging'),
 ]
+SKIN_DIR = os.path.join(ROOT, 'library', 'skin')
+SKIN_DATAS = [(SKIN_DIR, 'skin')] if os.path.isdir(SKIN_DIR) else []
 
 a = Analysis(
     [os.path.join(ROOT, 'facebuilder.py')],
     pathex=[ROOT],
     binaries=mp_bins + ort_bins,
-    datas=mp_datas + ort_datas + [(os.path.join(ROOT, 'models'), 'models')] + LOGO_DATAS,
+    datas=mp_datas + ort_datas + [(os.path.join(ROOT, 'models'), 'models')] + LOGO_DATAS + SKIN_DATAS,
     hiddenimports=mp_hidden + ort_hidden + PIPELINE + ['gui', 'icons', 'batch', 'roster', 'picker', 'tex_editor',
                                                         'viewport', 'PySide6.QtSvg'],
     excludes=['tkinter', 'IPython', 'pytest'],  # matplotlib stays: beard.py uses matplotlib.path

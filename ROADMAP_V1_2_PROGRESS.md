@@ -276,6 +276,7 @@
 | **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |
 | **D5b** Tombol Mirror di Inspektur Batch | besar | rencana disetujui, menunggu giliran | — | Opsi (i), lihat rencana akhir di bawah |
 | **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **SEDANG BERJALAN** (rencana disetujui) | — | DirectML di exe (D6b) ditunda |
+| D6a-lisensi: `packaging/build_release.py` | bagian D6a | **SELESAI** | (hash di commit berikutnya) | Build berhenti dengan pesan bila paket yang dibundel tidak terpasang, termasuk onnxruntime dengan nama lain (`onnxruntime-directml` diterima), atau bila paket tidak punya file lisensi. Pengecualian: `flatbuffers`, yang lisensinya sudah tercatat di THIRD_PARTY_NOTICES. Sudah diuji di folder sementara; build belum dijalankan |
 | **D7** Sports tape v2 (lengan saja) | besar | rencana disetujui, menunggu giliran + konfirmasi tape lengan di game | — | Paha dikeluarkan |
 | **D8** Pembersihan telinga base | besar | rencana disetujui, menunggu giliran | — | Ambang ukur dikunci di rencana akhir |
 | **D9** Penuaan per zona | besar | ditunda | — | Menunggu penilaian preset usia |

@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D6a: build rilis tidak lagi diam-diam melewatkan lisensi.**
+  - **Masalahnya:** `packaging/build_release.py` mencari lisensi onnxruntime hanya dengan nama `onnxruntime`. Paket yang tidak ketemu dilewati tanpa pesan.
+  - **Sekarang:**
+    - Nama `onnxruntime-directml` juga diterima.
+    - Build berhenti dengan pesan jelas bila paket yang dibundel tidak terpasang, atau tidak membawa file lisensi. Pengecualiannya `flatbuffers`, yang lisensinya sudah tercatat di THIRD_PARTY_NOTICES.
+  - **Diuji** di folder sementara dengan semua lisensi `.venv-build` dan satu paket palsu yang tidak ada.
 - **Tahap D: pengguna menyetujui rencana akhir bagian besar, dan D6a dimulai.** Sebelum pengukuran pertama, dua rincian syarat paritas ditetapkan:
   - pembandingnya `.venv` di mode CPU, karena exe tidak memakai DirectML;
   - beda keluaran FP32 diukur relatif terhadap skala keluaran model.

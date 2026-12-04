@@ -20,20 +20,30 @@ BUILD = ROOT / '_build'
 OUT = ROOT / 'released' / f'OkarinFaceGenerator-v{VERSION}'
 
 
+# a tuple: any one of these distributions (onnxruntime ships as onnxruntime or onnxruntime-directml)
 BUNDLED = ('PySide6', 'shiboken6', 'mediapipe', 'numpy', 'opencv-contrib-python', 'pillow', 'matplotlib',
-           'flatbuffers', 'absl-py', 'pyinstaller', 'onnxruntime', 'protobuf')
+           'flatbuffers', 'absl-py', 'pyinstaller', ('onnxruntime', 'onnxruntime-directml'), 'protobuf')
+NOTICE_ONLY = {'flatbuffers'}   # its wheel has no license file: THIRD_PARTY_NOTICES.txt names its license
 
 
 def copy_licenses(dest):
     """License files of the bundled packages (from this build environment's package metadata),
     plus Python's own: LGPL / Apache / BSD texts must travel with the binaries."""
     import importlib.metadata as md
-    for name in BUNDLED:
-        try:
-            dist = md.distribution(name)
-        except md.PackageNotFoundError:
-            continue
+    for names in BUNDLED:
+        names = names if isinstance(names, tuple) else (names,)
+        dist = None
+        for name in names:
+            try:
+                dist = md.distribution(name)
+                break
+            except md.PackageNotFoundError:
+                pass
+        if dist is None:   # a bundled package under another name would ship without its license
+            sys.exit(f'build stopped: none of {names} is installed, so its license cannot be copied')
         files = [f for f in (dist.files or []) if any(k in f.name.upper() for k in ('LICENSE', 'COPYING', 'NOTICE'))]
+        if not files and name not in NOTICE_ONLY:
+            sys.exit(f'build stopped: {name} {dist.version} has no license file in its package metadata')
         for f in files:
             src = Path(dist.locate_file(f))
             if src.is_file():

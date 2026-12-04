@@ -274,11 +274,93 @@
 | **D3** Thumbnail di daftar Penyimpanan | kecil | **SELESAI** | `7b14eb5` | Ikon 40 px dari `mini_<id>.png` (render 180 px dari `portrait.py`) di tab Proyek dan Work. Ikon disimpan per (file, waktu ubah), jadi mengetik di kotak cari tidak membaca ulang gambar. Tanpa import berat |
 | **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | **SELESAI** | (hash di commit berikutnya) | Dua tombol muncul di Inspektur bila baris dibangun dua versi (`variants_<id>.json`). Klik menukar versi di folder kerja baris itu (`gui._switch_work_variant`), lalu merender ulang preview dan miniface, karena export membaca miniface. Tombol menolak bila batch atau jendela utama sedang berjalan. Penuaan Tab 03 tidak lagi terbawa ke batch: `_batch_tex_opts` mengembalikannya ke 0, sama seperti generate tunggal |
 | **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |
-| **D5b** Tombol Mirror di Inspektur Batch | besar | menunggu rencana akhir | — | Kritik Gemini: membuka Tab 03 tidak menyelesaikan masalah, karena Tab 03 juga butuh `prehair` |
-| **D6** Paritas exe + DirectML di rilis | besar | menunggu rencana akhir | — | Kritik Gemini: coba dulu onnxruntime CPU 1.24.4 (tanpa DirectML), tambahkan base teratas dan model FP32 ke syarat paritas, rollback sampai uji exe, dan audit DLL |
-| **D7** Sports tape v2 | besar | menunggu rencana akhir | — | Pengguna perlu memastikan dulu bahwa tape lengan muncul di game |
-| **D8** Pembersihan telinga base | besar | menunggu rencana akhir | — | Kritik Gemini: butuh ambang ukur yang ditulis sebelum uji |
+| **D5b** Tombol Mirror di Inspektur Batch | besar | rencana akhir, **menunggu persetujuan** | — | Opsi (i), lihat rencana akhir di bawah |
+| **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | rencana akhir, **menunggu persetujuan** | — | DirectML di exe (D6b) ditunda |
+| **D7** Sports tape v2 (lengan saja) | besar | rencana akhir, **menunggu persetujuan** + konfirmasi tape lengan di game | — | Paha dikeluarkan |
+| **D8** Pembersihan telinga base | besar | rencana akhir, **menunggu persetujuan** | — | Ambang ukur dikunci di rencana akhir |
 | **D9** Penuaan per zona | besar | ditunda | — | Menunggu penilaian preset usia |
+
+### Rencana akhir bagian besar Tahap D (2026-12-04) — MENUNGGU PERSETUJUAN PENGGUNA
+**Asal:** draf `planner` dan 5 kritik Gemini. Kelima kritik diterima setelah dicek ke kode. Gemini sudah dipanggil 2 dari 2 kali untuk tugas ini, jadi tidak ada panggilan lagi. Satu fakta dicek langsung: wheel onnxruntime CPU 1.24.4 untuk Python 3.14 Windows (`cp314-win_amd64`) **tersedia** di PyPI. Wheel itu hanya dicek, belum diunduh.
+
+**Urutan pengerjaan:**
+1. D6a
+2. D5b
+3. D7, setelah pengguna memastikan tape lengan muncul di game
+4. D8
+
+D6b dan D9 ditunda. Satu commit per sub-tugas.
+
+**D6a. Paritas exe dengan dev, memakai onnxruntime CPU 1.24.4 di `.venv-build` tanpa DirectML** (kritik 1–4)
+1. **Pembanding sebelum ada perubahan.** Diukur di `.venv` dan `.venv-build` pada 55 foto desain (Stok Baru tidak dipakai):
+   - vektor DINOv2 INT8;
+   - `photo_curly`;
+   - pilihan Mode 2: pid, mirror, dan flag;
+   - base terpilih dan 3 base teratas;
+   - keluaran model FP32 (faceparse, depth, HairNet) pada 5 foto.
+2. **Cadangan dan pemasangan.**
+   - Daftar paket `.venv-build` dan wheel 1.32.0 disimpan di G:.
+   - Wheel `onnxruntime-1.24.4-cp314-cp314-win_amd64.whl` diunduh dari PyPI dan dipasang dengan `uv`. **Izin unduh dan pasang diminta dulu ke pengguna.**
+3. **Pengukuran ulang.** Langkah 1 diulang. Syarat lulus dikunci sekarang:
+   - cosinus DINOv2 ≥ 0,9999 di setiap foto;
+   - pada 55/55 foto, hasil berikut sama: keputusan ikal, pid/mirror/flag Mode 2, base terpilih, dan 3 base teratas;
+   - keluaran FP32 berbeda paling banyak 1e-4 dari `.venv`.
+
+   Kalau satu syarat saja gagal, 1.32.0 dipasang kembali, pekerjaan dihentikan, dan hasilnya dilaporkan.
+4. **Tes standar** di kedua venv.
+5. **Build uji**, ditulis ke G: dan bukan ke I:. Gerbang yang harus lolos:
+   - ZIP ≤ 391 MB, yaitu 381,3 MB ditambah 10 MB;
+   - DLL di `_internal\onnxruntime\capi` dicatat, dan versinya 1.24.4;
+   - exe berjalan dari salinan di G: dengan PATH yang tidak berisi Python atau `.venv`;
+   - 5 foto dibuat lewat exe, dan pilihan rambut serta base di log sama dengan dev.
+
+   Kalau satu gerbang gagal, 1.32.0 dipasang kembali.
+6. **Build rilis final** dibuat sekali di akhir Tahap D. Hasilnya diukur dan disetujui pengguna sebelum diunggah.
+
+Selain itu, `build_release.py` diubah agar mencari lisensi dengan nama distribusi yang benar-benar terpasang. Kalau lisensinya tidak ketemu, build berhenti dengan error, bukan diam.
+
+**Akibat yang disengaja:** exe akan memilih rambut dan ikal seperti dev. Di 1–2 dari 55 foto pilihannya berubah, dan ini dicatat di CHANGELOG.
+
+**D6b. DirectML di exe: DITUNDA** (kritik 1)
+- Crash native di driver GPU tidak bisa ditangkap oleh fallback `ai_device`, dan perlu diuji di beberapa GPU.
+- Kalau nanti dibuka, CPU tetap menjadi bawaan dan DirectML menjadi pilihan di Tab 07.
+
+**D5b. Mirror di Inspektur Batch, opsi (i)** (kritik 5)
+- **Alasan:** Tab 03 juga mensyaratkan `WORK\prehair_<id>.pkl` (`gui._mirror_hair_now`), jadi opsi (ii) hanya memindahkan masalah.
+- **Kapan tombol aktif:** hanya kalau `WORK\prehair_<id>.pkl` ada **dan** `face.fpk` di WORK sama byte-nya dengan `face.fpk` di proyek baris itu. Batch membuat wajah di WORK lalu menyimpannya ke proyek, jadi syarat ini terpenuhi tepat setelah batch selesai.
+- **Alurnya:**
+  1. Mirror dijalankan di WORK (`fit.py mirror`, alur yang sama dengan Tab 03).
+  2. File kerja wajah itu disalin ulang ke proyek.
+  3. Preview dan miniface dirender ulang.
+- **Kalau cache tidak ada:** tombol mati dengan keterangan "cache hilang: Ulang Baris dulu". `.pkl` tidak ditambahkan ke proyek, karena ukurannya 27–89 MB per wajah.
+- **Uji:**
+  - smoke: tombol mati kalau cache tidak ada atau `face.fpk` berbeda;
+  - smoke: tombol aktif, mengantrekan `fit.py mirror`, lalu hasilnya disalin balik;
+  - pengguna menilai 1 wajah di game.
+
+**D7. Sports tape v2, lengan saja** (kritik 4)
+- **Prasyarat:** pengguna memastikan tape lengan muncul di game. Paha dikeluarkan, karena Garuda mengabaikan tekstur paha per pemain (sudah diuji).
+- **Isi:**
+  - `offset` dalam mm, dengan nilai awal 0, di `_arm_masks` dan `render_layer`;
+  - preset 'sleeve' dan 'elbow';
+  - slider offset di Tab 04.
+- **Bukti:** pada offset 0, hash setiap preset × sisi (512 px) sama sebelum dan sesudah perubahan.
+- **Dibuang:** normal map dan roughness kain.
+
+**D8. Pembersihan telinga base: `ear_clean`, nilai awal 0** (kritik 4)
+
+Ambang di bawah dikunci sekarang:
+- Saat mati, tekstur sama byte dengan sebelumnya.
+- Di luar area UV telinga, tekstur juga sama byte, termasuk saat opsi menyala.
+- **Noda buatan** (bulatan 6 px, ΔL* ≥ 20 dari sekitarnya) di area telinga: kontras yang tersisa ≤ 30%.
+- **Lipatan telinga:** kontras lipatan terhadap rata-rata telinga tetap 85–115% dari aslinya.
+- **Tepi area telinga:** beda L* rata-rata di cincin 4 px di luar batas ≤ 1,0.
+
+Setelah ambang lolos, pengguna menilai Witan dan 2 wajah lain di game. Pekerjaan berhenti kalau 2 putaran tidak memberi perbaikan yang terlihat, atau kalau lipatan telinga hilang.
+
+**D9. Penuaan per zona: DITUNDA** sampai preset usia (D4) dinilai di game.
+
+**D4 (tugas kecil yang tersisa):** preset usia dan pengatur Uban. Nilainya ditentukan pengguna.
 
 ## Rencana Tahap C & Tahap D (Untuk Dilanjutkan Setelah Tahap B)
 

@@ -6,6 +6,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D: rencana akhir bagian besar ditulis dan menunggu persetujuan pengguna.**
+  - Bagian besarnya: D6a (paritas exe dengan onnxruntime CPU 1.24.4), D5b (Mirror di Batch), D7 (tape lengan), dan D8 (pembersihan telinga).
+  - Syarat lulus dikunci sebelum ada data uji.
+  - DirectML di exe (D6b) dan penuaan per zona (D9) ditunda.
+  - Rinciannya ada di `ROADMAP_V1_2_PROGRESS.md`. Belum ada kode yang berubah.
 - **Tahap D, D5a: pilih versi rambut Non-Rakit / Rakit langsung di Inspektur Batch, dan Penuaan tidak lagi terbawa ke batch**:
   - **Tombol versi rambut:** wajah batch yang dibangun dengan "Kualitas tinggi (Dual)" kini menampilkan tombol **Non-Rakit** dan **Rakit (AI)** di Inspektur, sama seperti Tab 03 dan Tab 05.
     - Klik tombol menukar versi di folder kerja baris itu, lalu merender ulang preview dan miniface. Miniface ikut dirender ulang karena export memakainya.

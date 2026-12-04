@@ -1717,6 +1717,12 @@ def _detect_photo_skin_fade(rgb, lm, photo_hair, face_skin_ph, pick_hint=None, e
     h, w = rgb.shape[:2]
     hm = cv2.resize(photo_hair.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) if photo_hair.shape[:2] != (h, w) else photo_hair.astype(np.float32)
     fm = cv2.resize(face_skin_ph.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) if face_skin_ph.shape[:2] != (h, w) else face_skin_ph.astype(np.float32)
+    try:
+        import faceparse
+        if faceparse.is_available() and h >= 64 and w >= 64 and float(np.std(rgb)) > 8.0:
+            hm, fm, _ = faceparse.refine_hair_skin(rgb, hm, fm, lm=lm)
+    except Exception:  # noqa: BLE001
+        pass
 
     xl, xr = sorted([float(lm[234, 0]), float(lm[454, 0])])
     fw = max(xr - xl, 36.0)

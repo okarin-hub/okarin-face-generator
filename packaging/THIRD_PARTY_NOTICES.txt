@@ -20,6 +20,8 @@ DINOv2 (small)            Apache-2.0                      https://github.com/fac
   curly_probe.npz, pes_hairnet.onnx, pes_hair_bank.npz, template_uv.npy are ours, trained/indexed for this tool
 Depth Anything V2 Small   Apache-2.0                      https://github.com/DepthAnything/Depth-Anything-V2
   models/depth: ONNX export of the weights; calib.npz is ours, fitted on its outputs
+Face-Parsing (BiSeNet18)  MIT (code) / CelebAMask-HQ      https://github.com/yakhyo/face-parsing
+  models/faceparse: resnet18.onnx (512x512 19-class face/ear/earring/hair parser, non-commercial/fan-tool use)
 FLAME 2023 Open           CC-BY-4.0                       https://flame.is.tue.mpg.de
   models/flame: the head model (Max Planck Institute for Intelligent Systems; T. Li, T. Bolkart, M. J. Black,
   H. Li, J. Romero, "Learning a model of facial shape and expression from 4D scans", SIGGRAPH Asia 2017),

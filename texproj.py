@@ -299,9 +299,18 @@ def photo_mask(rgb, lm, o, neck=False, shrink_override=None):
     neck=True also takes body skin (the neck; turned / side views, where it is lit like the face)."""
     import hairmatch
     h, w = rgb.shape[:2]
-    m = (hairmatch.segment(rgb, 3) > 0.5).astype(np.float32)          # face skin
+    skin_p = hairmatch.segment(rgb, 3)                                # face skin
     body = (hairmatch.segment(rgb, 2) > 0.5).astype(np.float32) if neck else None
-    hair = (hairmatch.segment(rgb, 1) > 0.5).astype(np.uint8)
+    hair_p = hairmatch.segment(rgb, 1)
+    er_cut = None
+    if lm is not None:
+        try:
+            import faceparse
+            hair_p, skin_p, er_cut = faceparse.refine_hair_skin(rgb, hair_p, skin_p, lm=lm)
+        except Exception:  # noqa: BLE001
+            pass
+    m = (skin_p > 0.5).astype(np.float32)
+    hair = (hair_p > 0.5).astype(np.uint8)
     ramp = 1.0
     if lm is not None:
         cv2.fillPoly(m, [np.round(lm[FACE_OVAL, :2]).astype(np.int32)], 1.0)
@@ -320,6 +329,8 @@ def photo_mask(rgb, lm, o, neck=False, shrink_override=None):
         m = np.maximum(m, cv2.erode(body, np.ones((ke, ke), np.uint8)) * fade[:, None])
     kh = max(3, int(face_h * 0.02)) | 1                               # keep clear of hair edges
     m[cv2.dilate(hair, np.ones((kh, kh), np.uint8)) > 0] = 0
+    if er_cut is not None:
+        m[er_cut] = 0.0
     # off the photo's own edges: a photo cut off through the beard (635336) painted its last rows - cut-out fringe,
     # the shirt collar - as a pale dotted line under the chin, where the paint stopped dead
     edge = max(face_h * 0.06, 2.0)

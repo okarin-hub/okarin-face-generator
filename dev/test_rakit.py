@@ -587,3 +587,24 @@ if _dino_m.exists():
     _s_dn = _aidev.create_session(_dino_m, allow_gpu=False, mode_override='auto', name='test_dino_int8')
     assert not _s_dn.is_gpu and _s_dn.provider == 'CPUExecutionProvider'
 print(f'ai_device universal GPU/CPU helper ok (dml={_aidev.dml_available()}, gpu={_aidev.primary_gpu()})')
+
+# Regression test: faceparse 512x512 BiSeNet (DirectML/CPU) + ear/earring & hair/skin refinement
+import faceparse as _fp  # noqa: E402
+if _fp.is_available():
+    import landmarks as _lm_mod  # noqa: E402
+    _p_fp = Path(__file__).resolve().parent / 'testset' / '250193220.jpg'
+    if _p_fp.exists():
+        _rgb_fp = _lm_mod.load_photo(str(_p_fp))
+        _lm_fp = _lm_mod.detect(_rgb_fp)
+        _r1 = _fp.parse(_rgb_fp, _lm_fp)
+        _r2 = _fp.parse(_rgb_fp, _lm_fp)
+        assert _r1 is _r2, 'faceparse per-image LRU cache missed'
+        assert _r1['prob'].shape == (19, 512, 512) and _r1['cls'].shape == (512, 512)
+        assert int((_r1['cls'] == _fp.L_EAR).sum()) > 100 and int((_r1['cls'] == _fp.R_EAR).sum()) > 100
+        assert int((_r1['cls'] == _fp.HAIR).sum()) > 5000
+        _em = _fp.ear_masks(_rgb_fp, (0, 0, _rgb_fp.shape[1], _rgb_fp.shape[0]), lm=_lm_fp)
+        assert _em is not None and len(_em) == 4 and _em[0].shape == _rgb_fp.shape[:2]
+        _h_ref, _s_ref, _ = _fp.refine_hair_skin(_rgb_fp, np.ones(_rgb_fp.shape[:2], np.float32),
+                                                 np.zeros(_rgb_fp.shape[:2], np.float32), lm=_lm_fp)
+        assert float(_h_ref.mean()) < 0.90 and float(_s_ref.max()) > 0.80
+        print('faceparse 512x512 (LRU cache, ear/earring masks & hair/skin refinement) ok')

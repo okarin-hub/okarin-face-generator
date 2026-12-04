@@ -71,9 +71,10 @@ def _moved(n, ears, dz):
 
 # ---- outlines ----------------------------------------------------------------------------------
 
-def skin_mask(rgb, box, mm):
+def skin_mask(rgb, box, mm, lm=None):
     """(skin, hair) masks of box (x0, y0, x1, y1) in the photo: the segmenter says roughly where they are (its edge is
-    good to 2-3 mm), GrabCut finds the edge to the pixel."""
+    good to 2-3 mm), GrabCut finds the edge to the pixel. When `faceparse` (BiSeNet 512px) is available, hanging
+    earrings (`ear_r`) are explicitly excluded from foreground/GrabCut so earrings are never misread as earlobes."""
     x0, y0, x1, y1 = box
     part = [hairmatch.segment(rgb, c)[y0:y1, x0:x1] for c in range(5)]   # backdrop, hair, body, face, clothes
     skin, hair, back = np.maximum(part[2], part[3]), part[1], np.maximum(part[0], part[4])
@@ -81,15 +82,49 @@ def skin_mask(rgb, box, mm):
     def disc(size):
         r = max(int(round(size / mm)), 1)
         return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+
+    earring_cut = None
+    try:
+        import faceparse
+        fp = faceparse.ear_masks(rgb, box, lm=lm)
+    except Exception:  # noqa: BLE001
+        fp = None
+    if fp is not None:
+        fp_ear, fp_er, fp_hair, _fp_skin = fp
+        # Reinforce genuine ear silhouette & sharpen upper hair-over-ear stop boundary
+        ear_core = fp_ear > 0.45
+        skin = np.where(ear_core, np.maximum(skin, fp_ear), skin)
+        hair = np.where(ear_core, np.minimum(hair, fp_hair), np.maximum(hair, fp_hair * 0.85))
+        # Exclude ONLY exterior/protruding earrings (touching outer background & confident >= 0.78)
+        # so hanging hoops/large studs (Julian, Gabriel) never distort the lobe, while interior
+        # studs or bare-lobe specular highlights (Teja) leave the clean earlobe 100% intact.
+        er_bin = (fp_er > 0.35).astype(np.uint8)
+        if int(er_bin.sum()) > 0:
+            bg_near = cv2.dilate((back > 0.45).astype(np.uint8), disc(2.0)) > 0
+            n_er, er_lab = cv2.connectedComponents(er_bin)
+            keep_cut = np.zeros_like(er_bin)
+            for cid in range(1, n_er):
+                cm = er_lab == cid
+                if float(fp_er[cm].max()) >= 0.78 and bool((cm & bg_near).any()):
+                    keep_cut[cm] = 1
+            if int(keep_cut.sum()) > 0:
+                earring_cut = cv2.dilate(keep_cut, disc(1.2)) > 0
+                skin = np.where(earring_cut, 0.0, skin)
+                back = np.where(earring_cut, 1.0, back)
+
     m = np.where(skin > 0.5, cv2.GC_PR_FGD, cv2.GC_PR_BGD).astype(np.uint8)
     m[cv2.erode((skin > 0.6).astype(np.uint8), disc(2.5), borderValue=1) > 0] = cv2.GC_FGD
     m[cv2.erode(((back > 0.6) | (hair > 0.6)).astype(np.uint8), disc(2.5), borderValue=1) > 0] = cv2.GC_BGD
+    if earring_cut is not None:
+        m[earring_cut] = cv2.GC_BGD
     if not (np.isin(m, (cv2.GC_FGD, cv2.GC_PR_FGD)).any() and np.isin(m, (cv2.GC_BGD, cv2.GC_PR_BGD)).any()):
         return None
     cv2.setRNGSeed(0)   # GrabCut draws its first colour groups at random: the same photo must read the same
     cv2.grabCut(cv2.cvtColor(rgb[y0:y1, x0:x1], cv2.COLOR_RGB2BGR), m, None, np.zeros((1, 65)), np.zeros((1, 65)), 6,
                 cv2.GC_INIT_WITH_MASK)
     got = np.isin(m, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
+    if earring_cut is not None:
+        got[earring_cut] = 0
     got = cv2.morphologyEx(cv2.morphologyEx(got, cv2.MORPH_OPEN, disc(0.4)), cv2.MORPH_CLOSE, disc(0.4))
     n, lab, st, _ = cv2.connectedComponentsWithStats(got)
     return None if n < 2 else (lab == 1 + int(st[1:, 4].argmax()), hair > back)
@@ -181,14 +216,14 @@ class Fitter:
     def project(self, pts):
         return (np.c_[pts, np.ones(len(pts))] @ self.M.T) * self.k
 
-    def photo_paths(self, rgb):
+    def photo_paths(self, rgb, lm=None):
         """Each ear's ear_path in the photo, on the whole canvas, or None."""
         out = []
         for part in self.parts:
             lo, hi = part['lo'] / self.k, (part['lo'] + part['size']) / self.k
             x0, y0 = np.maximum(np.floor(lo).astype(int), 0)
             x1, y1 = np.minimum(np.ceil(hi).astype(int), [rgb.shape[1], rgb.shape[0]])
-            got = skin_mask(rgb, (x0, y0, x1, y1), self.mm) if x1 - x0 > 4 and y1 - y0 > 4 else None
+            got = skin_mask(rgb, (x0, y0, x1, y1), self.mm, lm=lm) if x1 - x0 > 4 and y1 - y0 > 4 else None
             if got is not None:
                 skin, hair = got
                 wh = (int(round((x1 - x0) * self.k)), int(round((y1 - y0) * self.k)))
@@ -300,7 +335,7 @@ def find(b, cache, rgb, lm):
     m = dict(np.load(MODEL))
     v, ears = np.asarray(b['verts'], float), base_ears(b, m)
     F = Fitter(ears, v + f(v), b['tris'], M)
-    paths = F.photo_paths(np.ascontiguousarray(rgb[..., :3]))
+    paths = F.photo_paths(np.ascontiguousarray(rgb[..., :3]), lm=lm)
     if any(p is None for p in paths):
         return None, 'an ear was not found'
     span = [float(np.ptp(p[0][:, 1])) * RES for p in paths]

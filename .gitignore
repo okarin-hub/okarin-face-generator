@@ -34,3 +34,6 @@ models/depth/model.onnx_data
 
 # FLAME 2023 Open (CC-BY-4.0) converted by dev/flame_convert.py from the user's download
 models/flame/flame.npz
+
+# BiSeNet ResNet18 512x512 Face-Parsing weights (50.7 MB): fetched by dev/get_faceparse_model.py, bundled into releases
+models/faceparse/resnet18.onnx

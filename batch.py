@@ -563,6 +563,21 @@ class BatchDialog(QDialog):
         qc_row2.addWidget(self.btn_qc_tex, 1)
         il.addLayout(qc_row2)
 
+        # Dual-Mode hair ("Kualitas tinggi"): use this row's Non-Rakit or Rakit build, as Tab 03 / Tab 05 do
+        self.insp_var_row = QWidget()
+        vrl = QHBoxLayout(self.insp_var_row)
+        vrl.setContentsMargins(0, 0, 0, 0)
+        vrl.setSpacing(6)
+        self.insp_var_btns = {}
+        for tag, title in (('nonrakit', 'Non-Rakit'), ('rakit', 'Rakit (AI)')):
+            b = QPushButton(lang.T(title), checkable=True, objectName='camBtn')
+            b.setMinimumHeight(30)
+            b.clicked.connect(lambda _c=False, t=tag: self._select_row_variant(t))
+            vrl.addWidget(b, 1)
+            self.insp_var_btns[tag] = b
+        self.insp_var_row.hide()
+        il.addWidget(self.insp_var_row)
+
         for b in (self.btn_qc_ok, self.btn_qc_3d, self.btn_qc_tex, self.btn_qc_rerun):
             b.setEnabled(False)
 
@@ -915,6 +930,7 @@ class BatchDialog(QDialog):
 
     def _inspect_row(self, r: int, force: bool = False):
         """Load the clicked row into the right-hand Live 3D & Turnaround QC Inspector (read-only)."""
+        self.insp_var_row.hide()
         if r < 0 or r >= self.table.rowCount():
             self.insp_title.setText(lang.T('INSPEKSI 3D & QC'))
             self.insp_badge.setText(lang.T('Belum dipilih'))
@@ -968,6 +984,7 @@ class BatchDialog(QDialog):
             self._insp_key = None
             return
 
+        self._refresh_row_variants(wroot, wpid)
         fpk_p = wroot / wpid / '#Win' / 'face.fpk'
         cache_p = wroot / f'fitcache_{wpid}.npz'
         key = (str(fpk_p), fpk_p.stat().st_mtime_ns if fpk_p.exists() else 0)
@@ -1000,6 +1017,33 @@ class BatchDialog(QDialog):
             else:
                 self.insp_mini_ph.setPixmap(QPixmap())
                 self.insp_mini_ph.setText(lang.T('Miniface Foto'))
+
+    def _refresh_row_variants(self, wroot: Path, pid: str):
+        """The Non-Rakit / Rakit buttons, shown when this row's face was built both ways (variants_<id>.json)."""
+        try:
+            meta = json.loads((wroot / f'variants_{pid}.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return
+        if not ({'nonrakit', 'rakit'} <= set(meta.get('variants') or {})):
+            return
+        for tag, b in self.insp_var_btns.items():
+            b.setChecked(meta.get('active', 'rakit') == tag)
+        self.insp_var_row.show()
+
+    def _select_row_variant(self, tag: str):
+        """Make the row's Non-Rakit or Rakit build its active face, then render the preview and miniface again
+        (export reads the miniface)."""
+        r = self.table.currentRow()
+        wroot, pid = self._row_work_root(r)
+        if wroot is None:
+            return
+        if self.row is not None or self.main.queue or self.main._is_busy_proc():
+            self.main.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
+        elif gui._switch_work_variant(wroot, pid, tag):
+            self.main.run([('Merender preview', ['portrait.py', wroot / pid, wroot / f'preview_{pid}.png',
+                                                 wroot / f'mini_{pid}.png'],
+                            lambda _o: self.refresh_selected_preview())])
+        self._inspect_row(r, force=True)
 
     def refresh_selected_preview(self):
         """Force-reload the currently inspected row (called when returning from Studio Tab 03/04)."""
@@ -1083,7 +1127,7 @@ class BatchDialog(QDialog):
         base_tex = dict(self.main.tex_values()) if hasattr(self.main, 'tex_values') else dict(texproj.DEFAULTS)
         for k in ('brightness', 'contrast', 'saturation', 'warmth', 'eye_color', 'eye_amount', 'eye_bright',
                   'show_beard_2d', 'show_moustache_2d', 'show_beard_3d', 'show_moustache_3d',
-                  'hair_color_user') + texproj.HAIR + texproj.OMBRE:
+                  'hair_color_user', 'aging') + texproj.HAIR + texproj.OMBRE:   # aging: 0, as a single generate
             base_tex[k] = texproj.DEFAULTS[k]
         hg = int(self.hair_mode_box.currentData() or 0)
         eng = 1 if self.chk_3d_engine.isChecked() else 0

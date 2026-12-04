@@ -329,6 +329,24 @@ def batch_and_photo_check():
     it1.setData(batch.PROJECT_ROLE, str(proj_dir))
     d._inspect_row(1, force=True)
     assert d.btn_qc_ok.isEnabled() and d.btn_qc_3d.isEnabled() and d.btn_qc_tex.isEnabled() and d.btn_popout.isEnabled()
+    assert d.insp_var_row.isHidden()   # D5a: built one way only, no Non-Rakit / Rakit choice
+    pw = proj_dir / 'work'
+    for tag, marker in (('nonrakit', b'NR'), ('rakit', b'RK')):
+        (pw / '_variants_188001' / tag / '188001' / '#Win').mkdir(parents=True, exist_ok=True)
+        (pw / '_variants_188001' / tag / '188001' / '#Win' / 'face.fpk').write_bytes(marker)
+    (pw / 'variants_188001.json').write_text(json.dumps(
+        {'active': 'rakit', 'variants': {'nonrakit': {'label': 'a'}, 'rakit': {'label': 'b'}}}), encoding='utf-8')
+    d._inspect_row(1, force=True)
+    assert not d.insp_var_row.isHidden() and d.insp_var_btns['rakit'].isChecked()
+    win.queue = []
+    d.table.setCurrentCell(1, batch.PID)   # the buttons act on the selected row
+    d._select_row_variant('nonrakit')
+    assert (pw / '188001' / '#Win' / 'face.fpk').read_bytes() == b'NR' and d.insp_var_btns['nonrakit'].isChecked()
+    assert win.queue and win.queue[0][0] == 'Merender preview' and win.queue[0][1][1] == pw / '188001', win.queue
+    win.queue = []
+    win.tex['aging'].setValue(40)   # Tab 03 aging never reaches a batch run (a single generate resets it too)
+    assert d._batch_tex_opts()['aging'] == 0
+    win.tex['aging'].setValue(0)
     d._set_row_approved(1, True)
     assert it1.data(batch.QC_ROLE) == 'approved' and '(1)' in d.btn_export_qc.text() and d.btn_export_qc.isEnabled()
     # Simulate studio texture edit auto-sync back into batch row

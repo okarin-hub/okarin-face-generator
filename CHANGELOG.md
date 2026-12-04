@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D5a: pilih versi rambut Non-Rakit / Rakit langsung di Inspektur Batch, dan Penuaan tidak lagi terbawa ke batch**:
+  - **Tombol versi rambut:** wajah batch yang dibangun dengan "Kualitas tinggi (Dual)" kini menampilkan tombol **Non-Rakit** dan **Rakit (AI)** di Inspektur, sama seperti Tab 03 dan Tab 05.
+    - Klik tombol menukar versi di folder kerja baris itu, lalu merender ulang preview dan miniface. Miniface ikut dirender ulang karena export memakainya.
+    - Tombol menolak bila batch atau jendela utama sedang menjalankan proses.
+    - Baris yang hanya dibangun satu versi tidak menampilkan tombol.
+  - **Bug Penuaan:** nilai slider Penuaan di Tab 03 sebelumnya ikut terbawa ke semua wajah batch. Kini batch mengembalikannya ke 0, sama seperti "BUAT FACE OTOMATIS" (keputusan pengguna 2026-12-04).
+  - **Uji:** `dev/smoke_gui.py` memeriksa bahwa tombol tersembunyi tanpa dua versi dan muncul bila ada. Uji juga memeriksa bahwa klik menukar `face.fpk` dan mengantrekan render preview di folder proyek yang benar, serta Penuaan 40 di Tab 03 menjadi 0 di batch.
 - **Tahap D, D3: thumbnail wajah di Manajemen Penyimpanan**:
   - Tab **Proyek** dan **Work** kini menampilkan ikon wajah 40 px di samping nama. Gambarnya dari `mini_<id>.png`, render kecil yang sudah dibuat saat preview dan ikut tersimpan di setiap proyek.
   - Baris tanpa render tetap tampil seperti dulu, tanpa ikon.

@@ -274,13 +274,13 @@
 | **D3** Thumbnail di daftar Penyimpanan | kecil | **SELESAI** | `7b14eb5` | Ikon 40 px dari `mini_<id>.png` (render 180 px dari `portrait.py`) di tab Proyek dan Work. Ikon disimpan per (file, waktu ubah), jadi mengetik di kotak cari tidak membaca ulang gambar. Tanpa import berat |
 | **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | **SELESAI** | (hash di commit berikutnya) | Dua tombol muncul di Inspektur bila baris dibangun dua versi (`variants_<id>.json`). Klik menukar versi di folder kerja baris itu (`gui._switch_work_variant`), lalu merender ulang preview dan miniface, karena export membaca miniface. Tombol menolak bila batch atau jendela utama sedang berjalan. Penuaan Tab 03 tidak lagi terbawa ke batch: `_batch_tex_opts` mengembalikannya ke 0, sama seperti generate tunggal |
 | **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |
-| **D5b** Tombol Mirror di Inspektur Batch | besar | rencana akhir, **menunggu persetujuan** | — | Opsi (i), lihat rencana akhir di bawah |
-| **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | rencana akhir, **menunggu persetujuan** | — | DirectML di exe (D6b) ditunda |
-| **D7** Sports tape v2 (lengan saja) | besar | rencana akhir, **menunggu persetujuan** + konfirmasi tape lengan di game | — | Paha dikeluarkan |
-| **D8** Pembersihan telinga base | besar | rencana akhir, **menunggu persetujuan** | — | Ambang ukur dikunci di rencana akhir |
+| **D5b** Tombol Mirror di Inspektur Batch | besar | rencana disetujui, menunggu giliran | — | Opsi (i), lihat rencana akhir di bawah |
+| **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **SEDANG BERJALAN** (rencana disetujui) | — | DirectML di exe (D6b) ditunda |
+| **D7** Sports tape v2 (lengan saja) | besar | rencana disetujui, menunggu giliran + konfirmasi tape lengan di game | — | Paha dikeluarkan |
+| **D8** Pembersihan telinga base | besar | rencana disetujui, menunggu giliran | — | Ambang ukur dikunci di rencana akhir |
 | **D9** Penuaan per zona | besar | ditunda | — | Menunggu penilaian preset usia |
 
-### Rencana akhir bagian besar Tahap D (2026-12-04) — MENUNGGU PERSETUJUAN PENGGUNA
+### Rencana akhir bagian besar Tahap D (2026-12-04) — DISETUJUI PENGGUNA ("Setuju, mulai D6a")
 **Asal:** draf `planner` dan 5 kritik Gemini. Kelima kritik diterima setelah dicek ke kode. Gemini sudah dipanggil 2 dari 2 kali untuk tugas ini, jadi tidak ada panggilan lagi. Satu fakta dicek langsung: wheel onnxruntime CPU 1.24.4 untuk Python 3.14 Windows (`cp314-win_amd64`) **tersedia** di PyPI. Wheel itu hanya dicek, belum diunduh.
 
 **Urutan pengerjaan:**
@@ -307,6 +307,14 @@ D6b dan D9 ditunda. Satu commit per sub-tugas.
    - keluaran FP32 berbeda paling banyak 1e-4 dari `.venv`.
 
    Kalau satu syarat saja gagal, 1.32.0 dipasang kembali, pekerjaan dihentikan, dan hasilnya dilaporkan.
+
+   **Rincian yang ditetapkan sebelum pengukuran pertama (2026-12-04):**
+   - **Pembanding** adalah `.venv` yang dijalankan di CPU (`OKARIN_GPU=cpu`). Exe tidak memakai DirectML, jadi penyedia eksekusinya harus sama; yang diuji hanya versi onnxruntime. Hasil dev di DirectML dilaporkan, tetapi **tidak menjadi gerbang**.
+   - **"Beda 1e-4" pada keluaran FP32** dihitung sebagai `max |a − b| / max |a|`, yaitu relatif terhadap skala keluaran model itu sendiri.
+   - **Cosinus** dihitung untuk ketiga vektor DINOv2: pencarian donor, probe ikal, dan tie-break base.
+   - **"Keputusan ikal"** memakai kelas aturan C0 (G/I/L).
+   - **Foto yang gagal dibaca** harus gagal di kedua lingkungan.
+   - Alat ukurnya `dev/ort_parity.py`.
 4. **Tes standar** di kedua venv.
 5. **Build uji**, ditulis ke G: dan bukan ke I:. Gerbang yang harus lolos:
    - ZIP ≤ 391 MB, yaitu 381,3 MB ditambah 10 MB;

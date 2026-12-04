@@ -6,6 +6,9 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D: pengguna menyetujui rencana akhir bagian besar, dan D6a dimulai.** Sebelum pengukuran pertama, dua rincian syarat paritas ditetapkan:
+  - pembandingnya `.venv` di mode CPU, karena exe tidak memakai DirectML;
+  - beda keluaran FP32 diukur relatif terhadap skala keluaran model.
 - **Tahap D: rencana akhir bagian besar ditulis dan menunggu persetujuan pengguna.**
   - Bagian besarnya: D6a (paritas exe dengan onnxruntime CPU 1.24.4), D5b (Mirror di Batch), D7 (tape lengan), dan D8 (pembersihan telinga).
   - Syarat lulus dikunci sebelum ada data uji.

@@ -6,6 +6,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap C ditutup tanpa fitur baru di aplikasi (2026-12-04)**:
+  - Multi-Sudut v2 berhenti di gerbang ukur ulang. Pembaca jenis rambut baru dihentikan oleh pengguna, karena probe linear lebih buruk daripada pembaca lama. Tekstur telinga dari foto samping ditunda. Opsi `hair_multi_view` tetap mati, dan pembaca rambut lama tetap dipakai.
+  - **Dibawa ke Tahap D:**
+    - paritas DINOv2 INT8 antara exe rilis dan versi pengembangan (keputusan ikal berubah di 1–2 dari 55 foto);
+    - pilihan manual "Jenis rambut" yang tidak berpengaruh di AI Hybrid 3D;
+    - pembersihan warna dan noda telinga base.
+  - 34 foto `Stok Baru` belum dibuka dan masih bisa dipakai sebagai data uji segar.
 - **Tahap C, pembaca jenis rambut diuji di set desain (C4b, `dev/hair_reader_eval.py`, `dev/hair_labels_design.csv`; kode aplikasi tidak berubah)**:
   - **Label pengguna** untuk 60 foto lama: L 37, I 14, G 4, X 5. Foto 58 dan 59 adalah gambar tato, jadi tidak diikutkan. Ada **34 foto baru** di `Stok Baru` untuk uji akhir. Foto itu masuk ke lembar label tanpa dibuka.
   - **Pembanding:** pembaca sekarang salah di **6 dari 55** foto desain (macro-recall 0,872). Lima di antaranya rambut lurus yang terbaca ikal, dan satu gimbal yang terbaca ikal. Semua foto ikal terbaca benar. Angka ini menguntungkan pembaca lama, karena ambangnya pernah disetel memakai foto-foto yang sama.

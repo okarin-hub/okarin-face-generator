@@ -24,8 +24,8 @@
 | **Pra-syarat (`v1.1.0`)** | Rilis `v1.1.0` (Dual-Mode AI Hybrid, Aging 3D, Storage Manager, Sports Tape 3D, Bundled Skin, Mirror Rambut, Full Audit) | **SELESAI** | `677e367` (tag `v1.1.0`) | Sudah push `origin/v2-ai` + tag `v1.1.0`. ZIP lokal `released\OkarinFaceGenerator-v1.1.0.zip` (`381,3 MB`) siap unggah ke GitHub Releases. |
 | **Tahap A** | Fondasi GPU DirectML Universal (`ai_device.py`) + Tab 07 toggle + Benchmark RTX 3060 Ti vs CPU | **SELESAI** | `f82d514` | Depth V2 `3,66×`, HairNet `3,06×`, 4-thread `2,72×`, paritas `max_abs <= 2e-6`, global `_DML_LOCK`, 3 env tes lulus 100%. |
 | **Tahap B** | **Face-Parsing 512×512 ONNX** (`faceparse.py`, BiSeNet ResNet18 CelebAMask-HQ 19 kelas): filter **anting** di `ears.py` + masker rambut/fade 512px lebih tajam di `texproj.py`/`hairsculpt.py` | **SELESAI** | `6a84530` | `20,4 ms` DirectML (`4,0×`) vs `81,4 ms` CPU; Julian (`-2,4 mm`) & Gabriel (`-1,8/-9,0 mm`) bersih, Teja `0,00 mm` FP; 10/10 tes di 3 env lulus! |
-| **Tahap C** | **Upgrade AI Rambut** (Training/kalibrasi di RTX 3060 Ti untuk ikal longgar/ketat/lurus + high skin-fade + tinggi jambul) + **Perbaikan Multi-Sudut v2** (koreksi samping 90°/belakang 180° tanpa merusak siluet depan) + opsional transfer tekstur telinga bersih dari foto samping | **SEDANG BERJALAN** — C0 selesai; **Target 1 BERHENTI** di gerbang 1.0 (C1); berikutnya persiapan Target 2 (rubrik dan label dari pengguna) | C0 `216498b`, C1 (hash di commit berikutnya) | Ruang lingkup **diperkecil** atas persetujuan pengguna (2026-12-04). Lihat "Detail Tahap C — Rencana yang Disetujui" di bawah. |
-| **Tahap D** | **Penuaan / Keriput 3D v2** (preset usia 30/40/50+, kontrol zona terpisah, efek **Uban** rambut/alis/jenggot) + **Sports Tape 3D v2** (posisi/tinggi fleksibel, sleeve, detail kain lanjutan) + polesan UI (thumbnail di `storage_mgr.py`, Dual-Mode/Mirror di `batch.py`, bersihkan 23 duplikat historis `lang.py`) | **BELUM** | — | Lihat rincian teknis Tahap D di bawah. |
+| **Tahap C** | **Upgrade AI Rambut** (Training/kalibrasi di RTX 3060 Ti untuk ikal longgar/ketat/lurus + high skin-fade + tinggi jambul) + **Perbaikan Multi-Sudut v2** (koreksi samping 90°/belakang 180° tanpa merusak siluet depan) + opsional transfer tekstur telinga bersih dari foto samping | **SELESAI (2026-12-04), tanpa fitur baru di aplikasi.** Target 1 berhenti di gerbang 1.0. Target 2 dihentikan pengguna setelah probe 2.2 tidak lolos. Target 3 ditunda | C0 `216498b`, C1 `6196ce8`, C4a `e360b22`, C4b `d5e2c2f`, penutupan (hash di commit berikutnya) | Ruang lingkup **diperkecil** atas persetujuan pengguna. Lihat "Detail Tahap C" dan "Penutupan Tahap C" di bawah. |
+| **Tahap D** | **Penuaan / Keriput 3D v2** (preset usia 30/40/50+, kontrol zona terpisah, efek **Uban** rambut/alis/jenggot) + **Sports Tape 3D v2** (posisi/tinggi fleksibel, sleeve, detail kain lanjutan) + polesan UI (thumbnail di `storage_mgr.py`, Dual-Mode/Mirror di `batch.py`, bersihkan 23 duplikat historis `lang.py`) | **BERIKUTNYA (MULAI DI SINI)** | — | Lihat rincian teknis Tahap D di bawah, termasuk tiga hal yang terbawa dari Tahap C. |
 
 ---
 
@@ -154,9 +154,9 @@
 | **C1** `dev/mv_ablation.py` + hasil 1.0 | **SELESAI — gerbang BERHENTI** | `6196ce8` | Lihat "Hasil 1.0" di bawah. Opsi `hair_multi_view` **tetap mati**, dan kode aplikasi tidak berubah |
 | **C2** Kode Target 1 (opsi mati) + bukti hasil sama persis | **DIBATALKAN** | — | Gerbang 1.0 tidak lolos |
 | **C3** Hasil akhir Target 1, atau revert | **DIBATALKAN** | — | Set 4 Sisi baru dari pengguna tidak diperlukan untuk Tahap C |
-| **C4** Rubrik, CSV label, pembanding | **SELESAI untuk set desain** — rubrik dan lembar label (C4a), label pengguna dan pembanding 2.0 (C4b) | C4a `e360b22`, C4b (hash di commit berikutnya) | Lihat "Persiapan Target 2" dan "Hasil 2.0–2.2" di bawah |
-| **C5** npz pembaca + sambungan ke pipeline (opsi mati) + tes | **TERTAHAN** — probe linear 2.2 tidak lolos di set desain; **menunggu keputusan pengguna** soal 2.4 (pelatihan GPU) | — | |
-| **C6** Hasil akhir Target 2, lalu GUI dan cek build rilis, atau revert C5 | BELUM | — | |
+| **C4** Rubrik, CSV label, pembanding | **SELESAI untuk set desain** — rubrik dan lembar label (C4a), label pengguna dan pembanding 2.0 (C4b) | C4a `e360b22`, C4b `d5e2c2f` | Lihat "Persiapan Target 2" dan "Hasil 2.0–2.2" di bawah |
+| **C5** npz pembaca + sambungan ke pipeline (opsi mati) + tes | **DIBATALKAN** — probe 2.2 tidak lolos, dan pengguna memilih menghentikan Target 2 (tanpa pelatihan GPU 2.4) | — | |
+| **C6** Hasil akhir Target 2, lalu GUI dan cek build rilis, atau revert C5 | **DIBATALKAN** | — | `Stok Baru` tidak pernah dibuka, jadi masih bisa dipakai sebagai data uji segar kelak |
 
 **Di luar Tahap C (bug lama, ditemukan planner):** pilihan manual "Jenis rambut" di GUI mengubah `hairmatch.HAIR_TYPE`, tetapi `hairsculpt.pick_best_topology` tidak membacanya. Jadi di AI Hybrid 3D pilihan itu tidak berpengaruh.
 
@@ -227,10 +227,22 @@
   - **Hasil:** 9 kesalahan dengan fitur INT8 `.venv-build`, 11 dengan INT8 `.venv`, dan 11 dengan FP32. Pembaca lama hanya 6 kesalahan. Syaratnya kesalahan ≤ 3.
   - Probe membuat rambut lurus terbaca ikal sama seringnya dengan pembaca lama (5–6 foto), dan juga melewatkan 3–4 foto ikal yang terbaca benar oleh pembaca lama.
 
-**Langkah berikutnya (menunggu keputusan pengguna):**
-- **Saran Claude: hentikan Target 2.** Dengan sekitar 50 contoh, probe di atas fitur DINOv2 belum bisa mengalahkan pembaca yang sudah disetel. MLP di GPU (2.4) belajar dari jumlah contoh yang sama, jadi peluangnya kecil.
-- **Kalau pengguna tetap ingin mencoba:** 2.4 (MLP di `.venv-train`, ONNX FP32/FP16), dengan persetujuan GPU. Untuk lanjut ke uji akhir, set desain masih butuh minimal 1 foto ikal lagi, dan pengguna perlu memberi label 34 foto `Stok Baru`.
-- **Terpisah dari Target 2:** paritas INT8 antara dev dan exe (lihat 2.1) layak diperbaiki sebagai tugas kecil saat menyiapkan rilis v1.2.0.
+### Penutupan Tahap C (2026-12-04)
+- **Keputusan pengguna: "Hentikan Target 2".** Probe linear 2.2 lebih buruk daripada pembaca lama (9–11 kesalahan, dibanding 6), dan pelatihan GPU 2.4 belajar dari jumlah contoh yang sama sedikitnya. Pembaca rambut lama tetap dipakai.
+- **Hasil Tahap C:** tidak ada fitur baru di aplikasi, dan kode aplikasi tidak berubah sejak `6a84530`. Semua ukuran, data, dan kegagalan tercatat di atas.
+- **Yang tersimpan untuk dipakai kelak:**
+  - **Skrip:** `dev/mv_ablation.py` (ukur Multi-Sudut per bagian), `dev/hair_label_sheet.py` dan `dev/hair_label_rubric.md` (pelabelan), `dev/hair_reader_eval.py` (pembanding, fitur, paritas, probe), dan `dev/hair_labels_design.csv` (label 60 foto dari pengguna).
+  - **Data di `G:\Penyimpanan\Okarin_TahapC`:** `mv/` berisi build dan log 1.0. `label/` berisi CSV label, lembar gambar, cache pembaca, dan fitur.
+  - **`Stok Baru` (34 foto, root proyek, tidak di-commit):** belum pernah dibuka Claude dan belum diberi label. Masih layak dipakai sebagai **data uji segar**. Nomor 93 ("Zanaga") perlu dicek pengguna, karena namanya mirip Edoardo Zanaga di foto lama.
+
+### Yang terbawa ke Tahap D (belum dikerjakan)
+1. **Paritas pembaca ikal antara exe rilis dan versi pengembangan.** DINOv2 INT8 (`hairmatch.photo_curly`, `peshair` DINOv2) dihitung berbeda oleh onnxruntime 1.24.4 (`.venv`) dan 1.32.0 (`.venv-build`). Keputusan ikal berubah di 1–2 dari 55 foto. Perbaikan yang mungkin:
+   - samakan onnxruntime di build rilis (selaras dengan butir `onnxruntime-directml` di Tahap D);
+   - atau pakai DINOv2 FP32, yang paritasnya terbukti 1,000000 tetapi menambah sekitar 88 MB.
+
+   Setelah diganti, cek ulang hasil di beberapa foto.
+2. **Bug "Jenis rambut":** pilihan manual di GUI mengubah `hairmatch.HAIR_TYPE`, tetapi `hairsculpt.pick_best_topology` tidak membacanya. Jadi pilihan itu tidak berpengaruh di AI Hybrid 3D.
+3. **Telinga base (pengganti Target 3):** menyamakan warna telinga base dan membersihkan noda telinga (misalnya telinga kanan Witan), tanpa foto samping.
 
 ---
 

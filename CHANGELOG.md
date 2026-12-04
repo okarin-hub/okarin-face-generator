@@ -6,6 +6,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D1: kunci ganda di `lang.py` dirapikan, tanpa mengubah teks yang tampil**:
+  - `lang.EN` punya **52 kunci yang ditulis lebih dari sekali** (catatan lama menyebut 23). Python hanya memakai salinan **terakhir**, jadi 54 salinan sebelumnya dihapus. Pada 11 kunci yang nilainya berbeda, teks yang dipertahankan adalah yang selama ini tampil, misalnya "⚡  AUTO GENERATE FACE" dan "Tools".
+  - **Bukti tidak ada yang berubah:** `lang.EN` sebelum dan sesudah **sama persis** (1.181 kunci). Akhir baris CRLF dan spasi di akhir baris tetap rapi.
+  - Uji mandiri `lang.py` kini **menolak kunci ganda**. Saat diuji dengan salinan yang sengaja diberi kunci dobel, uji itu gagal seperti seharusnya.
 - **Tahap C ditutup tanpa fitur baru di aplikasi (2026-12-04)**:
   - Multi-Sudut v2 berhenti di gerbang ukur ulang. Pembaca jenis rambut baru dihentikan oleh pengguna, karena probe linear lebih buruk daripada pembaca lama. Tekstur telinga dari foto samping ditunda. Opsi `hair_multi_view` tetap mati, dan pembaca rambut lama tetap dipakai.
   - **Dibawa ke Tahap D:**

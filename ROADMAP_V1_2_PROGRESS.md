@@ -25,7 +25,7 @@
 | **Tahap A** | Fondasi GPU DirectML Universal (`ai_device.py`) + Tab 07 toggle + Benchmark RTX 3060 Ti vs CPU | **SELESAI** | `f82d514` | Depth V2 `3,66×`, HairNet `3,06×`, 4-thread `2,72×`, paritas `max_abs <= 2e-6`, global `_DML_LOCK`, 3 env tes lulus 100%. |
 | **Tahap B** | **Face-Parsing 512×512 ONNX** (`faceparse.py`, BiSeNet ResNet18 CelebAMask-HQ 19 kelas): filter **anting** di `ears.py` + masker rambut/fade 512px lebih tajam di `texproj.py`/`hairsculpt.py` | **SELESAI** | `6a84530` | `20,4 ms` DirectML (`4,0×`) vs `81,4 ms` CPU; Julian (`-2,4 mm`) & Gabriel (`-1,8/-9,0 mm`) bersih, Teja `0,00 mm` FP; 10/10 tes di 3 env lulus! |
 | **Tahap C** | **Upgrade AI Rambut** (Training/kalibrasi di RTX 3060 Ti untuk ikal longgar/ketat/lurus + high skin-fade + tinggi jambul) + **Perbaikan Multi-Sudut v2** (koreksi samping 90°/belakang 180° tanpa merusak siluet depan) + opsional transfer tekstur telinga bersih dari foto samping | **SELESAI (2026-12-04), tanpa fitur baru di aplikasi.** Target 1 berhenti di gerbang 1.0. Target 2 dihentikan pengguna setelah probe 2.2 tidak lolos. Target 3 ditunda | C0 `216498b`, C1 `6196ce8`, C4a `e360b22`, C4b `d5e2c2f`, penutupan (hash di commit berikutnya) | Ruang lingkup **diperkecil** atas persetujuan pengguna. Lihat "Detail Tahap C" dan "Penutupan Tahap C" di bawah. |
-| **Tahap D** | **Penuaan / Keriput 3D v2** (preset usia 30/40/50+, kontrol zona terpisah, efek **Uban** rambut/alis/jenggot) + **Sports Tape 3D v2** (posisi/tinggi fleksibel, sleeve, detail kain lanjutan) + polesan UI (thumbnail di `storage_mgr.py`, Dual-Mode/Mirror di `batch.py`, bersihkan 23 duplikat historis `lang.py`) | **BERIKUTNYA (MULAI DI SINI)** | — | Lihat rincian teknis Tahap D di bawah, termasuk tiga hal yang terbawa dari Tahap C. |
+| **Tahap D** | **Penuaan / Keriput 3D v2** (preset usia 30/40/50+, kontrol zona terpisah, efek **Uban** rambut/alis/jenggot) + **Sports Tape 3D v2** (posisi/tinggi fleksibel, sleeve, detail kain lanjutan) + polesan UI (thumbnail di `storage_mgr.py`, Dual-Mode/Mirror di `batch.py`, bersihkan 23 duplikat historis `lang.py`) | **SEDANG BERJALAN** — tugas kecil disetujui dan dikerjakan langsung; bagian besar menunggu rencana akhir disetujui | lihat tabel "Detail Tahap D" | Lihat "Detail Tahap D — Keputusan dan Sub-tugas" di bawah. |
 
 ---
 
@@ -246,6 +246,40 @@
 
 ---
 
+## Detail Tahap D — Keputusan dan Sub-tugas (mulai 2026-12-04)
+
+**Asal rencana:** `planner` membuat draf, dan temuannya dicek Claude ke kode. Bagian besar dikritik Gemini lewat `agy --mode=plan` (2 dari 2 panggilan). Draf dan proyek tidak berubah setelah panggilan itu.
+
+**Keputusan pengguna (2026-12-04):**
+1. Bagian besar dikritik Gemini lewat `agy`.
+2. Tugas kecil yang tidak mengubah hasil wajah **dikerjakan langsung**.
+3. Bug "Jenis rambut" **dan** "Panjang" **diperbaiki**. Ini mengubah pemilihan Mode 2 **hanya** saat jenis atau panjang dipilih manual; mode Otomatis tetap sama persis.
+4. Nilai Penuaan yang terbawa ke Batch adalah **bug**, dan disamakan dengan generate tunggal (kembali ke 0).
+
+**Temuan planner yang sudah dicek ke kode:**
+- **Efek uban sudah ada** sebagai slider "Uban / abu-abu" untuk lima bagian (`texproj.PARTS`: rambut, kulit kepala, alis, jenggot cat, jenggot 3D). Uban v2 cukup berupa pengatur cepat untuk slider itu.
+- **Bug "Jenis rambut/Panjang":** `hairsculpt.pick_best_topology` tidak membaca `hairmatch.HAIR_TYPE` / `HAIR_LEN`. Pilihan lama juga disimpan di `st['optb_pick']`, dan hanya dihitung ulang kalau `optb_force` berubah.
+- **Paritas INT8 lebih luas dari keputusan ikal.** Vektor DINOv2 INT8 yang sama juga dipakai untuk mencari donor (`bank['dino'] @ dino_q`) dan tie-break base (`library._dino_face_batch`). Karena INT8 dan FP32 hanya bercosinus 0,91, beralih ke FP32 **bukan** perbaikan sederhana: bank, probe, input HairNet, dan cache harus dibangun ulang.
+- **`build_release.py` mencari lisensi dengan nama distribusi `onnxruntime`.** Kalau yang terpasang `onnxruntime-directml`, lisensinya terlewat tanpa pesan.
+- **Proyek tidak menyimpan `prehair_<id>.pkl`**, dan mirror di Tab 03 juga mensyaratkan file itu (`gui._mirror_hair_now`).
+- **Batch tidak mengembalikan `aging` ke 0** (`batch._batch_tex_opts`), padahal `generate_auto` di jendela utama melakukannya.
+- **`lang.EN` punya 52 kunci ganda**, bukan 23: 41 dengan nilai sama, 11 dengan nilai berbeda.
+- `pip` tidak ada di `.venv` dan `.venv-build`. Drive I: hanya tersisa sekitar 2 GB, padahal `build_release.py` menulis `_build\` dan `released\` di I:.
+
+### Status sub-tugas Tahap D
+| Sub-tugas | Ukuran | Status | Commit | Catatan |
+|---|---|---|---|---|
+| **D1** Kunci ganda `lang.py` | kecil | **SELESAI** | (hash di commit berikutnya) | 54 salinan lama dari 52 kunci dihapus. Yang dipertahankan selalu salinan **terakhir**, karena itulah yang dipakai Python, jadi `lang.EN` **sama persis** (1.181 kunci). Uji mandiri `lang.py` kini menolak kunci ganda |
+| **D2** Bug "Jenis rambut" + "Panjang" | kecil (disetujui) | BELUM | — | Mode Otomatis harus sama persis |
+| **D3** Thumbnail di daftar Penyimpanan | kecil | BELUM | — | Hanya GUI |
+| **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | BELUM | — | Penuaan batch = bug, keputusan pengguna |
+| **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |
+| **D5b** Tombol Mirror di Inspektur Batch | besar | menunggu rencana akhir | — | Kritik Gemini: membuka Tab 03 tidak menyelesaikan masalah, karena Tab 03 juga butuh `prehair` |
+| **D6** Paritas exe + DirectML di rilis | besar | menunggu rencana akhir | — | Kritik Gemini: coba dulu onnxruntime CPU 1.24.4 (tanpa DirectML), tambahkan base teratas dan model FP32 ke syarat paritas, rollback sampai uji exe, dan audit DLL |
+| **D7** Sports tape v2 | besar | menunggu rencana akhir | — | Pengguna perlu memastikan dulu bahwa tape lengan muncul di game |
+| **D8** Pembersihan telinga base | besar | menunggu rencana akhir | — | Kritik Gemini: butuh ambang ukur yang ditulis sebelum uji |
+| **D9** Penuaan per zona | besar | ditunda | — | Menunggu penilaian preset usia |
+
 ## Rencana Tahap C & Tahap D (Untuk Dilanjutkan Setelah Tahap B)
 
 ### Tahap C — Upgrade AI Rambut (Training di RTX 3060 Ti) & Multi-Sudut v2
@@ -267,7 +301,7 @@
 3. **Workflow UI & Kebersihan**:
    - Thumbnail wajah kecil (`preview_<id>.png`) di daftar `storage_mgr.py`.
    - Pemilih cepat **Non-Rakit vs Rakit** & tombol **`↔ Mirror Rambut`** langsung di *Live 3D QC Inspector* `batch.py`.
-   - Bersihkan 23 kunci duplikat historis di `lang.py` (`lang.EN`).
+   - Bersihkan kunci duplikat historis di `lang.py` (`lang.EN`). Sebelumnya tertulis 23, ternyata 52; **selesai di D1**.
    - Pertimbangkan build `.venv-build` dengan `onnxruntime-directml` saat merilis `v1.2.0` agar user exe rilis juga langsung mendapat akselerasi DirectML (ukur kenaikan ukuran ZIP dulu; saat ini `DirectML.dll` ~18,5 MB uncompressed / ~7 MB ZIP!).
 
 ---

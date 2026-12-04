@@ -27,7 +27,7 @@ EN = {
     'memproyeksikan foto ke tekstur, menghapus berewok base, menggeser bola mata, lalu merender preview.':
         'One click: picks the most similar base and hair from the library, shapes the mesh to 468 face points, '
         'projects the photo onto the texture, removes the base\'s beard, moves the eyeballs, then renders a preview.',
-    '⚡  BUAT FACE OTOMATIS': '⚡  CREATE FACE AUTOMATICALLY', 'Generate ulang dengan pilihan ini': 'Regenerate with this choice',
+    'Generate ulang dengan pilihan ini': 'Regenerate with this choice',
     'NEXT ›  base berikutnya': 'NEXT ›  next base',
     'Otomatis: 5 kandidat terbaik dari library. Manual: cari ID di seluruh library (dengan pratinjau) atau ambil '
     'folder face mana pun, lalu Generate ulang.':
@@ -38,24 +38,23 @@ EN = {
     'TERAPKAN (base & rambut yang sedang dipilih).':
         'Shape & skin color show live in 3D. "Photo projection" settings and the final files are rebuilt on '
         'APPLY (with the currently selected base & hair).',
-    'Bentuk': 'Shape', 'Tekstur': 'Texture', 'Rambut': 'Hair',
+    'Bentuk': 'Shape',
     'Tekstur yang diedit': 'Texture to edit', 'Wajah (face_bsm_alp)': 'Face (face_bsm_alp)',
     'Warna mata / iris (diterapkan saat TERAPKAN)': 'Eye / iris color (applied on APPLY)',
-    'Tutup mulut terbuka & netralkan senyum di foto': 'Close an open mouth & relax a smile in the photo',
     'Kekuatan warna iris (%)': 'Iris color strength (%)', 'Kecerahan iris (%)': 'Iris brightness (%)',
     'Pilih warna iris': 'Pick iris color', 'Warna iris': 'Iris color', 'Preset…': 'Preset…',
-    'Coklat tua': 'Dark brown', 'Coklat': 'Brown', 'Hazel': 'Hazel', 'Hijau': 'Green', 'Biru': 'Blue',
+    'Coklat tua': 'Dark brown', 'Hazel': 'Hazel', 'Hijau': 'Green', 'Biru': 'Blue',
     'Abu-abu': 'Grey', 'Hitam': 'Black', 'Pratinjau mata muncul setelah Generate.': 'The eye preview appears after Generate.',
     'Bola mata digambar game dari tekstur mata di folder face; tidak tampil di 3D di atas. Game mungkin juga memakai warna mata dari data pemain: cek hasilnya di game.':
         "The game draws the eyeballs from the eye texture in the face folder; they are not in the 3D view above. The game may also apply the player's own eye color: check the result in game.",
-    'Bentuk kumis & jenggot 3D (mm)': '3D moustache & beard shape (mm)', 'Kumis tebal': 'Moustache thickness',
+    'Kumis tebal': 'Moustache thickness',
     'Kumis panjang (turun)': 'Moustache length (down)', 'Jenggot tebal': 'Beard thickness',
     'Jenggot panjang (turun)': 'Beard length (down)', 'Kumis & jenggot maju/mundur': 'Moustache & beard forward/back',
     'Rambut: satu titik tekstur dipakai banyak helai sekaligus, jadi cat berlaku untuk semua helai dengan pola itu (mis. warnai sisi ujung helai = ujung semua rambut). Bila kumis / jenggot 3D dipakai, separuh kanan atlas adalah salinan khusus kumis & jenggot.':
         'Hair: one texture spot is used by many strands at once, so paint applies to every strand with that pattern (e.g. paint the tip side = the tips of all the hair). With a 3D moustache / beard kept, the right half of the atlas is their own copy.',
     'Seret = putar · roda mouse = zoom · klik ganda = tampak depan.': 'Drag = rotate · mouse wheel = zoom · double-click = front view.',
     'TERAPKAN': 'APPLY', 'Reset bentuk': 'Reset shape', 'Reset tekstur': 'Reset texture',
-    'Transparansi foto di atas model': 'Photo opacity over the model', 'Alat': 'Tool', 'Kuas': 'Brush',
+    'Transparansi foto di atas model': 'Photo opacity over the model',
     'Warna kuas': 'Brush color', 'Hapus semua editan': 'Clear all edits', 'Tampilkan seluruh tekstur': 'Fit whole texture',
     'SIMPAN EDITAN': 'SAVE EDITS',
     'Stamp: Alt+klik titik sumber, lalu sapukan di area yang cacat. Kuas warna: Alt+klik = pipet. Kulit base: hapus '
@@ -66,8 +65,8 @@ EN = {
         '[ ] = brush size, Ctrl+Z / Ctrl+Y. Edits are kept when you APPLY shape changes.',
     'Editan belum disimpan: klik SIMPAN EDITAN (atau TERAPKAN / EXPORT).': 'Edits not saved yet: click SAVE EDITS (or APPLY / EXPORT).',
     'Penempelan foto (diterapkan saat TERAPKAN)': 'Photo projection (applied on APPLY)',
-    'Hapus bayangan foto (%)': 'Remove photo shading (%)', 'Hapus bayangan dari bentuk 3D (%)': 'Remove shading cast by the 3D shape (%)', 'Mengelompokkan donor rambut & jenggot': 'Grouping hair & beard donors', 'Membuat preset jenggot': 'Making beard presets', 'Membaca warna rambut donor': 'Reading donor hair colours', 'Membaca rambut donor seperti foto': 'Reading donor hair as in a photo', 'Mengindeks jenggot 3D': 'Indexing 3D beards', 'Semua kategori': 'All categories', 'Botak': 'Bald', 'Cepak / buzz': 'Buzz cut', 'Pendek': 'Short', 'Sedang': 'Medium', 'Panjang': 'Long', 'Keriting / kepang / gimbal': 'Curly / braids / dreadlocks', 'Tanpa jenggot 3D': 'No 3D beard', 'Kumis': 'Moustache', 'Kambing': 'Goatee', 'Jenggot pendek': 'Short beard', 'Jenggot penuh': 'Full beard', 'Jenggot panjang': 'Long beard', 'Koreksi kategori…': 'Correct category…', 'Kategori': 'Category', 'Kategori ditebak otomatis; bila salah untuk base terpilih, koreksi di sini (tersimpan).': 'Categories are automatic estimates; if one is wrong for the selected base, correct it here (kept).', 'Jenis rambut': 'Hair type', 'Panjang rambut': 'Hair length', 'Pendek / cepak': 'Short / buzz', 'Kandidat rambut: klik untuk langsung memasangnya (warna ikut foto). Wajah dari generate terakhir dipakai lagi, jadi cepat.': 'Hair candidates: click one to put it on right away (colour matched to the photo). The face of the last generate is reused, so it is quick.', 'Tunggu proses yang sedang berjalan selesai dulu.': 'Wait for the running step to finish first.', 'Mengganti rambut': 'Changing the hair', 'Bola mata sendiri (warna iris penuh di game; mata menatap lurus, tidak melirik)': 'Own eyeballs (full iris colour in game; eyes look straight ahead, they do not move)', 'Wajah membawa bola mata sendiri seperti face patch: seluruh iris memakai warna di atas. Tanpa ini game memakai bola matanya sendiri dan hanya pinggiran iris yang ikut warna; tengahnya dari data pemain (Edit).': 'The face carries eyeballs of its own like patch faces: the whole iris takes the colour above. Without it the game uses its own eyeballs and only the iris rim takes the colour; the centre comes from the player data (Edit).', '  ·  ⚠ dahi menonjol (bisa tampak di atas rambut tipis)': '  ·  ⚠ forehead point (may show above thin hair)', 'Kekuatan warna pilihan (%)': 'Colour of choice strength (%)', 'Warna pilihan': 'Colour of choice', 'Pilih warna (cat rambut)': 'Pick a colour (hair dye)', 'Perubahan yang belum diterapkan dipakai dulu, lalu export.': 'Applying the changes not yet applied first, then exporting.', 'Panjang (terurai / diikat / ke belakang)': 'Long (loose / tied / slicked back)', 'Rambut panjang yang diikat atau disisir ke belakang terlihat pendek dari depan: pilih panjangnya lalu klik BUAT FACE OTOMATIS lagi.': 'Long hair that is tied or slicked back looks short from the front: choose its length and click CREATE FACE AUTOMATICALLY again.', 'Otomatis (dari foto)': 'Automatic (from the photo)', 'Lurus / bergelombang': 'Straight / wavy', 'Keriting / kepang / gimbal': 'Curly / braids / dreadlocks', 'Bila rambut foto terbaca salah (mis. gimbal terbaca lurus), pilih jenisnya lalu klik BUAT FACE OTOMATIS lagi.': 'If the photo\'s hair type is read wrong (e.g. dreadlocks read as straight), choose it and click CREATE FACE AUTOMATICALLY again.', 'Geser (Grab)': 'Grab', 'Haluskan (Smooth)': 'Smooth', 'Kembungkan (Inflate; Shift = kempiskan)': 'Inflate (Shift = deflate)', 'Kuas': 'Brush', 'Sasaran': 'Target', 'Rambut': 'Hair', 'Semua': 'All', 'Simetri kiri-kanan': 'Left-right symmetry', 'Tampilkan titik': 'Show points', 'Mode sculpt aktif: titik biru = yang bisa digerakkan, pink = yang kena kuas (oranye = sisi simetri). Klik kiri + seret di 3D (paling kuat di tengah, memudar ke tepi; hanya lapisan terdepan). Putar: Alt + seret atau klik tengah; geser tampilan: klik kanan; Ctrl+Z = undo. Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.': 'Sculpt mode on: blue points can be moved, pink ones are under the brush (orange = mirrored side). Left-drag in 3D (strongest in the middle, fading to the edge; front layer only). Orbit: Alt + drag or the middle button; pan: right button; Ctrl+Z = undo. Saved per ID automatically; used on APPLY / EXPORT.', 'Kesalahan': 'Error', 'Terjadi kesalahan di aplikasi. Langkah yang sedang berjalan dihentikan; detail ada di log bawah dan di file gui_errors.log (folder work).': 'Something went wrong in the app. The running step was stopped; details are in the log below and in the file gui_errors.log (work folder).', 'Sculpt rambut 3D (geser titik, seperti Blender)': 'Sculpt 3D hair (move points, like Blender)', 'Mode sculpt': 'Sculpt mode', 'Ukuran kuas': 'Brush size', 'Kekuatan': 'Strength', '↶  Undo sculpt': '↶  Undo sculpt', 'Reset sculpt': 'Reset sculpt', 'Sculpt disimpan; klik TERAPKAN untuk memasukkannya ke file face.': 'Sculpt saved; click APPLY to put it in the face files.', 'Mode sculpt aktif: klik kiri + seret di 3D menggeser titik rambut di dalam lingkaran (paling kuat di tengah, memudar ke tepi; hanya lapisan terdepan). Putar: Alt + seret atau klik tengah; geser tampilan: klik kanan. Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.': 'Sculpt mode on: left-drag in 3D moves the hair points inside the circle (strongest in the middle, fading to the edge; front layer only). Orbit: Alt + drag or the middle button; pan: right button. Saved per ID automatically; used on APPLY / EXPORT.',
-    'Pelipis maju & turun (tutup lukisan rambut)': 'Temples forward & down (cover painted hair)', 'Janggut (preset)': 'Beard (preset)', 'Janggut': 'Beard', 'Ketebalan': 'Thickness', 'Tanpa jenggot (kulit bersih)': 'No beard (clean skin)', 'Dari base': 'From base', 'Membuat preset jenggot dari library (sekali saja)': 'Making beard presets from the library (once)', 'Base face ini memakai UV sendiri: preset jenggot tidak pas di sini.': 'This base face has its own UV layout: beard presets do not fit here.', 'Klik salah satu jenggot dari library: jenggot wajah ini diganti, warnanya mengikuti kulit (dan slider Warna kumis & jenggot di tab 03). Ketebalan mengatur kepekatan. Ctrl+Z membatalkan; SIMPAN EDITAN (atau TERAPKAN / EXPORT) memakainya di game.': 'Click one of the library beards: this face\'s beard is replaced and takes the skin\'s colour (and the Moustache & beard colour sliders in tab 03). Thickness sets the density. Ctrl+Z undoes; SAVE EDITS (or APPLY / EXPORT) puts it in the game.',
+    'Hapus bayangan foto (%)': 'Remove photo shading (%)', 'Hapus bayangan dari bentuk 3D (%)': 'Remove shading cast by the 3D shape (%)', 'Mengelompokkan donor rambut & jenggot': 'Grouping hair & beard donors', 'Membuat preset jenggot': 'Making beard presets', 'Membaca warna rambut donor': 'Reading donor hair colours', 'Membaca rambut donor seperti foto': 'Reading donor hair as in a photo', 'Mengindeks jenggot 3D': 'Indexing 3D beards', 'Semua kategori': 'All categories', 'Botak': 'Bald', 'Cepak / buzz': 'Buzz cut', 'Pendek': 'Short', 'Sedang': 'Medium', 'Tanpa jenggot 3D': 'No 3D beard', 'Kambing': 'Goatee', 'Jenggot pendek': 'Short beard', 'Jenggot penuh': 'Full beard', 'Jenggot panjang': 'Long beard', 'Koreksi kategori…': 'Correct category…', 'Kategori': 'Category', 'Kategori ditebak otomatis; bila salah untuk base terpilih, koreksi di sini (tersimpan).': 'Categories are automatic estimates; if one is wrong for the selected base, correct it here (kept).', 'Jenis rambut': 'Hair type', 'Pendek / cepak': 'Short / buzz', 'Kandidat rambut: klik untuk langsung memasangnya (warna ikut foto). Wajah dari generate terakhir dipakai lagi, jadi cepat.': 'Hair candidates: click one to put it on right away (colour matched to the photo). The face of the last generate is reused, so it is quick.', 'Mengganti rambut': 'Changing the hair', 'Bola mata sendiri (warna iris penuh di game; mata menatap lurus, tidak melirik)': 'Own eyeballs (full iris colour in game; eyes look straight ahead, they do not move)', 'Wajah membawa bola mata sendiri seperti face patch: seluruh iris memakai warna di atas. Tanpa ini game memakai bola matanya sendiri dan hanya pinggiran iris yang ikut warna; tengahnya dari data pemain (Edit).': 'The face carries eyeballs of its own like patch faces: the whole iris takes the colour above. Without it the game uses its own eyeballs and only the iris rim takes the colour; the centre comes from the player data (Edit).', '  ·  ⚠ dahi menonjol (bisa tampak di atas rambut tipis)': '  ·  ⚠ forehead point (may show above thin hair)', 'Kekuatan warna pilihan (%)': 'Colour of choice strength (%)', 'Warna pilihan': 'Colour of choice', 'Pilih warna (cat rambut)': 'Pick a colour (hair dye)', 'Perubahan yang belum diterapkan dipakai dulu, lalu export.': 'Applying the changes not yet applied first, then exporting.', 'Panjang (terurai / diikat / ke belakang)': 'Long (loose / tied / slicked back)', 'Rambut panjang yang diikat atau disisir ke belakang terlihat pendek dari depan: pilih panjangnya lalu klik BUAT FACE OTOMATIS lagi.': 'Long hair that is tied or slicked back looks short from the front: choose its length and click CREATE FACE AUTOMATICALLY again.', 'Otomatis (dari foto)': 'Automatic (from the photo)', 'Lurus / bergelombang': 'Straight / wavy', 'Keriting / kepang / gimbal': 'Curly / braids / dreadlocks', 'Bila rambut foto terbaca salah (mis. gimbal terbaca lurus), pilih jenisnya lalu klik BUAT FACE OTOMATIS lagi.': 'If the photo\'s hair type is read wrong (e.g. dreadlocks read as straight), choose it and click CREATE FACE AUTOMATICALLY again.', 'Geser (Grab)': 'Grab', 'Haluskan (Smooth)': 'Smooth', 'Kembungkan (Inflate; Shift = kempiskan)': 'Inflate (Shift = deflate)', 'Sasaran': 'Target', 'Rambut': 'Hair', 'Simetri kiri-kanan': 'Left-right symmetry', 'Tampilkan titik': 'Show points', 'Mode sculpt aktif: titik biru = yang bisa digerakkan, pink = yang kena kuas (oranye = sisi simetri). Klik kiri + seret di 3D (paling kuat di tengah, memudar ke tepi; hanya lapisan terdepan). Putar: Alt + seret atau klik tengah; geser tampilan: klik kanan; Ctrl+Z = undo. Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.': 'Sculpt mode on: blue points can be moved, pink ones are under the brush (orange = mirrored side). Left-drag in 3D (strongest in the middle, fading to the edge; front layer only). Orbit: Alt + drag or the middle button; pan: right button; Ctrl+Z = undo. Saved per ID automatically; used on APPLY / EXPORT.', 'Kesalahan': 'Error', 'Terjadi kesalahan di aplikasi. Langkah yang sedang berjalan dihentikan; detail ada di log bawah dan di file gui_errors.log (folder work).': 'Something went wrong in the app. The running step was stopped; details are in the log below and in the file gui_errors.log (work folder).', 'Sculpt rambut 3D (geser titik, seperti Blender)': 'Sculpt 3D hair (move points, like Blender)', 'Mode sculpt': 'Sculpt mode', 'Ukuran kuas': 'Brush size', 'Kekuatan': 'Strength', '↶  Undo sculpt': '↶  Undo sculpt', 'Reset sculpt': 'Reset sculpt', 'Sculpt disimpan; klik TERAPKAN untuk memasukkannya ke file face.': 'Sculpt saved; click APPLY to put it in the face files.', 'Mode sculpt aktif: klik kiri + seret di 3D menggeser titik rambut di dalam lingkaran (paling kuat di tengah, memudar ke tepi; hanya lapisan terdepan). Putar: Alt + seret atau klik tengah; geser tampilan: klik kanan. Disimpan otomatis per ID; dipakai saat TERAPKAN / EXPORT.': 'Sculpt mode on: left-drag in 3D moves the hair points inside the circle (strongest in the middle, fading to the edge; front layer only). Orbit: Alt + drag or the middle button; pan: right button. Saved per ID automatically; used on APPLY / EXPORT.',
+    'Pelipis maju & turun (tutup lukisan rambut)': 'Temples forward & down (cover painted hair)', 'Janggut (preset)': 'Beard (preset)', 'Janggut': 'Beard', 'Tanpa jenggot (kulit bersih)': 'No beard (clean skin)', 'Dari base': 'From base', 'Membuat preset jenggot dari library (sekali saja)': 'Making beard presets from the library (once)', 'Base face ini memakai UV sendiri: preset jenggot tidak pas di sini.': 'This base face has its own UV layout: beard presets do not fit here.', 'Klik salah satu jenggot dari library: jenggot wajah ini diganti, warnanya mengikuti kulit (dan slider Warna kumis & jenggot di tab 03). Ketebalan mengatur kepekatan. Ctrl+Z membatalkan; SIMPAN EDITAN (atau TERAPKAN / EXPORT) memakainya di game.': 'Click one of the library beards: this face\'s beard is replaced and takes the skin\'s colour (and the Moustache & beard colour sliders in tab 03). Thickness sets the density. Ctrl+Z undoes; SAVE EDITS (or APPLY / EXPORT) puts it in the game.',
     'Kekuatan warna base (%)': 'Base color strength (%)', 'Warna kulit ikut base (%)': 'Skin color follows base (%)',
     'Kehalusan sambungan': 'Seam softness', 'Perkecil area foto': 'Shrink photo area', 'Batas dahi (tinggi)': 'Forehead limit (height)',
     'Batas sisi wajah': 'Face side limit', 'Sambungan halus otomatis (%)': 'Automatic seam blending (%)',
@@ -103,7 +102,7 @@ EN = {
     'Tangan & kaki muncul di sini setelah Generate (perlu model lengan / paha di tab 07).':
         'Arms & legs show here after Generate (needs the arm / thigh models, tab 07).',
     'Tekstur': 'Texture', 'Alat': 'Tools', 'Kuas': 'Brush', 'Tato': 'Tattoo', 'Lebar': 'Width', 'Tinggi': 'Height',
-    'Putar': 'Rotate', 'Ukuran': 'Size', 'Kekerasan': 'Hardness', '↶  Undo': '↶  Undo', '↷  Redo': '↷  Redo',
+    'Putar': 'Rotate',
     'Lihat seluruh tekstur': 'Fit whole texture', 'Tips dan pintasan': 'Tips and shortcuts',
     'Klik di tekstur atau langsung di model 3D untuk menempel. PNG transparan, atau gambar di latar polos (latar dibuang otomatis).':
         'Click on the texture or right on the 3D model to place. Transparent PNG, or a picture on a plain background (taken out automatically).',
@@ -213,9 +212,6 @@ EN = {
         'Check to generate 3D hair automatically following the photo silhouette (without choosing a donor model). Uncheck to use a donor hair model from the library.',
     'AI Adaptif: membentuk ulang siluet 3D donor (atas, samping, poni) & garis rambut dahi mengikuti foto. AI Generatif 3D: membangun mesh rambut 3D multi-lapis penuh (cap + helai dalam + helai luar) langsung mengikuti bentuk, tekstur, dan fade foto.':
         'AI Adaptive: reshapes the donor 3D silhouette (crown, sides, fringe) & forehead hairline to match the photo. AI Generative 3D: synthesizes a full multi-layer 3D hair mesh (base cap + inner shingles + outer silhouette) directly from the photo\'s shape, texture, and fade.',
-    'Arah sisiran rambut AI (otomatis membaca alur helai foto, atau pilih arah manual).':
-        'AI hair comb direction (automatically reads the photo\'s strand flow, or choose manually).',
-    'ALUR KERJA': 'WORKFLOW', 'SISTEM': 'SYSTEM',
     '01   Foto & Profil': '01   Photo & Profile', '02   Generate': '02   Generate',
     '03   Bentuk & Tekstur': '03   Shape & Texture', '04   Edit Tekstur': '04   Edit Texture',
     '05   Preview 3D': '05   3D Preview', '06   Pasang ke Game': '06   Install to Game',
@@ -227,35 +223,21 @@ EN = {
     '05 · Preview Akhir & Miniface': '05 · Final Preview & Miniface',
     '06 · Export & Pasang ke PES 2021': '06 · Export & Install to PES 2021',
     '07 · Pengaturan & Library': '07 · Settings & Library',
-    'Simpan': 'Save', 'Export Face': 'Export Face',
-    '▲ Tampilkan Log': '▲ Show Log', '▼ Sembunyikan Log': '▼ Hide Log',
-    'Tema warna aksen': 'Accent colour theme', 'Tema Warna': 'Colour Theme',
-    'Tampilkan Panel Log Proses': 'Show Process Log Panel',
-    'Proyek Baru': 'New Project', 'Buka Proyek…': 'Open Project…', 'Simpan Proyek': 'Save Project',
+    'Export Face': 'Export Face',
+    'Proyek Baru': 'New Project',
     'Generate Massal (Excel / CSV)…': 'Batch Generate (Excel / CSV)…',
     'Export & Pasang ke Game': 'Export & Install to Game', 'Keluar': 'Quit',
-    'Reset Bentuk 3D': 'Reset 3D Shape', 'Reset Tekstur': 'Reset Texture', 'Reset Rambut': 'Reset Hair',
+    'Reset Bentuk 3D': 'Reset 3D Shape', 'Reset Rambut': 'Reset Hair',
     'Kelola Sumber Base…': 'Manage Base Sources…', 'Bantuan': 'Help',
     'Panduan Singkat': 'Quick Guide', 'Tentang Okarin': 'About Okarin',
-    'Belum ada pemain': 'No player yet', '●  Belum ada foto': '●  No photo yet',
-    'Tampilkan Menu Navigasi Kiri': 'Show Left Navigation Sidebar',
-    'Sembunyikan menu navigasi kiri (Ctrl+\\)': 'Hide left navigation sidebar (Ctrl+\\)',
-    'Tampilkan menu navigasi kiri (Ctrl+\\)': 'Show left navigation sidebar (Ctrl+\\)',
     'Tekstur & Jenggot': 'Texture & Beard', 'Rambut & Warna': 'Hair & Color',
-    'Esensial': 'Essential', 'Semua': 'All',
-    '🛡 Front Faces Only ON (180° terkunci)': '🛡 Front Faces Only ON (180° locked)',
-    '🔓 Tembus 180° AKTIF (sisi berlawanan ikut bergerak)': '🔓 Through 180° ACTIVE (opposite side moves)',
     '✨ Cukur Bersih Semua (Matikan 2D & 3D)': '✨ Clean Shave All (Disable 2D & 3D)',
-    'Dimatikan (klik TERAPKAN)': 'Disabled (click APPLY)',
-    'Tanpa jenggot': 'No beard', 'Auto dari foto': 'Auto from photo',
     'Aktif: Jenggot': 'Active: Beard', 'Aktif: Kumis': 'Active: Moustache',
     'Aktif: Jenggot & Kumis': 'Active: Beard & Moustache',
     'Jenggot Tekstur (2D) — aktifkan di wajah': '2D Texture Beard — enable on face',
     'Kumis Tekstur (2D) — aktifkan di atas bibir': '2D Texture Moustache — enable above lip',
     'Jenggot 3D (Mesh Helai)': '3D Beard (Strand Mesh)',
     'Kumis 3D (Mesh Helai)': '3D Moustache (Strand Mesh)',
-    '▸  Pengaturan Penempelan Foto (Lanjutan)': '▸  Photo Projection Settings (Advanced)',
-    '▾  Pengaturan Penempelan Foto (Lanjutan)': '▾  Photo Projection Settings (Advanced)',
     'Punuk / lengkungan batang hidung': 'Nose bridge hump / curve',
     'Ujung hidung naik / turun (Tilt)': 'Nose tip tilt (up / down)',
     'Besar / bulat ujung hidung': 'Nose tip width / bulb',
@@ -292,8 +274,8 @@ EN = {
     'Satu foto depan per pemain. Isi Nama & ID, atau muat daftar Excel / CSV (nama + Face ID) yang dicocokkan dengan nama file foto. Tiap face dibuat otomatis (base & rambut terbaik) dan disimpan sebagai proyek: buka dengan "Buka" untuk mengedit, lalu export.':
         'One front photo per player. Type the name & ID, or load an Excel / CSV list (name + Face ID) matched to the photo file names. Each face is made automatically (best base & hair) and saved as a project: "Open" it to edit, then export.',
     'Muat Excel / CSV…': 'Load Excel / CSV…', 'Hapus baris': 'Remove rows', 'Export + pasang ke game setelah dibuat': 'Export + install to game when made',
-    'Foto': 'Photo', 'Nama pemain': 'Player name', 'Face ID': 'Face ID', 'Status': 'Status', 'Menunggu': 'Waiting',
-    'Batal': 'Cancel', 'Generate semua': 'Generate all', 'Daftar pemain (Excel / CSV)': 'Player list (Excel / CSV)',
+    'Face ID': 'Face ID', 'Status': 'Status', 'Menunggu': 'Waiting',
+    'Generate semua': 'Generate all', 'Daftar pemain (Excel / CSV)': 'Player list (Excel / CSV)',
     'Daftar tidak bisa dibaca:': 'The list cannot be read:',
     '{n} pemain di daftar, {m} dari {k} foto cocok (nama & ID terisi).': '{n} players in the list, {m} of {k} photos matched (name & ID filled in).',
     'Baris {r}: isi Face ID (angka) dulu.': 'Row {r}: fill in the Face ID (a number) first.',
@@ -301,7 +283,7 @@ EN = {
     'Ada Face ID yang dipakai dua kali.': 'A Face ID is used twice.', 'Isi folder cpk Sider di tab 06 dulu.': 'Fill in the Sider cpk folder in tab 06 first.',
     'Hasil yang ada di work untuk ID ini akan diganti: {ids}. Lanjutkan?': 'The results in work for these IDs will be replaced: {ids}. Continue?',
     '{ok} berhasil, {bad} gagal.': '{ok} done, {bad} failed.', 'Membuat face…': 'Building face…', 'Merender preview…': 'Rendering preview…',
-    'Export + install…': 'Export + install…', 'Selesai': 'Done', 'Gagal': 'Failed', 'Buka': 'Open',
+    'Export + install…': 'Export + install…', 'Selesai': 'Done', 'Buka': 'Open',
     'Generate massal masih berjalan. Hentikan?': 'Batch generate is still running. Stop it?', 'Sculpt': 'Sculpt',
     'Sculpt 3D: kepala, rambut, kumis & jenggot (seperti Blender)': 'Sculpt 3D: head, hair, moustache & beard (like Blender)',
     'Tekan / tarik (Draw; Shift = masuk)': 'Draw (push out; Shift = in)',
@@ -336,14 +318,14 @@ EN = {
     'Base face': 'Base face', 'Pilih manual…': 'Choose manually…', '3D bebas': 'Free 3D',
     'Bandingkan: tumpuk foto': 'Compare: photo overlay', 'Bandingkan: berdampingan': 'Compare: side by side',
     'Tampilan': 'View', 'Foto': 'Photo', 'Ukuran': 'Size', 'Kekerasan': 'Hardness', 'Opacity': 'Opacity',
-    'Undo': 'Undo', 'Redo': 'Redo', 'Menyimpan editan tekstur': 'Saving texture edits', 'Merender preview': 'Rendering preview',
+    'Menyimpan editan tekstur': 'Saving texture edits', 'Merender preview': 'Rendering preview',
     'Edit tekstur': 'Edit texture', 'Belum ada face untuk ID ini. Jalankan Generate dulu.': 'No face for this ID yet. Run Generate first.',
     'Bentuk rambut (mm / %)': 'Hair shape (mm / %)', 'Warna rambut (termasuk alis)': 'Hair color (brows included)',
     'Warna rambut 3D (helai)': 'Color: 3D hair (strands)',
     'Warna rambut cat di kulit kepala (tekstur)': 'Color: hair painted on the scalp (texture)',
     'Warna alis': 'Color: brows', 'Warna kumis & jenggot': 'Color: moustache & beard', 'Warna kumis & jenggot 3D (helai)': 'Color: 3D moustache & beard (strands)', 'Warna kumis & jenggot cat (tekstur)': 'Color: painted moustache & beard (texture)',
     'Saturasi': 'Saturation', 'Kontras': 'Contrast',
-    'Belum ada.\nDibuat saat Generate.': 'None yet.\nMade by Generate.', 'Tambah folder…': 'Add folder…', 'Hapus': 'Remove',
+    'Belum ada.\nDibuat saat Generate.': 'None yet.\nMade by Generate.', 'Tambah folder…': 'Add folder…',
     'Sumber base': 'Base sources',
     'Folder ditambahkan. Indeks sekarang? (bisa lama untuk ribuan face; bisa dilanjutkan bila terputus)':
         'Folder added. Index it now? (can take long for thousands of faces; resumes if interrupted)',
@@ -754,7 +736,6 @@ EN = {
     'Edit Tekstur (Tab 04)': 'Edit Texture (Tab 04)',
     'Tutup': 'Close',
     'INSPEKSI 3D & QC': '3D & QC INSPECTOR',
-    'Belum dipilih': 'None selected',
     'Perbesar 3D': 'Pop-out 3D',
     'Buka jendela pop-up 3D ukuran besar untuk memutar & membandingkan wajah lebih leluasa.':
         'Open a large pop-out 3D window to rotate and compare the face comfortably.',
@@ -1249,4 +1230,9 @@ if __name__ == '__main__':  # self-check of the pattern table
     assert T('★ utama · samping kiri · a_4.png') == '★ main · side left · a_4.png'
     assert T('D:\\x\\real    (10380 base terindeks)') == 'D:\\x\\real    (10380 bases indexed)'
     assert T('unknown text') == 'unknown text' and T('+1.5') == '+1.5'
+    import ast   # a key written twice in EN silently keeps only its last text: none may be repeated
+    en = next(n.value for n in ast.parse(open(__file__, encoding='utf-8').read()).body
+              if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'EN')
+    keys = [k.value for k in en.keys]
+    assert len(keys) == len(set(keys)), sorted({k for k in keys if keys.count(k) > 1})
     print('ok')

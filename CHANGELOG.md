@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap C, pembaca jenis rambut diuji di set desain (C4b, `dev/hair_reader_eval.py`, `dev/hair_labels_design.csv`; kode aplikasi tidak berubah)**:
+  - **Label pengguna** untuk 60 foto lama: L 37, I 14, G 4, X 5. Foto 58 dan 59 adalah gambar tato, jadi tidak diikutkan. Ada **34 foto baru** di `Stok Baru` untuk uji akhir. Foto itu masuk ke lembar label tanpa dibuka.
+  - **Pembanding:** pembaca sekarang salah di **6 dari 55** foto desain (macro-recall 0,872). Lima di antaranya rambut lurus yang terbaca ikal, dan satu gimbal yang terbaca ikal. Semua foto ikal terbaca benar. Angka ini menguntungkan pembaca lama, karena ambangnya pernah disetel memakai foto-foto yang sama.
+  - **Paritas fitur antar-lingkungan gagal untuk INT8.** DINOv2 INT8 memberi cosinus terendah 0,9914 antara `.venv` (onnxruntime 1.24.4) dan `.venv-build` (1.32.0, dipakai exe rilis), padahal syaratnya 0,999. Gambar masukannya sama persis, sedangkan model FP32 memberi cosinus 1,000000.
+    - **Masalah lama yang ikut ditemukan:** probe ikal aplikasi yang sekarang berbeda sampai 0,028 antara versi pengembangan dan exe rilis. Akibatnya, keputusan ikal berubah di 1–2 dari 55 foto.
+  - **Probe linear baru** (PCA 16, regresi logistik L2, leave-one-out, ditetapkan sebelum melihat hasil) **lebih buruk** daripada pembaca lama: 9–11 kesalahan, dibanding 6. Syarat lanjutnya ≤ 3 kesalahan, jadi tidak ada yang dipasang. Langkah berikutnya, pelatihan GPU, menunggu keputusan pengguna. Saran Claude: hentikan Target 2.
 - **Tahap C, persiapan pembaca jenis rambut (C4a, `dev/hair_label_rubric.md`, `dev/hair_label_sheet.py`; kode aplikasi tidak berubah)**:
   - **Rubrik label:** L lurus/bergelombang, I ikal/afro, G gimbal/kepang, X tidak dinilai. Rubrik menjelaskan batas bergelombang dan ikal, rambut campuran, dan rambut sangat pendek. Label hanya diisi pengguna, tanpa melihat label lama atau hasil aplikasi.
   - **Lembar label:** `label_rambut.csv` (bisa dibuka di Excel) dan lembar gambar kecil bernomor, dibuat di `G:\Penyimpanan\Okarin_TahapC\label`. Folder sumber hanya dibaca. File yang sama di beberapa folder dihitung sekali. Saat dijalankan ulang, label yang sudah diisi tetap ada, dan foto baru ditambahkan di akhir.

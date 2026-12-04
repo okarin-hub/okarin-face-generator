@@ -1,0 +1,61 @@
+no,sumber,file,orang,label,catatan,md5
+1,testset,116934015.png,foto_93be56,L,,93be56a569b68b310ffe38c122c3a84f
+2,testset,14922561_francesco_camarda_20260825235201.png,francesco_camarda,L,,f93b117f61ee5b6945beb018563bdf19
+3,testset,16497807.png,foto_33e2b3,L,,33e2b3dae101232dbe7ea3be031b4705
+4,testset,227081-1724826843.webp,foto_fd4a60,L,,fd4a6021907cd7e377b531915213ebb6
+5,testset,238282.png,foto_870d5a,I,,870d5a564228058ca0d0b06a9550511f
+6,testset,250193220.jpg,foto_43c587,L,,43c587b699fba404b2f8172f7d59c18e
+7,testset,2e0b4680-e65c-417e-a655-8dfcf85a40c1.png,e_b_e_c_e_a_dfcf_a_c,I,,9fdb83d00cb0dfdbd0d3cfc1cd3b3252
+8,testset,302214028.png,foto_2ec558,L,,2ec558ab0f6edc475040294a9c4d81ca
+9,testset,62be44da-21aa-46da-ab77-4ea715503c43.png,be_da_aa_da_ab_ea_c,G,,e041c0d8eab681d333820852c6d325d7
+10,testset,635336-1792504734.webp,foto_7fa67f,L,,7fa67ff24ae664c05d972ab5d47f85f9
+11,testset,701961-1668460158_upscayl_4x_realesrgan-x4plus.png,foto_494438,G,,494438053fe3ec47f7dd1be588d7185e
+12,testset,86745912.png,foto_c12f0b,L,,c12f0b3fb9f38227b265b1b1051afee0
+13,testset,b5a71a21-d4ac-45e8-a7ae-41ed1da06ec3.png,b_a_a_d_ac_e_a_ae_ed_da_ec,I,,9b76a7d0f0fb2dc31c5787a0478fc5a7
+14,testset,balentine.png,balentine,I,,a851a3913fabbc2284671c9c4a4799f5
+15,testset,bonomi.png,bonomi,L,,44883a844693d078fe794ccf20b68316
+16,testset,borsani.png,borsani,I,,ed83072e83076214f734648088adc761
+17,testset,botak.webp,botak,X,,43717121f8b75cb1d7a887ece30a40de
+18,testset,castiello.png,castiello,L,,a5b06a98cccb56a8ce2c4123330cdeff
+19,testset,cisse.png,cisse,I,,6010db90cb528f382246c2826a672e87
+20,testset,gettyimages-2291844316-2048x2048.jpg,gettyimages_x,L,,3e8b5795ab2527bc178fb43de5d79abb
+21,testset,nicola.jpg,nicola,X,,48e1c96e46b68fa812a17db16217b0a6
+22,testset,p270039.png,p,G,,2543bdd90671ef6b261410f07af35b12
+23,testset,sala.png,sala,L,,f6299d173950983f7813bb0788cdadfc
+24,testset,simon graves_upscayl_4x_realesrgan-x4plus.png,simon_graves,L,,113b052fbc114a817123ad327f35eceb
+25,proyek,00_8ca2c74c-fb4a-4604-84ed-1affba361c56.png,ca_c_c_fb_a_ed_affba_c,I,,219935bf0dd2bda4f2e58b82914785a1
+26,proyek,00_adi.jpg,adi,L,,9246d89afe0a3bccf2ed6338946298a8
+27,proyek,00_amara_diouf.png,amara_diouf,I,,3c157300d43b7eecf51dc2f252c5a467
+28,proyek,00_Zaccagno.jpg,andrea_zaccagno,L,,bf67d84f9e5075c8dea441aaa9b2f1d9
+29,proyek,00_beckham putra.png,beckham_putra_n,L,,fae618c8fd42101a7a2e63c5bbb0272e
+30,proyek,00_Betinho.png,betinho,L,,e38c28d077cbaca57d3044acac7d9929
+31,proyek,00_Boaz.png,boaz,X,,3ca777caa31ab1045f1b4b872e654e3c
+32,proyek,00_comotto.png,christian_comotto,L,,e54cfd838605d4361fd856d831e9824d
+33,proyek,00_Dedik.png,dedik_setiawan,L,,9e567ae7b6804f788eedce1b50785459
+34,proyek,00_dendi.png,dendi_santoso,L,,1447001a5f8d93e1255e7fafe460beee
+35,proyek,00_diego landis.png,diego_landis,L,,5c3ceab54b0b8481847fab2b62ef349c
+36,proyek,00_dwiki.png,dwiki_mardiyanto,L,,3877f2b603f210d8c8551f9febec1fa4
+37,proyek,00_4cb434e7-21e1-4ebe-9872-fef9c39fa71a.png,edoardo_zanaga,L,,4cc2bd35b24c9504fa7dc2b9416eaf02
+38,proyek,00_59f7bf44-501f-4bcd-bc9b-9955efea80b9.png,ernesto_valverde,L,,932802ef24a071f57f6f3183e41d4e9a
+39,proyek,00_gabriel silva.png,gabriel_silva,L,,b1bd575480b5c6ac2fb0a36b0da63cfb
+40,proyek,00_hansamu yama.png,hansamu_yama,L,,0bbecaa566bd4b2b0f2e477920e4b5e2
+41,proyek,00_Julian Guevara.png,julian_guevara,L,,b496aaa07c355eeeb15ed9d95d5ca125
+42,proyek,00_Luiz Gustavo.png,luiz_gustavo,L,,3f1b3d211166558c8d72e087fa48d9ae
+43,proyek,00_Peralta.png,m_peralta_bauer,L,,9fbd34702da3289a3a221308db92069d
+44,proyek,00_macros.png,marcos_monitou,L,,f89e1798eaace5aaecf2fd2087373732
+45,proyek,00_Matheus Blade.png,matheus_blade,I,,e22886eca022de240c9b0b98ed40e33b
+46,proyek,00_mv.png,mv,L,,c4a16c6a6214731b16e26f68e8817918
+47,proyek,00_oluwasegun.png,oluwasegun_otusanya,G,,94e9245926906ec72fc11341a66f3d5d
+48,proyek,00_Pablo Oliviera.png,pablo_oliveira,I,,40ab63bf82471be46be9f8d61b036d19
+49,proyek,00_Rumakiek.png,ramai_rumakiek,I,,f0d3a10ddc32c725535dd730757944b5
+50,proyek,00_Lontani.jpg,simone_lontani,I,,c4c85029948edc93c65378d22dfaf961
+51,proyek,00_Syahrul Trisna.png,syahrul_trisna,L,,324c62e0a672e105f2b8ef3ad8bdd991
+52,proyek,00_Marukawa.png,taisei_marukawa,L,,6f86b079b8e50f08ef191b8d3ab2837d
+53,proyek,00_Teja.png,teja_paku_alam,L,,ec57bc4dbaf768d454863bfad17a4182
+54,proyek,00_valdeci.png,valdeci,L,,577cacc49b655ba8d4fd8177ec2e8ef2
+55,proyek,00_Walisson Maia.png,walisson_maia,I,,4bd78209c4e8a1665c1feab0e8fb363d
+56,proyek,00_Witan.png,witan_sulaeman,L,,4ddba9efc33ab7c1742000d0cb08312c
+57,studion,careca.png,careca,I,,4db1b3f96b27c0ae6e90194b7cf37846
+58,studion,e4ae9124-d022-4f10-bd9a-a722e3052221.png,e_ae_d_f_bd_a_a_e,X,"tato, bukan foto rambut (pengguna: jangan diikutkan)",6096ac3e52b86ea8ce7a88d614b90ba0
+59,studion,21fa9c2b-8d5a-4ab0-bea5-40f7eb4855ce.png,fa_c_b_d_a_ab_bea_f_eb_ce,X,"tato, bukan foto rambut (pengguna: jangan diikutkan)",647578a7523b04c6c7cd27e64a003677
+60,studion,Saddil.png,saddil,L,,d9593124abf19f5d4a8b63fc596aa38d

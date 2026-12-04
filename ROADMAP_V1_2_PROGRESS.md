@@ -154,8 +154,8 @@
 | **C1** `dev/mv_ablation.py` + hasil 1.0 | **SELESAI — gerbang BERHENTI** | `6196ce8` | Lihat "Hasil 1.0" di bawah. Opsi `hair_multi_view` **tetap mati**, dan kode aplikasi tidak berubah |
 | **C2** Kode Target 1 (opsi mati) + bukti hasil sama persis | **DIBATALKAN** | — | Gerbang 1.0 tidak lolos |
 | **C3** Hasil akhir Target 1, atau revert | **DIBATALKAN** | — | Set 4 Sisi baru dari pengguna tidak diperlukan untuk Tahap C |
-| **C4** Rubrik, CSV label, pembanding | **SEDANG** — rubrik dan lembar label selesai (C4a); **menunggu label dan foto baru dari pengguna** | C4a (hash di commit berikutnya) | Lihat "Persiapan Target 2" di bawah |
-| **C5** npz pembaca + sambungan ke pipeline (opsi mati) + tes | BELUM | — | |
+| **C4** Rubrik, CSV label, pembanding | **SELESAI untuk set desain** — rubrik dan lembar label (C4a), label pengguna dan pembanding 2.0 (C4b) | C4a `e360b22`, C4b (hash di commit berikutnya) | Lihat "Persiapan Target 2" dan "Hasil 2.0–2.2" di bawah |
+| **C5** npz pembaca + sambungan ke pipeline (opsi mati) + tes | **TERTAHAN** — probe linear 2.2 tidak lolos di set desain; **menunggu keputusan pengguna** soal 2.4 (pelatihan GPU) | — | |
 | **C6** Hasil akhir Target 2, lalu GUI dan cek build rilis, atau revert C5 | BELUM | — | |
 
 **Di luar Tahap C (bug lama, ditemukan planner):** pilihan manual "Jenis rambut" di GUI mengubah `hairmatch.HAIR_TYPE`, tetapi `hairsculpt.pick_best_topology` tidak membacanya. Jadi di AI Hybrid 3D pilihan itu tidak berpengaruh.
@@ -205,9 +205,32 @@
   - **Foto baru yang dibutuhkan untuk uji akhir:** minimal 15 lurus/bergelombang, 15 ikal/afro, dan 10 gimbal/kepang, dari orang yang berbeda, tampak depan, dan bukan hasil upscale.
   - Set desain juga perlu ditambah kalau ada kelas yang kurang dari 15 setelah pengguna memberi label.
 
-**Langkah berikutnya (Target 2):**
-1. Pengguna menyetujui (atau menolak) perubahan pembagian data, mengisi label 60 foto lama sesuai rubrik, dan mengumpulkan foto baru di satu folder. Folder itu ditambahkan dengan `dev\hair_label_sheet.py <out> <folder>`.
-2. Setelah label desain ada: pembanding pembaca sekarang (2.0) dan cache fitur dengan uji paritas `.venv` dibanding `.venv-build` (2.1).
+### Hasil 2.0–2.2 (C4b, 2026-12-04)
+- **Label dan pembagian data:**
+  - Pengguna memberi label 60 foto lama: **L 37, I 14, G 4, X 5**. Foto 58 dan 59 adalah gambar tato, jadi diberi X ("jangan diikutkan").
+  - Label disimpan di `dev/hair_labels_design.csv` (hanya nama file, tanpa alamat lengkap).
+  - Pengguna menyiapkan **34 foto baru** di folder `Stok Baru` di root proyek (**jangan di-commit**). Foto itu ditambahkan ke lembar label sebagai nomor 61–94, **tanpa dibuka oleh Claude**, karena data akhir hanya dibuka sekali saat uji. Dengan menyiapkannya untuk uji akhir, pengguna dianggap memilih pembagian "foto lama untuk desain, foto baru untuk uji akhir".
+  - Nomor 93 ("Zanaga") namanya mirip "Edoardo Zanaga" di foto lama. **Perlu dipastikan pengguna**: kalau orangnya sama, foto itu dikeluarkan dari uji akhir.
+  - Set desain **kurang dari 15 per kelas** untuk I (14) dan G (4).
+- **2.0 Pembanding (`dev/hair_reader_eval.py baseline`), gerbang LANJUT:**
+  - Pembaca sekarang (`pick_best_topology`, dengan aturan kelas C0) **salah di 6 dari 55** foto desain, dengan macro-recall 0,872.
+  - Lima kesalahan adalah rambut lurus yang dibaca ikal (foto 4, 6, 10, 39, 44), dan satu gimbal dibaca ikal (foto 9). Semua 14 foto ikal terbaca benar.
+  - Angka ini **optimis untuk pembaca lama**, karena ambangnya pernah disetel memakai foto-foto yang sama.
+- **2.1 Paritas fitur: GAGAL untuk INT8, LOLOS untuk FP32.**
+  - Fitur yang dipakai sama dengan probe ikal aplikasi (`hairmatch.photo_curly`): DINOv2-small pada potongan rambut saja, dengan token kelas ditambah rata-rata token patch, lalu dinormalkan.
+  - `.venv` (onnxruntime-directml 1.24.4) dibanding `.venv-build` (onnxruntime 1.32.0): **cosinus terendah 0,9914**, sedangkan syaratnya 0,999.
+  - Penyebabnya sudah diuji: **gambar masukannya sama persis**, tetapi model **INT8 dinamis** dihitung berbeda oleh kedua versi onnxruntime. Model **FP32** (`dev/ai_models/dinov2_small.onnx`, tidak dibundel) memberi cosinus 1,000000 di kedua lingkungan. INT8 dibanding FP32 hanya bercosinus 0,91.
+  - **Masalah lama di luar Tahap C:** probe ikal aplikasi yang sekarang (`pc`) berbeda sampai 0,028 antara versi pengembangan dan exe rilis. Keputusannya berpindah sisi di 2 dari 55 foto pada ambang 0,34, dan di 1 dari 55 pada ambang 0,5. Jadi exe rilis kadang membaca ikal berbeda dari versi pengembangan.
+  - **Pilihan perbaikan, belum diputuskan:** samakan onnxruntime di rilis (rencana Tahap D sudah menyebut `onnxruntime-directml` untuk rilis), atau pakai DINOv2 FP32. Pilihan kedua menambah sekitar 88 MB.
+- **2.2 Probe linear (penjajakan, karena set desain belum lengkap): TIDAK LOLOS.**
+  - Pengaturannya ditetapkan sebelum melihat hasil: PCA 16 dimensi di dalam tiap lipatan, regresi logistik L2 dengan λ = 1 dan bobot kelas seimbang, dievaluasi leave-one-person-out. Probe hanya membedakan L dan I, sedangkan G tetap dari `is_dreads` lama. Sebelum dipakai, probe diuji pada data buatan dan akurasinya 99,5%.
+  - **Hasil:** 9 kesalahan dengan fitur INT8 `.venv-build`, 11 dengan INT8 `.venv`, dan 11 dengan FP32. Pembaca lama hanya 6 kesalahan. Syaratnya kesalahan ≤ 3.
+  - Probe membuat rambut lurus terbaca ikal sama seringnya dengan pembaca lama (5–6 foto), dan juga melewatkan 3–4 foto ikal yang terbaca benar oleh pembaca lama.
+
+**Langkah berikutnya (menunggu keputusan pengguna):**
+- **Saran Claude: hentikan Target 2.** Dengan sekitar 50 contoh, probe di atas fitur DINOv2 belum bisa mengalahkan pembaca yang sudah disetel. MLP di GPU (2.4) belajar dari jumlah contoh yang sama, jadi peluangnya kecil.
+- **Kalau pengguna tetap ingin mencoba:** 2.4 (MLP di `.venv-train`, ONNX FP32/FP16), dengan persetujuan GPU. Untuk lanjut ke uji akhir, set desain masih butuh minimal 1 foto ikal lagi, dan pengguna perlu memberi label 34 foto `Stok Baru`.
+- **Terpisah dari Target 2:** paritas INT8 antara dev dan exe (lihat 2.1) layak diperbaiki sebagai tugas kecil saat menyiapkan rilis v1.2.0.
 
 ---
 

@@ -608,3 +608,25 @@ if _fp.is_available():
                                                  np.zeros(_rgb_fp.shape[:2], np.float32), lm=_lm_fp)
         assert float(_h_ref.mean()) < 0.90 and float(_s_ref.max()) > 0.80
         print('faceparse 512x512 (LRU cache, ear/earring masks & hair/skin refinement) ok')
+
+# D2: "Jenis rambut" / "Panjang" chosen by hand win over the photo's reading in the AI Hybrid 3D pick (on Auto the
+# pick is HEAD's own: same pid, score, flags and top 60 on 6 test photos, checked once against a copy of HEAD)
+import hairmatch as _hm_d2  # noqa: E402
+_p_d2 = Path(__file__).resolve().parent / 'testset' / '250193220.jpg'   # read straight and long
+if hairsculpt.is_available() and _p_d2.exists():
+    import landmarks as _lm_d2  # noqa: E402
+    _rgb_d2 = _lm_d2.load_photo(str(_p_d2))
+    _lmk_d2 = _lm_d2.detect(_rgb_d2)
+
+    def _pick_d2(kind, length):
+        _hm_d2.HAIR_TYPE, _hm_d2.HAIR_LEN = kind, length
+        try:
+            return hairsculpt.pick_best_topology(_rgb_d2, _lmk_d2, 'library')
+        finally:
+            _hm_d2.HAIR_TYPE = _hm_d2.HAIR_LEN = None
+    _a_d2, _c_d2, _s_d2 = _pick_d2(None, None), _pick_d2('curly', 'long'), _pick_d2('straight', 'short')
+    assert not _a_d2['is_curly'] and _a_d2['is_long'], 'the photo itself must read straight and long'
+    assert _c_d2['is_curly'] and _c_d2['is_long'] and not _c_d2['is_buzz'] and _c_d2['pid'] != _a_d2['pid'], _c_d2['pid']
+    assert not (_s_d2['is_curly'] or _s_d2['is_dreads'] or _s_d2['is_long'] or _s_d2['is_pulled']), _s_d2['pid']
+    assert _s_d2['p_curly'] == 0.0
+    print(f"hair type / length by hand ok (auto {_a_d2['pid']}, curly+long {_c_d2['pid']}, straight+short {_s_d2['pid']})")

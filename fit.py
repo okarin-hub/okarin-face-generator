@@ -1651,9 +1651,11 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
     ai_mat_dir, ai_flags, optb_pick, optb_tpl_uv = None, {}, None, True
     hm_mode = int(texproj.options(tex_opts).get('hair_mirror', 0))  # 0=Auto, 1=Force normal, 2=Force mirror
     actual_mirror = False
+    import hairmatch
+    manual = (hairmatch.HAIR_TYPE, hairmatch.HAIR_LEN)   # chosen by hand: the saved pick / material read without them
     if use_opt_b:
         force = Path(hair_dir).name if hair_dir != 'auto' else None   # a donor chosen in Tab 02: its topology
-        if 'optb_pick' not in st or st.get('optb_force') != force:
+        if 'optb_pick' not in st or st.get('optb_force') != force or st.get('optb_manual', (None, None)) != manual:
             import hairmatch as _hm
             import library as _lib
             _tpl_b = _hm.template_paths(lib)
@@ -1663,6 +1665,7 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                 prefer_card_rich=_non_tpl, force=force
             )
             st['optb_force'] = force
+            st['optb_manual'] = manual
         optb_pick = st['optb_pick']
         if optb_pick is None:
             use_opt_b = False
@@ -1681,8 +1684,9 @@ def finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, b=No
                   f"buzz={optb_pick['is_buzz']} pulled={optb_pick['is_pulled']} long={optb_pick['is_long']}]")
     if gen_proc:
         import hairgen
-        if 'ai_material' not in st:
+        if 'ai_material' not in st or st.get('ai_material_manual', (None, None)) != manual:
             st['ai_material'] = hairgen.material(lib, st.get('rgb_raw', rgb), player_id)
+            st['ai_material_manual'] = manual
         mat, rec, ai_flags = st['ai_material']
         if not isinstance(ai_flags, dict):
             ai_flags = {'buzz': bool(ai_flags)}

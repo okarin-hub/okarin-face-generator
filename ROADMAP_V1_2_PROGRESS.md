@@ -269,8 +269,8 @@
 ### Status sub-tugas Tahap D
 | Sub-tugas | Ukuran | Status | Commit | Catatan |
 |---|---|---|---|---|
-| **D1** Kunci ganda `lang.py` | kecil | **SELESAI** | (hash di commit berikutnya) | 54 salinan lama dari 52 kunci dihapus. Yang dipertahankan selalu salinan **terakhir**, karena itulah yang dipakai Python, jadi `lang.EN` **sama persis** (1.181 kunci). Uji mandiri `lang.py` kini menolak kunci ganda |
-| **D2** Bug "Jenis rambut" + "Panjang" | kecil (disetujui) | BELUM | — | Mode Otomatis harus sama persis |
+| **D1** Kunci ganda `lang.py` | kecil | **SELESAI** | `ac4aa92` | 54 salinan lama dari 52 kunci dihapus. Yang dipertahankan selalu salinan **terakhir**, karena itulah yang dipakai Python, jadi `lang.EN` **sama persis** (1.181 kunci). Uji mandiri `lang.py` kini menolak kunci ganda |
+| **D2** Bug "Jenis rambut" + "Panjang" | kecil (disetujui) | **SELESAI** | (hash di commit berikutnya) | Pilihan manual kini menimpa bacaan foto di `pick_best_topology`. Pilihan AI yang tersimpan dihitung ulang saat jenis atau panjang berubah (Mode 2, juga bahan Mode 1). GUI kini mengirim "Panjang" ke generate, ganti rambut, rakit, dan mirror; sebelumnya hanya ke peringkat. **Mode Otomatis sama persis** dengan HEAD pada 6 foto uji: pid, mirror, skor, flag, dan 60 peringkat teratas. Uji ujung-ke-ujung: generate memilih 1741; ganti rambut dengan "Keriting + Panjang" memilih 157724; kembali ke Otomatis memilih 1741 lagi dengan skor sama |
 | **D3** Thumbnail di daftar Penyimpanan | kecil | BELUM | — | Hanya GUI |
 | **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | BELUM | — | Penuaan batch = bug, keputusan pengguna |
 | **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |

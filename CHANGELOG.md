@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D2: pilihan "Jenis rambut" dan "Panjang" kini benar-benar dipakai di AI Hybrid 3D**:
+  - **Bugnya:** pemilih topologi Mode 2 (`hairsculpt.pick_best_topology`) tidak membaca kedua pilihan itu. Pilihannya juga disimpan, dan hanya dihitung ulang bila donor Tab 02 berubah. "Panjang" bahkan tidak pernah dikirim ke langkah generate, hanya ke peringkat donor.
+  - **Perbaikannya:**
+    - Pilihan manual menimpa bacaan foto. "Lurus" mematikan keriting dan gimbal. "Keriting" menyalakan keriting, tetapi bacaan gimbal tetap dipakai karena pilihan itu juga mencakup kepang dan gimbal. "Sedang" dan "Panjang" mematikan cepak. "Pendek" dan "Sedang" mematikan panjang dan diikat. "Panjang" tetap menerima rambut yang diikat ke belakang.
+    - Pilihan AI yang tersimpan (`optb_pick`) dan bahan rambut Mode 1 (`ai_material`) kini dihitung ulang saat jenis atau panjang berubah.
+    - GUI mengirim kedua pilihan ke generate, ganti rambut, rakit, dan mirror.
+  - **Mode Otomatis tidak berubah.** Pada 6 foto uji, hasilnya sama persis dengan versi sebelumnya: donor, mirror, skor, flag, dan 60 peringkat teratas. Uji baru di `dev/test_rakit.py` juga memastikan pilihan manual mengubah flag dan donor.
+  - **Uji ujung-ke-ujung:** generate memilih donor 1741. Ganti rambut dengan "Keriting + Panjang" memilih 157724 dengan curly=True. Kembali ke Otomatis memilih 1741 lagi dengan skor sama (0,956).
 - **Tahap D, D1: kunci ganda di `lang.py` dirapikan, tanpa mengubah teks yang tampil**:
   - `lang.EN` punya **52 kunci yang ditulis lebih dari sekali** (catatan lama menyebut 23). Python hanya memakai salinan **terakhir**, jadi 54 salinan sebelumnya dihapus. Pada 11 kunci yang nilainya berbeda, teks yang dipertahankan adalah yang selama ini tampil, misalnya "⚡  AUTO GENERATE FACE" dan "Tools".
   - **Bukti tidak ada yang berubah:** `lang.EN` sebelum dan sesudah **sama persis** (1.181 kunci). Akhir baris CRLF dan spasi di akhir baris tetap rapi.

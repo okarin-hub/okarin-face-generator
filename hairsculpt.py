@@ -532,7 +532,13 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     tp_qf, bp_qf, _ = _extract_profiles_64(m64_f, f64_f)
     pb_geo, upper_side_q, _lower_neck_q = _detect_pulled_back_from_photo(rgb, lm, photo_hair)
     is_buzz_q = (float(st_pred[2]) > 0.72 and top_area < 0.22) or (top_area < 0.085 and side_lo_q < 0.02)
+    # "Jenis rambut" / "Panjang" chosen by hand in the GUI (fit.py --hairtype / --hairlen) win over the reading
+    man_type, man_len = hairmatch.HAIR_TYPE, hairmatch.HAIR_LEN
+    if man_len in ('medium', 'long'):
+        is_buzz_q = False
     is_dreads_q = (not is_buzz_q) and ((float(st_pred[1]) > 0.45 and pc > 0.52) or (pc > 0.72 and side_lo_q > 0.07))
+    if man_type == 'straight':
+        is_dreads_q = False
     # Hair beside the neck below the ears (canonical rows 44-60): only long cuts have any (39 labelled photos:
     # every short / medium one reads 0.000; hansamu's mullet 0.089, whose sides alone read short)
     neck_q = 0.5 * (float((m64[44:60, 14:26] > 0.4).mean()) + float((m64[44:60, 38:50] > 0.4).mean()))
@@ -545,6 +551,10 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         pb_geo or (float(st_pred[3]) > 0.38 and side_lo_q < 0.14 and (_lower_neck_q > 0.025 or side_lo_q > 0.015))
     )
     is_long_q = (not is_buzz_q) and (not is_pulled_q) and (side_lo_q > 0.12 or (neck_q > 0.04 and not is_dreads_q))
+    if man_len in ('short', 'medium'):
+        is_pulled_q = is_long_q = False
+    elif man_len == 'long':
+        is_long_q = not is_pulled_q   # tied back or hanging loose: long either way
     is_curly_q = (not is_buzz_q) and (not is_pulled_q) and (not is_dreads_q) and (
         (float(st_pred[0]) > 0.45) or (pc > 0.50) or (top_area > 0.36 and pc > 0.34 and upper_side_q > 0.30)
     )
@@ -562,6 +572,10 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
     curl_r = curl_ratio(rgb, lm)
     if curl_r is not None and curl_r < CURL_RATIO_MAX:
         p_curly = max(p_curly, 0.8)
+    if man_type == 'straight':
+        is_curly_q, p_curly = False, 0.0
+    elif man_type == 'curly' and not is_dreads_q:   # the GUI's "curly" covers braids and dreads: a dreads reading stays
+        is_curly_q, p_curly = not is_buzz_q, 1.0
     # Bald: no hair on top, sides or forehead (botak.webp 0/0/0; nicola's stubble 0.10 stays a buzz cut)
     is_bald_q = is_buzz_q and top_area < 0.03 and side_lo_q < 0.01 and fh_cov_q < 0.03
     # Tall-top quiff / side-swept / spiky fade detection (fh_cov_q < 0.28 strictly protects curtain bangs like 16497807!)

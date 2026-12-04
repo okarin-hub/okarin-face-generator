@@ -4942,11 +4942,8 @@ class Main(QMainWindow):
                     self.tex[k].setValue(texproj.DEFAULTS[k])
         finally:
             self._syncing_hair_col = False
-        kind, length = self.hair_type.currentData(), self.hair_len.currentData()
         self.run([('Memilih base & rambut dari library',
-                   ['fit.py', 'rank', self.photo, self.pid.text(), self.lib.text()] + (['--hairtype', kind] if kind else []) +
-                   (['--hairlen', length] if length else []),
-                   self._ranked)])
+                   ['fit.py', 'rank', self.photo, self.pid.text(), self.lib.text()] + self._hair_hint(), self._ranked)])
 
     def _ranked(self, out):
         line = next(l for l in out.splitlines() if l.startswith('RANK_JSON'))
@@ -4989,6 +4986,11 @@ class Main(QMainWindow):
             h = 'auto'
         return h
 
+    def _hair_hint(self):
+        """The hair type and length chosen by hand, for every fit.py step: the saved Mode 2 pick is keyed on both."""
+        kind, length = self.hair_type.currentData(), self.hair_len.currentData()
+        return (['--hairtype', kind] if kind else []) + (['--hairlen', length] if length else [])
+
     def _generate_steps(self):
         pid = self.pid.text()
         key = self._face_key()
@@ -4996,7 +4998,7 @@ class Main(QMainWindow):
             return self._hair_steps(pid)
         self._pending_built = key
         args = ['fit.py', self.base_box.currentData(), self.photo, WORK, pid, self.lib.text()]
-        hint = ['--hairtype', self.hair_type.currentData()] if self.hair_type.currentData() else []
+        hint = self._hair_hint()
         h = self._selected_hair()
         if h:
             args.append(h)
@@ -5031,8 +5033,7 @@ class Main(QMainWindow):
         """Only the hair step, on the face of the last full generate (same base, photo, shape and texture
         settings): another donor and its colour, the hair sliders, then the preview."""
         args = ['fit.py', 'hair', WORK, pid, self._selected_hair(), self.lib.text()]
-        if self.hair_type.currentData():   # also the strands of the hair grown from the photo (hairgen.material)
-            args += ['--hairtype', self.hair_type.currentData()]
+        args += self._hair_hint()   # also the strands of the hair grown from the photo (hairgen.material)
         if self.slider_values():
             sfile = WORK / f'sliders_{pid}.json'
             sfile.write_text(json.dumps(self.slider_values()), encoding='utf-8')
@@ -5053,8 +5054,7 @@ class Main(QMainWindow):
     def _rakit_steps(self, pid, cap_dir, side_dir, mode='twoblock'):
         """Manual 2-part hair assembly (fit.py rakit) on top of the current generated face, then preview."""
         args = ['fit.py', 'rakit', WORK, pid, cap_dir, side_dir, mode, self.lib.text()]
-        if self.hair_type.currentData():
-            args += ['--hairtype', self.hair_type.currentData()]
+        args += self._hair_hint()
         if self.slider_values():
             sfile = WORK / f'sliders_{pid}.json'
             sfile.write_text(json.dumps(self.slider_values()), encoding='utf-8')
@@ -5075,8 +5075,7 @@ class Main(QMainWindow):
     def _mirror_steps(self, pid, mode='toggle'):
         """Fast manual horizontal mirror (fit.py mirror) of the active hair without full regenerate."""
         args = ['fit.py', 'mirror', WORK, pid, str(mode), self.lib.text()]
-        if self.hair_type.currentData():
-            args += ['--hairtype', self.hair_type.currentData()]
+        args += self._hair_hint()
         if self.slider_values():
             sfile = WORK / f'sliders_{pid}.json'
             sfile.write_text(json.dumps(self.slider_values()), encoding='utf-8')

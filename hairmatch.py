@@ -852,10 +852,10 @@ def photo_curly(rgb, lm):
     global _ai
     if _ai is None:
         try:
-            import onnxruntime as ort
+            import ai_device
             p = np.load(AI_PROBE)
-            # CPU on purpose: one image is quick, and DirectML crashed on this int8 model
-            _ai = (ort.InferenceSession(str(AI_MODEL), providers=['CPUExecutionProvider']), p['w'], float(p['b']))
+            # Dynamic-INT8 DINOv2 stays on CPU (~22ms; DirectML crashes natively on int8 ops)
+            _ai = (ai_device.create_session(AI_MODEL, allow_gpu=False, name='curly_dinov2_int8'), p['w'], float(p['b']))
         except Exception as e:  # noqa: BLE001  (an optional extra: the ranking works without it)
             print(f'AI hair reading off ({type(e).__name__}: {e})'[:160])
             _ai = False

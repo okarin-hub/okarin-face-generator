@@ -2249,25 +2249,28 @@ def _get_dino_session():
     global _dino_sess
     if _dino_sess is None:
         import os
-        import onnxruntime as ort
+        import ai_device
         p = Path(__file__).with_name('models') / 'dinov2_small_q.onnx'
-        so = ort.SessionOptions()
         nt = int(os.environ.get('PESHAIR_ORT_THREADS', '0') or '0')
-        so.intra_op_num_threads = nt if nt > 0 else min(4, max(1, (os.cpu_count() or 2) // 2))
-        so.inter_op_num_threads = 1
-        # CPU on purpose: fast (~40ms) and int8 quantized DINOv2 can fail on DirectML
-        _dino_sess = ort.InferenceSession(str(p), sess_options=so, providers=['CPUExecutionProvider'])
+        nt_use = nt if nt > 0 else min(4, max(1, (os.cpu_count() or 2) // 2))
+        # Dynamic-INT8 DINOv2 crashes natively on DirectML (0xC0000005) and is ~22ms on CPU
+        _dino_sess = ai_device.create_session(p, allow_gpu=False, intra_threads=nt_use, name='dinov2_int8')
     return _dino_sess
 
 
-def _get_depth_session(use_dml=False):
+def _get_depth_session(use_dml=None):
     global _depth_sess, _depth_prov
+    if use_dml is None:
+        # Share depthface's single DirectML/CPU Depth Anything V2 session (saves ~94 MB RAM/VRAM)
+        import depthface
+        return depthface._session()
     want = 'dml' if use_dml else 'cpu'
     if _depth_sess is None or _depth_prov != want:
-        import onnxruntime as ort
+        import ai_device
         p = Path(__file__).with_name('models') / 'depth' / 'model.onnx'
-        provs = ['DmlExecutionProvider', 'CPUExecutionProvider'] if use_dml else ['CPUExecutionProvider']
-        _depth_sess = ort.InferenceSession(str(p), providers=provs)
+        _depth_sess = ai_device.create_session(
+            p, allow_gpu=bool(use_dml), mode_override='auto' if use_dml else 'cpu', name='peshair_depth'
+        )
         _depth_prov = want
     return _depth_sess
 
@@ -2363,7 +2366,7 @@ def compute_rel_depth_map(depth_518, box, lm, hair_m_64, face_m_64, size=MAP_SIZ
     return rel.astype(np.float32)
 
 
-def extract_photo_inputs(rgb, lm, use_dml=False, include_flip=False, skip_depth=False):
+def extract_photo_inputs(rgb, lm, use_dml=None, include_flip=False, skip_depth=False):
     """Extract canonical domain-invariant inputs for PES-HairNet from ANY portrait photo or PES render:
       - `dino`: `(768,)` L2-normalized DINOv2-Small feature on canonical masked hair crop
       - `maps`: `(64, 64, 6)` float32 `[hair_mask, face_skin, orient_cos2, orient_sin2, orient_coh, rel_depth]`

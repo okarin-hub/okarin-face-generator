@@ -16,13 +16,16 @@ import stat
 import subprocess
 import sys
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
-    QTabWidget, QVBoxLayout, QWidget,
-)
+try:
+    from PySide6.QtCore import Qt, QUrl
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import (
+        QAbstractItemView, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
+        QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
+        QTabWidget, QVBoxLayout, QWidget,
+    )
+except ImportError:  # headless pipeline venv without PySide6 (pure-stdlib scanners/path-jail still work!)
+    QDialog = QTableWidgetItem = QWidget = object  # type: ignore[assignment,misc]
 
 import lang
 

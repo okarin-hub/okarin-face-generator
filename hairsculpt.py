@@ -494,7 +494,7 @@ def pick_best_topology(rgb, lm, lib, exclude=(), prefer_card_rich=False, force=N
         return None
 
     # 1. Extract domain-invariant photo features (DINOv2 + canonical maps + flip) & PES-HairNet 3D GroomField
-    inp = peshair.extract_photo_inputs(rgb, lm, use_dml=False, include_flip=True, skip_depth=False)
+    inp = peshair.extract_photo_inputs(rgb, lm, use_dml=None, include_flip=True, skip_depth=False)
     dino_q = inp['dino']
     dino_qf = inp['dino_flip']
     maps_q = inp['maps']  # (64, 64, 6)

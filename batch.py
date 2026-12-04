@@ -1202,10 +1202,12 @@ class BatchDialog(QDialog):
     def _ensure_workers(self, n_want: int):
         n_want = max(1, min(2, int(n_want)))
         threads = max(2, (os.cpu_count() or 4) // 2) if n_want > 1 else None
-        cfg = (n_want, threads)
+        gpu_mode = self.main._gpu_mode() if hasattr(self.main, '_gpu_mode') else 'auto'
+        cfg = (n_want, threads, gpu_mode)
         if self._worker_cfg != cfg:
             self.shutdown_workers()
-            self._workers = [gui.PersistentWorker(self, lambda: self.main.py.text(), threads=threads)
+            self._workers = [gui.PersistentWorker(self, lambda: self.main.py.text(), threads=threads,
+                                                  gpu_getter=getattr(self.main, '_gpu_mode', None))
                              for _ in range(n_want)]
             self._worker_cfg = cfg
         return self._workers

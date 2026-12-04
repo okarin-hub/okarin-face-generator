@@ -1112,6 +1112,18 @@ EN = {
         'Saved projects in proyek\\ and exported faces in HASIL\\ will not be touched.',
     'Cache dibersihkan:': 'Cache cleaned:',
     'item': 'items',
+    # Tab 07 GPU Acceleration (DirectML / CPU)
+    'Akselerasi AI (GPU / CPU)': 'AI Acceleration (GPU / CPU)',
+    'Otomatis (GPU DirectML jika tersedia — direkomendasikan)': 'Automatic (DirectML GPU if available — recommended)',
+    'CPU saja (kompatibilitas maksimal)': 'CPU only (maximum compatibility)',
+    'Mempercepat model AI ONNX (Depth Anything V2, PES-HairNet, dll.) di GPU NVIDIA/AMD/Intel lewat DirectML. Otomatis mundur ke CPU bila GPU atau DirectML tidak tersedia.':
+        'Accelerates ONNX AI models (Depth Anything V2, PES-HairNet, etc.) on NVIDIA/AMD/Intel GPUs via DirectML. Automatically falls back to CPU if GPU or DirectML is unavailable.',
+    'GPU terdeteksi': 'Detected GPU',
+    'Mode CPU aktif (GPU dimatikan manual).': 'CPU mode active (GPU manually disabled).',
+    'Akselerasi GPU DirectML aktif': 'DirectML GPU acceleration active',
+    'otomatis fallback ke CPU bila perlu.': 'automatic CPU fallback if needed.',
+    'DirectML siap dipakai (otomatis fallback ke CPU bila perlu).': 'DirectML ready (automatic CPU fallback if needed).',
+    'DirectML belum terpasang di worker — berjalan di CPU.': 'DirectML not installed in worker — running on CPU.',
 }
 
 # dynamic strings: (pattern on the Indonesian text, English template; {n} = translated group n)

@@ -6,7 +6,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
-*(Belum ada perubahan pasca `v1.1.0`.)*
+- **Tahap A — Fondasi Akselerasi GPU Universal DirectML + Fallback CPU Otomatis (`ai_device.py`, `depthface.py`, `peshair.py`, `peshair_infer.py`, `hairsculpt.py`, `hairmatch.py`, `gui.py`, `batch.py`, `lang.py`, `packaging/facebuilder.spec`)**:
+  - Menambahkan modul ringan [ai_device.py](ai_device.py) (0 import berat di tingkat atas, aman di GUI & Python global) untuk menjalankan sesi ONNX FP32/FP16 (`Depth Anything V2`, `PES-HairNet`, serta model 512×512 mendatang) di GPU Windows (NVIDIA, AMD Radeon, Intel) lewat `DmlExecutionProvider` dengan **fallback otomatis ke CPU** saat inisialisasi maupun bila terjadi error driver saat *runtime*.
+  - Mengunci model terkuantisasi dinamis int8 (`dinov2_small_q.onnx`) di CPU (`allow_gpu=False`, ~22 ms) agar bebas crash native `0xC0000005` DirectML, menyatukan sesi `Depth Anything V2` antara `depthface` & `peshair` (hemat ~94 MB RAM/VRAM), serta menyerialisasi panggilan GPU lewat global `_DML_LOCK` (menghilangkan `0x887A0006 DXGI_ERROR_DEVICE_HUNG` saat 4-thread paralel).
+  - Menambahkan pilihan **Akselerasi AI (GPU / CPU)** (`Otomatis DirectML` / `CPU saja`) + indikator deteksi GPU instan (`winreg`, `< 1 ms`) di **Tab 07 Pengaturan** yang langsung meneruskan `OKARIN_GPU` ke `PersistentWorker`, `BatchDialog`, dan proses CLI lain (lengkap EN i18n).
+  - **Benchmark RTX 3060 Ti vs CPU**: `depthface.predict` `446,3 → 122,1 ms` (**`3,66×`**), `peshair_infer.predict_groom` `473,1 → 154,6 ms` (**`3,06×`**), stress-test 4-thread paralel `2.142 → 787 ms` (**`2,72×`**, 0 crash), paritas numerik `max_abs <= 2e-6` (`cos = 1.000000`).
 
 ## `v1.1.0` (2026-12-04) — Dual-Mode AI Hybrid 3D & Rakit (~40% Lebih Cepat), Bundled Skin + Sports Tape 3D, Penuaan/Keriput 3D, Manajemen Penyimpanan, Auto/Manual Mirror Rambut & Bentuk Telinga Foto
 

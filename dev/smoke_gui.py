@@ -925,6 +925,35 @@ def aging_and_storage_ui_check():
         shutil.rmtree(st_root, ignore_errors=True)
 check('Tab 03 Aging/Wrinkles slider + Storage Manager UI (Proyek/Work/Hasil) & EN i18n', aging_and_storage_ui_check)
 
+
+def gpu_settings_ui_check():
+    import ai_device
+    assert hasattr(win, 'gpu_box') and hasattr(win, 'gpu_info')
+    orig_mode = win._gpu_mode()
+    try:
+        idx_cpu = win.gpu_box.findData('cpu')
+        idx_auto = win.gpu_box.findData('auto')
+        assert idx_cpu >= 0 and idx_auto >= 0
+        win.gpu_box.setCurrentIndex(idx_cpu)
+        assert win._gpu_mode() == 'cpu' and win.gpu_info.text()
+        win.gpu_box.setCurrentIndex(idx_auto)
+        assert win._gpu_mode() == 'auto' and win.gpu_info.text()
+        assert isinstance(ai_device.detect_gpus(), list)
+        old_lang = lang.LANG
+        try:
+            lang.LANG = 'en'
+            for s_id in ('Akselerasi AI (GPU / CPU)',
+                         'Otomatis (GPU DirectML jika tersedia — direkomendasikan)',
+                         'CPU saja (kompatibilitas maksimal)',
+                         'Akselerasi GPU DirectML aktif',
+                         'Mode CPU aktif (GPU dimatikan manual).'):
+                assert lang.T(s_id) != s_id, f'missing EN translation for {s_id}'
+        finally:
+            lang.LANG = old_lang
+    finally:
+        win.gpu_box.setCurrentIndex(max(0, win.gpu_box.findData(orig_mode)))
+check('Tab 07 GPU DirectML/CPU selector, hardware status & EN i18n', gpu_settings_ui_check)
+
 print(f'{len(checks)} ok: ' + ', '.join(checks))
 for name, tb in errors:
     print(f'\nFAILED {name}\n{tb}')

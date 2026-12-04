@@ -211,10 +211,11 @@ class PersistentWorker(QObject):
     """Long-lived pipeline worker process (`worker_daemon.py`) that keeps MediaPipe, Depth Anything V2,
     DINOv2, FLAME, hair bank, and library index warm in RAM across steps and across Batch players."""
 
-    def __init__(self, parent, py_getter, threads=None):
+    def __init__(self, parent, py_getter, threads=None, gpu_getter=None):
         super().__init__(parent)
         self._py_getter = py_getter
         self._threads = threads
+        self._gpu_getter = gpu_getter
         self._proc = None
         self._buf = ''
         self._req_id = 0
@@ -230,11 +231,13 @@ class PersistentWorker(QObject):
         proc = QProcess(self)
         proc.setWorkingDirectory(str(APP))
         proc.setProcessChannelMode(QProcess.MergedChannels)
+        env = QProcessEnvironment.systemEnvironment()
+        gpu_mode = (self._gpu_getter() if callable(self._gpu_getter) else 'auto') or 'auto'
+        env.insert('OKARIN_GPU', str(gpu_mode))
         if self._threads:
-            env = QProcessEnvironment.systemEnvironment()
             env.insert('OKARIN_WORKER_THREADS', str(self._threads))
             env.insert('OKARIN_ORT_THREADS', str(self._threads))
-            proc.setProcessEnvironment(env)
+        proc.setProcessEnvironment(env)
         proc.readyReadStandardOutput.connect(self._on_stdout)
         proc.finished.connect(self._on_exit)
         self._proc = proc
@@ -4207,6 +4210,21 @@ class Main(QMainWindow):
         self.lang_box.setCurrentIndex(max(0, self.lang_box.findData(self.s.get('lang', 'id'))))
         self.lang_box.currentIndexChanged.connect(self._set_lang)
         cl.addWidget(self.lang_box)
+        cl.addWidget(QLabel('Akselerasi AI (GPU / CPU)'))
+        self.gpu_box = QComboBox()
+        self.gpu_box.addItem('Otomatis (GPU DirectML jika tersedia — direkomendasikan)', 'auto')
+        self.gpu_box.addItem('CPU saja (kompatibilitas maksimal)', 'cpu')
+        self.gpu_box.setToolTip(
+            'Mempercepat model AI ONNX (Depth Anything V2, PES-HairNet, dll.) di GPU NVIDIA/AMD/Intel lewat DirectML. '
+            'Otomatis mundur ke CPU bila GPU atau DirectML tidak tersedia.'
+        )
+        self.gpu_box.setCurrentIndex(max(0, self.gpu_box.findData(self.s.get('gpu_mode', 'auto'))))
+        self.gpu_box.currentIndexChanged.connect(self._set_gpu_mode)
+        cl.addWidget(self.gpu_box)
+        self.gpu_info = QLabel('')
+        self.gpu_info.setWordWrap(True)
+        cl.addWidget(self.gpu_info)
+        self._refresh_gpu_status()
         btn_stor = QPushButton('Manajemen Penyimpanan (Proyek / Work / Hasil)…')
         btn_stor.setToolTip('Cek penggunaan ruang disk folder proyek\\, work\\, dan HASIL\\; bersihkan cache sementara atau hapus proyek/export lama.')
         btn_stor.clicked.connect(lambda: self.open_storage_manager(0))
@@ -4294,6 +4312,48 @@ class Main(QMainWindow):
         self.skin_bundle_info.setText(msg)
         self.skin_bundle_info.style().unpolish(self.skin_bundle_info)
         self.skin_bundle_info.style().polish(self.skin_bundle_info)
+
+    def _gpu_mode(self):
+        if hasattr(self, 'gpu_box'):
+            return self.gpu_box.currentData() or 'auto'
+        return self.s.get('gpu_mode', 'auto') or 'auto'
+
+    def _set_gpu_mode(self):
+        mode = self._gpu_mode()
+        self._save('gpu_mode', mode)
+        self._refresh_gpu_status()
+        if self._worker is not None and not self._worker.is_running():
+            self._worker.shutdown()
+        if getattr(self, '_batch', None) is not None and not self._batch._active_rows():
+            self._batch.shutdown_workers()
+
+    def _refresh_gpu_status(self):
+        if not hasattr(self, 'gpu_info'):
+            return
+        import ai_device
+        mode = self._gpu_mode()
+        gpu = ai_device.primary_gpu()
+        py_txt = self.py.text() if hasattr(self, 'py') else ''
+        has_dml = ai_device.worker_has_dml(worker_py=py_txt, frozen=FROZEN, exe_dir=APP)
+        g_label = (f"{gpu['name']} ({gpu['vram_gb']:.0f} GB)" if (gpu and gpu.get('vram_gb', 0) >= 0.5)
+                   else (gpu['name'] if gpu else ''))
+        if mode == 'cpu':
+            self.gpu_info.setObjectName('hint')
+            extra = f" ({lang.T('GPU terdeteksi')}: {g_label})" if g_label else ''
+            msg = f"{lang.T('Mode CPU aktif (GPU dimatikan manual).')}{extra}"
+        elif has_dml and g_label:
+            self.gpu_info.setObjectName('statusOk')
+            msg = f"✓ {lang.T('Akselerasi GPU DirectML aktif')}: {g_label} · {lang.T('otomatis fallback ke CPU bila perlu.')}"
+        elif has_dml:
+            self.gpu_info.setObjectName('statusOk')
+            msg = f"✓ {lang.T('DirectML siap dipakai (otomatis fallback ke CPU bila perlu).')}"
+        else:
+            self.gpu_info.setObjectName('hint')
+            extra = f" {lang.T('GPU terdeteksi')}: {g_label}." if g_label else ''
+            msg = f"{lang.T('DirectML belum terpasang di worker — berjalan di CPU.')}{extra}"
+        self.gpu_info.setText(msg)
+        self.gpu_info.style().unpolish(self.gpu_info)
+        self.gpu_info.style().polish(self.gpu_info)
 
     # ---- optional PES Player.bin ID lookup ---------------------------------------------
     def _browse_player_bin(self):
@@ -4619,6 +4679,8 @@ class Main(QMainWindow):
         SETTINGS.write_text(json.dumps(self.s, indent=2), encoding='utf-8')
         if key == 'library':
             self._refresh_skin_bundle_status()
+        elif key == 'python':
+            self._refresh_gpu_status()
 
     # ---- photo ------------------------------------------------------------------------
     def pick_photo(self):
@@ -4785,7 +4847,7 @@ class Main(QMainWindow):
 
     def _get_worker(self):
         if self._worker is None:
-            self._worker = PersistentWorker(self, lambda: self.py.text())
+            self._worker = PersistentWorker(self, lambda: self.py.text(), gpu_getter=self._gpu_mode)
         return self._worker
 
     def run(self, steps):
@@ -4809,6 +4871,9 @@ class Main(QMainWindow):
         self.proc = QProcess(self)
         self.proc.setWorkingDirectory(str(APP))
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert('OKARIN_GPU', str(self._gpu_mode()))
+        self.proc.setProcessEnvironment(env)
         self.proc.readyReadStandardOutput.connect(self._read)
         self.proc.finished.connect(lambda code, _s: self._done(code, label, on_done))
         if FROZEN:

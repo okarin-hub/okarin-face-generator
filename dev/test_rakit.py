@@ -562,3 +562,28 @@ with _tempfile.TemporaryDirectory(prefix='test_storage_') as _td_st:
     _d1, _, _e1 = _sm.delete_paths(_cl, [_sp / 'work'])
     assert _d1 == 2 and not _e1 and (_sp / 'work' / '12345').exists(), (_d1, _e1)
 print('storage_mgr scanner, temp cleaner, path-jail & read-only delete ok')
+
+# Regression test: ai_device universal GPU/CPU provider helper & SafeSession fallback/locking
+import ai_device as _aidev  # noqa: E402
+assert _aidev.get_mode('cpu') == 'cpu' and not _aidev.wants_gpu('cpu')
+assert _aidev.get_mode('auto') == 'auto' and _aidev.wants_gpu('auto')
+_hnet_m = Path(__file__).resolve().parent.parent / 'models' / 'pes_hairnet.onnx'
+_dino_m = Path(__file__).resolve().parent.parent / 'models' / 'dinov2_small_q.onnx'
+if _hnet_m.exists():
+    _s_cpu = _aidev.create_session(_hnet_m, allow_gpu=True, mode_override='cpu', name='test_hnet_cpu')
+    assert not _s_cpu.is_gpu and _s_cpu.provider == 'CPUExecutionProvider'
+    _s_auto = _aidev.create_session(_hnet_m, allow_gpu=True, mode_override='auto', name='test_hnet_auto')
+    assert _s_auto.provider in ('DmlExecutionProvider', 'CPUExecutionProvider')
+    if _aidev.dml_available():
+        assert _s_auto.is_gpu
+    _rng_ai = np.random.default_rng(7)
+    _fd_ai = {'dino': _rng_ai.standard_normal((1, 768)).astype(np.float32),
+              'maps': _rng_ai.standard_normal((1, 6, 64, 64)).astype(np.float32)}
+    _o_cpu = _s_cpu.run(None, _fd_ai)[0]
+    _o_auto = _s_auto.run(None, _fd_ai)[0]
+    assert float(np.abs(_o_cpu - _o_auto).max()) < 1e-4
+if _dino_m.exists():
+    # Dynamic-INT8 DINOv2 MUST stay on CPU even when mode='auto' and DML is available
+    _s_dn = _aidev.create_session(_dino_m, allow_gpu=False, mode_override='auto', name='test_dino_int8')
+    assert not _s_dn.is_gpu and _s_dn.provider == 'CPUExecutionProvider'
+print(f'ai_device universal GPU/CPU helper ok (dml={_aidev.dml_available()}, gpu={_aidev.primary_gpu()})')

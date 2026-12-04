@@ -35,13 +35,12 @@ def is_available():
 def _get_net_session():
     global _net_sess
     if _net_sess is None:
-        import onnxruntime as ort
-        # CPU is ultra-fast (~25-40 ms) and 100% deterministic across all Windows PCs
-        _net_sess = ort.InferenceSession(str(MODEL_ONNX), providers=['CPUExecutionProvider'])
+        import ai_device
+        _net_sess = ai_device.create_session(MODEL_ONNX, allow_gpu=True, name='pes_hairnet')
     return _net_sess
 
 
-def predict_groom(rgb, lm, use_dml_depth=False):
+def predict_groom(rgb, lm, use_dml_depth=None):
     """Run Stage-1 PES-HairNet ONNX inference -> `(G [32,32,25], style [4], inputs_dict)`."""
     inp = peshair.extract_photo_inputs(rgb, lm, use_dml=use_dml_depth, include_flip=False, skip_depth=False)
     dino = inp['dino'][None].astype(np.float32)                      # (1, 768)
@@ -675,7 +674,7 @@ def synthesize_neural_hair(out, photo_hair, fit, P, keep=None, seed=0, mode=0, r
     # 2. Stage-1 Neural PES-HairNet 360 deg 3D GroomField prediction (< 15 ms CPU!)
     meta['pc'] = float(style_flags.get('pc', 0.0))
     meta['ear_y'] = ear_y
-    G_pred, style_pred, inp = predict_groom(rgb, fit['lm_photo'], use_dml_depth=False)
+    G_pred, style_pred, inp = predict_groom(rgb, fit['lm_photo'], use_dml_depth=None)
     _, face_skin_raw = peshair._segment_hair_and_face(rgb)
 
     # 3. Stage-2 Photo-Exact Test-Time Refinement + 360-Degree Back/Side Continuity + 3D Ear Guard

@@ -14,14 +14,8 @@ _sess = None
 def _session():
     global _sess
     if _sess is None:
-        import os
-        import onnxruntime as ort
-        so = ort.SessionOptions()
-        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        env_t = os.environ.get('OKARIN_ORT_THREADS', '').strip()
-        so.intra_op_num_threads = max(1, int(env_t)) if env_t.isdigit() else max(1, min(8, (os.cpu_count() or 4) // 2))
-        so.inter_op_num_threads = 1
-        _sess = ort.InferenceSession(str(MODEL), sess_options=so, providers=['CPUExecutionProvider'])
+        import ai_device
+        _sess = ai_device.create_session(MODEL, allow_gpu=True, name='depth_v2')
     return _sess
 
 

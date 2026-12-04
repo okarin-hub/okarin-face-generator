@@ -12,6 +12,8 @@
 >      - `.venv\Scripts\python.exe` (Python 3.14.7 + **`onnxruntime-directml 1.24.4`**, headless — tanpa `PySide6`) → untuk uji GPU DirectML (RTX 3060 Ti 8 GB) & pipeline `fit.py`.
 >      - `.venv-build\Scripts\python.exe` (Python 3.14.7 + `PySide6` + `onnxruntime` CPU-only + `PyInstaller`) → untuk uji GUI fallback CPU & build rilis (`packaging\build_release.py`).
 >      - `python` (Global Python 3.14 + `PySide6`, tanpa `onnxruntime`/`matplotlib`) → untuk uji `dev\smoke_gui.py` zero-heavy-import.
+>      - `.venv-train\Scripts\python.exe` (Python 3.12.16 + `torch 2.6.0+cu124`, CUDA aktif di RTX 3060 Ti, + `onnx`; **tanpa** `onnxruntime`) → **hanya** untuk pelatihan GPU Tahap C, dan hanya bila disetujui pengguna. Paritas model hasil ekspor diuji di `.venv` dan `.venv-build`.
+>    - **Data besar Tahap C** (build uji, folder sementara, fitur, checkpoint) disimpan di **`G:\Penyimpanan\Okarin_TahapC`**, **bukan** di drive I: (sisa ±2 GB). Hanya model final yang masuk `models/`.
 
 ---
 
@@ -21,8 +23,8 @@
 |---|---|---|---|---|
 | **Pra-syarat (`v1.1.0`)** | Rilis `v1.1.0` (Dual-Mode AI Hybrid, Aging 3D, Storage Manager, Sports Tape 3D, Bundled Skin, Mirror Rambut, Full Audit) | **SELESAI** | `677e367` (tag `v1.1.0`) | Sudah push `origin/v2-ai` + tag `v1.1.0`. ZIP lokal `released\OkarinFaceGenerator-v1.1.0.zip` (`381,3 MB`) siap unggah ke GitHub Releases. |
 | **Tahap A** | Fondasi GPU DirectML Universal (`ai_device.py`) + Tab 07 toggle + Benchmark RTX 3060 Ti vs CPU | **SELESAI** | `f82d514` | Depth V2 `3,66×`, HairNet `3,06×`, 4-thread `2,72×`, paritas `max_abs <= 2e-6`, global `_DML_LOCK`, 3 env tes lulus 100%. |
-| **Tahap B** | **Face-Parsing 512×512 ONNX** (`faceparse.py`, BiSeNet ResNet18 CelebAMask-HQ 19 kelas): filter **anting** di `ears.py` + masker rambut/fade 512px lebih tajam di `texproj.py`/`hairsculpt.py` | **SELESAI** | *(lihat `git log -1`)* | `20,4 ms` DirectML (`4,0×`) vs `81,4 ms` CPU; Julian (`-2,4 mm`) & Gabriel (`-1,8/-9,0 mm`) bersih, Teja `0,00 mm` FP; 10/10 tes di 3 env lulus! |
-| **Tahap C** | **Upgrade AI Rambut** (Training/kalibrasi di RTX 3060 Ti untuk ikal longgar/ketat/lurus + high skin-fade + tinggi jambul) + **Perbaikan Multi-Sudut v2** (koreksi samping 90°/belakang 180° tanpa merusak siluet depan) + opsional transfer tekstur telinga bersih dari foto samping | **BERIKUTNYA (MULAI DI SINI)** | — | Lihat rincian teknis Tahap C di bawah. |
+| **Tahap B** | **Face-Parsing 512×512 ONNX** (`faceparse.py`, BiSeNet ResNet18 CelebAMask-HQ 19 kelas): filter **anting** di `ears.py` + masker rambut/fade 512px lebih tajam di `texproj.py`/`hairsculpt.py` | **SELESAI** | `6a84530` | `20,4 ms` DirectML (`4,0×`) vs `81,4 ms` CPU; Julian (`-2,4 mm`) & Gabriel (`-1,8/-9,0 mm`) bersih, Teja `0,00 mm` FP; 10/10 tes di 3 env lulus! |
+| **Tahap C** | **Upgrade AI Rambut** (Training/kalibrasi di RTX 3060 Ti untuk ikal longgar/ketat/lurus + high skin-fade + tinggi jambul) + **Perbaikan Multi-Sudut v2** (koreksi samping 90°/belakang 180° tanpa merusak siluet depan) + opsional transfer tekstur telinga bersih dari foto samping | **SEDANG BERJALAN** — C0 (rencana & kriteria dikunci) selesai, berikutnya **1.0** | C0 (hash di commit berikutnya) | Ruang lingkup **diperkecil** atas persetujuan pengguna (2026-12-04). Lihat "Detail Tahap C — Rencana yang Disetujui" di bawah. |
 | **Tahap D** | **Penuaan / Keriput 3D v2** (preset usia 30/40/50+, kontrol zona terpisah, efek **Uban** rambut/alis/jenggot) + **Sports Tape 3D v2** (posisi/tinggi fleksibel, sleeve, detail kain lanjutan) + polesan UI (thumbnail di `storage_mgr.py`, Dual-Mode/Mirror di `batch.py`, bersihkan 23 duplikat historis `lang.py`) | **BELUM** | — | Lihat rincian teknis Tahap D di bawah. |
 
 ---
@@ -75,6 +77,92 @@
 2. **`models/faceparse/resnet18.onnx` SUDAH ADA di disk** (`53.205.364` bytes), jadi Tahap C bisa langsung memanggil `faceparse.parse(rgb, lm)` (`20 ms` di RTX 3060 Ti!) untuk mendapatkan peta 19-kelas 512×512 (termasuk `HAIR`, `SKIN`, `L_EAR`, `R_EAR`, `EARRING`, `HAT`) sebagai fitur input Neural Hair Analyzer!
 3. **Peringatan kelas `HAT (18)` pada `resnet18.onnx`**: pada foto rambut gimbal/tebal seperti `dev/testset/701961`, kelas `HAT` bisa aktif di sebagian rambut atas (`11.271 px`), jadi JANGAN langsung mengurangkan `HAT` dari `HAIR` tanpa pemeriksaan kontekstual.
 4. **INGAT**: Setelah menyelesaikan setiap sub-tugas di Tahap C / D, **WAJIB perbarui tabel status, commit hash, benchmark, dan catatan di file `ROADMAP_V1_2_PROGRESS.md` ini**!
+
+---
+
+## Detail Tahap C — Rencana yang Disetujui (C0, 2026-12-04)
+
+**Asal rencana:** `planner` membuat draf, lalu Claude mengecek klaimnya ke kode (17 klaim cocok). Gemini mengkritik lewat `agy --mode=plan` (2 dari 2 panggilan), dan Claude mengecek kritik itu ke kode. **Pengguna menyetujui** rencana akhir. Rencana asli di bagian "Rencana Tahap C & Tahap D" di bawah tetap disimpan sebagai sejarah. **Bagian ini yang berlaku.**
+
+### Ruang lingkup
+| Target | Keputusan |
+|---|---|
+| **1. Multi-Sudut v2** | Dikerjakan pertama, dimulai dengan langkah 1.0 (ukur ulang di HEAD). |
+| **2. Pembaca rambut** | **Hanya 3 kelas jenis rambut**: lurus/bergelombang, ikal/afro, gimbal/kepang. Fade, tinggi mahkota, poni, dan 5 kelas **tidak** dikerjakan. Mahkota dan poni sudah diukur dari geometri (`pred_top_q`, `rakit._measures`, `rakit.bangs_line`, `fit.crown_ratio`), sedangkan sambungan fade dan 5 kelas ke pemilih belum dirancang. |
+| **3. Tekstur telinga dari foto samping** | **Ditunda.** Proyeksi foto samping ke telinga pernah dihapus karena telinga model jarang berada di tempat telinga foto (`CHANGELOG.md`, bagian v2 "foto depan tidak lagi mewarnai telinga"). Pembersihan noda telinga base bisa jadi tugas kecil di Tahap D. |
+
+### Aturan data
+- Folder pengguna (`proyek/`, `HASIL/`, `work/`, dan `I:\File Editing\PES Editing\Face Making\Project Face Mod Studion`) **hanya dibaca**. File yang dibutuhkan disalin ke `G:\Penyimpanan\Okarin_TahapC`. Build uji memakai ID `99999`.
+- Kriteria ditulis dan di-commit **sebelum** data akhir dibuat atau dibuka. Kriteria tidak boleh dilonggarkan, data akhir hanya dibuka sekali, dan data desain dipisah dari data akhir. **Satu syarat gagal berarti tidak dipasang**, kodenya di-revert, dan kegagalannya dilaporkan.
+- Fitur baru **mati sejak awal**. Saat mati, hasilnya harus sama persis dengan commit sebelumnya, dibuktikan pada build nyata.
+
+### Ukuran yang dipakai (sama dengan aplikasi)
+- **Siluet depan:** `seg_front` dari `rakit.judge_compare(rakit.judge_features(foto), rakit.judge_features(render))`. Render memakai `portrait.as_photo(face, size=384)`.
+- **Skor samping/belakang:** rata-rata `rakit.view_scores(face, views)`, yaitu IoU rambut foto dibanding render lewat kamera tiap foto samping dan belakang.
+
+### Target 1 — Multi-Sudut v2
+**Kondisi kode di HEAD (sudah dicek).** Opsi `hair_multi_view` menjalankan tiga bagian:
+- **(A)** Fade dibaca dari foto samping (`hairsculpt._detect_photo_skin_fade(extra_photos=...)`). Di Kualitas tinggi, `rakit.fade_from_sides` menggantikannya, tetapi di Non-Rakit tidak.
+- **(B)** "Pillar 3" (`hairsculpt.sculpt_to_photo`) mendorong rambut ke luar di ruang 3D, dengan *falloff* smoothstep.
+- **(C)** `fit.sculpt_back_hair_180` menggeser rambut belakang −18 sampai +42 mm, dengan *falloff* smoothstep dan tanpa cek skor.
+
+**Langkah dan gerbang:**
+- **1.0 Ukur ulang.** `dev/mv_ablation.py` menyalakan A, B, dan C satu per satu tanpa mengubah file aplikasi.
+  - **Data desain:** 4 lembar `Project Face Mod Studion\Arema\4 Sisi` (Betinho, Julian, Matheus Blade, Pablo Oliviera), di-generate ulang dengan kode HEAD di G:. Ditambah 1–2 set rambut panjang atau mullet kalau pengguna punya.
+  - **Varian:** Non-Rakit dengan donor tetap (tiap bagian A, B, C, dan semuanya), serta Kualitas tinggi dari ujung ke ujung (mati dan hidup). Build "mati" diulang untuk mengukur derau.
+  - **Gerbang berhenti:** Target 1 dihentikan kalau tidak ada bagian yang menaikkan skor samping/belakang ≥ 0,02 di minimal 2 wajah, atau kalau setiap kenaikan itu selalu menurunkan siluet depan > 0,01. Gerbang ini dinilai pada build Non-Rakit donor tetap, karena Kualitas tinggi bisa berganti donor. Hasil Kualitas tinggi tetap dilaporkan.
+- **1.1** Hanya bagian yang terbukti membantu yang diperbaiki. B hanya boleh menggeser ke arah depan-belakang (z), dan hanya rambut lebih dari 15 mm di belakang telinga, dengan smoothstep tetap dipakai. C dibatasi ke pita tengkuk tengah.
+- **1.2 Penjaga tampak depan.** Setelah B dan setelah C, cakupan depan diukur dengan `hairfit.coverage` dan kamera depan. Pembandingnya selalu kondisi **sebelum langkah Multi-Sudut pertama**, sehingga penurunannya kumulatif. Ambangnya **0,005**. Kalau lewat ambang, langkah itu dibatalkan.
+- **1.3** Kalau A merusak tampak depan, A dimatikan di kedua varian.
+
+**Uji akhir Target 1 (dikunci).**
+- **Data:** minimal **6 set 4 Sisi baru dari pengguna**: minimal 2 rambut panjang atau mullet, 2 fade pendek, dan 1 ikal. Claude tidak membukanya sebelum uji.
+- **Build:** setiap wajah dibangun dari state yang sama, dengan opsi mati dan hidup, di Kualitas tinggi dan Non-Rakit.
+- **Semua syarat harus lolos di setiap wajah:**
+  - **F1:** siluet depan saat hidup ≥ saat mati − 0,01 di setiap wajah dan varian, dengan **median selisih ≥ 0**.
+  - **F2:** skor samping/belakang naik rata-rata minimal **0,02**, membaik di **minimal 4 dari 6** wajah, dan tidak ada wajah yang turun lebih dari 0,01.
+  - **F3:** pengguna menilai **tanpa tahu mana yang opsi hidup**, dari depan, kiri, kanan, dan belakang. Tidak boleh ada duri, lubang, rambut menembus kulit atau leher, atau rambut melayang. Versi opsi hidup juga tidak boleh lebih sering dinilai lebih buruk.
+  - **F4:** saat opsi mati, hasil **sama persis** dengan commit sebelumnya di 2 wajah, salah satunya dengan foto samping dan belakang.
+
+### Target 2 — Pembaca jenis rambut (3 kelas)
+**Aturan label:**
+- **Rubrik tertulis sebelum memberi label.** Batas antara bergelombang dan ikal longgar dijelaskan dengan contoh. Foto hasil upscale ditandai, lalu dikeluarkan dari uji akhir.
+- **Label hanya dari pengguna**, tanpa melihat label Claude. 14 baris "label dari foto (Claude)" di `dev/testset/daftar.csv` tidak dipakai.
+- **ID orang dibuat unik lintas folder.** Pembagian per orang memakai hash berbibit, sebelum analisis apa pun.
+- **Jumlah:** set desain minimal 15 per kelas. Set akhir minimal 15 per kelas untuk lurus dan ikal, dan minimal 10 untuk gimbal. Kalau gimbal tidak mencapai 10, pembaca baru tidak dipakai untuk gimbal.
+
+**Langkah dan gerbang:**
+- **2.0 Pembanding.** Aturan pembaca sekarang: gimbal kalau `is_dreads`; ikal kalau `is_curly` atau `p_curly ≥ 0,5`; selain itu lurus. **Berhenti** kalau pembaca sekarang membuat kurang dari 3 kesalahan di set desain.
+- **2.1 Cache fitur di G:.** DINOv2 INT8 di CPU dipakai seperti aplikasi. **Uji paritas:** vektor dari `.venv` (onnxruntime 1.24.4) dan `.venv-build` (1.32.0) dibandingkan pada minimal 10 foto. Cosinus harus ≥ 0,999, dan kelas yang ditebak harus sama.
+- **2.2 Probe linear.** PCA (dipelajari dari set desain saja), lalu regresi logistik L2 numpy, dievaluasi leave-one-person-out. Render donor **tidak** dipakai untuk melatih. **Lanjut** kalau kesalahan desain turun minimal 40%.
+- **2.3 Dampak ke pemilih rambut, masih di set desain.** Bonus ikal `st_pen` memakai label gaya donor (`st_db`), dan label itu tidak diubah. Ukur berapa donor terpilih yang berubah, lalu minta pengguna menilai A/B kecil. **Berhenti** kalau hampir tidak ada yang berubah.
+- **2.4 Hanya kalau 2.2 gagal dan pengguna menyetujui:** latih MLP kecil di `.venv-train`, lalu ekspor ke ONNX FP32/FP16, **bukan** INT8 dinamis. Muat lewat `ai_device.create_session(allow_gpu=True)`.
+- **2.5** Pasang di balik opsi yang mati sejak awal: kwarg `reader` di `pick_best_topology` dan kunci di `texproj.DEFAULTS`. Opsi ini juga disimpan di `optb_pick`, supaya donor dipilih ulang kalau opsinya berubah. Saat mati, npz tidak dimuat.
+- **2.6** Uji akhir dijalankan sekali. Kalau lolos, pasang ke GUI, `batch.py`, `lang.py`, dan smoke test. Model yang dirilis adalah **model yang diuji**.
+
+**Uji akhir Target 2 (dikunci). Semua syarat harus lolos:**
+- **G1:** kesalahan turun minimal **40%** dibanding pembaca sekarang, dan macro-recall minimal **0,70**.
+- **G2:** jumlah benar per kelas ≥ pembaca sekarang − 1. Foto lurus yang terbaca ikal **atau gimbal** tidak lebih banyak daripada pembaca sekarang.
+- **G3:** minimal **6** donor terpilih berubah (kalau kurang, G3 gagal). Pengguna menilai A/B tanpa tahu mana yang baru, dan hasil baru harus menang di minimal **2/3** kasus. Donor yang dinilai **lebih buruk** di foto lurus paling banyak **10%**.
+- **G4:** tambahan waktu ≤ **50 ms** per foto.
+- **G5:** saat opsi mati, hasil sama persis di 3 wajah.
+
+### Status sub-tugas Tahap C
+| Sub-tugas | Status | Commit | Catatan |
+|---|---|---|---|
+| **C0** Rencana dan kriteria dikunci | **SELESAI** | (hash dicatat di commit berikutnya) | Tidak ada kode yang berubah |
+| **C1** `dev/mv_ablation.py` + hasil 1.0 | BERIKUTNYA | — | Data desain di G: |
+| **C2** Kode Target 1 (opsi mati) + bukti hasil sama persis | BELUM | — | Hanya kalau 1.0 lolos gerbang |
+| **C3** Hasil akhir Target 1, atau revert | BELUM | — | Menunggu minimal 6 set 4 Sisi baru dari pengguna |
+| **C4** Rubrik, CSV label, pembanding | BELUM | — | Menunggu sekitar 110–130 foto berlabel dari pengguna |
+| **C5** npz pembaca + sambungan ke pipeline (opsi mati) + tes | BELUM | — | |
+| **C6** Hasil akhir Target 2, lalu GUI dan cek build rilis, atau revert C5 | BELUM | — | |
+
+**Di luar Tahap C (bug lama, ditemukan planner):** pilihan manual "Jenis rambut" di GUI mengubah `hairmatch.HAIR_TYPE`, tetapi `hairsculpt.pick_best_topology` tidak membacanya. Jadi di AI Hybrid 3D pilihan itu tidak berpengaruh.
+
+**Langkah berikutnya:**
+1. Pecah 4 lembar 4 Sisi dengan `fit.py prep`, lalu generate ulang dengan kode HEAD di G: (ID `99999`).
+2. Jalankan `dev/mv_ablation.py`, nilai gerbang 1.0, lalu commit C1 bersama pembaruan file ini dan `CHANGELOG.md`.
 
 ---
 

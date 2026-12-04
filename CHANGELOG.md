@@ -6,6 +6,17 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap C — rencana disetujui, kriteria dikunci (C0; belum ada perubahan kode)**:
+  - Draf dibuat `planner` dan dicek Claude ke kode. Gemini mengkritik lewat `agy --mode=plan` (2 panggilan), kritiknya dicek ke kode, lalu pengguna menyetujui rencana akhir. Rinciannya ada di `ROADMAP_V1_2_PROGRESS.md`, bagian "Detail Tahap C — Rencana yang Disetujui".
+  - **Ruang lingkup diperkecil:**
+    - **Multi-Sudut v2 dikerjakan pertama.** Langkahnya dimulai dengan ukur ulang di HEAD pada 4 lembar 4 Sisi.
+    - **Pembaca rambut hanya 3 kelas** (lurus, ikal, gimbal), dengan label foto asli dari pengguna. Fade, tinggi mahkota, poni, dan 5 kelas tidak dikerjakan.
+    - **Tekstur telinga dari foto samping ditunda.**
+  - **Kriteria uji akhir dikunci sebelum datanya dibuat:**
+    - **Multi-Sudut:** F1 sampai F4. Siluet depan maksimal turun 0,01 per wajah dengan median ≥ 0, skor samping/belakang naik ≥ 0,02 dan membaik di 4 dari 6 wajah, ada penilaian tanpa tahu mana yang opsi hidup, dan hasil sama persis saat opsi mati.
+    - **Pembaca rambut:** G1 sampai G5. Kesalahan turun ≥ 40% dengan macro-recall ≥ 0,70, tidak ada penambahan salah baca lurus→ikal atau gimbal, minimal 6 donor terpilih berubah dan menang 2/3 di A/B tanpa tahu mana yang baru, ≤ 50 ms, dan hasil sama persis saat opsi mati.
+  - Data besar disimpan di `G:\Penyimpanan\Okarin_TahapC`, karena drive I: hanya tersisa ±2 GB. `.venv-train` (torch 2.6 + CUDA) ditambahkan ke daftar lingkungan di roadmap, tetapi hanya dipakai kalau probe linear gagal dan pengguna menyetujui.
+  - **Bug lama yang ditemukan, belum diperbaiki:** pilihan manual "Jenis rambut" tidak dibaca `pick_best_topology`, jadi tidak berpengaruh di AI Hybrid 3D.
 - **Tahap B — Face-Parsing 512×512 ONNX (`faceparse.py`, `ears.py`, `texproj.py`, `hairsculpt.py`, `dev/get_faceparse_model.py`, `packaging/facebuilder.spec`, `packaging/THIRD_PARTY_NOTICES.txt`)**:
   - Menambahkan [faceparse.py](faceparse.py) berbasis BiSeNet ResNet18 512×512 CelebAMask-HQ 19 kelas (`models/faceparse/resnet18.onnx`, 50,7 MB, diunduh via `dev/get_faceparse_model.py`, otomatis dibundel ke rilis) berjalan di **DirectML GPU (`20,4 ms` di RTX 3060 Ti — `4,00×` lebih cepat)** maupun **CPU (`81,4 ms`)** dengan cache LRU per-gambar & fallback mulus bila model tidak ada.
   - **Filter Anting Eksterior di `ears.py`**: memakai kelas eksplisit `L_EAR`/`R_EAR`/`EARRING` 512×512 untuk membuang anting yang menonjol ke luar kontur (`max(fp_er) >= 0,78` dan menyentuh `back > 0,45`) sebelum & sesudah GrabCut — memperbaiki kasus gagal Julian (anting hoop emas terpotong bersih `-2,4 mm`) & Gabriel (kedua anting kotak berlian terpotong bersih `-1,8 / -9,0 mm`) dengan **0% false-positive** pada telinga polos ber-kilap cahaya (Teja `+0,00 / +0,00 mm`) maupun stud kecil di dalam cuping.

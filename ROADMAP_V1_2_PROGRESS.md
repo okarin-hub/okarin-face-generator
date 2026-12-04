@@ -275,7 +275,7 @@
 | **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | **SELESAI** | (hash di commit berikutnya) | Dua tombol muncul di Inspektur bila baris dibangun dua versi (`variants_<id>.json`). Klik menukar versi di folder kerja baris itu (`gui._switch_work_variant`), lalu merender ulang preview dan miniface, karena export membaca miniface. Tombol menolak bila batch atau jendela utama sedang berjalan. Penuaan Tab 03 tidak lagi terbawa ke batch: `_batch_tex_opts` mengembalikannya ke 0, sama seperti generate tunggal |
 | **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |
 | **D5b** Tombol Mirror di Inspektur Batch | besar | rencana disetujui, menunggu giliran | — | Opsi (i), lihat rencana akhir di bawah |
-| **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **SEDANG BERJALAN** (rencana disetujui) | — | DirectML di exe (D6b) ditunda |
+| **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **BERHENTI di gerbang ukuran ZIP** — `.venv-build` dikembalikan ke 1.32.0 sesuai aturan; **menunggu keputusan pengguna** soal batas ukuran | (hash di commit berikutnya) | Semua gerbang lain lulus. Gerbang ukuran gagal karena model faceparse dari Tahap A/B, bukan karena D6a. Lihat "Hasil D6a" di bawah |
 | D6a-lisensi: `packaging/build_release.py` | bagian D6a | **SELESAI** | (hash di commit berikutnya) | Build berhenti dengan pesan bila paket yang dibundel tidak terpasang, termasuk onnxruntime dengan nama lain (`onnxruntime-directml` diterima), atau bila paket tidak punya file lisensi. Pengecualian: `flatbuffers`, yang lisensinya sudah tercatat di THIRD_PARTY_NOTICES. Sudah diuji di folder sementara; build belum dijalankan |
 | **D7** Sports tape v2 (lengan saja) | besar | rencana disetujui, menunggu giliran + konfirmasi tape lengan di game | — | Paha dikeluarkan |
 | **D8** Pembersihan telinga base | besar | rencana disetujui, menunggu giliran | — | Ambang ukur dikunci di rencana akhir |
@@ -329,6 +329,52 @@ D6b dan D9 ditunda. Satu commit per sub-tugas.
 Selain itu, `build_release.py` diubah agar mencari lisensi dengan nama distribusi yang benar-benar terpasang. Kalau lisensinya tidak ketemu, build berhenti dengan error, bukan diam.
 
 **Akibat yang disengaja:** exe akan memilih rambut dan ikal seperti dev. Di 1–2 dari 55 foto pilihannya berubah, dan ini dicatat di CHANGELOG.
+
+**Hasil D6a (2026-12-04)**
+
+Semua data ada di `G:\Penyimpanan\Okarin_TahapD\`.
+
+- **Selisih sebelum perbaikan** (1.32.0 dibanding dev CPU, 55 foto desain):
+  - cosinus DINOv2 terendah 0,9914 (pencarian donor 0,9924; probe ikal 0,9914; tie-break base 0,9954);
+  - **pilihan rambut Mode 2 berbeda di 8 foto** (no 6, 7, 8, 19, 43, 45, 48, 53);
+  - 3 base teratas berbeda di 2 foto;
+  - keluaran HairNet bergeser sampai 0,32 relatif, karena vektor DINOv2 juga menjadi masukannya. Selisih ini lebih besar dari temuan Tahap C.
+- **Langkah 3, paritas dengan 1.24.4: LULUS dan identik.**
+  - Cosinus 1,000000 di ketiga vektor.
+  - 0 foto berbeda: kelas ikal, pilihan rambut, base, 3 base teratas, dan error.
+  - Keluaran FP32 berbeda 0.
+  - Info di luar gerbang: dev di DirectML juga sama di 55/55 foto, dengan beda FP32 paling besar 6,7e-5.
+- **Langkah 4, tes standar: LULUS** di kedua venv, termasuk dengan `OKARIN_GPU=cpu`.
+- **Langkah 5, gerbang build uji:**
+
+  | Gerbang | Hasil |
+  |---|---|
+  | ZIP ≤ 391 MB | **GAGAL**: 426,7 MB |
+  | DLL onnxruntime | **LULUS**: 3 file, versi 1.24.4, tanpa DirectML |
+  | Lisensi onnxruntime ikut terbawa | **LULUS** |
+  | Exe jalan dengan PATH tanpa Python/.venv | **LULUS** |
+  | 5 foto lewat exe (no 6, 7, 8, 19, 43, dipilih sebelum build) | **LULUS**: pilihan rambut, skor, flag, dan 5 base kandidat sama persis dengan dev, semua di CPU |
+
+- **Mengapa gerbang ukuran gagal:**
+  - Batas 391 MB dihitung dari ZIP v1.1.0. Sesudah v1.1.0, model `faceparse/resnet18.onnx` (+53 MB) masuk di Tahap A/B.
+  - **Build HEAD tanpa D6a** (1.32.0, dari PowerShell) sudah berukuran **428,5 MB**.
+  - Build uji D6a 426,7 MB, padahal masih membawa DLL OpenSSL milik Git (+5,8 MB, lihat di bawah). onnxruntime 1.24.4 sendiri 13 MB lebih kecil dari 1.32.0.
+- **Tindakan:** sesuai aturan yang dikunci, `.venv-build` dikembalikan ke 1.32.0 dari cadangan. Daftar paketnya identik dengan sebelum pemasangan. Batas ukuran **tidak diubah sendiri**; keputusannya di tangan pengguna.
+- **Temuan kemasan, sudah diperbaiki:**
+  - Build yang dijalankan dari Git Bash membawa `libssl-3-x64.dll` dan `libcrypto-3-x64.dll` milik Git. Penyebabnya hook Qt di PyInstaller yang mengambil OpenSSL apa saja yang ada di PATH.
+  - `build_release.py` kini membuang folder Git dari PATH sebelum menjalankan PyInstaller, dan berhenti kalau DLL seperti itu tetap ikut terbundel.
+  - Diuji dengan build dari Git Bash: DLL itu tidak lagi ikut, dan ZIP-nya sama dengan build dari PowerShell (beda sekitar 1 KB).
+- **Review `code-reviewer`:** semua temuan dicek ke kode, terbukti benar, dan diperbaiki.
+  - `ort_parity.py`:
+    - Keluaran FP32 yang berisi NaN dulu bisa lolos sebagai PASS. Kini gagal.
+    - Pesan error kedua run kini harus sama.
+    - Kedua run wajib menyimpan keluaran FP32 dengan kunci yang sama, 4 × 5.
+    - Run DirectML kini ditandai, karena syaratnya membandingkan CPU dengan CPU.
+  - `build_release.py`:
+    - Folder tujuan relatif kini di-resolve dulu.
+    - Folder PATH dibuang berdasarkan isinya (ada `libssl-3-x64.dll` / `libcrypto-3-x64.dll`), bukan berdasarkan nama.
+    - Pemeriksaan akhir kini menelusuri semua subfolder dan memakai `sys.exit`, bukan `assert`.
+  - Semua perbandingan dijalankan ulang pada data yang sama, dan vonisnya tidak berubah. Kasus buatan dengan NaN dan dengan error berbeda kini gagal seperti seharusnya.
 
 **D6b. DirectML di exe: DITUNDA** (kritik 1)
 - Crash native di driver GPU tidak bisa ditangkap oleh fallback `ai_device`, dan perlu diuji di beberapa GPU.

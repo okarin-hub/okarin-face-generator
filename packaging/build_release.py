@@ -1,11 +1,13 @@
 """Build a release: released/OkarinFaceGenerator-v<version>/ (exe folder + README + CHANGELOG) and a zip.
 
-    .venv-build\\Scripts\\python.exe packaging\\build_release.py
+    .venv-build\\Scripts\\python.exe packaging\\build_release.py [folder]
 
+folder: where _build/ and released/ go (default: the project folder; drive I: has little room left).
 The dev tree is left as it is: PyInstaller works in _build/, the result is copied to released/.
 Only code and models/ ship; work/, library/, HASIL/ and settings are created next to the exe
 on the user's machine.
 """
+import os
 import shutil
 import subprocess
 import sys
@@ -15,9 +17,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from version import VERSION  # noqa: E402
-
-BUILD = ROOT / '_build'
-OUT = ROOT / 'released' / f'OkarinFaceGenerator-v{VERSION}'
 
 
 # a tuple: any one of these distributions (onnxruntime ships as onnxruntime or onnxruntime-directml)
@@ -58,10 +57,19 @@ def copy_licenses(dest):
         shutil.copyfile(py_license, dest / 'python' / 'LICENSE.txt')
 
 
-def main():
+def main(dest=ROOT):
+    dest = Path(dest).resolve()   # PyInstaller runs in ROOT: a relative folder would split the build in two
+    BUILD = dest / '_build'
+    OUT = dest / 'released' / f'OkarinFaceGenerator-v{VERSION}'
+    # PyInstaller's Qt hook bundles any OpenSSL it finds on PATH: from Git Bash that was Git's own (mingw64\bin)
+    path = os.pathsep.join(p for p in os.environ.get('PATH', '').split(os.pathsep)
+                           if not any((Path(p) / n).exists() for n in ('libssl-3-x64.dll', 'libcrypto-3-x64.dll')))
     subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean',
                     '--workpath', str(BUILD / 'work'), '--distpath', str(BUILD / 'dist'),
-                    str(ROOT / 'packaging' / 'facebuilder.spec')], check=True, cwd=ROOT)
+                    str(ROOT / 'packaging' / 'facebuilder.spec')], check=True, cwd=ROOT, env={**os.environ, 'PATH': path})
+    stray = sorted(p.name for p in (BUILD / 'dist' / 'OkarinFaceGenerator').rglob('lib*-3-x64.dll'))
+    if stray:
+        sys.exit(f'build stopped: OpenSSL from outside Python bundled: {stray}')
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(BUILD / 'dist' / 'OkarinFaceGenerator', OUT)
@@ -82,4 +90,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    main(*sys.argv[1:2])

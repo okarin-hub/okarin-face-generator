@@ -6,6 +6,19 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D6a: paritas exe diukur; berhenti di gerbang ukuran ZIP, belum dipasang**:
+  - **Temuan:** exe v1.1.0 (onnxruntime 1.32.0) memilih **donor rambut Mode 2 yang berbeda dari dev di 8 dari 55 foto** desain.
+  - **Dengan onnxruntime 1.24.4, `.venv-build` identik dengan dev:**
+    - cosinus DINOv2 1,000000;
+    - 0 pilihan rambut atau base yang berbeda;
+    - keluaran FP32 berbeda 0.
+  - **Exe uji** juga sama dengan dev di 5 foto. Exe itu dijalankan tanpa Python di PATH.
+  - **Gerbang ZIP ≤ 391 MB gagal** (426,7 MB). Penyebabnya model `faceparse` (+53 MB) yang masuk setelah v1.1.0: build HEAD tanpa D6a pun 428,5 MB. Sesuai aturan, `.venv-build` dikembalikan ke 1.32.0, dan batas ukuran menunggu keputusan pengguna.
+  - **Alat ukur baru:** `dev/ort_parity.py`.
+  - **Perbaikan build rilis:**
+    - `packaging/build_release.py` kini bisa menulis ke folder lain (`build_release.py G:\...`), karena drive I: hampir penuh.
+    - Build tidak lagi membawa DLL OpenSSL milik Git saat dijalankan dari Git Bash, dan berhenti kalau DLL seperti itu masih ikut.
+  - **Review `code-reviewer`:** semua temuannya diperbaiki. Antara lain, keluaran yang berisi NaN kini membuat uji paritas gagal, dan folder tujuan build yang relatif kini di-resolve dulu. Vonis paritas tidak berubah.
 - **Tahap D, D6a: build rilis tidak lagi diam-diam melewatkan lisensi.**
   - **Masalahnya:** `packaging/build_release.py` mencari lisensi onnxruntime hanya dengan nama `onnxruntime`. Paket yang tidak ketemu dilewati tanpa pesan.
   - **Sekarang:**

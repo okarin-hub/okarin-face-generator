@@ -6,6 +6,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap C, persiapan pembaca jenis rambut (C4a, `dev/hair_label_rubric.md`, `dev/hair_label_sheet.py`; kode aplikasi tidak berubah)**:
+  - **Rubrik label:** L lurus/bergelombang, I ikal/afro, G gimbal/kepang, X tidak dinilai. Rubrik menjelaskan batas bergelombang dan ikal, rambut campuran, dan rambut sangat pendek. Label hanya diisi pengguna, tanpa melihat label lama atau hasil aplikasi.
+  - **Lembar label:** `label_rambut.csv` (bisa dibuka di Excel) dan lembar gambar kecil bernomor, dibuat di `G:\Penyimpanan\Okarin_TahapC\label`. Folder sumber hanya dibaca. File yang sama di beberapa folder dihitung sekali. Saat dijalankan ulang, label yang sudah diisi tetap ada, dan foto baru ditambahkan di akhir.
+  - **Survei:** 101 file di `dev/testset`, `proyek/`, dan `Project Face Mod Studion` ternyata hanya **60 foto berbeda**. Jumlah ini kurang dari kebutuhan rencana, yaitu sekitar 110–130 foto.
+  - **Usulan, menunggu persetujuan pengguna:** foto lama dipakai untuk desain, dan uji akhir hanya memakai foto baru. Alasannya, ambang `curl_ratio` pernah disetel memakai foto-foto lama itu. Ambang G1–G5 tidak berubah.
 - **Tahap C, Multi-Sudut v2 diukur ulang di HEAD (C1, `dev/mv_ablation.py`): gerbang BERHENTI, opsi tetap mati, kode aplikasi tidak berubah**:
   - Keempat lembar `4 Sisi` (Betinho, Julian Guevara, Matheus Blade, Pablo Oliviera) dipecah, lalu di-generate ulang dengan kode HEAD di `G:\Penyimpanan\Okarin_TahapC\mv`. Ketiga bagian opsi `hair_multi_view` dinyalakan satu per satu lewat patch di proses terpisah:
     - A: fade dari foto samping;

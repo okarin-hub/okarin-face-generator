@@ -151,10 +151,10 @@
 | Sub-tugas | Status | Commit | Catatan |
 |---|---|---|---|
 | **C0** Rencana dan kriteria dikunci | **SELESAI** | `216498b` | Tidak ada kode yang berubah |
-| **C1** `dev/mv_ablation.py` + hasil 1.0 | **SELESAI — gerbang BERHENTI** | (hash di commit berikutnya) | Lihat "Hasil 1.0" di bawah. Opsi `hair_multi_view` **tetap mati**, dan kode aplikasi tidak berubah |
+| **C1** `dev/mv_ablation.py` + hasil 1.0 | **SELESAI — gerbang BERHENTI** | `6196ce8` | Lihat "Hasil 1.0" di bawah. Opsi `hair_multi_view` **tetap mati**, dan kode aplikasi tidak berubah |
 | **C2** Kode Target 1 (opsi mati) + bukti hasil sama persis | **DIBATALKAN** | — | Gerbang 1.0 tidak lolos |
 | **C3** Hasil akhir Target 1, atau revert | **DIBATALKAN** | — | Set 4 Sisi baru dari pengguna tidak diperlukan untuk Tahap C |
-| **C4** Rubrik, CSV label, pembanding | BERIKUTNYA | — | Menunggu sekitar 110–130 foto berlabel dari pengguna |
+| **C4** Rubrik, CSV label, pembanding | **SEDANG** — rubrik dan lembar label selesai (C4a); **menunggu label dan foto baru dari pengguna** | C4a (hash di commit berikutnya) | Lihat "Persiapan Target 2" di bawah |
 | **C5** npz pembaca + sambungan ke pipeline (opsi mati) + tes | BELUM | — | |
 | **C6** Hasil akhir Target 2, lalu GUI dan cek build rilis, atau revert C5 | BELUM | — | |
 
@@ -189,9 +189,25 @@
   - Percobaan seperti ini butuh rencana baru, data 4 Sisi baru, dan kriteria baru.
   - Data dan log 1.0 ada di `G:\Penyimpanan\Okarin_TahapC\mv`.
 
+### Persiapan Target 2 (C4a, 2026-12-04)
+- **Rubrik:** `dev/hair_label_rubric.md`. Isinya kelas **L** (lurus/bergelombang), **I** (ikal/afro), **G** (gimbal/kepang), dan **X** (tidak dinilai). Batas L/I: lekukan yang berbalik arah dalam kurang dari ±2 cm, atau helai yang membentuk lingkaran. Rubrik juga menjelaskan rambut campuran dan rambut sangat pendek, cara memakai catatan `ragu`, dan aturan ID orang.
+- **Lembar label:** `.venv\Scripts\python.exe dev\hair_label_sheet.py G:\Penyimpanan\Okarin_TahapC\label [folder foto baru]...`.
+  - Hasilnya `label_rambut.csv` (UTF-8 BOM, pemisah `;`, bisa dibuka di Excel) dan `lembar_label_NN.jpg` (20 gambar kecil bernomor per lembar).
+  - Kolom `label` sengaja kosong.
+  - Saat dijalankan ulang, label, ID orang, dan catatan yang sudah diisi tetap ada, nomornya tidak berubah, dan foto baru ditambahkan di akhir (sudah diuji).
+- **Survei foto yang boleh dibaca:**
+  - Ada 101 file: `dev/testset` 24, `proyek/*/foto` 48, dan `Project Face Mod Studion` 29 (tanpa lembar 4 Sisi).
+  - Setelah file yang sama digabung, tinggal **60 foto berbeda** dari kira-kira 55–60 orang. Dua di antaranya foto upscale.
+  - Jumlah ini **kurang** dari kebutuhan rencana, yaitu sekitar 110–130 foto dari orang yang berbeda. Kelas gimbal kemungkinan paling sedikit.
+- **Usulan perubahan pembagian data (MENUNGGU PERSETUJUAN PENGGUNA):**
+  - Ambang `curl_ratio` pembaca sekarang pernah disetel memakai sekitar 41 foto dari kumpulan yang sama (`CHANGELOG.md`, entri `hairsculpt.curl_ratio`). Kalau foto lama dipakai untuk uji akhir, pembaca lama diuntungkan.
+  - Karena itu diusulkan: **semua foto lama menjadi set desain, dan uji akhir hanya memakai foto baru** dari orang yang belum pernah dipakai. Ini menggantikan pembagian hash berbibit di C0. Ambang G1–G5 **tidak berubah**.
+  - **Foto baru yang dibutuhkan untuk uji akhir:** minimal 15 lurus/bergelombang, 15 ikal/afro, dan 10 gimbal/kepang, dari orang yang berbeda, tampak depan, dan bukan hasil upscale.
+  - Set desain juga perlu ditambah kalau ada kelas yang kurang dari 15 setelah pengguna memberi label.
+
 **Langkah berikutnya (Target 2):**
-1. Rubrik label dan lembar label dari foto yang boleh dibaca (`dev/testset`, `proyek/`, `Project Face Mod Studion`). Label diisi **oleh pengguna**.
-2. Setelah label ada: pembagian per orang dengan hash berbibit, lalu pembanding pembaca sekarang (2.0).
+1. Pengguna menyetujui (atau menolak) perubahan pembagian data, mengisi label 60 foto lama sesuai rubrik, dan mengumpulkan foto baru di satu folder. Folder itu ditambahkan dengan `dev\hair_label_sheet.py <out> <folder>`.
+2. Setelah label desain ada: pembanding pembaca sekarang (2.0) dan cache fitur dengan uji paritas `.venv` dibanding `.venv-build` (2.1).
 
 ---
 

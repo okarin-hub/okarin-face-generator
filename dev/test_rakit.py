@@ -541,6 +541,9 @@ with _tempfile.TemporaryDirectory(prefix='test_storage_') as _td_st:
     (_sp / 'work' / '12345').mkdir(parents=True)
     (_sp / 'work' / '12345' / 'a.bin').write_bytes(b'x' * 2048)
     (_sp / 'work' / 'prehair_12345.pkl').write_bytes(b'p' * 1024)
+    (_sp / 'work' / 'mini_12345.png').write_bytes(b'm')
+    (_sp / 'proyek' / 'Pemain A (12345)' / 'work').mkdir()
+    (_sp / 'proyek' / 'Pemain A (12345)' / 'work' / 'mini_12345.png').write_bytes(b'm')
     (_sp / 'work' / 'hq_hair_tmp').mkdir(parents=True)
     _ro = _sp / 'work' / 'hq_hair_tmp' / 'ro.bin'
     _ro.write_bytes(b'r' * 512)
@@ -551,6 +554,8 @@ with _tempfile.TemporaryDirectory(prefix='test_storage_') as _td_st:
     _ws = _sm.scan_work(_sp / 'work', active_pid='12345')
     _es = _sm.scan_exports(_sp / 'HASIL')
     assert len(_ps) == 1 and _ps[0]['can_open'], _ps
+    assert _ps[0]['thumb'] == _sp / 'proyek' / 'Pemain A (12345)' / 'work' / 'mini_12345.png', _ps   # D3 thumbnails
+    assert [x['thumb'] for x in _ws if x['pid'] == '12345'] == [_sp / 'work' / 'mini_12345.png'], _ws
     assert len(_ws) == 2 and any(x['is_active'] for x in _ws) and any(x['is_temp'] for x in _ws), _ws
     assert len(_es) == 1, _es
     _out = _sp / 'outside.txt'

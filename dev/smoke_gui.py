@@ -898,10 +898,17 @@ def aging_and_storage_ui_check():
         '{"pid":"88888","name":"Pemain Uji","photos":["a.png"]}', encoding='utf-8')
     (st_root / 'work' / '88888').mkdir(parents=True, exist_ok=True)
     (st_root / 'work' / '88888' / 'dummy.bin').write_bytes(b'0' * 1024)
+    (st_root / 'proyek' / 'Pemain Uji (88888)' / 'work').mkdir(exist_ok=True)
+    from PySide6.QtGui import QImage
+    _img = QImage(180, 180, QImage.Format_RGB32)
+    _img.fill(0x336699)
+    assert _img.save(str(st_root / 'proyek' / 'Pemain Uji (88888)' / 'work' / 'mini_88888.png'))
     (st_root / 'HASIL').mkdir(parents=True, exist_ok=True)
     (st_root / 'HASIL' / 'Pemain Uji_88888.zip').write_bytes(b'0' * 2048)
     dlg = storage_mgr.StorageManagerDialog(st_root / 'proyek', st_root / 'work', st_root / 'HASIL', active_pid='88888', parent=win)
     assert dlg.tab_proj.tbl.rowCount() == 1 and dlg.tab_work.tbl.rowCount() == 1 and dlg.tab_exp.tbl.rowCount() == 1
+    assert not dlg.tab_proj.tbl.item(0, 0).icon().isNull(), 'project thumbnail (mini_<id>.png) missing'
+    assert dlg.tab_work.tbl.item(0, 0).icon().isNull()   # work/ has no render of 88888
     dlg.search.setText('nonexistent_xyz')
     assert dlg.tab_proj.tbl.rowCount() == 0
     dlg.search.setText('88888')

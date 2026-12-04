@@ -17,8 +17,8 @@ import subprocess
 import sys
 
 try:
-    from PySide6.QtCore import Qt, QUrl
-    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtCore import QSize, Qt, QUrl
+    from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
     from PySide6.QtWidgets import (
         QAbstractItemView, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
         QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
@@ -76,6 +76,12 @@ def _mtime(p: Path) -> float:
         return 0.0
 
 
+def _thumb(folder: Path, pid: str) -> Path | None:
+    """The face's small render (portrait.py's mini_<id>.png), kept in work/ and in every saved project."""
+    p = Path(folder) / f'mini_{pid}.png'
+    return p if pid and p.is_file() else None
+
+
 def scan_projects(projects_dir: Path) -> list[dict]:
     """Scan `proyek/` for saved player projects (and incomplete `.tmp` folders)."""
     d = Path(projects_dir)
@@ -111,6 +117,7 @@ def scan_projects(projects_dir: Path) -> list[dict]:
             'paths': [entry],
             'can_open': pj.is_file(),
             'is_temp': is_tmp,
+            'thumb': _thumb(entry / 'work', pid),
         })
     items.sort(key=lambda x: x['size'], reverse=True)
     return items
@@ -176,6 +183,7 @@ def scan_work(work_dir: Path, active_pid: str = '') -> list[dict]:
             'paths': sorted(paths, key=lambda p: p.name),
             'is_active': bool(active_pid and pid == str(active_pid)),
             'is_temp': False,
+            'thumb': _thumb(d, pid),
         })
 
     if temps:
@@ -369,6 +377,10 @@ class _StorageTab(QWidget):
         self.tbl.verticalHeader().setVisible(False)
         self.tbl.setAlternatingRowColors(True)
         self.tbl.setSortingEnabled(True)
+        self._icons: dict = {}   # (file, mtime) -> QIcon: the search box rebuilds the rows on every key
+        if kind in ('project', 'work'):
+            self.tbl.setIconSize(QSize(40, 40))
+            self.tbl.verticalHeader().setDefaultSectionSize(44)
         hdr = self.tbl.horizontalHeader()
         hdr.setSectionResizeMode(0, QHeaderView.Stretch)
         hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -423,6 +435,11 @@ class _StorageTab(QWidget):
             c0.setFlags(c0.flags() | Qt.ItemIsUserCheckable)
             c0.setCheckState(Qt.Unchecked)
             c0.setData(Qt.UserRole, it)
+            if it.get('thumb'):
+                key = (str(it['thumb']), _mtime(it['thumb']))
+                if key not in self._icons:
+                    self._icons[key] = QIcon(QPixmap(key[0]).scaled(40, 40, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                c0.setIcon(self._icons[key])
             c1 = QTableWidgetItem(it['detail'])
             c2 = _SizeItem(it['size'])
             c3 = QTableWidgetItem(_fmt_time(it['mtime']))

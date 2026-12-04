@@ -6,6 +6,11 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D3: thumbnail wajah di Manajemen Penyimpanan**:
+  - Tab **Proyek** dan **Work** kini menampilkan ikon wajah 40 px di samping nama. Gambarnya dari `mini_<id>.png`, render kecil yang sudah dibuat saat preview dan ikut tersimpan di setiap proyek.
+  - Baris tanpa render tetap tampil seperti dulu, tanpa ikon.
+  - Ikon disimpan selama dialog terbuka, jadi mengetik di kotak cari tidak membaca gambar lagi. Render baru tetap terbaca setelah "Muat Ulang".
+  - Uji: pemindai menemukan `mini_<id>.png` di proyek dan di `work/` (`dev/test_rakit.py`). Dialog di `dev/smoke_gui.py` menampilkan ikonnya dan tidak memberi ikon bila render tidak ada.
 - **Tahap D, D2: pilihan "Jenis rambut" dan "Panjang" kini benar-benar dipakai di AI Hybrid 3D**:
   - **Bugnya:** pemilih topologi Mode 2 (`hairsculpt.pick_best_topology`) tidak membaca kedua pilihan itu. Pilihannya juga disimpan, dan hanya dihitung ulang bila donor Tab 02 berubah. "Panjang" bahkan tidak pernah dikirim ke langkah generate, hanya ke peringkat donor.
   - **Perbaikannya:**

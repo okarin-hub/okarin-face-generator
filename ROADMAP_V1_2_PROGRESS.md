@@ -24,7 +24,7 @@
 | **Pra-syarat (`v1.1.0`)** | Rilis `v1.1.0` (Dual-Mode AI Hybrid, Aging 3D, Storage Manager, Sports Tape 3D, Bundled Skin, Mirror Rambut, Full Audit) | **SELESAI** | `677e367` (tag `v1.1.0`) | Sudah push `origin/v2-ai` + tag `v1.1.0`. ZIP lokal `released\OkarinFaceGenerator-v1.1.0.zip` (`381,3 MB`) siap unggah ke GitHub Releases. |
 | **Tahap A** | Fondasi GPU DirectML Universal (`ai_device.py`) + Tab 07 toggle + Benchmark RTX 3060 Ti vs CPU | **SELESAI** | `f82d514` | Depth V2 `3,66×`, HairNet `3,06×`, 4-thread `2,72×`, paritas `max_abs <= 2e-6`, global `_DML_LOCK`, 3 env tes lulus 100%. |
 | **Tahap B** | **Face-Parsing 512×512 ONNX** (`faceparse.py`, BiSeNet ResNet18 CelebAMask-HQ 19 kelas): filter **anting** di `ears.py` + masker rambut/fade 512px lebih tajam di `texproj.py`/`hairsculpt.py` | **SELESAI** | `6a84530` | `20,4 ms` DirectML (`4,0×`) vs `81,4 ms` CPU; Julian (`-2,4 mm`) & Gabriel (`-1,8/-9,0 mm`) bersih, Teja `0,00 mm` FP; 10/10 tes di 3 env lulus! |
-| **Tahap C** | **Upgrade AI Rambut** (Training/kalibrasi di RTX 3060 Ti untuk ikal longgar/ketat/lurus + high skin-fade + tinggi jambul) + **Perbaikan Multi-Sudut v2** (koreksi samping 90°/belakang 180° tanpa merusak siluet depan) + opsional transfer tekstur telinga bersih dari foto samping | **SEDANG BERJALAN** — C0 (rencana & kriteria dikunci) selesai, berikutnya **1.0** | C0 (hash di commit berikutnya) | Ruang lingkup **diperkecil** atas persetujuan pengguna (2026-12-04). Lihat "Detail Tahap C — Rencana yang Disetujui" di bawah. |
+| **Tahap C** | **Upgrade AI Rambut** (Training/kalibrasi di RTX 3060 Ti untuk ikal longgar/ketat/lurus + high skin-fade + tinggi jambul) + **Perbaikan Multi-Sudut v2** (koreksi samping 90°/belakang 180° tanpa merusak siluet depan) + opsional transfer tekstur telinga bersih dari foto samping | **SEDANG BERJALAN** — C0 selesai; **Target 1 BERHENTI** di gerbang 1.0 (C1); berikutnya persiapan Target 2 (rubrik dan label dari pengguna) | C0 `216498b`, C1 (hash di commit berikutnya) | Ruang lingkup **diperkecil** atas persetujuan pengguna (2026-12-04). Lihat "Detail Tahap C — Rencana yang Disetujui" di bawah. |
 | **Tahap D** | **Penuaan / Keriput 3D v2** (preset usia 30/40/50+, kontrol zona terpisah, efek **Uban** rambut/alis/jenggot) + **Sports Tape 3D v2** (posisi/tinggi fleksibel, sleeve, detail kain lanjutan) + polesan UI (thumbnail di `storage_mgr.py`, Dual-Mode/Mirror di `batch.py`, bersihkan 23 duplikat historis `lang.py`) | **BELUM** | — | Lihat rincian teknis Tahap D di bawah. |
 
 ---
@@ -150,19 +150,48 @@
 ### Status sub-tugas Tahap C
 | Sub-tugas | Status | Commit | Catatan |
 |---|---|---|---|
-| **C0** Rencana dan kriteria dikunci | **SELESAI** | (hash dicatat di commit berikutnya) | Tidak ada kode yang berubah |
-| **C1** `dev/mv_ablation.py` + hasil 1.0 | BERIKUTNYA | — | Data desain di G: |
-| **C2** Kode Target 1 (opsi mati) + bukti hasil sama persis | BELUM | — | Hanya kalau 1.0 lolos gerbang |
-| **C3** Hasil akhir Target 1, atau revert | BELUM | — | Menunggu minimal 6 set 4 Sisi baru dari pengguna |
-| **C4** Rubrik, CSV label, pembanding | BELUM | — | Menunggu sekitar 110–130 foto berlabel dari pengguna |
+| **C0** Rencana dan kriteria dikunci | **SELESAI** | `216498b` | Tidak ada kode yang berubah |
+| **C1** `dev/mv_ablation.py` + hasil 1.0 | **SELESAI — gerbang BERHENTI** | (hash di commit berikutnya) | Lihat "Hasil 1.0" di bawah. Opsi `hair_multi_view` **tetap mati**, dan kode aplikasi tidak berubah |
+| **C2** Kode Target 1 (opsi mati) + bukti hasil sama persis | **DIBATALKAN** | — | Gerbang 1.0 tidak lolos |
+| **C3** Hasil akhir Target 1, atau revert | **DIBATALKAN** | — | Set 4 Sisi baru dari pengguna tidak diperlukan untuk Tahap C |
+| **C4** Rubrik, CSV label, pembanding | BERIKUTNYA | — | Menunggu sekitar 110–130 foto berlabel dari pengguna |
 | **C5** npz pembaca + sambungan ke pipeline (opsi mati) + tes | BELUM | — | |
 | **C6** Hasil akhir Target 2, lalu GUI dan cek build rilis, atau revert C5 | BELUM | — | |
 
 **Di luar Tahap C (bug lama, ditemukan planner):** pilihan manual "Jenis rambut" di GUI mengubah `hairmatch.HAIR_TYPE`, tetapi `hairsculpt.pick_best_topology` tidak membacanya. Jadi di AI Hybrid 3D pilihan itu tidak berpengaruh.
 
-**Langkah berikutnya:**
-1. Pecah 4 lembar 4 Sisi dengan `fit.py prep`, lalu generate ulang dengan kode HEAD di G: (ID `99999`).
-2. Jalankan `dev/mv_ablation.py`, nilai gerbang 1.0, lalu commit C1 bersama pembaruan file ini dan `CHANGELOG.md`.
+### Hasil 1.0 — Multi-Sudut di HEAD (C1, 2026-12-04): gerbang BERHENTI
+- **Cara:** `.venv\Scripts\python.exe dev\mv_ablation.py run G:\Penyimpanan\Okarin_TahapC\mv <4 lembar 4 Sisi>`. Setiap lembar dipecah dengan `fit.py prep` (depan, 2 profil, belakang), lalu di-generate penuh dengan kode `216498b` sebagai Non-Rakit dengan opsi mati. Langkah rambutnya diulang per varian di proses terpisah.
+- **Keandalan ukuran:**
+  - Build "mati" yang diulang memberi angka **persis sama**, jadi derau ukurnya 0.
+  - Varian A+B+C lewat patch **sama persis** dengan aplikasi asli (`all`) di keempat wajah.
+  - Donor tidak berubah di varian mana pun.
+- **Non-Rakit, donor tetap (selisih terhadap opsi mati):**
+
+| Wajah | Mati: depan / samping-belakang | A | B (Pillar 3) | C (belakang 180°) | Semua (aplikasi) |
+|---|---|---|---|---|---|
+| Betinho (162752) | 0,8032 / 0,7106 | +0,002 / +0,007 | +0,022 / +0,012 | +0,000 / +0,000 | +0,025 / +0,018 |
+| Julian Guevara (152612) | 0,5624 / 0,6563 | 0 / 0 | **−0,085** / **+0,046** | +0,008 / +0,000 | −0,086 / +0,047 |
+| Matheus Blade (128685) | 0,8162 / 0,5255 | 0 / 0 | **−0,031** / **+0,042** | 0 / +0,015 | −0,031 / +0,046 |
+| Pablo Oliviera (46237) | 0,7893 / 0,6090 | 0 / 0 | +0,004 / +0,007 | −0,001 / −0,005 | +0,021 / +0,007 |
+
+- **Kualitas tinggi (dari ujung ke ujung, donor sama di keempat wajah), mati → hidup:**
+  - Betinho: depan 0,8657 → 0,8554 (−0,010), samping/belakang 0,7264 → 0,7388.
+  - Julian: depan 0,7945 → 0,7417 (−0,053), samping/belakang 0,6078 → 0,6358.
+  - Matheus: depan 0,8295 → 0,8014 (−0,028), samping/belakang 0,5540 → 0,5635.
+  - Pablo: depan 0,8484 → 0,8261 (−0,022), samping/belakang 0,6994 → 0,7235.
+- **Gerbang (dikunci di C0): BERHENTI.**
+  - Hanya B yang menaikkan skor samping/belakang ≥ 0,02, yaitu di Julian dan Matheus. Di **kedua** wajah itu, siluet depan turun lebih dari 0,01 (−0,085 dan −0,031). Aturan C0 mewajibkan minimal satu kenaikan yang tidak merusak tampak depan.
+  - A dan C tidak pernah mencapai +0,02.
+  - Akibatnya **Target 1 berhenti**, `hair_multi_view` tetap mati, dan langkah 1.1–1.3 serta C2–C3 tidak dikerjakan.
+- **Catatan untuk percobaan lain kelak (belum diuji, tidak boleh dianggap terbukti):**
+  - Kenaikan B datang bersama penurunan tampak depan. Membatasi B ke arah depan-belakang (z) mungkin mengurangi kerusakan itu, tetapi juga bisa menghapus kenaikannya, karena kenaikan itu berasal dari dorongan ke samping.
+  - Percobaan seperti ini butuh rencana baru, data 4 Sisi baru, dan kriteria baru.
+  - Data dan log 1.0 ada di `G:\Penyimpanan\Okarin_TahapC\mv`.
+
+**Langkah berikutnya (Target 2):**
+1. Rubrik label dan lembar label dari foto yang boleh dibaca (`dev/testset`, `proyek/`, `Project Face Mod Studion`). Label diisi **oleh pengguna**.
+2. Setelah label ada: pembagian per orang dengan hash berbibit, lalu pembanding pembaca sekarang (2.0).
 
 ---
 

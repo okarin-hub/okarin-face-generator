@@ -6,6 +6,18 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap C, Multi-Sudut v2 diukur ulang di HEAD (C1, `dev/mv_ablation.py`): gerbang BERHENTI, opsi tetap mati, kode aplikasi tidak berubah**:
+  - Keempat lembar `4 Sisi` (Betinho, Julian Guevara, Matheus Blade, Pablo Oliviera) dipecah, lalu di-generate ulang dengan kode HEAD di `G:\Penyimpanan\Okarin_TahapC\mv`. Ketiga bagian opsi `hair_multi_view` dinyalakan satu per satu lewat patch di proses terpisah:
+    - A: fade dari foto samping;
+    - B: dorongan 3D "Pillar 3";
+    - C: pahat rambut belakang 180°.
+  - Ukurannya sama dengan penilai aplikasi: siluet depan memakai `rakit.judge_compare`, dan skor samping/belakang memakai rata-rata `rakit.view_scores`. Build mati yang diulang memberi angka persis sama, dan A+B+C lewat patch sama persis dengan aplikasi asli.
+  - **Hasil Non-Rakit dengan donor tetap:**
+    - Hanya B yang menaikkan skor samping/belakang ≥ 0,02, yaitu Julian +0,046 dan Matheus +0,042. Tetapi di kedua wajah itu siluet depan turun −0,085 dan −0,031.
+    - Di Betinho dan Pablo, B hampir tidak menambah skor samping/belakang (+0,012 dan +0,007).
+    - A dan C hampir tidak berpengaruh (paling besar +0,015).
+  - **Hasil Kualitas tinggi:** siluet depan turun di keempat wajah (−0,010 sampai −0,053), sedangkan skor samping/belakang naik +0,010 sampai +0,028.
+  - **Gerbang C0** mewajibkan minimal satu kenaikan ≥ 0,02 yang tidak menurunkan siluet depan lebih dari 0,01. Syarat itu tidak terpenuhi, jadi **Target 1 dihentikan**. Perbaikan 1.1–1.3 tidak dikerjakan, dan set 4 Sisi baru tidak diperlukan untuk Tahap C.
 - **Tahap C — rencana disetujui, kriteria dikunci (C0; belum ada perubahan kode)**:
   - Draf dibuat `planner` dan dicek Claude ke kode. Gemini mengkritik lewat `agy --mode=plan` (2 panggilan), kritiknya dicek ke kode, lalu pengguna menyetujui rencana akhir. Rinciannya ada di `ROADMAP_V1_2_PROGRESS.md`, bagian "Detail Tahap C — Rencana yang Disetujui".
   - **Ruang lingkup diperkecil:**

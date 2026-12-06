@@ -331,18 +331,46 @@ def batch_and_photo_check():
     assert d.btn_qc_ok.isEnabled() and d.btn_qc_3d.isEnabled() and d.btn_qc_tex.isEnabled() and d.btn_popout.isEnabled()
     assert d.insp_var_row.isHidden()   # D5a: built one way only, no Non-Rakit / Rakit choice
     pw = proj_dir / 'work'
-    for tag, marker in (('nonrakit', b'NR'), ('rakit', b'RK')):
-        (pw / '_variants_188001' / tag / '188001' / '#Win').mkdir(parents=True, exist_ok=True)
-        (pw / '_variants_188001' / tag / '188001' / '#Win' / 'face.fpk').write_bytes(marker)
-    (pw / 'variants_188001.json').write_text(json.dumps(
-        {'active': 'rakit', 'variants': {'nonrakit': {'label': 'a'}, 'rakit': {'label': 'b'}}}), encoding='utf-8')
+    # D5b: Mirror runs fit.py mirror in WORK: it needs the batch's prehair cache and WORK's face to be the project's
+    d.table.setCurrentCell(1, batch.PID)   # the buttons act on the selected row
+    d._inspect_row(1, force=True)
+    assert not d.btn_qc_mirror.isEnabled() and 'Ulang Baris' in d.btn_qc_mirror.toolTip()   # no prehair_188001.pkl
+    (tmp / 'prehair_188001.pkl').write_bytes(b'pkl')
+    d._inspect_row(1, force=True)
+    assert d.btn_qc_mirror.isEnabled(), d.btn_qc_mirror.toolTip()
+    win.queue = []
+    d._mirror_row_hair()
+    assert [q[0] for q in win.queue] == ['Membalik arah rambut (Mirror)', 'Merender preview'], win.queue
+    assert win.queue[0][1][:5] == ['fit.py', 'mirror', tmp, '188001', 'toggle'], win.queue[0][1]
+    assert win.queue[1][1][1] == tmp / '188001', win.queue[1][1]
+    (tmp / '188001' / '#Win' / 'face.fpk').write_bytes(b'MIR')   # what fit.py mirror leaves in WORK
+    win.queue[1][2]('')                                           # preview rendered: the face goes back to the project
+    assert (pw / '188001' / '#Win' / 'face.fpk').read_bytes() == b'MIR' and not list(pw.glob('*.pkl'))
+    assert not (proj_dir / 'work.tmp').exists() and not (proj_dir / 'work.old').exists()
+    assert json.loads((proj_dir / 'proyek.json').read_text(encoding='utf-8')) == pjson   # state and photos kept
+    assert len(list((proj_dir / 'foto').iterdir())) == 4 and d.btn_qc_mirror.isEnabled()
+    win.queue = []
+    (tmp / '188001' / '#Win' / 'face.fpk').write_bytes(b'other')   # WORK built again since (e.g. in the Studio)
+    d._inspect_row(1, force=True)
+    assert not d.btn_qc_mirror.isEnabled()
+    (tmp / '188001' / '#Win' / 'face.fpk').write_bytes(b'MIR')
+    (proj_dir / 'proyek.json').write_text(json.dumps({**pjson, 'sliders': {'jaw': 0}}), encoding='utf-8')
+    d._inspect_row(1, force=True)   # a project saved from the Studio: its edits stay, Tab 03 mirrors it
+    assert not d.btn_qc_mirror.isEnabled() and 'Tab 03' in d.btn_qc_mirror.toolTip()
+    (proj_dir / 'proyek.json').write_text(json.dumps(pjson), encoding='utf-8')
+    for root in (pw, tmp):   # the batch's WORK copy has the same Dual-Mode builds as the project
+        for tag, marker in (('nonrakit', b'NR'), ('rakit', b'RK')):
+            (root / '_variants_188001' / tag / '188001' / '#Win').mkdir(parents=True, exist_ok=True)
+            (root / '_variants_188001' / tag / '188001' / '#Win' / 'face.fpk').write_bytes(marker)
+        (root / 'variants_188001.json').write_text(json.dumps(
+            {'active': 'rakit', 'variants': {'nonrakit': {'label': 'a'}, 'rakit': {'label': 'b'}}}), encoding='utf-8')
     d._inspect_row(1, force=True)
     assert not d.insp_var_row.isHidden() and d.insp_var_btns['rakit'].isChecked()
     win.queue = []
-    d.table.setCurrentCell(1, batch.PID)   # the buttons act on the selected row
     d._select_row_variant('nonrakit')
     assert (pw / '188001' / '#Win' / 'face.fpk').read_bytes() == b'NR' and d.insp_var_btns['nonrakit'].isChecked()
     assert win.queue and win.queue[0][0] == 'Merender preview' and win.queue[0][1][1] == pw / '188001', win.queue
+    assert (tmp / '188001' / '#Win' / 'face.fpk').read_bytes() == b'NR' and d.btn_qc_mirror.isEnabled()   # D5b: in step
     win.queue = []
     win.tex['aging'].setValue(40)   # Tab 03 aging never reaches a batch run (a single generate resets it too)
     assert d._batch_tex_opts()['aging'] == 0
@@ -372,8 +400,9 @@ def batch_and_photo_check():
         win.tex['hair_fade'].setValue(0)
     shutil.rmtree(squad, ignore_errors=True)
     shutil.rmtree(tmp / '188001', ignore_errors=True)
-    (tmp / 'fitcache_188001.npz').unlink(missing_ok=True)
-    (tmp / 'tex_188001.json').unlink(missing_ok=True)
+    shutil.rmtree(tmp / '_variants_188001', ignore_errors=True)
+    for f in ('fitcache_188001.npz', 'tex_188001.json', 'variants_188001.json', 'prehair_188001.pkl'):
+        (tmp / f).unlink(missing_ok=True)
     d.close()
     # the photo list shows the quality warnings of the main photo (fit.py prep -> PREP_JSON 'warn')
     win.photo_list.clear()

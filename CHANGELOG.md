@@ -6,6 +6,14 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D5b: tombol "↔ Mirror Rambut" di Inspektur Generate Massal.**
+  - Membalik arah rambut baris yang dipilih, kiri ↔ kanan, seperti Mirror di Tab 03. Preview dan miniface dirender ulang, lalu proyek baris itu diperbarui.
+  - **Hanya aktif untuk wajah buatan batch yang belum disentuh.** Tombol mati kalau:
+    - cache rambut di work hilang: "Ulang Baris dulu";
+    - wajah sudah dibuat ulang di tempat lain;
+    - proyeknya disimpan dari Studio: pakai Mirror di Tab 03, supaya editan slider, tekstur, dan warna tidak hilang.
+  - Pilihan Non-Rakit/Rakit di Inspektur kini juga dipakai Mirror, jadi yang dibalik adalah varian yang dipilih.
+  - **Catatan:** Mirror, termasuk di Tab 03, membangun ulang rambut tanpa perapian volume dan telinga dari build "Kualitas tinggi". Ini sudah ada sebelum D5b dan belum diperbaiki.
 - **Tahap D, D6a selesai: exe rilis kini memilih rambut sama persis dengan versi dev.**
   - `.venv-build` kini memakai onnxruntime 1.24.4, sama dengan versi dev.
   - **Akibatnya, dibanding exe v1.1.0, pilihan rambut Mode 2 berubah di 8 dari 55 foto desain**, dan sekarang sama dengan dev.

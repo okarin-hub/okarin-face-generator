@@ -1028,6 +1028,8 @@ EN = {
     'Mirror Rambut': 'Mirror Hair',
     'Buat face terlebih dahulu (BUAT FACE OTOMATIS) sebelum membalik arah rambut.':
         'Generate the face first (CREATE FACE AUTOMATICALLY) before mirroring the hair.',
+    'Cache hilang: Ulang Baris dulu.': 'Cache missing: Re-run Row first.',
+    'Proyek ini disimpan dari Studio: pakai Mirror di Tab 03.': 'This project was saved from the Studio: use Mirror in Tab 03.',
     # Facial Aging / Wrinkles (Tab 03 Tekstur)
     'Penuaan / keriput (%)': 'Aging / wrinkles (%)',
     'Tambahkan keriput & penuaan kulit anatomis (dahi, sudut mata, kantung mata, lipatan senyum & normal map 3D) meski foto asli masih muda/mulus. Live di 3D; klik TERAPKAN untuk menyimpan.':

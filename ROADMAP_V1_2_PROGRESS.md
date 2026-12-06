@@ -274,8 +274,8 @@
 | **D3** Thumbnail di daftar Penyimpanan | kecil | **SELESAI** | `7b14eb5` | Ikon 40 px dari `mini_<id>.png` (render 180 px dari `portrait.py`) di tab Proyek dan Work. Ikon disimpan per (file, waktu ubah), jadi mengetik di kotak cari tidak membaca ulang gambar. Tanpa import berat |
 | **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | **SELESAI** | `dbf3400` | Dua tombol muncul di Inspektur bila baris dibangun dua versi (`variants_<id>.json`). Klik menukar versi di folder kerja baris itu (`gui._switch_work_variant`), lalu merender ulang preview dan miniface, karena export membaca miniface. Tombol menolak bila batch atau jendela utama sedang berjalan. Penuaan Tab 03 tidak lagi terbawa ke batch: `_batch_tex_opts` mengembalikannya ke 0, sama seperti generate tunggal |
 | **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |
-| **D5b** Tombol Mirror di Inspektur Batch | besar | rencana disetujui, menunggu giliran | — | Opsi (i), lihat rencana akhir di bawah |
-| **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **SELESAI** — `.venv-build` kini memakai onnxruntime 1.24.4 | berhenti `8648641`, selesai (hash di commit berikutnya) | Pengguna mengganti batas ZIP menjadi ≤ 438,5 MB, yaitu build HEAD tanpa D6a ditambah 10 MB. Build ulang lulus semua gerbang: ZIP 424,3 MB, DLL bersih, dan exe sama dengan dev di 5 foto. Build rilis final tetap di akhir Tahap D. Lihat "Hasil D6a" di bawah |
+| **D5b** Tombol Mirror di Inspektur Batch | besar | **SELESAI (kode + uji)**, menunggu penilaian 1 wajah di game | (hash di commit berikutnya) | Opsi (i). Tombol "↔ Mirror Rambut" di Inspektur. Aktif hanya untuk wajah buatan batch yang belum disentuh. Lihat "Hasil D5b" di bawah |
+| **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **SELESAI** — `.venv-build` kini memakai onnxruntime 1.24.4 | berhenti `8648641`, selesai `56362b8` | Pengguna mengganti batas ZIP menjadi ≤ 438,5 MB, yaitu build HEAD tanpa D6a ditambah 10 MB. Build ulang lulus semua gerbang: ZIP 424,3 MB, DLL bersih, dan exe sama dengan dev di 5 foto. Build rilis final tetap di akhir Tahap D. Lihat "Hasil D6a" di bawah |
 | D6a-lisensi: `packaging/build_release.py` | bagian D6a | **SELESAI** | `248ecef` | Build berhenti dengan pesan bila paket yang dibundel tidak terpasang, termasuk onnxruntime dengan nama lain (`onnxruntime-directml` diterima), atau bila paket tidak punya file lisensi. Pengecualian: `flatbuffers`, yang lisensinya sudah tercatat di THIRD_PARTY_NOTICES. Sudah diuji di folder sementara. Build D6a (2026-12-07) membawa lisensi onnxruntime 1.24.4 |
 | **D7** Sports tape v2 (lengan saja) | besar | rencana disetujui, menunggu giliran + konfirmasi tape lengan di game | — | Paha dikeluarkan |
 | **D8** Pembersihan telinga base | besar | rencana disetujui, menunggu giliran | — | Ambang ukur dikunci di rencana akhir |
@@ -411,6 +411,36 @@ Semua data ada di `G:\Penyimpanan\Okarin_TahapD\`.
   - smoke: tombol mati kalau cache tidak ada atau `face.fpk` berbeda;
   - smoke: tombol aktif, mengantrekan `fit.py mirror`, lalu hasilnya disalin balik;
   - pengguna menilai 1 wajah di game.
+
+**Hasil D5b (2026-12-07)**
+- **Kode** (`batch.py`): tombol "↔ Mirror Rambut" di baris QC Inspektur, di samping Lulus QC dan Ulang Baris.
+  - Tombol aktif hanya kalau ketiga syarat ini terpenuhi:
+    - `WORK\prehair_<id>.pkl` ada;
+    - `face.fpk` di WORK sama byte-nya dengan milik proyek;
+    - `proyek.json` ditulis oleh batch (`sliders` kosong).
+  - **Syarat ketiga tambahan dari rencana.** Mirror dari batch tidak membawa slider, editan tekstur, atau warna dari Studio, jadi proyek yang disimpan dari Studio akan kehilangan editannya. Untuk proyek seperti itu tombolnya mati dengan keterangan "Proyek ini disimpan dari Studio: pakai Mirror di Tab 03."
+  - Kalau dua syarat pertama gagal, keterangannya "Cache hilang: Ulang Baris dulu."
+  - Tombol menolak jalan bila batch atau jendela utama sedang bekerja.
+  - **Urutan:** `fit.py mirror` di WORK, lalu render preview dan miniface di WORK, lalu file kerja disalin ke proyek. Render dipindah sebelum salin supaya proyek langsung mendapat preview dan miniface yang baru.
+  - **Penyalinan:** lewat `work.tmp`. Folder `work` lama baru dibuang setelah salinan baru lengkap. `proyek.json`, foto, dan `.pkl` tidak disentuh.
+  - **Penyesuaian D5a:** pilihan Non-Rakit/Rakit kini juga diterapkan ke salinan WORK, bila WORK masih sama dengan proyek. Dengan begitu Mirror membalik varian yang dipilih pengguna.
+- **Uji smoke** (`dev/smoke_gui.py`). Tombol mati bila:
+  - cache tidak ada;
+  - face di WORK berbeda;
+  - proyek disimpan dari Studio.
+
+  Tombol aktif mengantrekan `fit.py mirror ... toggle` dan render preview. Hasilnya disalin balik tanpa `.pkl`, tanpa sisa `work.tmp` atau `work.old`, dan dengan `proyek.json` serta foto utuh. Ganti varian juga menjaga WORK tetap sama dengan proyek.
+- **Uji ujung-ke-ujung** di G: dengan foto desain `250193220.jpg`, dibuat seperti batch (`hair_gen` 2, Dual-Mode, varian aktif Rakit `1750_M`):
+  - `fit.py mirror` tanpa `--tex` berjalan dan mengubah face.fpk;
+  - rambut 1750 dibalik ke arah asli (`HAIR_MIRROR_STATE 0`) lalu kembali ke mirror (`1`).
+- **Tes standar: LULUS** (`.venv` test_rakit; `.venv-build` 1.24.4 dengan 7 tes termasuk smoke_gui; smoke global "28 ok").
+- **Review `code-reviewer`:** dua temuan, keduanya dicek ke kode dan **tidak terbukti**, jadi kode tidak diubah.
+  - "Jendela utama macet sibuk tanpa pesan bila penyalinan gagal": penangkap error global (`gui.py:5655-5672`) sudah mengosongkan antrean, mematikan status sibuk, dan menampilkan dialog error.
+  - "`work.old` bisa terhapus setelah crash": tidak bisa terjadi lewat UI. Tanpa folder `work`, syarat face sama gagal, jadi Mirror terkunci.
+- **Temuan lama, bukan dari D5b, belum diperbaiki:**
+  - Mirror membangun ulang rambut lewat `finish_hair`, tanpa langkah perapian yang dijalankan build "Kualitas tinggi" sesudahnya: `rakit.tuck_ears` dan `rakit.shape_to_photo` (`fit.py:1236-1239`).
+  - Contohnya, uji di atas mencatat "rakit volume: height x0.60" dan "rakit tails x1.15". Setelah dua kali Mirror, face.fpk tidak kembali sama dengan build awal.
+  - Tombol Mirror Tab 03 memakai fungsi yang sama (`mirror_current_hair`), jadi terkena hal yang sama.
 
 **D7. Sports tape v2, lengan saja** (kritik 4)
 - **Prasyarat:** pengguna memastikan tape lengan muncul di game. Paha dikeluarkan, karena Garuda mengabaikan tekstur paha per pemain (sudah diuji).

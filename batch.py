@@ -542,8 +542,12 @@ class BatchDialog(QDialog):
         self.btn_qc_rerun.setMinimumHeight(32)
         self.btn_qc_rerun.setToolTip(lang.T('Generate ulang khusus baris pemain ini saja (mengikuti sudut & pengaturan saat ini).'))
         self.btn_qc_rerun.clicked.connect(self._rerun_selected_row)
+        self.btn_qc_mirror = QPushButton(lang.T('↔ Mirror Rambut'), objectName='camBtn')
+        self.btn_qc_mirror.setMinimumHeight(32)
+        self.btn_qc_mirror.clicked.connect(self._mirror_row_hair)
         qc_row1.addWidget(self.btn_qc_ok, 1)
         qc_row1.addWidget(self.btn_qc_rerun, 1)
+        qc_row1.addWidget(self.btn_qc_mirror, 1)
         il.addLayout(qc_row1)
 
         qc_row2 = QHBoxLayout()
@@ -578,7 +582,7 @@ class BatchDialog(QDialog):
         self.insp_var_row.hide()
         il.addWidget(self.insp_var_row)
 
-        for b in (self.btn_qc_ok, self.btn_qc_3d, self.btn_qc_tex, self.btn_qc_rerun):
+        for b in (self.btn_qc_ok, self.btn_qc_3d, self.btn_qc_tex, self.btn_qc_rerun, self.btn_qc_mirror):
             b.setEnabled(False)
 
         split.addWidget(insp_card)
@@ -935,7 +939,8 @@ class BatchDialog(QDialog):
             self.insp_title.setText(lang.T('INSPEKSI 3D & QC'))
             self.insp_badge.setText(lang.T('Belum dipilih'))
             self.insp_stack.setCurrentIndex(0)
-            for b in (self.btn_popout, self.btn_qc_ok, self.btn_qc_3d, self.btn_qc_tex, self.btn_qc_rerun):
+            for b in (self.btn_popout, self.btn_qc_ok, self.btn_qc_3d, self.btn_qc_tex, self.btn_qc_rerun,
+                      self.btn_qc_mirror):
                 b.setEnabled(False)
             self._insp_key = None
             return
@@ -972,6 +977,9 @@ class BatchDialog(QDialog):
         ready = done and (wroot is not None)
         for b in (self.btn_popout, self.btn_qc_ok, self.btn_qc_3d, self.btn_qc_tex):
             b.setEnabled(ready)
+        why = self._row_mirror_block(r) if ready else 'Belum ada preview. Jalankan Generate dulu.'
+        self.btn_qc_mirror.setEnabled(not why)
+        self.btn_qc_mirror.setToolTip(lang.T(why or 'Balik arah belahan / sisiran rambut kiri ↔ kanan pada hasil saat ini'))
 
         if not ready:
             self.insp_stack.setCurrentIndex(0)
@@ -1039,11 +1047,55 @@ class BatchDialog(QDialog):
             return
         if self.row is not None or self.main.queue or self.main._is_busy_proc():
             self.main.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
-        elif gui._switch_work_variant(wroot, pid, tag):
-            self.main.run([('Merender preview', ['portrait.py', wroot / pid, wroot / f'preview_{pid}.png',
-                                                 wroot / f'mini_{pid}.png'],
-                            lambda _o: self.refresh_selected_preview())])
+        else:
+            in_step = wroot != gui.WORK and _same_face(pid, wroot.parent)
+            if gui._switch_work_variant(wroot, pid, tag):
+                if in_step:   # the batch's own work copy follows, so Mirror still finds it in step with the project
+                    gui._switch_work_variant(gui.WORK, pid, tag)
+                self.main.run([('Merender preview', ['portrait.py', wroot / pid, wroot / f'preview_{pid}.png',
+                                                     wroot / f'mini_{pid}.png'],
+                                lambda _o: self.refresh_selected_preview())])
         self._inspect_row(r, force=True)
+
+    def _row_mirror_block(self, r: int) -> str:
+        """Why Mirror cannot run on this row ('' = it can). It runs `fit.py mirror` on gui.WORK, which holds the
+        face's prehair_<id>.pkl: only while WORK's face is the project's, and only for a project the batch wrote. A
+        Studio save carries slider / texture / colour edits this mirror would drop (Tab 03 has its own Mirror)."""
+        it = self.table.item(r, PHOTO)
+        pid = self.table.item(r, PID).text().strip()
+        proj = it.data(PROJECT_ROLE) if it else ''
+        if not (proj and pid and it.data(DONE_ROLE)):
+            return 'Belum ada preview. Jalankan Generate dulu.'
+        if not ((gui.WORK / f'prehair_{pid}.pkl').exists() and _same_face(pid, Path(proj))):
+            return 'Cache hilang: Ulang Baris dulu.'
+        try:
+            state = json.loads((Path(proj) / gui.PROJECT_FILE).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return 'Cache hilang: Ulang Baris dulu.'
+        if state.get('sliders') != {}:   # batch.write_project writes none; a Studio save lists every slider
+            return 'Proyek ini disimpan dari Studio: pakai Mirror di Tab 03.'
+        return ''
+
+    def _mirror_row_hair(self):
+        """Flip the row's hair left <-> right as Tab 03's Mirror does, render its preview and miniface again (export
+        reads the miniface), then put the face back into the row's project."""
+        r = self.table.currentRow()
+        if self.row is not None or self.main.queue or self.main._is_busy_proc():
+            self.main.statusBar().showMessage(lang.T('Tunggu proses yang sedang berjalan selesai dulu.'))
+            return
+        why = self._row_mirror_block(r)
+        if why:
+            self.main.statusBar().showMessage(lang.T(why))
+            return
+        W, pid = gui.WORK, self.table.item(r, PID).text().strip()
+        proj = Path(self.table.item(r, PHOTO).data(PROJECT_ROLE))
+
+        def _back(_o):
+            _replace_project_work(pid, proj)
+            self.refresh_selected_preview()
+        self.main.run([('Membalik arah rambut (Mirror)', ['fit.py', 'mirror', W, pid, 'toggle', self.main.lib.text()], None),
+                       ('Merender preview', ['portrait.py', W / pid, W / f'preview_{pid}.png', W / f'mini_{pid}.png'],
+                        _back)])
 
     def refresh_selected_preview(self):
         """Force-reload the currently inspected row (called when returning from Studio Tab 03/04)."""
@@ -1509,6 +1561,34 @@ class BatchDialog(QDialog):
         self.stop()
         self.shutdown_workers()
         super().closeEvent(e)
+
+
+def _same_face(pid, proj):
+    """True when gui.WORK still holds the face saved in the project folder proj (byte-identical face.fpk)."""
+    try:
+        return ((gui.WORK / pid / '#Win' / 'face.fpk').read_bytes()
+                == (Path(proj) / 'work' / pid / '#Win' / 'face.fpk').read_bytes())
+    except OSError:
+        return False
+
+
+def _replace_project_work(pid, proj):
+    """proj/work <- this face's work files in gui.WORK (no prehair pickle, as a project keeps them); the old copy
+    goes only once the new one is complete."""
+    proj = Path(proj)
+    new, old, cur = proj / 'work.tmp', proj / 'work.old', proj / 'work'
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir()
+    for f in gui.work_files(pid, saved=True):
+        (shutil.copytree if f.is_dir() else shutil.copy2)(f, new / f.name)
+    shutil.rmtree(old, ignore_errors=True)
+    cur.rename(old)
+    try:
+        new.rename(cur)
+    except OSError:
+        old.rename(cur)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def write_project(pid, name, photo):

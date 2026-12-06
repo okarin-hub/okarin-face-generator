@@ -24,7 +24,7 @@
 | **Pra-syarat (`v1.1.0`)** | Rilis `v1.1.0` (Dual-Mode AI Hybrid, Aging 3D, Storage Manager, Sports Tape 3D, Bundled Skin, Mirror Rambut, Full Audit) | **SELESAI** | `677e367` (tag `v1.1.0`) | Sudah push `origin/v2-ai` + tag `v1.1.0`. ZIP lokal `released\OkarinFaceGenerator-v1.1.0.zip` (`381,3 MB`) siap unggah ke GitHub Releases. |
 | **Tahap A** | Fondasi GPU DirectML Universal (`ai_device.py`) + Tab 07 toggle + Benchmark RTX 3060 Ti vs CPU | **SELESAI** | `f82d514` | Depth V2 `3,66×`, HairNet `3,06×`, 4-thread `2,72×`, paritas `max_abs <= 2e-6`, global `_DML_LOCK`, 3 env tes lulus 100%. |
 | **Tahap B** | **Face-Parsing 512×512 ONNX** (`faceparse.py`, BiSeNet ResNet18 CelebAMask-HQ 19 kelas): filter **anting** di `ears.py` + masker rambut/fade 512px lebih tajam di `texproj.py`/`hairsculpt.py` | **SELESAI** | `6a84530` | `20,4 ms` DirectML (`4,0×`) vs `81,4 ms` CPU; Julian (`-2,4 mm`) & Gabriel (`-1,8/-9,0 mm`) bersih, Teja `0,00 mm` FP; 10/10 tes di 3 env lulus! |
-| **Tahap C** | **Upgrade AI Rambut** (Training/kalibrasi di RTX 3060 Ti untuk ikal longgar/ketat/lurus + high skin-fade + tinggi jambul) + **Perbaikan Multi-Sudut v2** (koreksi samping 90°/belakang 180° tanpa merusak siluet depan) + opsional transfer tekstur telinga bersih dari foto samping | **SELESAI (2026-12-04), tanpa fitur baru di aplikasi.** Target 1 berhenti di gerbang 1.0. Target 2 dihentikan pengguna setelah probe 2.2 tidak lolos. Target 3 ditunda | C0 `216498b`, C1 `6196ce8`, C4a `e360b22`, C4b `d5e2c2f`, penutupan (hash di commit berikutnya) | Ruang lingkup **diperkecil** atas persetujuan pengguna. Lihat "Detail Tahap C" dan "Penutupan Tahap C" di bawah. |
+| **Tahap C** | **Upgrade AI Rambut** (Training/kalibrasi di RTX 3060 Ti untuk ikal longgar/ketat/lurus + high skin-fade + tinggi jambul) + **Perbaikan Multi-Sudut v2** (koreksi samping 90°/belakang 180° tanpa merusak siluet depan) + opsional transfer tekstur telinga bersih dari foto samping | **SELESAI (2026-12-04), tanpa fitur baru di aplikasi.** Target 1 berhenti di gerbang 1.0. Target 2 dihentikan pengguna setelah probe 2.2 tidak lolos. Target 3 ditunda | C0 `216498b`, C1 `6196ce8`, C4a `e360b22`, C4b `d5e2c2f`, penutupan `2a9a5e9` | Ruang lingkup **diperkecil** atas persetujuan pengguna. Lihat "Detail Tahap C" dan "Penutupan Tahap C" di bawah. |
 | **Tahap D** | **Penuaan / Keriput 3D v2** (preset usia 30/40/50+, kontrol zona terpisah, efek **Uban** rambut/alis/jenggot) + **Sports Tape 3D v2** (posisi/tinggi fleksibel, sleeve, detail kain lanjutan) + polesan UI (thumbnail di `storage_mgr.py`, Dual-Mode/Mirror di `batch.py`, bersihkan 23 duplikat historis `lang.py`) | **SEDANG BERJALAN** — tugas kecil disetujui dan dikerjakan langsung; bagian besar menunggu rencana akhir disetujui | lihat tabel "Detail Tahap D" | Lihat "Detail Tahap D — Keputusan dan Sub-tugas" di bawah. |
 
 ---
@@ -272,11 +272,11 @@
 | **D1** Kunci ganda `lang.py` | kecil | **SELESAI** | `ac4aa92` | 54 salinan lama dari 52 kunci dihapus. Yang dipertahankan selalu salinan **terakhir**, karena itulah yang dipakai Python, jadi `lang.EN` **sama persis** (1.181 kunci). Uji mandiri `lang.py` kini menolak kunci ganda |
 | **D2** Bug "Jenis rambut" + "Panjang" | kecil (disetujui) | **SELESAI** | `8cc5e88` | Pilihan manual kini menimpa bacaan foto di `pick_best_topology`. Pilihan AI yang tersimpan dihitung ulang saat jenis atau panjang berubah (Mode 2, juga bahan Mode 1). GUI kini mengirim "Panjang" ke generate, ganti rambut, rakit, dan mirror; sebelumnya hanya ke peringkat. **Mode Otomatis sama persis** dengan HEAD pada 6 foto uji: pid, mirror, skor, flag, dan 60 peringkat teratas. Uji ujung-ke-ujung: generate memilih 1741; ganti rambut dengan "Keriting + Panjang" memilih 157724; kembali ke Otomatis memilih 1741 lagi dengan skor sama |
 | **D3** Thumbnail di daftar Penyimpanan | kecil | **SELESAI** | `7b14eb5` | Ikon 40 px dari `mini_<id>.png` (render 180 px dari `portrait.py`) di tab Proyek dan Work. Ikon disimpan per (file, waktu ubah), jadi mengetik di kotak cari tidak membaca ulang gambar. Tanpa import berat |
-| **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | **SELESAI** | (hash di commit berikutnya) | Dua tombol muncul di Inspektur bila baris dibangun dua versi (`variants_<id>.json`). Klik menukar versi di folder kerja baris itu (`gui._switch_work_variant`), lalu merender ulang preview dan miniface, karena export membaca miniface. Tombol menolak bila batch atau jendela utama sedang berjalan. Penuaan Tab 03 tidak lagi terbawa ke batch: `_batch_tex_opts` mengembalikannya ke 0, sama seperti generate tunggal |
+| **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | **SELESAI** | `dbf3400` | Dua tombol muncul di Inspektur bila baris dibangun dua versi (`variants_<id>.json`). Klik menukar versi di folder kerja baris itu (`gui._switch_work_variant`), lalu merender ulang preview dan miniface, karena export membaca miniface. Tombol menolak bila batch atau jendela utama sedang berjalan. Penuaan Tab 03 tidak lagi terbawa ke batch: `_batch_tex_opts` mengembalikannya ke 0, sama seperti generate tunggal |
 | **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |
 | **D5b** Tombol Mirror di Inspektur Batch | besar | rencana disetujui, menunggu giliran | — | Opsi (i), lihat rencana akhir di bawah |
-| **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **BERHENTI di gerbang ukuran ZIP** — `.venv-build` dikembalikan ke 1.32.0 sesuai aturan; **menunggu keputusan pengguna** soal batas ukuran | (hash di commit berikutnya) | Semua gerbang lain lulus. Gerbang ukuran gagal karena model faceparse dari Tahap A/B, bukan karena D6a. Lihat "Hasil D6a" di bawah |
-| D6a-lisensi: `packaging/build_release.py` | bagian D6a | **SELESAI** | (hash di commit berikutnya) | Build berhenti dengan pesan bila paket yang dibundel tidak terpasang, termasuk onnxruntime dengan nama lain (`onnxruntime-directml` diterima), atau bila paket tidak punya file lisensi. Pengecualian: `flatbuffers`, yang lisensinya sudah tercatat di THIRD_PARTY_NOTICES. Sudah diuji di folder sementara; build belum dijalankan |
+| **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **SELESAI** — `.venv-build` kini memakai onnxruntime 1.24.4 | berhenti `8648641`, selesai (hash di commit berikutnya) | Pengguna mengganti batas ZIP menjadi ≤ 438,5 MB, yaitu build HEAD tanpa D6a ditambah 10 MB. Build ulang lulus semua gerbang: ZIP 424,3 MB, DLL bersih, dan exe sama dengan dev di 5 foto. Build rilis final tetap di akhir Tahap D. Lihat "Hasil D6a" di bawah |
+| D6a-lisensi: `packaging/build_release.py` | bagian D6a | **SELESAI** | `248ecef` | Build berhenti dengan pesan bila paket yang dibundel tidak terpasang, termasuk onnxruntime dengan nama lain (`onnxruntime-directml` diterima), atau bila paket tidak punya file lisensi. Pengecualian: `flatbuffers`, yang lisensinya sudah tercatat di THIRD_PARTY_NOTICES. Sudah diuji di folder sementara. Build D6a (2026-12-07) membawa lisensi onnxruntime 1.24.4 |
 | **D7** Sports tape v2 (lengan saja) | besar | rencana disetujui, menunggu giliran + konfirmasi tape lengan di game | — | Paha dikeluarkan |
 | **D8** Pembersihan telinga base | besar | rencana disetujui, menunggu giliran | — | Ambang ukur dikunci di rencana akhir |
 | **D9** Penuaan per zona | besar | ditunda | — | Menunggu penilaian preset usia |
@@ -319,6 +319,7 @@ D6b dan D9 ditunda. Satu commit per sub-tugas.
 4. **Tes standar** di kedua venv.
 5. **Build uji**, ditulis ke G: dan bukan ke I:. Gerbang yang harus lolos:
    - ZIP ≤ 391 MB, yaitu 381,3 MB ditambah 10 MB;
+     **diganti pengguna (2026-12-04, "Ya, ganti batasnya"), sebelum build ulang: ZIP ≤ 438,5 MB**, yaitu build HEAD tanpa D6a (428,5 MB) ditambah 10 MB. Dasar 381,3 MB dari v1.1.0 belum memuat model faceparse dari Tahap A/B;
    - DLL di `_internal\onnxruntime\capi` dicatat, dan versinya 1.24.4;
    - exe berjalan dari salinan di G: dengan PATH yang tidak berisi Python atau `.venv`;
    - 5 foto dibuat lewat exe, dan pilihan rambut serta base di log sama dengan dev.
@@ -375,6 +376,24 @@ Semua data ada di `G:\Penyimpanan\Okarin_TahapD\`.
     - Folder PATH dibuang berdasarkan isinya (ada `libssl-3-x64.dll` / `libcrypto-3-x64.dll`), bukan berdasarkan nama.
     - Pemeriksaan akhir kini menelusuri semua subfolder dan memakai `sys.exit`, bukan `assert`.
   - Semua perbandingan dijalankan ulang pada data yang sama, dan vonisnya tidak berubah. Kasus buatan dengan NaN dan dengan error berbeda kini gagal seperti seharusnya.
+- **Keputusan pengguna (2026-12-04): "Ya, ganti batasnya."**
+  - Batas baru: ZIP ≤ 438,5 MB, yaitu build HEAD tanpa D6a (428,5 MB) ditambah 10 MB.
+  - Batas ini dicatat di langkah 5 sebelum build ulang dijalankan.
+- **Build ulang dengan 1.24.4 (2026-12-07): LULUS.**
+  - 1.24.4 dipasang lagi dari wheel yang sama; hash SHA-256-nya sama dengan yang dicek waktu diunduh.
+  - Daftar paket `.venv-build` hanya berbeda di onnxruntime dibanding cadangan.
+  - Build dari PowerShell, ditulis ke `G:\Penyimpanan\Okarin_TahapD\build_d6a`.
+
+  | Gerbang | Hasil |
+  |---|---|
+  | ZIP ≤ 438,5 MB | **LULUS**: 424,3 MB (444.938.273 byte), 4,2 MB lebih kecil dari build HEAD tanpa D6a |
+  | DLL onnxruntime | **LULUS**: `onnxruntime.dll` dan `onnxruntime_providers_shared.dll` versi 1.24; dist-info 1.24.4; tanpa DirectML; tanpa DLL OpenSSL milik Git |
+  | Lisensi onnxruntime ikut terbawa | **LULUS**: `LICENSE` dan `ThirdPartyNotices.txt` |
+  | Exe jalan dengan PATH tanpa Python/.venv | **LULUS** |
+  | 5 foto lewat exe (no 6, 7, 8, 19, 43) | **LULUS**: pilihan rambut, skor, flag, dan 5 base kandidat sama persis dengan dev; kelima model memakai CPU |
+
+  - Tes standar dengan `.venv-build` 1.24.4: lulus (`.venv` test_rakit; `.venv-build` 7 tes termasuk smoke_gui; smoke global "28 ok").
+  - **Akibat yang disengaja:** dibanding exe v1.1.0, pilihan rambut Mode 2 dari exe berikutnya berubah di 8 dari 55 foto desain, dan menjadi sama dengan dev.
 
 **D6b. DirectML di exe: DITUNDA** (kritik 1)
 - Crash native di driver GPU tidak bisa ditangkap oleh fallback `ai_device`, dan perlu diuji di beberapa GPU.

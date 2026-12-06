@@ -6,6 +6,16 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D6a selesai: exe rilis kini memilih rambut sama persis dengan versi dev.**
+  - `.venv-build` kini memakai onnxruntime 1.24.4, sama dengan versi dev.
+  - **Akibatnya, dibanding exe v1.1.0, pilihan rambut Mode 2 berubah di 8 dari 55 foto desain**, dan sekarang sama dengan dev.
+  - **Batas ZIP diganti pengguna** menjadi ≤ 438,5 MB, yaitu build tanpa D6a (428,5 MB) ditambah 10 MB. Batas lama 391 MB dihitung dari v1.1.0, sebelum model `faceparse` masuk.
+  - **Build ulang lulus semua gerbang:**
+    - ZIP 424,3 MB;
+    - tanpa DirectML dan tanpa OpenSSL milik Git;
+    - lisensi onnxruntime ikut;
+    - exe sama dengan dev di 5 foto, dijalankan tanpa Python di PATH.
+  - Build rilis final tetap dibuat di akhir Tahap D.
 - **Tahap D, D6a: paritas exe diukur; berhenti di gerbang ukuran ZIP, belum dipasang**:
   - **Temuan:** exe v1.1.0 (onnxruntime 1.32.0) memilih **donor rambut Mode 2 yang berbeda dari dev di 8 dari 55 foto** desain.
   - **Dengan onnxruntime 1.24.4, `.venv-build` identik dengan dev:**

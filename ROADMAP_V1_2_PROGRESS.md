@@ -275,11 +275,11 @@
 | **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | **SELESAI** | `dbf3400` | Dua tombol muncul di Inspektur bila baris dibangun dua versi (`variants_<id>.json`). Klik menukar versi di folder kerja baris itu (`gui._switch_work_variant`), lalu merender ulang preview dan miniface, karena export membaca miniface. Tombol menolak bila batch atau jendela utama sedang berjalan. Penuaan Tab 03 tidak lagi terbawa ke batch: `_batch_tex_opts` mengembalikannya ke 0, sama seperti generate tunggal |
 | **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |
 | **D5b** Tombol Mirror di Inspektur Batch | besar | **SELESAI (kode + uji)**, menunggu penilaian 1 wajah di game | `d4d09a2` | Opsi (i). Tombol "↔ Mirror Rambut" di Inspektur. Aktif hanya untuk wajah buatan batch yang belum disentuh. Lihat "Hasil D5b" di bawah |
-| D5b-perapian: Mirror memberi lagi perapian rambut "Kualitas tinggi" | kecil (disetujui: "Ya, perbaiki") | **SELESAI** | (hash di commit berikutnya) | Berlaku untuk Mirror Tab 03 dan Batch. Lihat "Perbaikan perapian Mirror" di bawah |
+| D5b-perapian: Mirror memberi lagi perapian rambut "Kualitas tinggi" | kecil (disetujui: "Ya, perbaiki") | **SELESAI** | `cd5a3fb` | Berlaku untuk Mirror Tab 03 dan Batch. Lihat "Perbaikan perapian Mirror" di bawah |
 | **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **SELESAI** — `.venv-build` kini memakai onnxruntime 1.24.4 | berhenti `8648641`, selesai `56362b8` | Pengguna mengganti batas ZIP menjadi ≤ 438,5 MB, yaitu build HEAD tanpa D6a ditambah 10 MB. Build ulang lulus semua gerbang: ZIP 424,3 MB, DLL bersih, dan exe sama dengan dev di 5 foto. Build rilis final tetap di akhir Tahap D. Lihat "Hasil D6a" di bawah |
 | D6a-lisensi: `packaging/build_release.py` | bagian D6a | **SELESAI** | `248ecef` | Build berhenti dengan pesan bila paket yang dibundel tidak terpasang, termasuk onnxruntime dengan nama lain (`onnxruntime-directml` diterima), atau bila paket tidak punya file lisensi. Pengecualian: `flatbuffers`, yang lisensinya sudah tercatat di THIRD_PARTY_NOTICES. Sudah diuji di folder sementara. Build D6a (2026-12-07) membawa lisensi onnxruntime 1.24.4 |
 | **D7** Sports tape v2 (lengan saja) | besar | rencana disetujui, menunggu giliran + konfirmasi tape lengan di game | — | Paha dikeluarkan |
-| **D8** Pembersihan telinga base | besar | rencana disetujui, menunggu giliran | — | Ambang ukur dikunci di rencana akhir |
+| **D8** Pembersihan telinga base | besar | **SELESAI (kode + uji)**, menunggu penilaian di game | (hash di commit berikutnya) | Kotak centang "Bersihkan noda telinga base" di Tab 03, nilai awal mati. Semua ambang terkunci lolos. Lihat "Hasil D8" di bawah |
 | **D9** Penuaan per zona | besar | ditunda | — | Menunggu penilaian preset usia |
 
 ### Rencana akhir bagian besar Tahap D (2026-12-04) — DISETUJUI PENGGUNA ("Setuju, mulai D6a")
@@ -492,6 +492,69 @@ Ambang di bawah dikunci sekarang:
 - **Tepi area telinga:** beda L* rata-rata di cincin 4 px di luar batas ≤ 1,0.
 
 Setelah ambang lolos, pengguna menilai Witan dan 2 wajah lain di game. Pekerjaan berhenti kalau 2 putaran tidak memberi perbaikan yang terlihat, atau kalau lipatan telinga hilang.
+
+**Rincian D8 yang ditetapkan sebelum pengukuran pertama (2026-12-07):**
+- **Temuan awal**, dari melihat saja dan tanpa mengukur: noda Witan (base 125037) adalah bercak gelap keunguan **di bawah cuping** telinga sisi x positif. Bercak itu ada di tekstur base asli, dan harmonisasi hanya melunakkannya. Letaknya tepat di luar segitiga daun telinga.
+- **Area UV telinga:** segitiga daun telinga template (`models/ear_shape.npz`, titik `n_ear` / `p_ear`), diperlebar 16 px pada tekstur 1024 (dihitung relatif terhadap ukuran tekstur) supaya pangkal cuping ikut. Texel rambut (alpha tekstur) dikeluarkan. Base yang bukan template tidak mendapat area, jadi opsinya tidak berpengaruh.
+- **Wajah uji:** Witan (156324), Rumakiek (31752), dan foto desain `250193220.jpg` (99201, build di G:). Semua dibaca dari `texraw_<id>.png`, dan folder proyek hanya dibaca. Ukuran dihitung di L* CIELAB (0–100).
+- **Noda buatan:**
+  - bulatan berdiameter 6 px yang dibuat lebih gelap ΔL* = −20 dari rata-rata sekitarnya, a*/b* tetap;
+  - diletakkan di titik grid berjarak 14 px di dalam area yang diperkecil 4 px, pada kulit polos: tidak ada piksel lipatan dalam kotak 9×9;
+  - **kontras tersisa** = (L* cincin 3–5 px di sekeliling − L* bulatan) sesudah dibersihkan, dibagi nilai yang sama sebelum dibersihkan;
+  - syaratnya ≤ 30% di **setiap** bulatan.
+- **Lipatan:**
+  - piksel area yang |L* − median 15 px| ≥ 3 pada tekstur tanpa noda buatan;
+  - kontras = rata-rata |L* − rata-rata L* area| di piksel lipatan;
+  - sesudah/sebelum harus 85–115% di setiap telinga.
+- **Tepi:** bagian luar area wajib sama byte (ambang ke-2), jadi cincin luar pasti berselisih 0. Karena itu ambang tepi dibaca sebagai "tidak ada tangga baru": |rata-rata L* sesudah − sebelum| di cincin 4 px **di dalam** batas ≤ 1,0, di setiap telinga. Cincin luar tetap dilaporkan.
+
+**Hasil D8 (2026-12-07)**
+- **Cara kerja** (`texproj.clean_ears`, dipanggil paling awal di `texproj.adjust` bila `ear_clean` = 1):
+  - Area: segitiga daun telinga (`texproj.ear_mask`, 256 px, disimpan di fitcache sebagai `ears`) diperlebar 16 px, rambut menurut alpha dikeluarkan. Build lama tanpa `ears` mengambilnya dari base lewat `base_dir`.
+  - Di tiap area, kantong gelap L* dinaikkan tingkat demi tingkat sampai meluap (*area closing*). Kantong berhenti naik bila:
+    - sudah 300 texel;
+    - menyentuh tepi area;
+    - bentuknya tidak bulat: texel < 0,6 × 2π × sebaran, dinilai mulai 50 texel. Ini lipatan, lurus atau melengkung.
+  - Kantong yang lebih dangkal dari 4 L* dianggap pori kulit dan tidak diisi.
+  - Texel yang diisi dilukis dari kulit sekitarnya (`cv2.inpaint`). L*-nya minimal tingkat luapan, atau tepat setinggi lipatan bila kantong itu meluap ke lipatan.
+  - Texel lain sama byte.
+- **Tambahan di luar rincian terkunci: gerbang rambut lukis.**
+  - Di 99201, rambut panjang donor dilukis menutupi kedua telinga, dan alpha di sana 0. Akibatnya aturan "rambut menurut alpha" tidak mengeluarkannya.
+  - Area yang lebih dari 75% berupa rambut menurut warna kini dilewati utuh. Angkanya: 99201 96–98%, Witan 2%, Rumakiek 36–45%.
+  - Karena itu uji noda buatan di 99201 tidak berlaku: bulatannya jatuh di atas helai rambut. Sebagai pengganti, diukur juga tekstur asli base 99201 (178102), yang telinganya terlihat.
+- **Hasil ukur** (ambang terkunci; "kiri / kanan" = sisi UV x < ½ / x > ½):
+
+| Tekstur | Texel diubah | Noda buatan: sisa kontras maks (rata-rata) | Lipatan kiri / kanan | Tepi dalam kiri / kanan |
+|---|---|---|---|---|
+| Witan 156324 | 458 | 22,2% (0,6%) dari 58 | 98,9% / 97,1% | 0,011 / 0,011 |
+| Rumakiek 31752 | 202 | 27,3% (0,3%) dari 49 | 100,2% / 100,3% | 0,003 / 0,000 |
+| 99201 (texraw) | 0, dilewati gerbang rambut | tidak berlaku | 100% / 100% | 0 / 0 |
+| Base 178102, tekstur asli | 277 | 15,5% (−0,4%) dari 36 | 99,3% / 97,7% | 0,000 / 0,000 |
+
+  - Mati dan di luar area: sama byte di keempat tekstur. Cincin luar 0,000.
+  - Waktu: 0,3–0,4 detik per tekstur 1024.
+  - Noda Witan di bawah cuping kanan hilang tanpa tepi terlihat (dicek dengan zoom 4×).
+- **Jalan menuju hasil itu** (semua diukur ulang dengan ambang yang sama):
+  - *Area closing* murni mengisi potongan lipatan: lipatan Witan kanan turun ke 84,6%, gagal.
+  - Saringan bentuk dengan rasio panjang/lebar masih mengisi lipatan heliks berbentuk sabit di 178102, sehingga tersisa garis tepi gelap. Diganti dengan ukuran kepadatan, yang juga menangkap lengkungan.
+  - Beberapa texel pertama sebuah noda bisa berbentuk apa saja dan sempat terkunci sebagai "lipatan". Karena itu bentuk baru dinilai mulai 50 texel.
+  - Isian setinggi tingkat luapan menyisakan 31–34% pada 3 noda Rumakiek. Isian rata-rata Gaussian meninggalkan bercak bertepi pada noda Witan. Akhirnya dipakai `cv2.inpaint`, dengan tingkat lipatan untuk kantong yang meluap ke lipatan.
+- **Sambungan:**
+  - Tab 03 punya kotak centang di grup "Warna kulit (Live)", dengan teks EN.
+  - Pratinjau 3D live: `viewport._live_skin` menjalankan pembersihan lalu penuaan.
+  - Tab 04 mengikuti lewat `_face_colored`.
+  - Batch membawa pilihan Tab 03.
+  - Ganti rambut, rakit, dan mirror ikut karena `ear_clean` masuk `POST`.
+- **Uji:**
+  - `dev/test_skin_tex.py` no. 12: tekstur sintetis. Noda terisi, lipatan tipis dan luar area sama byte, rambut lukis dilewati. Tes ini gagal bila perlindungan lipatan dimatikan.
+  - `dev/smoke_gui.py`: kotak centang, reset, dan teks EN.
+- **code-reviewer:** tidak ada temuan kritis atau tinggi. Temuan yang dicek ke kode lalu diperbaiki:
+  - **sedang:** dengan opsi menyala, tiap geseran slider Penuaan menjalankan pembersihan lagi (~0,3 detik). Hasil bersih kini disimpan sekali per wajah yang dimuat; terukur 0 pengulangan selama 3 geseran.
+  - **kecil:** tekstur tidak persegi akan galat. Ukurannya kini dibaca dari tinggi dan lebar.
+- **Temuan reviewer yang dibiarkan:**
+  - base build lama dibaca sekali per base di jendela utama, lalu disimpan;
+  - normal map penuaan memakai kulit sebelum dibersihkan, dan efeknya tidak terlihat.
+- **Belum dicek:** tampilan di game. Pengguna menilai Witan dan 2 wajah lain. 99201 tidak cocok sebagai wajah penilaian karena telinganya tertutup rambut.
 
 **D9. Penuaan per zona: DITUNDA** sampai preset usia (D4) dinilai di game.
 

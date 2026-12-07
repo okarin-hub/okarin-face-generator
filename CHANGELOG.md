@@ -6,6 +6,12 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D8: "Bersihkan noda telinga base" di Tab 03 (nilai awal mati).**
+  - Menghapus noda gelap kecil bawaan base di telinga dan sekitarnya, misalnya bercak di bawah cuping Witan (base 125037). Lipatan telinga tetap ada.
+  - Hanya texel noda yang berubah. Bila opsi mati, atau di luar telinga, tekstur sama byte.
+  - Telinga yang tertutup rambut lukis (rambut panjang donor) dibiarkan.
+  - Base yang bukan template Konami tidak terpengaruh.
+  - Live di 3D, dan proyek lama juga bisa memakainya.
 - **Tahap D, D5b: tombol "↔ Mirror Rambut" di Inspektur Generate Massal.**
   - Membalik arah rambut baris yang dipilih, kiri ↔ kanan, seperti Mirror di Tab 03. Preview dan miniface dirender ulang, lalu proyek baris itu diperbarui.
   - **Hanya aktif untuk wajah buatan batch yang belum disentuh.** Tombol mati kalau:

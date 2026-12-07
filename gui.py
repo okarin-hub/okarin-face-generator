@@ -3330,6 +3330,15 @@ class Main(QMainWindow):
             if key in texproj.EYE:
                 s.valueChanged.connect(lambda _x: self._eye_preview())
 
+        ec = CheckValue('Bersihkan noda telinga base')
+        ec.setValue(texproj.DEFAULTS['ear_clean'])
+        ec.setToolTip('Menghapus noda gelap kecil bawaan base di telinga & sekitarnya; lipatan telinga tetap. '
+                      'Live di 3D; klik TERAPKAN untuk menyimpan.')
+        ec.toggled.connect(lambda _x: ([v.set_color(self.tex_values()) for v in self.views()],
+                                       self._hair_color_changed()))
+        groups['Warna kulit (Live)'].addRow(ec)
+        self.tex['ear_clean'] = ec
+
         self._eye_panel(groups['Warna mata / iris'])
 
         # ---- 3. COLLAPSIBLE ADVANCED PHOTO PROJECTION SECTION ----

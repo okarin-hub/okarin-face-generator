@@ -937,6 +937,11 @@ def aging_and_storage_ui_check():
     assert win.tex_values()['aging'] == 65
     win._reset_tex_controls()
     assert win.tex_values()['aging'] == 0
+    assert win.tex_values()['ear_clean'] == 0   # D8: off by default, on with the Tab 03 box, off again on reset
+    win.tex['ear_clean'].setValue(1)
+    assert win.tex_values()['ear_clean'] == 1
+    win._reset_tex_controls()
+    assert win.tex_values()['ear_clean'] == 0
 
     # Storage Manager dialog open, filter & safe path-jail check in isolated temp dir
     st_root = tmp / 'stor_smoke'
@@ -968,7 +973,7 @@ def aging_and_storage_ui_check():
     old_lang = lang.LANG
     try:
         lang.LANG = 'en'
-        for s_id in ('Penuaan / keriput (%)', 'Manajemen Penyimpanan (Hasil / Work / Proyek)…',
+        for s_id in ('Penuaan / keriput (%)', 'Bersihkan noda telinga base', 'Manajemen Penyimpanan (Hasil / Work / Proyek)…',
                      'Manajemen Penyimpanan (Proyek / Work / Hasil)', 'Kelola Hasil / Work / Proyek…',
                      'Total Penggunaan Disk', 'Hasil Export', 'Bersihkan Cache & Temp', 'Hapus Terpilih',
                      'Muat Proyek', 'Tampilkan di Explorer'):

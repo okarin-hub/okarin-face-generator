@@ -8,6 +8,7 @@ tone is pulled toward the base so the face blends into the untouched neck, ears 
 Tunable through `opts` (GUI tab Tekstur, CLI fit.py --tex): see DEFAULTS. adjust() is the
 whole-skin color correction applied after projection; viewport.py mirrors it in its shader.
 """
+import functools
 import cv2
 import numpy as np
 import raster
@@ -46,8 +47,9 @@ DEFAULTS = {
                         # dense face error 1.44 vs 1.62 mm front only, 1.67 vs 1.82 front + pitched side)
     'brightness': 0, 'contrast': 0, 'saturation': 0, 'warmth': 0,  # whole-skin color, see adjust()
     'aging': 0,         # %, anatomical facial aging & wrinkles (albedo + 3D face_nrm relief, aging.py)
+    'ear_clean': 0,     # 1 = the base's small dark spots on and round the ears filled (clean_ears)
 }
-POST = ('brightness', 'contrast', 'saturation', 'warmth', 'aging')
+POST = ('brightness', 'contrast', 'saturation', 'warmth', 'aging', 'ear_clean')
 # hair colors, one set each: hair = 3D strands, scalp = hair painted on face_bsm_alp, brow = brows,
 # beard = moustache / beard painted on the face texture; beard3d = 3D moustache / beard cards (a texture of their own:
 # strand_part, or the right half of a split atlas) - one set coloured both and the user could not tell them apart
@@ -1130,16 +1132,118 @@ def hair_weight_for(tex_rgba, eyes=None):
     return hw
 
 
-MASKS = ('eyes', 'brows', 'beardzone')
+MASKS = ('eyes', 'brows', 'beardzone', 'ears')
 
 
 def load_masks(fitcache):
-    """UV masks stored in a fitcache_<id>.npz (eye_mask, brow_mask, beard zone); {} for older builds."""
+    """UV masks stored in a fitcache_<id>.npz, its path or its arrays (eye_mask, brow_mask, beard zone, ear_mask);
+    {} for older builds. A build from before ear_mask gets its ears from its base."""
     try:
-        z = np.load(fitcache)
+        z = fitcache if isinstance(fitcache, dict) else np.load(fitcache)
     except OSError:
         return {}
-    return {k: z[k] for k in MASKS if k in z}
+    out = {k: z[k] for k in MASKS if k in z}
+    if 'ears' not in out and 'base_dir' in z and base_ears(str(z['base_dir'])) is not None:
+        out['ears'] = base_ears(str(z['base_dir']))
+    return out
+
+
+EAR_REACH = 16   # px at 1024: the ear area reaches this far past the pinna (Witan's spot lies under the lobe)
+EAR_SPOT = 300   # px at 1024: a dark pocket smaller than this is a spot and filled; the ear's folds are larger
+EAR_DEPTH = 4    # L*: a shallower pocket is the skin's grain and stays
+EAR_ROUND = 0.6  # a pocket's texels / (2 pi x its spread round its middle), 1 for a disc: below it the pocket is a
+                 # fold's crease (straight or curved; an ellipse longer than 3:1) and stays
+EAR_HAIR = 0.75  # an ear area more than this much painted hair by colour is left as it is
+
+
+def ear_mask(uvs, tris, size=256):
+    """(size, size) uint8 255 on the pinnae of a base with the Konami template's UVs (models/ear_shape.npz n_ear /
+    p_ear, ears.py), None for any other base: where clean_ears looks."""
+    import hairmatch
+    ref = np.load(hairmatch.TEMPLATE_UV)
+    uvs, tris = np.asarray(uvs, np.float64), np.asarray(tris)
+    if not hairmatch.is_template(uvs, ref):
+        return None
+    m = np.load(hairmatch.TEMPLATE_UV.with_name('ear_shape.npz'))
+    d = np.linalg.norm(uvs[:, None] - ref[None], axis=-1)
+    j = d.argmin(1)
+    ear = (d[np.arange(len(j)), j] < 1e-3) & np.isin(j, np.concatenate([m['n_ear'], m['p_ear']]))
+    out = np.zeros((size, size), np.uint8)
+    for t in tris[ear[tris].all(1)]:
+        cv2.fillConvexPoly(out, np.round(uvs[t] * size).astype(np.int32), 255)
+    return out
+
+
+@functools.lru_cache(maxsize=8)
+def base_ears(base_dir):
+    """ear_mask of the base in `base_dir`, None when it is no template base or cannot be read (moved, gone)."""
+    try:
+        import base
+        b = base.load(base_dir)
+    except Exception:  # noqa: BLE001
+        return None
+    return ear_mask(b['uvs'], b['tris'])
+
+
+def clean_ears(tex_rgba, ears):
+    """The base's small dark spots on and round its ears filled (option ear_clean). In the pinnae (ear_mask) widened
+    by EAR_REACH, hair left out, the dark pockets of L* rise level by level until they spill over (an area
+    closing): a pocket stops once it holds EAR_SPOT texels, runs out of the area or is not round enough (EAR_ROUND:
+    a fold's crease), so the folds stay. Pockets shallower than EAR_DEPTH are the skin's grain and stay too. A
+    filled texel is painted in from the skin round it (cv2.inpaint), its L* at least the spill level, or the
+    crease's level when it spilled into one; every other texel stays byte-identical. An ear painted over with
+    hair (EAR_HAIR of it by colour) is left as it is."""
+    h, size = tex_rgba.shape[:2]
+    r = max(1, round(EAR_REACH * size / 1024))
+    area = cv2.dilate((cv2.resize(ears, (size, h), interpolation=cv2.INTER_LINEAR) > 127).astype(np.uint8),
+                      cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))) > 0
+    area &= hair_mask(tex_rgba) < 0.1
+    n, comp, stats, _ = cv2.connectedComponentsWithStats(area.astype(np.uint8), connectivity=8)
+    if n < 2:
+        return tex_rgba
+    # the alpha does not mark a donor's long hair painted over the ears (it is 0 there): the colour test does
+    painted = hair_weight(np.dstack([tex_rgba[:, :, :3], np.full(area.shape, 255, np.uint8)])) > 0.5
+    spot = EAR_SPOT * (size / 1024) ** 2
+    out = tex_rgba.copy()
+    for k in range(1, n):
+        x, y, w, h = stats[k, :4]
+        sl = (slice(max(y - 1, 0), y + h + 1), slice(max(x - 1, 0), x + w + 1))
+        ar = comp[sl] == k
+        if painted[sl][ar].mean() > EAR_HAIR:
+            continue
+        rgb = np.ascontiguousarray(tex_rgba[sl][:, :, :3])
+        L = cv2.cvtColor(rgb.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)[:, :, 0]
+        f = np.where(ar, L, -np.inf)
+        yy, xx = np.mgrid[0:L.shape[0], 0:L.shape[1]].astype(np.float64)
+        level = np.full(L.shape, np.nan, np.float32)
+        into_fold = np.zeros(L.shape, bool)   # a pocket that spills into a crease fills to the crease's level
+        for t in np.arange(np.floor(L[ar].min()), L[ar].max() + 0.5, 0.5):
+            m, cc, st, _ = cv2.connectedComponentsWithStats((f <= t).astype(np.uint8), connectivity=8)
+            cnt = np.maximum(st[:, cv2.CC_STAT_AREA], 1).astype(np.float64)
+            mo = [np.bincount(cc.ravel(), v.ravel(), m) / cnt for v in (xx, yy, xx * xx, yy * yy)]
+            spread = mo[2] - mo[0] ** 2 + mo[3] - mo[1] ** 2 + 1 / 6
+            skin = cnt >= spot
+            skin[np.unique(cc[~ar])] = True
+            # from 50 texels on (at 1024): a spot's first few texels can be any shape
+            fold = ~skin & (cnt < EAR_ROUND * 2 * np.pi * spread) & (cnt >= spot / 6)
+            skin[0] = fold[0] = False
+            now = (skin | fold)[cc] & np.isnan(level)
+            level[now] = t
+            into_fold[now] = fold[cc][now]
+        depth = np.where(ar, level - L, 0)
+        fill = depth > 0.5
+        n2, pk, st2, _ = cv2.connectedComponentsWithStats(fill.astype(np.uint8), connectivity=8)
+        deep = np.zeros(n2, bool)
+        np.maximum.at(deep, pk[fill], depth[fill] >= EAR_DEPTH)
+        fill &= deep[pk]
+        if not fill.any():
+            continue
+        rgb = cv2.inpaint(rgb, fill.astype(np.uint8), max(3, round(3 * size / 1024)), cv2.INPAINT_TELEA)
+        new = cv2.cvtColor(rgb.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+        new[:, :, 0] = np.where(into_fold, level, np.maximum(new[:, :, 0], np.nan_to_num(level)))
+        rgb = np.clip(cv2.cvtColor(new, cv2.COLOR_LAB2RGB) * 255 + 0.5, 0, 255).astype(np.uint8)
+        out[sl][fill, :3] = rgb[fill]
+    return out
 
 
 def adjust(tex_rgba, opts, masks=None):
@@ -1149,6 +1253,8 @@ def adjust(tex_rgba, opts, masks=None):
     o = options(opts)
     if not any(o[k] for k in POST + HAIR):
         return tex_rgba
+    if o['ear_clean'] and (masks or {}).get('ears') is not None:
+        tex_rgba = clean_ears(tex_rgba, masks['ears'])
     c = tex_rgba[:, :, :3].astype(np.float32) / 255
     a = c + o['brightness'] / 255
     a = (a - 0.5) * (1 + o['contrast'] / 100) + 0.5

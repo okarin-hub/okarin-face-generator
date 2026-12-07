@@ -390,7 +390,9 @@ class Viewport(QOpenGLWidget):
             except Exception:  # noqa: BLE001
                 pass
         self.final_tex = set()
-        self.masks = {k: cache.pop(k) for k in texproj.MASKS if k in cache}  # texproj.load_masks
+        self.masks = texproj.load_masks(cache)   # a build from before ear_mask: the ears from its base
+        for k in texproj.MASKS:
+            cache.pop(k, None)
         self.split = {f'{n}.ftex' for n in cache.pop('beard_split', np.array([])).tolist()}
         bk = {k: cache.pop(k) for k in ('beard_kind', 'beard_out', 'beard_w', 'beard_off') if k in cache}
         for p in parts:  # 3D moustache / beard vertices (fit.post_hair): their own sliders
@@ -440,15 +442,16 @@ class Viewport(QOpenGLWidget):
                     self._raw_nrm_rgba = None
         if self._raw_nrm_rgba is None and self.nrm_rgba is not None:
             self._raw_nrm_rgba = self.nrm_rgba.copy()
-        self._live_aging = 0
+        self._live_aging = self._live_ear = 0
+        self._ear_skin = None
         self.new_nrm = None
-        if getattr(self, '_pending_aging', 0) > 0 and self._raw_skin_rgba is not None:
-            import aging
-            ag0 = int(self._pending_aging)
-            self.new_skin = aging.apply_albedo(self._raw_skin_rgba, ag0, masks=self.masks)
-            if self._raw_nrm_rgba is not None:
+        ag0, ec0 = int(getattr(self, '_pending_aging', 0)), int(getattr(self, '_pending_ear', 0))
+        if (ag0 > 0 or ec0) and self._raw_skin_rgba is not None:
+            self.new_skin = self._live_skin(ag0, ec0)
+            if ag0 > 0 and self._raw_nrm_rgba is not None:
+                import aging
                 self.new_nrm = aging.apply_normal(self._raw_nrm_rgba, ag0, tex_rgba=self._raw_skin_rgba, masks=self.masks)
-            self._live_aging = ag0
+            self._live_aging, self._live_ear = ag0, ec0
         skin = np.vstack([p['v'] for p in parts if p['opaque']])
         c = (skin.min(0) + skin.max(0)) / 2
         self.center = QVector3D(float(c[0]), float(skin[:, 1].max() - 0.12), float(c[2]))
@@ -568,19 +571,34 @@ class Viewport(QOpenGLWidget):
         tex.setWrapMode(QOpenGLTexture.Repeat)
         return tex
 
+    def _live_skin(self, ag, ec):
+        """face_bsm_alp with what the shader cannot do (ear_clean, aging; texproj.adjust's order) on its clean copy."""
+        masks = getattr(self, 'masks', None) or {}
+        skin = self._raw_skin_rgba
+        if ec and masks.get('ears') is not None:
+            if getattr(self, '_ear_skin', None) is None:   # once per face: an aging slider drag reuses it
+                self._ear_skin = texproj.clean_ears(skin, masks['ears'])
+            skin = self._ear_skin
+        if ag > 0:
+            import aging
+            skin = aging.apply_albedo(skin, ag, masks=masks)
+        return skin
+
     def set_color(self, opts):
-        """Live skin color correction + hair recolor + Two-Tone Ombre + live 3D PBR Aging/Wrinkles."""
+        """Live skin color correction + hair recolor + Two-Tone Ombre + live 3D PBR Aging/Wrinkles + ear cleaning."""
         self.adj, self.cols, self.ombre, self.ombre_split = self._parse_color_opts(opts)
         ag = int(np.clip((opts or {}).get('aging', 0), 0, 100))
-        self._pending_aging = ag
-        if ag != getattr(self, '_live_aging', 0) and getattr(self, '_raw_skin_rgba', None) is not None:
-            import aging
+        ec = int(bool((opts or {}).get('ear_clean', 0)))
+        self._pending_aging, self._pending_ear = ag, ec
+        new_ag = ag != getattr(self, '_live_aging', 0)
+        if (new_ag or ec != getattr(self, '_live_ear', 0)) and getattr(self, '_raw_skin_rgba', None) is not None:
             if 'face_bsm_alp.ftex' not in getattr(self, 'final_tex', set()):
-                self.new_skin = aging.apply_albedo(self._raw_skin_rgba, ag, masks=getattr(self, 'masks', None))
-            if getattr(self, '_raw_nrm_rgba', None) is not None:
+                self.new_skin = self._live_skin(ag, ec)
+            if new_ag and getattr(self, '_raw_nrm_rgba', None) is not None:
+                import aging
                 self.new_nrm = aging.apply_normal(self._raw_nrm_rgba, ag, tex_rgba=self._raw_skin_rgba,
                                                   masks=getattr(self, 'masks', None))
-            self._live_aging = ag
+            self._live_aging, self._live_ear = ag, ec
             if self.isValid() and self.gpu:
                 self.makeCurrent()
                 self._upload_skin()

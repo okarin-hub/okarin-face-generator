@@ -284,6 +284,7 @@ def solve(b, photo_rgb, sliders=None, extra_rgbs=(), depth=0, face_model=0, side
     ears = shape.ear_points(v, b['uvs'], b['tris'])
     if ears is not None:
         cache.update(ears)
+        cache['ears'] = texproj.ear_mask(b['uvs'], b['tris'])   # ear_points: a template base, so never None
     if dense is not None:
         cache['X_dense'], cache['D_dense'] = dense
     fit_outlines(b, cache, lms, rgbs, sides, views, shaping)

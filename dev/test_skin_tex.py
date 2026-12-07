@@ -260,3 +260,34 @@ assert border_rgb < 140.0, f'face-shell hair recolor exploded transparent skin b
 rec_plat = hairmatch.recolor_to(np.array([45.0, 132.0, 135.0]), np.array([203.0, 129.0, 133.0]))
 assert rec_plat.get('hair_sat', 0) <= 0, f'platinum hair recolor must never boost warm saturation: {rec_plat}'
 print(f'face-shell hair bleed & platinum recolor ok (border={border_rgb:.1f}, plat={rec_plat})')
+
+# 12. D8 ear_clean: a small dark spot on the ear is filled, a fold's thin crease and everything outside the ear
+# area stay byte-identical, off changes nothing, an ear painted over with hair is left alone
+rng = np.random.default_rng(8)
+ear_tex = np.zeros((1024, 1024, 4), np.uint8)   # alpha 0 on the skin: a real alpha hair mask with no hair
+ear_tex[:, :, :3] = np.clip(np.array([200, 150, 125]) + rng.integers(-1, 2, (1024, 1024, 1)), 0, 255)
+ears_uv = np.zeros((256, 256), np.uint8)
+cv2.ellipse(ears_uv, (40, 128), (10, 20), 0, 0, 360, 255, -1)       # an ear at (160, 512) at 1024
+yy_e, xx_e = np.mgrid[0:1024, 0:1024]
+spot_px = (xx_e - 160) ** 2 + (yy_e - 470) ** 2 <= 25                 # 10 px across
+crease_px = (np.abs(xx_e - 150) <= 1) & (yy_e >= 520) & (yy_e < 570)   # 3 x 50 px
+ear_tex[spot_px, :3] = (ear_tex[spot_px, :3] * 0.6).astype(np.uint8)
+ear_tex[crease_px, :3] = (ear_tex[crease_px, :3] * 0.7).astype(np.uint8)
+assert texproj.adjust(ear_tex, {}, {'ears': ears_uv}) is ear_tex
+cleaned = texproj.adjust(ear_tex, {'ear_clean': 1}, {'ears': ears_uv})
+L_of = lambda a: cv2.cvtColor(a[:, :, :3].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)[:, :, 0]  # noqa: E731
+ring_px = ((xx_e - 160) ** 2 + (yy_e - 470) ** 2 > 36) & ((xx_e - 160) ** 2 + (yy_e - 470) ** 2 <= 81)
+c0 = L_of(ear_tex)[ring_px].mean() - L_of(ear_tex)[spot_px].mean()
+c1 = L_of(cleaned)[ring_px].mean() - L_of(cleaned)[spot_px].mean()
+assert c1 <= 0.3 * c0, f'ear spot not filled: contrast {c0:.1f} -> {c1:.1f}'
+assert (cleaned[crease_px] == ear_tex[crease_px]).all(), 'a fold crease was filled'
+far = cv2.dilate(cv2.resize(ears_uv, (1024, 1024)), np.ones((41, 41), np.uint8)) == 0
+assert (cleaned[far] == ear_tex[far]).all(), 'ear_clean changed texels outside the ear area'
+haired = ear_tex.copy()
+over_ear = cv2.dilate(cv2.resize(ears_uv, (1024, 1024)), np.ones((41, 41), np.uint8)) > 0
+haired[over_ear, :3] = (60, 45, 35)       # a donor's long hair painted over the ear and round it, alpha 0
+haired[spot_px, :3] = (30, 22, 18)
+assert (texproj.clean_ears(haired, ears_uv) == haired).all(), 'ear_clean touched hair painted over the ear'
+assert texproj.ear_mask(rng.random((50, 2)), np.array([[0, 1, 2]])) is None
+assert 'ears' not in texproj.load_masks({'eyes': ears_uv, 'base_dir': np.array('Z:/no/such/base')})
+print(f'ear_clean ok (spot contrast {c0:.1f} -> {c1:.1f}, crease and outside unchanged, painted hair skipped)')

@@ -1032,6 +1032,9 @@ EN = {
     'Proyek ini disimpan dari Studio: pakai Mirror di Tab 03.': 'This project was saved from the Studio: use Mirror in Tab 03.',
     # Facial Aging / Wrinkles (Tab 03 Tekstur)
     'Penuaan / keriput (%)': 'Aging / wrinkles (%)',
+    'Bersihkan noda telinga base': "Clean the base's ear spots",
+    'Menghapus noda gelap kecil bawaan base di telinga & sekitarnya; lipatan telinga tetap. Live di 3D; klik TERAPKAN untuk menyimpan.':
+        'Removes small dark spots the base has on and around the ears; the ear folds stay. Live in 3D; click APPLY to save.',
     'Tambahkan keriput & penuaan kulit anatomis (dahi, sudut mata, kantung mata, lipatan senyum & normal map 3D) meski foto asli masih muda/mulus. Live di 3D; klik TERAPKAN untuk menyimpan.':
         'Add anatomical facial wrinkles & mature skin aging (forehead, crow\'s feet, under-eye bags, smile lines & 3D normal map) even on smooth young photos. Live in 3D; click APPLY to save.',
     # Storage & Workspace Manager (Proyek / Work / Hasil)

@@ -6,6 +6,10 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
 
 ## Belum dirilis
 
+- **Tahap D, D7: riset tape 3D, kode aplikasi tidak berubah.**
+  - Diuji di game: model yang dititipkan di folder wajah hanya bisa mengikuti tulang kepala dan dada, tidak tulang lengan. Tape 3D lewat folder wajah tidak bisa dibuat.
+  - Tape tetap 2D seperti sekarang. Rincian dan pilihan untuk nanti ada di `CATATAN_PROGRES_TAHAP_D.md`.
+- **Catatan progres baru: `CATATAN_PROGRES_TAHAP_D.md`.** Posisi pengembangan per 2026-12-07, untuk dibawa ke AI lain, lengkap dengan prompt siap tempel.
 - **Tahap D, D8: "Bersihkan noda telinga base" di Tab 03 (nilai awal mati).**
   - Menghapus noda gelap kecil bawaan base di telinga dan sekitarnya, misalnya bercak di bawah cuping Witan (base 125037). Lipatan telinga tetap ada.
   - Hanya texel noda yang berubah. Bila opsi mati, atau di luar telinga, tekstur sama byte.

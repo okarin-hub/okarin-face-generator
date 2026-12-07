@@ -248,6 +248,8 @@
 
 ## Detail Tahap D — Keputusan dan Sub-tugas (mulai 2026-12-04)
 
+**Ringkasan posisi untuk dibawa ke AI lain (2026-12-07):** `CATATAN_PROGRES_TAHAP_D.md`.
+
 **Asal rencana:** `planner` membuat draf, dan temuannya dicek Claude ke kode. Bagian besar dikritik Gemini lewat `agy --mode=plan` (2 dari 2 panggilan). Draf dan proyek tidak berubah setelah panggilan itu.
 
 **Keputusan pengguna (2026-12-04):**
@@ -278,8 +280,8 @@
 | D5b-perapian: Mirror memberi lagi perapian rambut "Kualitas tinggi" | kecil (disetujui: "Ya, perbaiki") | **SELESAI** | `cd5a3fb` | Berlaku untuk Mirror Tab 03 dan Batch. Lihat "Perbaikan perapian Mirror" di bawah |
 | **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **SELESAI** — `.venv-build` kini memakai onnxruntime 1.24.4 | berhenti `8648641`, selesai `56362b8` | Pengguna mengganti batas ZIP menjadi ≤ 438,5 MB, yaitu build HEAD tanpa D6a ditambah 10 MB. Build ulang lulus semua gerbang: ZIP 424,3 MB, DLL bersih, dan exe sama dengan dev di 5 foto. Build rilis final tetap di akhir Tahap D. Lihat "Hasil D6a" di bawah |
 | D6a-lisensi: `packaging/build_release.py` | bagian D6a | **SELESAI** | `248ecef` | Build berhenti dengan pesan bila paket yang dibundel tidak terpasang, termasuk onnxruntime dengan nama lain (`onnxruntime-directml` diterima), atau bila paket tidak punya file lisensi. Pengecualian: `flatbuffers`, yang lisensinya sudah tercatat di THIRD_PARTY_NOTICES. Sudah diuji di folder sementara. Build D6a (2026-12-07) membawa lisensi onnxruntime 1.24.4 |
-| **D7** Sports tape v2 (lengan saja) | besar | rencana disetujui, menunggu giliran + konfirmasi tape lengan di game | — | Paha dikeluarkan |
-| **D8** Pembersihan telinga base | besar | **SELESAI (kode + uji)**, menunggu penilaian di game | (hash di commit berikutnya) | Kotak centang "Bersihkan noda telinga base" di Tab 03, nilai awal mati. Semua ambang terkunci lolos. Lihat "Hasil D8" di bawah |
+| **D7** Sports tape v2 (lengan saja) | besar | **Tape tetap seperti sekarang** (keputusan pengguna 2026-12-07). Rencana 2D v2 di bawah belum dikoding; tanya pengguna dulu. Riset tape 3D: jalur folder wajah **tertutup** | — | Paha dikeluarkan. Lihat "Riset tape 3D" di bawah |
+| **D8** Pembersihan telinga base | besar | **SELESAI (kode + uji)**. Witan dinilai di game: "Noda hilang, rapi". Menunggu 2 wajah lain | `aa764ad` | Kotak centang "Bersihkan noda telinga base" di Tab 03, nilai awal mati. Semua ambang terkunci lolos. Lihat "Hasil D8" di bawah |
 | **D9** Penuaan per zona | besar | ditunda | — | Menunggu penilaian preset usia |
 
 ### Rencana akhir bagian besar Tahap D (2026-12-04) — DISETUJUI PENGGUNA ("Setuju, mulai D6a")
@@ -482,6 +484,21 @@ Semua data ada di `G:\Penyimpanan\Okarin_TahapD\`.
 - **Bukti:** pada offset 0, hash setiap preset × sisi (512 px) sama sebelum dan sesudah perubahan.
 - **Dibuang:** normal map dan roughness kain.
 
+**Riset tape 3D (2026-12-07): jalur folder wajah TERTUTUP.** Tidak ada kode aplikasi yang berubah.
+- **Pertanyaan pengguna:** bisakah tape dibuat 3D seperti mod PRDX (SP Football Life 2027)?
+- **PRDX** terenkripsi (`.enc`), dimuat `PES21_Hook.dll` miliknya dengan lisensi, dan berbayar. File-nya tidak dibuka dan tidak boleh dipakai.
+- **Ide yang diuji:** mesh tape dari kulit `arm.fmdl` digabung ke `face_high.fmdl` (`fmdl.append_meshes`) dan diikat ke tulang lengan menurut nama.
+  - **Uji 1, Dewangga 156317:** tape tergambar putih bersih, tetapi melayang ±40 cm di atas kepala.
+  - **Uji 2, 5 kubus**, masing-masing 100% pada satu tulang:
+    - `sk_head` dan `sk_chest` tepat di posisi rancangan;
+    - `sk_upperarm_l`, `sk_forearm_l`, dan `sk_hand_l` di atas kepala, ±1 m di belakang pemain, terputar sebagai satu blok.
+- **Kesimpulan:** model folder wajah tidak mendapat gerakan tulang lengan.
+- **Keputusan pengguna:** tape tetap seperti sekarang, dan 3D hanya dicatat untuk nanti.
+- **Pilihan untuk nanti (belum diuji):**
+  - Wrist Taping bawaan game, dinyalakan pengguna di Strip Style;
+  - slot model sarung tangan yang isinya hanya tape.
+- **Rincian, data, dan skrip:** `CATATAN_PROGRES_TAHAP_D.md` bagian 4, dan `G:\Penyimpanan\Okarin_TahapD\d7_spike\`.
+
 **D8. Pembersihan telinga base: `ear_clean`, nilai awal 0** (kritik 4)
 
 Ambang di bawah dikunci sekarang:
@@ -554,7 +571,8 @@ Setelah ambang lolos, pengguna menilai Witan dan 2 wajah lain di game. Pekerjaan
 - **Temuan reviewer yang dibiarkan:**
   - base build lama dibaca sekali per base di jendela utama, lalu disimpan;
   - normal map penuaan memakai kulit sebelum dibersihkan, dan efeknya tidak terlihat.
-- **Belum dicek:** tampilan di game. Pengguna menilai Witan dan 2 wajah lain. 99201 tidak cocok sebagai wajah penilaian karena telinganya tertutup rambut.
+- **Penilaian di game (2026-12-07):** Witan dinilai pengguna "Noda hilang, rapi".
+- **Belum dicek:** 2 wajah lain di game. 99201 tidak cocok sebagai wajah penilaian karena telinganya tertutup rambut.
 
 **D9. Penuaan per zona: DITUNDA** sampai preset usia (D4) dinilai di game.
 

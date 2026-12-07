@@ -274,7 +274,8 @@
 | **D3** Thumbnail di daftar Penyimpanan | kecil | **SELESAI** | `7b14eb5` | Ikon 40 px dari `mini_<id>.png` (render 180 px dari `portrait.py`) di tab Proyek dan Work. Ikon disimpan per (file, waktu ubah), jadi mengetik di kotak cari tidak membaca ulang gambar. Tanpa import berat |
 | **D5a** Pilih Non-Rakit/Rakit di Inspektur Batch + reset Penuaan di Batch | kecil | **SELESAI** | `dbf3400` | Dua tombol muncul di Inspektur bila baris dibangun dua versi (`variants_<id>.json`). Klik menukar versi di folder kerja baris itu (`gui._switch_work_variant`), lalu merender ulang preview dan miniface, karena export membaca miniface. Tombol menolak bila batch atau jendela utama sedang berjalan. Penuaan Tab 03 tidak lagi terbawa ke batch: `_batch_tex_opts` mengembalikannya ke 0, sama seperti generate tunggal |
 | **D4** Preset usia + pengatur Uban (hanya GUI) | kecil | BELUM | — | Nilainya perlu dinilai pengguna di game |
-| **D5b** Tombol Mirror di Inspektur Batch | besar | **SELESAI (kode + uji)**, menunggu penilaian 1 wajah di game | (hash di commit berikutnya) | Opsi (i). Tombol "↔ Mirror Rambut" di Inspektur. Aktif hanya untuk wajah buatan batch yang belum disentuh. Lihat "Hasil D5b" di bawah |
+| **D5b** Tombol Mirror di Inspektur Batch | besar | **SELESAI (kode + uji)**, menunggu penilaian 1 wajah di game | `d4d09a2` | Opsi (i). Tombol "↔ Mirror Rambut" di Inspektur. Aktif hanya untuk wajah buatan batch yang belum disentuh. Lihat "Hasil D5b" di bawah |
+| D5b-perapian: Mirror memberi lagi perapian rambut "Kualitas tinggi" | kecil (disetujui: "Ya, perbaiki") | **SELESAI** | (hash di commit berikutnya) | Berlaku untuk Mirror Tab 03 dan Batch. Lihat "Perbaikan perapian Mirror" di bawah |
 | **D6a** Paritas exe dengan dev (onnxruntime CPU 1.24.4) | besar | **SELESAI** — `.venv-build` kini memakai onnxruntime 1.24.4 | berhenti `8648641`, selesai `56362b8` | Pengguna mengganti batas ZIP menjadi ≤ 438,5 MB, yaitu build HEAD tanpa D6a ditambah 10 MB. Build ulang lulus semua gerbang: ZIP 424,3 MB, DLL bersih, dan exe sama dengan dev di 5 foto. Build rilis final tetap di akhir Tahap D. Lihat "Hasil D6a" di bawah |
 | D6a-lisensi: `packaging/build_release.py` | bagian D6a | **SELESAI** | `248ecef` | Build berhenti dengan pesan bila paket yang dibundel tidak terpasang, termasuk onnxruntime dengan nama lain (`onnxruntime-directml` diterima), atau bila paket tidak punya file lisensi. Pengecualian: `flatbuffers`, yang lisensinya sudah tercatat di THIRD_PARTY_NOTICES. Sudah diuji di folder sementara. Build D6a (2026-12-07) membawa lisensi onnxruntime 1.24.4 |
 | **D7** Sports tape v2 (lengan saja) | besar | rencana disetujui, menunggu giliran + konfirmasi tape lengan di game | — | Paha dikeluarkan |
@@ -437,10 +438,40 @@ Semua data ada di `G:\Penyimpanan\Okarin_TahapD\`.
 - **Review `code-reviewer`:** dua temuan, keduanya dicek ke kode dan **tidak terbukti**, jadi kode tidak diubah.
   - "Jendela utama macet sibuk tanpa pesan bila penyalinan gagal": penangkap error global (`gui.py:5655-5672`) sudah mengosongkan antrean, mematikan status sibuk, dan menampilkan dialog error.
   - "`work.old` bisa terhapus setelah crash": tidak bisa terjadi lewat UI. Tanpa folder `work`, syarat face sama gagal, jadi Mirror terkunci.
-- **Temuan lama, bukan dari D5b, belum diperbaiki:**
-  - Mirror membangun ulang rambut lewat `finish_hair`, tanpa langkah perapian yang dijalankan build "Kualitas tinggi" sesudahnya: `rakit.tuck_ears` dan `rakit.shape_to_photo` (`fit.py:1236-1239`).
+- **Temuan lama, bukan dari D5b (diperbaiki di D5b-perapian, lihat di bawah):**
+  - Mirror membangun ulang rambut lewat `finish_hair`, tanpa langkah perapian yang dijalankan build "Kualitas tinggi" sesudahnya: `rakit.tuck_ears` dan `rakit.shape_to_photo`.
   - Contohnya, uji di atas mencatat "rakit volume: height x0.60" dan "rakit tails x1.15". Setelah dua kali Mirror, face.fpk tidak kembali sama dengan build awal.
   - Tombol Mirror Tab 03 memakai fungsi yang sama (`mirror_current_hair`), jadi terkena hal yang sama.
+
+**Perbaikan perapian Mirror (2026-12-07, disetujui pengguna: "Ya, perbaiki")**
+- **Masalah:** build "Kualitas tinggi" (`finish_hair_best`) memberi rambut dua hal yang hilang saat Mirror (`mirror_current_hair`), baik di Tab 03 maupun di Batch:
+  - **fade dari foto samping:** pada foto multi-sudut, bila fade otomatis;
+  - **perapian terakhir:** `rakit.tuck_ears` dan `rakit.shape_to_photo` (volume, ekor, poni).
+- **Perbaikan** (`fit.py`):
+  - Perapian terakhir dipindah ke `_hq_polish`. Build memakainya dengan masukan yang sama seperti sebelumnya.
+  - Build mencatat yang sudah diberikannya di `st['hq_polish']`: level fade samping dan apakah telinga dirapikan. Catatan ini ikut tersimpan di `prehair_<id>.pkl`.
+  - Catatan dibuang di awal setiap build "Kualitas tinggi" (termasuk yang berhenti lebih awal: bukan mode tinggi, botak, atau donor manual) dan oleh Rakit Manual Tab 02.
+  - Mirror memakai fade yang tercatat, kecuali pengguna sudah memilih fade sendiri. Mirror juga menjalankan `_hq_polish` setelah membangun ulang, kecuali varian aktifnya Non-Rakit, karena snapshot Non-Rakit diambil sebelum perapian.
+  - `prehair_<id>.pkl` lama tidak punya catatan ini, jadi Mirror pada wajah lama berjalan seperti dulu sampai wajah itu di-generate ulang.
+- **Uji:**
+  - **Unit** (`dev/test_rakit.py`), dengan `finish_hair` dan `_hq_polish` palsu, 5 kasus:
+    - fade tercatat dipakai;
+    - fade pilihan pengguna menang;
+    - Non-Rakit tanpa perapian;
+    - catatan tanpa fade tetap dirapikan;
+    - tanpa catatan, tanpa perapian.
+  - **Ujung-ke-ujung** di G: (foto `250193220.jpg`, Dual-Mode, varian Rakit `1750_M`):
+    - build baru **sama byte-nya** dengan build sebelum perbaikan;
+    - kedua Mirror kini menjalankan perapian: "rakit tails x1.16" dan "x1.15" dipertahankan, volume dicoba lalu dibatalkan karena siluet memburuk.
+  - **Tes standar: LULUS** (`.venv` test_rakit; `.venv-build` 1.24.4 dengan 7 tes; smoke global "28 ok").
+  - **Catatan:** dua kali Mirror tetap tidak kembali sama byte-nya dengan build awal. Mirror membangun ulang donor dengan cara lain dari pembuat kandidat "Kualitas tinggi" (`crown=False`, `sweep=False`), sehingga siluet sebelum perapian sudah berbeda: 0,642 dibanding 0,595. Siluet akhirnya 0,648, dibanding 0,627 pada build awal. Ini sifat lama Mirror dan tidak diubah.
+- **Review `code-reviewer`:** tidak ada bug nyata. Diperiksa:
+  - semua jalur pembangun rambut, dan tidak ada catatan yang basi;
+  - semua kasus varian aktif;
+  - rapikan-telinga ganda pada rambut rakitan, yang terbukti tidak berbahaya;
+  - kesamaan masukan perapian.
+
+  Catatan kecilnya, perapian memakai slider dari pickle dan bukan dari GUI. Ini sama dengan perilaku build sebelumnya, jadi tidak diubah.
 
 **D7. Sports tape v2, lengan saja** (kritik 4)
 - **Prasyarat:** pengguna memastikan tape lengan muncul di game. Paha dikeluarkan, karena Garuda mengabaikan tekstur paha per pemain (sudah diuji).

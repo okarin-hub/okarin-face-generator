@@ -13,7 +13,13 @@ Pekerjaan yang belum dirilis dicatat di bagian **Belum dirilis**, lalu dipindah 
     - wajah sudah dibuat ulang di tempat lain;
     - proyeknya disimpan dari Studio: pakai Mirror di Tab 03, supaya editan slider, tekstur, dan warna tidak hilang.
   - Pilihan Non-Rakit/Rakit di Inspektur kini juga dipakai Mirror, jadi yang dibalik adalah varian yang dipilih.
-  - **Catatan:** Mirror, termasuk di Tab 03, membangun ulang rambut tanpa perapian volume dan telinga dari build "Kualitas tinggi". Ini sudah ada sebelum D5b dan belum diperbaiki.
+- **Mirror Rambut (Tab 03 dan Batch) kini tetap memberi perapian dari build "Kualitas tinggi".**
+  - Sebelumnya, rambut yang dibalik kehilangan dua hal:
+    - perapian akhir (rapikan rambut di atas telinga; volume, ekor, dan poni disesuaikan ke foto);
+    - fade yang dibaca dari foto samping.
+  - Sekarang keduanya diberikan lagi pada rambut yang dulu menerimanya, termasuk varian Rakit. Varian Non-Rakit tetap tanpa perapian, sama seperti saat dibuat.
+  - Wajah yang dibuat sebelum versi ini perlu di-generate ulang sekali supaya Mirror-nya ikut dirapikan.
+  - Hasil generate tidak berubah: sama byte-nya pada foto uji.
 - **Tahap D, D6a selesai: exe rilis kini memilih rambut sama persis dengan versi dev.**
   - `.venv-build` kini memakai onnxruntime 1.24.4, sama dengan versi dev.
   - **Akibatnya, dibanding exe v1.1.0, pilihan rambut Mode 2 berubah di 8 dari 55 foto desain**, dan sekarang sama dengan dev.

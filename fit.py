@@ -1033,8 +1033,10 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
       silhouette, half the mean silhouette of the face rendered through each of those cameras (rakit.view_scores),
       so hair too low over the ears, seams at the temples and the back count (Matheus: the best front, 144737,
       grew hair low on faded sides: 0.72 front, 0.61 sides); with side photos and the fade on auto, the fade level
-      is read from them (rakit.fade_from_sides) and every hair is built with it."""
+      is read from them (rakit.fade_from_sides) and every hair is built with it.
+    st['hq_polish'] records the side fade and the last pass (_hq_polish) so mirror_current_hair can give them again."""
     _clear_variants(Path(out_root), player_id)
+    st.pop('hq_polish', None)
     finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
     opts = texproj.options(tex_opts)
     pick = st.get('optb_pick')
@@ -1056,6 +1058,7 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
     busy_base = 0.068 if (pick.get('is_spiky_fade') or pick.get('is_short_quiff')) else 0.062
     busy_max = busy_base + 0.025 * float(pick.get('p_curly') or 0.0)
     views = list(st.get('side_photos') or []) + list(st.get('back_photos') or [])
+    side_fade = 0
     # a fade the side photos show (the front one read Julian's high skin fade as low): every hair built with it,
     # unless the user set the fade (Tab 02) or the cut has none to show (long, pulled back, dreads, buzz)
     if (st.get('side_photos') and int(opts.get('hair_fade', 0)) == 0
@@ -1066,6 +1069,8 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
             tex_opts = {**(tex_opts or {}), 'hair_fade': lvl}
             finish_hair(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id, **kw)
             pick = st.get('optb_pick') or pick
+            side_fade = lvl
+    st['hq_polish'] = {'fade': side_fade, 'tuck': not (pick.get('is_buzz') or pick.get('is_pulled'))}
 
     curl_p = pick.get('curl_ratio')
     curl_p = curl_p if curl_p is not None and curl_p < hairsculpt.CURL_RATIO_MAX else None
@@ -1231,14 +1236,7 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
         st.pop('_photo_face', None)
         st.pop('_ren_lm_384', None)
         shutil.rmtree(tmp, ignore_errors=True)
-    try:
-        # Tuck ear-draping hair when photo shows bare ears even on single winners (e.g. Hansamu mullet!)
-        if not (pick.get('is_buzz') or pick.get('is_pulled')):
-            rakit.tuck_ears(out_face, rgb, st)
-        rakit.shape_to_photo(out_face, rgb, st['P'], log=lambda m: print(f'high quality hair: {m}', flush=True),
-                             views=views, photo_feats=photo_feats)
-    except Exception as e:  # noqa: BLE001 (shaping is a refinement: the built hair stays as it is)
-        print(f'high quality hair: shaping skipped ({e})', flush=True)
+    _hq_polish(st, out_face, photo_feats)
     # Finalize Dual-Mode variants: keep BOTH Non-Rakit & Rakit snapshots if they actually differ, else clean up!
     rk_fpk_after = (out_face / '#Win' / 'face.fpk').read_bytes() if (out_face / '#Win' / 'face.fpk').exists() else b''
     if rakit_is_asm or (best_pid not in (first, None)) or (rk_fpk_after != nr_fpk_before):
@@ -1258,6 +1256,24 @@ def finish_hair_best(st, hair_dir, lib, tex_opts, tex_edit, out_root, player_id,
         _clear_variants(out_root_p, player_id)
 
 
+def _hq_polish(st, out_face, photo_feats=None):
+    """The high quality hair's last pass on the kept hair (finish_hair_best, and mirror_current_hair after a flip):
+    ear-draping hair tucked when the photo shows bare ears (Hansamu's mullet), the cards shaped to the photo
+    (rakit.shape_to_photo; side / back photos judged too)."""
+    import rakit
+    rgb = st.get('rgb_raw', st['rgb'])
+    views = list(st.get('side_photos') or []) + list(st.get('back_photos') or [])
+    try:
+        if photo_feats is None:
+            photo_feats = rakit.judge_features(rgb, st['fit'].get('lm_photo'))
+        if st['hq_polish']['tuck']:
+            rakit.tuck_ears(out_face, rgb, st)
+        rakit.shape_to_photo(out_face, rgb, st['P'], log=lambda m: print(f'high quality hair: {m}', flush=True),
+                             views=views, photo_feats=photo_feats)
+    except Exception as e:  # noqa: BLE001 (shaping is a refinement: the built hair stays as it is)
+        print(f'high quality hair: shaping skipped ({e})', flush=True)
+
+
 def finish_hair_rakit(st, cap_dir, side_dir, mode, lib, tex_opts, tex_edit, out_root, player_id, sliders=None,
                       keep_variants=False):
     """Manual 2-part hair assembly on top of a generated face (`prehair_<id>.pkl`):
@@ -1271,8 +1287,9 @@ def finish_hair_rakit(st, cap_dir, side_dir, mode, lib, tex_opts, tex_edit, out_
     import rakit
     mode = mode if mode in ('mullet', 'twoblock') else 'twoblock'
     out_root_p = Path(out_root)
-    if not keep_variants:
+    if not keep_variants:   # a manual assembly (Tab 02), not a high quality build's hair mirrored
         _clear_variants(out_root_p, player_id)
+        st.pop('hq_polish', None)
     out_face = out_root_p / player_id
     # Build cap donor fully onto out_face (crown=False preserves existing head_auto skull geometry!)
     st_cap = {k: v for k, v in st.items() if k not in ('optb_pick', 'optb_force', 'photo_sweep', 'photo_dir')}
@@ -1372,6 +1389,10 @@ def mirror_current_hair(st, out_root, player_id, mode, lib, tex_opts, tex_edit, 
         want_mir = int(mode) == 2
     hm_val = 2 if want_mir else 1
     eff_tex = {**(tex_opts or {}), 'hair_mirror': hm_val, 'hair_rb': 0}
+    # what a high quality build gave this face (None for any other build, and for builds before it was recorded)
+    hq = st.get('hq_polish')
+    if hq and hq['fade'] and int(texproj.options(eff_tex).get('hair_fade', 0)) == 0:
+        eff_tex['hair_fade'] = hq['fade']   # the fade its side photos showed, unless the user set one since
 
     asm_info = (act_info or {}).get('asm') or fc_asm
     if asm_info and asm_info.get('cap') and asm_info.get('side'):
@@ -1397,6 +1418,8 @@ def mirror_current_hair(st, out_root, player_id, mode, lib, tex_opts, tex_edit, 
         st_m['fit'] = {**st['fit'], 'cache': dict(st['fit']['cache'])}
         finish_hair(st_m, donor, lib, eff_tex, tex_edit, out_root, player_id,
                     sliders=sliders, crown=False, sweep=False)
+    if hq and act_tag != 'nonrakit':   # the Non-Rakit snapshot is taken before that pass
+        _hq_polish(st, out_root_p / player_id)
 
     # Keep Dual-Mode variant snapshot & manifest synced so switching Non-Rakit <-> Rakit preserves the mirror!
     if vmeta and act_tag and act_tag in vmeta.get('variants', {}):

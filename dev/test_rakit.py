@@ -635,3 +635,29 @@ if hairsculpt.is_available() and _p_d2.exists():
     assert not (_s_d2['is_curly'] or _s_d2['is_dreads'] or _s_d2['is_long'] or _s_d2['is_pulled']), _s_d2['pid']
     assert _s_d2['p_curly'] == 0.0
     print(f"hair type / length by hand ok (auto {_a_d2['pid']}, curly+long {_c_d2['pid']}, straight+short {_s_d2['pid']})")
+
+# Mirror gives a high quality build's side fade and last pass (_hq_polish) again, and only to the hair that had them:
+# not the Non-Rakit snapshot (taken before that pass), not a build without the record; a fade the user set wins
+_real_mir = fit.finish_hair, fit._hq_polish, fit._save_variant_snapshot
+_mir_calls = []
+fit.finish_hair = lambda st, hair_dir, lib, tex, *a, **k: _mir_calls.append(   # noqa: E731
+    ('build', int(_texproj.options(tex)['hair_fade']), tex['hair_mirror']))
+fit._hq_polish = lambda st, face, photo_feats=None: _mir_calls.append(('polish',))   # noqa: E731
+fit._save_variant_snapshot = lambda *a, **k: None   # noqa: E731
+try:
+    with tempfile.TemporaryDirectory() as _mt:
+        for _act, _hq, _fade_set, _want in (
+                ('rakit', {'fade': 3, 'tuck': True}, 0, [('build', 3, 2), ('polish',)]),
+                ('nonrakit', {'fade': 3, 'tuck': True}, 0, [('build', 3, 2)]),
+                ('rakit', {'fade': 3, 'tuck': True}, 1, [('build', 1, 2), ('polish',)]),
+                ('rakit', {'fade': 0, 'tuck': False}, 0, [('build', 0, 2), ('polish',)]),
+                ('rakit', None, 0, [('build', 0, 2)])):
+            Path(_mt, 'variants_99999.json').write_text(_json.dumps({'active': _act, 'variants': {
+                _act: {'label': 'x', 'hair_dir': _mt, 'mirror': False}}}), encoding='utf-8')
+            _mir_calls.clear()
+            _st_m = {'fit': {'cache': {}}, **({'hq_polish': _hq} if _hq else {})}
+            fit.mirror_current_hair(_st_m, _mt, '99999', 'toggle', 'library', {'hair_fade': _fade_set}, None)
+            assert _mir_calls == _want, (_act, _hq, _fade_set, _mir_calls)
+finally:
+    fit.finish_hair, fit._hq_polish, fit._save_variant_snapshot = _real_mir
+print('mirror gives the high quality fade and last pass again ok')

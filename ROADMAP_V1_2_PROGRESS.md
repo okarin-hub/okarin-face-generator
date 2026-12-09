@@ -578,6 +578,173 @@ Setelah ambang lolos, pengguna menilai Witan dan 2 wajah lain di game. Pekerjaan
 
 **D4 (tugas kecil yang tersisa):** preset usia dan pengatur Uban. Nilainya ditentukan pengguna.
 
+## Pasca Tahap D: Uji Regresi v2-vault & Poin 2 Kulit Kepala (2026-12-08)
+
+### Uji Regresi v2-vault vs Sebelum Gemini (2026-12-08) — GAGAL GERBANG SKOR, SETARA DI MATA PENGGUNA
+- **Yang dibandingkan:**
+  - `lama` = `fd4855f`;
+  - `baru` = `e194212` dengan `OKARIN_ASSET_MODE=legacy`.
+  - WIP Gemini yang belum di-commit tidak ikut diuji.
+- **Cara:**
+  - 10 foto `dev/testset`, ID `99901`–`99910`.
+  - Perintah `fit.py auto` sama untuk kedua versi, dengan penggaris kode lama.
+  - Kriteria dikunci sebelum run.
+  - Dua lengan: bawaan GUI (`hair_gen=0`) dan Mode 2 Kualitas tinggi (`hair_gen=2`, `hair_rb=1`).
+  - Data: `G:\Penyimpanan\Okarin_TahapD\regresi_v2vault\` (`KRITERIA.md`, `HASIL.md`).
+- **Hasil:**
+  - **Crash:** 0 di 40 generate.
+  - **Donor:** identik di semua pasangan lengan 1. Di lengan 2, pilihan akhir auto-rakit berbeda di sedikitnya 4 dari 10 wajah (02, 03, 09, 10).
+  - **Pipeline:** deterministik (run ulang memberi skor yang sama).
+  - **Siluet depan (`seg_front`):**
+    - Lengan 1: median −0,0014.
+    - Lengan 2: median −0,0022, dan wajah 04 turun −0,035, melewati batas 0,03.
+    - **Gerbang 2 gagal di kedua lengan.**
+  - **Waktu:** di Mode 2, versi baru sekitar 7% lebih lambat.
+- **Penilaian buta pengguna (Mode 2):** A dan B sama bagus, keduanya hanya perlu penyesuaian kecil. Gerbang 3 lolos (seri).
+- **Kesimpulan sesuai aturan yang dikunci:**
+  - v2-vault **tidak** dipakai sebagai dasar kerja apa adanya.
+  - Perubahan rambut Gemini tidak memberi peningkatan yang terlihat, sementara skornya sedikit turun.
+  - Branch tidak di-merge dan tidak dihapus.
+
+### Poin 2: Tekstur Dasar & Bentuk Kepala di Bawah Rambut, S0 Audit Baseline (2026-12-08)
+- **Rencana:**
+  - Disetujui pengguna ("Setuju, mulai S0"). Kritik Gemini dilewati atas keputusan pengguna.
+  - Dasar kerja `fd4855f`.
+  - File rencana: `G:\Penyimpanan\Okarin_TahapD\poin2\RENCANA_POIN2.md`.
+- **S0:**
+  - Audit 13 foto × Mode 0/2 memakai skrip di luar repo (`G:\Penyimpanan\Okarin_TahapD\scalp_audit\`).
+  - Kode aplikasi tidak diubah.
+- **Hasil:**
+  - Cat "hantu" (relatif terhadap build donor asli):
+    - Mode 0: rata-rata 0,17%, hanya 1 dari 13 wajah >0,5%.
+    - **Mode 2:** rata-rata 1,77%, maksimal 8,27%; 5 dari 12 wajah >0,5%. Terkonfirmasi visual: pita gelap di leher saat rambut donor panjang dipendekkan.
+  - Rambut melayang terukur di kedua mode, tetapi tercampur pengangkatan sengaja dari slider rambut, jadi definisinya harus dipisah dulu.
+- **Keputusan pengguna (2026-12-08): "Ya, perbaiki Mode 2".**
+  - Perbaikan hantu Mode 2 berupa tahap baru di `fit.py` setelah sculpt, di balik opsi tex `scalp_match` dengan bawaan 0.
+  - `hairsculpt.py` dan `beard.py` tidak disentuh.
+- **Branch kerja:** `poin2-kulit-kepala` dari `fd4855f`.
+- **WIP Gemini yang belum di-commit** di v2-vault disimpan di `git stash` ("WIP Gemini v2-vault ..."), tidak dibuang.
+- **Definisi G1 diperketat sebelum perbaikan ("jejak kartu"):** kartu digambar padat di mana alfanya > 16, lalu didilatasi 7×7. Baseline baru Mode 2: rata-rata 0,92%, maks 8,71%; wajah > 0,5% = 01, 03, 09. Mode 0: rata-rata 0,28%, wajah 09 dan 10.
+- **Gerbang S5 (K1–K6) dikunci** di file rencana sebelum baris perbaikan pertama.
+
+### Poin 2 S5 run 1: `scalp_match` untuk Mode 2 (2026-12-08) — GAGAL GERBANG, TIDAK DI-COMMIT
+- **Kode (belum di-commit, cabang `poin2-kulit-kepala`):**
+  - `fit.scalp_match` dan `fit.hair_cover`, di balik opsi tex `scalp_match` (bawaan 0, masuk `texproj.HAIR_GEN`).
+  - Dipanggil dari `finish_hair_best` untuk rambut aktif dan varian non-rakit.
+  - Cara kerja: membandingkan jejak kartu build kita dengan build Konami donornya (template UV sama). Cat donor yang dulu tertutup kartu donor, tapi kini tidak tertutup kartu kita, dihapus dari `face_bsm_alp`/`face_nrm` dan `texraw`/`nrmraw`.
+  - Rambut mirror: peta donor dibalik. Base non-template dan rambut rakitan dilewati.
+- **Uji:** 13 wajah Mode 2 Kualitas tinggi. Data: `G:\Penyimpanan\Okarin_TahapD\poin2\` (`HASIL_S5.json`, `lembar/`, bagian "Hasil S5 run 1" di `RENCANA_POIN2.md`).
+- **Hasil per gerbang:**
+  - Lolos: K1 hantu (maks 0,33%), K3 siluet depan (rata-rata −0,0001), K4 opsi mati identik per byte dengan `fd4855f`.
+  - **Gagal K2:** G2 naik sampai +5,6 poin persen (09), dan juga di 03, 04, 07, 08, 13.
+  - **Gagal K5:** median 9,8 detik per build, karena pass jalan dua kali.
+  - Render: 09 lebih baik (pita gelap di leher hilang). 04, 07, 08, 13 lebih buruk (fade samping dan cambang terhapus, jadi garis/takik botak).
+- **Temuan alat ukur:** audit S0 salah ukur untuk rambut mirror (donor tidak dibalik). G1 0,68% di wajah 01 ternyata 0%.
+- **Keputusan pengguna:** "Persempit ke leher". Satu percobaan lagi dengan gerbang yang sama; kalau tetap gagal, S5 dihentikan.
+
+### Poin 2 S5 run 2: `scalp_match` hanya di leher (2026-12-08) — GAGAL, S5 DIHENTIKAN
+- **Perubahan:**
+  - Hanya texel di bawah tinggi cuping telinga yang disentuh. Di run 1, semua hapusan yang merusak ada >15 mm di atas cuping.
+  - Keluar cepat tanpa render bila donor tidak mengecat leher atau kartunya tidak sampai ke leher. Render dikurangi dari 9 ke 7 sudut.
+- **Hasil:**
+  - Hanya rambut aktif wajah 09 dan varian non-rakit wajah 10 yang berubah.
+  - Lolos: K3 (Δ siluet ≈ 0), K4 (opsi mati identik per byte), K5 (median 4,1 detik).
+  - **Gagal K1:** 09 sisa 1,55%, di atas cuping, sengaja tidak disentuh. **Gagal K2:** 09 +5,0 poin, karena G2 menghitung pita leher yang dihapus sebagai cat hilang.
+  - Render: 09 lebih baik. Varian non-rakit 10 lebih buruk (lajur terang bertepi lurus di tengkuk).
+- **Status:** S5 dihentikan sesuai aturan yang disepakati. Atas keputusan pengguna ("Ya, kembalikan"), `fit.py`/`texproj.py` dikembalikan ke `fd4855f`, jadi opsi `scalp_match` tidak ada di kode. Kodenya tersimpan sebagai patch di `G:\Penyimpanan\Okarin_TahapD\poin2\scalp_match_run2.patch` (bisa dipasang ulang dengan `git apply`).
+
+### Poin 2: definisi ulang G3 rambut melayang (2026-12-08) — GERBANG DIKUNCI
+- **Masalah G3 lama:** slider volume/top dari `fit_hair_shape` ikut terhitung melayang.
+- **Definisi baru** (alat ukur di G:, kode produk tidak berubah): sisi bawah rambut per bin arah dibanding build Konami donornya. Dijepit di kulit, karena Konami menyelipkan akar kartu. Donor mirror dibalik otomatis. Tiap wajah juga diukur lantai deraunya (maks 2,8%).
+- **Baseline fd4855f:**
+  - Mode 0: rata-rata 3,6%, maks 18,3%. Lebih dari 3% di 02, 03, 04, 05.
+  - Mode 2: rata-rata 6,4%, maks 21%.
+  - Menembus ada di dalam derau.
+- **Temuan:** di Mode 0, rambut melayang ada di depan dan samping, bukan di crown/belakang. Rencana S2 (kartu crown ikut `conform`) hanya mengenai sebagian kecil. Dugaannya slider `hair_sides`/`hair_fringe` yang ikut menggeser akar, tapi ini belum dibuktikan.
+- **Gerbang terkunci** (pengguna: "Ya, kunci"): tiap wajah ≤3%, rata-rata ≤1,5%; menembus tidak naik >1 poin. Detail di `RENCANA_POIN2.md`.
+
+### Poin 2: penyebab rambut melayang Mode 0 terbukti (2026-12-08)
+- **Uji:** wajah 02–05 dibuild ulang (fd4855f) dengan salinan per langkah. Build akhir identik per byte dengan baseline.
+- **Hasil:** G3 melonjak di langkah `conform_nape_to_base`: 02 0→10,4%, 03 3,6→18,3%, 05 1,2→6,0%. Zona kubahnya menarik kulit crown depan dan samping atas ke dalam, tapi kartu hanya ikut di belakang telinga. `fit_hair_shape` menambah +2,7 poin di 03 dan 04. Transplant sendiri sudah 3,7% di 04.
+- **Arti untuk S2:** S2 (kartu ikut kulit di `conform`, Mode 0 saja) mengatasi penyebab terbesar. Tapi 03 dan 04 kemungkinan masih di atas gerbang 3%. Detail di `RENCANA_POIN2.md`.
+
+### Poin 2 S2 run 1: kartu ikut kulit di `conform` (Mode 0) (2026-12-08) — GAGAL, KODE DIKEMBALIKAN
+- **Kode:** `fit.conform_nape_to_base(..., carry_all=hg_mode == 0)`. Kartu dan shell ikut kulit di mana pun kulit bergeser. Patch di `G:\Penyimpanan\Okarin_TahapD\poin2\s2\s2_run1.patch`.
+- **Lolos:** G1/G2 penjaga, G4 tengkorak sama, G6 (Mode 2 identik per byte, waktu +0 detik), G3 rata-rata 1,23%. Verifikasi standar 9/9 lolos.
+- **Gagal:**
+  - G3 per wajah: 03 6,8%, 04 5,3%.
+  - G3 menembus: 10 +1,6 poin.
+  - G5 siluet: 05 −0,040, 03 −0,027.
+- **Render:** rambut 03 dan 05 lebih rendah/rata di atas, karena kartu ikut kubah tengkorak yang diturunkan `conform` sampai 16 mm.
+- **Temuan alat ukur:** bingkai bin G3 ikut bergeser saat puncak tengkorak turun. Diagnostik bingkai `face_high` memberi baseline yang jauh lebih kecil (03 6,7%, bukan 18,3%). Gerbang tidak diubah.
+- **Status:** atas keputusan pengguna ("Ya, kembalikan"), `fit.py` dikembalikan ke `fd4855f`. Patch tetap di G: dan masih bisa dipasang ulang.
+
+### Poin 2: cek rambut samping melayang Ernesto Valverde (2026-12-08) — hanya diamati
+- **Wajah:** `HASIL/Ernesto Valverde` (65363), build lama 29 Nov, Mode 2. Tidak ada kode yang diubah.
+- **Build lama:** celah di pelipis/depan-samping (depan p90 7 mm, maks 14,8 mm; samping 7 bin >3 mm).
+- **Build ulang kode sekarang (fd4855f, Mode 2 + rakit):** G3 melayang naik di `conform_nape_to_base` saja (1,3% -> 13,9%). Samping 47 bin >3 mm, jauh lebih buruk dari build lama.
+- **Sebab di kode sekarang:** kubah `conform` diperluas ke puncak kepala di b187dee (2026-12-01), sesudah wajah ini dibuat.
+- **Belum terbukti:** penyebab celah build lama sendiri (kodenya berbeda; kubah puncak dan `hair_rb` belum ada).
+- **Status:** menunggu keputusan pengguna. Mode 2 beku: perubahan perlu izin.
+
+## Tahap 1 urutan pengguna: tekstur dan bentuk wajah (2026-12-08)
+Urutan dari pengguna: 1) tekstur dan bentuk wajah, 2) rambut + jenggot/kumis, 3) aksesoris. Rambut melayang dan cat hantu (poin 2) ada di perbatasan Tahap 1 dan 2.
+
+- **Lebar wajah:** pas, dicek pengguna di game. Selesai.
+- **Lebar leher:** tetap ditahan (keputusan pengguna).
+- **Noda telinga (hanya diamati):** 14 wajah HASIL sejak 30 Nov dirender dari samping. Tekstur telinganya dipindai dengan `texproj.clean_ears` tanpa menyimpan hasil. Semuanya dibuat sebelum D8 ada (`ear_clean` mati).
+  - Tidak ada noda besar.
+  - Bintik gelap kecil di bawah cuping: Witan (noda base yang sudah dikenal) dan Edoardo Zanaga; Mauro Zijlstra samar. Sisanya hanya gelap alami lubang dan lipatan telinga.
+  - Efek samping D8 kalau dinyalakan: di Alessandro Bonomi muncul bintik gelap di dalam cekungan telinga, dan di Nicolò Ballabio lubang telinga yang gelap alami ikut diterangkan. D8 tetap mati bawaan; centang per wajah yang bernoda.
+  - Data: scratchpad sesi (`telinga/`).
+- **Hidung tajam Hanif Sjahbandi (hanya diamati, kode tidak berubah):** 4 build uji di `G:\Penyimpanan\Okarin_Tahap1\hanif\` (Mode 0, model wajah FLAME x kedalaman AI). Keempatnya memilih base 104496.
+  - **Penyebab:** model wajah FLAME (`face_model`, nyala bawaan) mengangkat sisi ujung hidung sampai 5,1 mm (titik 5,6 mm di samping ujung) terhadap kolumela. Kolumela tertinggal di bawah: dari depan bentuk V di bawah hidung, dari samping ujung hidung bengkok.
+  - Dengan model wajah mati (kedalaman AI saja, atau keduanya mati), hidung halus dan bulat.
+  - Hidung menjorok 39–44 mm di semua varian, sama dengan base asli (43,2 mm). Panjang hidung ikut base; foto depan hampir tidak mengubahnya.
+  - Data: `hidung_4build.jpg`, `ukur_hidung.py`.
+- **Bentuk telinga dari foto (`ear_shape`) jadi nyala bawaan?** Belum. Salah baca anting sudah diperbaiki di Tahap B (Julian, Gabriel, Teja). Pengguna sudah memakainya di 6 proyek (Daryl, Diego, Zanaga, Mauro, Ballabio, Valdeci). Aturan Tahap B masih berlaku: uji cepat 10–15 foto depan baru yang beragam sebelum nyala bawaan, dan semua foto uji lama sudah terpakai.
+- **Uji hidung FLAME di 13 wajah regresi (2026-12-08, kode tidak berubah):** lengan FLAME mati dibuild baru (`--tex {"face_model": 0}`), lengan nyala memakai build Mode 0 yang sudah ada. Ukuran dan aturan dikunci sebelum hasil (`G:\Penyimpanan\Okarin_Tahap1\hidung\RENCANA_HIDUNG.md`).
+  - **Angkat sisi hidung** (sisi ujung hidung terhadap kolumela, FLAME nyala − mati) ≥ 2 mm di **4 dari 13 wajah**: 08 3,3 mm, 10 2,7 mm, 11 4,9 mm, 12 3,5 mm. Hanif 5,4 mm.
+  - Menurut aturan terkunci (≥ 3 wajah): masalah umum. Langkah berikutnya: rencana pengaman hidung untuk FLAME, dengan gerbang tertulis dan persetujuan pengguna.
+  - Lembar A/B buta menunggu penilaian pengguna; kuncinya belum dibuka.
+- **Hidung: SELESAI (penilaian pengguna).** Kunci A/B dibuka sesudah penilaian: sisi B yang dipilih pengguna adalah FLAME nyala di 10 dari 13 wajah, termasuk keempat wajah yang terangkat ≥ 2 mm. Pengaman hidung tidak dibuat dan kode tidak berubah. Untuk wajah seperti Hanif, matikan FLAME di proyeknya.
+- **Berikutnya (permintaan pengguna):** tekstur wajah dari 1 foto tanpa garis batas kulit base dan kulit foto. Belum dikoding; kelayakan dan rencana dulu.
+- **Audit garis batas tekstur, 13 wajah regresi (2026-12-08, kode tidak berubah):** ukuran dikunci sebelum hasil (`G:\Penyimpanan\Okarin_Tahap1\tekstur\RENCANA_AUDIT.md`). Run 1 ikut menghitung tepi lubang mata dan mulut; run 2 hanya kontur luar (koreksi dicatat).
+  - Samping: beda warna di batas ΔE 2,8, lebih kecil dari beda wajar kulit foto (3,5). Pori kulit base lebih halus (0,71).
+  - Bawah: ΔE 2,8 (wajar 3,2), 1 wajah di atas 6.
+  - Atas (dahi): ΔE 5,8, 6 wajah di atas 6, tapi batasnya hampir selalu di garis rambut, yang biasanya tertutup rambut 3D.
+  - Lonjakan lokal di tepi jambang/jenggot (04, 08, 11) dan lubang cakupan di alis kiri 10.
+  - Menunggu screenshot pengguna dari game: di mana batasnya paling terlihat.
+- **Screenshot pengguna + ukuran pita detail (2026-12-08):** pengguna mengonfirmasi warnanya sudah menyatu, tapi kulit foto terlihat seperti tempelan karena kulit base lebih halus. Ukuran per ukuran detail: terang-gelap (L*) kulit foto 1,6–1,8× kulit base di semua pita 1–16 px; warna (a*, b*) hampir sama. Arah yang diusulkan: ratakan terang-gelap kulit foto setingkat kulit base, fitur wajah dijaga. Belum dikoding.
+- **Uji penghalus detail kulit foto `detail_match` (2026-12-08, TIDAK LULUS, kode dikembalikan):** planner menyusun rencana, pengguna minta langsung dieksekusi dan dites; kritik Gemini dilewati karena pengguna sedang pergi. Gerbang dikunci sebelum hasil (`G:\Penyimpanan\Okarin_Tahap1\tekstur\halus\RENCANA_HALUS.md`); laporan `LAPORAN_HALUS.md`.
+  - 13 wajah, dibangun off/on; build terbukti deterministik.
+  - Lulus: G3 (warna dan batas), G5 (tahi lalat 0,99), G6 (preset jenggot sama 13/13, relief normal ±1 %, 1,46 detik).
+  - Gagal: G1/G2 (rasio L* 1,74/1,73/1,76/1,83/1,63 jadi 1,73/1,63/1,74/1,77/1,61) dan G4 (texel fitur di tekstur akhir p99 1,3–4,3, dari pengangkat bayangan dan cat jenggot sesudahnya).
+  - Diagnosis: di kulit jauh dari fitur detail turun ke 0,73–0,75×, tapi 50–60 % ketidakrataan ada dalam 12 px dari alis, mata, hidung, bibir, jenggot, tepi rambut, yang sengaja dilindungi.
+  - Patch `detail_match.patch` di folder yang sama. Lembar A/B buta (`lembar_ab_1..3.jpg`) menunggu penilaian pengguna.
+  - Penilaian buta pengguna (G7): baru sedikit lebih baik di 5 dari 13 wajah, lama di 2, tidak ada beda di 3; di 04, 07, 13 yang lama disebut "detail baik tapi tidak merata ke base". G7 gagal. Dari samping beda foto dan base masih terlihat.
+- **Uji opsi kulit base ikut detail foto (2026-12-08, wajah 07 saja, kode aplikasi tidak diubah):** arah dari pengguna, detail foto diratakan ke seluruh wajah. Varian dipasang sementara lewat monkeypatch `synthesize_side_skin` (`G:\Penyimpanan\Okarin_Tahap1\tekstur\rata\`, laporan `LAPORAN_RATA.md`).
+  - v1: pita L* base dipetakan ke sebaran pita foto. Base jadi berbintik, tapi polanya pori base yang diperkuat.
+  - v2: detail kulit base < 16 px diganti tambalan acak kulit polos foto. Pola belang foto menyambung ke samping, rahang, dan leher; lipat rahang base ikut memudar.
+  - Keputusan jenggot sama; waktu build 33–35 detik. Lembar `lembar_07.jpg` dan `zoom_07.jpg` menunggu pilihan pengguna. Belum dicek di game.
+  - Catatan PK Face Rebuilder: tidak ada log PK di repo, sesi lama, atau folder di drive (kedalaman 3); yang tercatat hanya nilai slidernya (hapus bayangan 0,51, warna base 0,70).
+  - Putaran 2 (permintaan pengguna: v2 cukup baik, tapi samping mata dan pelipis tidak tertutup; bandingkan dengan LaMa, unduhan diizinkan):
+    - LaMa: `lama_fp32.onnx` (Carve/LaMa-ONNX, Apache-2.0, 208 MB, SHA-256 cocok) di `G:\...\tekstur\lama\model\`; jalan di CPU (DirectML gagal di FFT-nya).
+    - Penyebab celah v2: penyambung tepi (push_pull + multiband) menimpa pita di luar tepi foto; kulit foto miring di pelipis (detail 0,5–0,8× pipi) tidak disentuh; telinga ikut berubah.
+    - v2b (sesudah penyambung, + kulit foto miring, telinga dari masker template): kulit tepi foto yang masih halus 9 % → 3 %, detail di luar foto 1,15× pipi.
+    - v3 LaMa: hasilnya mulus (detail di luar foto 0,30×, lebih halus dari sekarang 0,42×), 68,8 detik. LaMa kalah.
+    - Sisa pita mulus pelipis bawah–jambang di v2b berasal dari langkah rambut sesudah kulit wajah (detail 2,27× di prehair → 1,33× di akhir); wilayah tahap 2, belum disentuh. Belum dicek di game.
+  - Putaran 3 (pengguna: fokus v2b dan LaMa; area yang dilingkari, pelipis bawah sampai depan telinga, masih mulus; samping dihaluskan sedikit; LaMa diperluas):
+    - Area yang dilingkari dicat ulang oleh langkah rambut (`hair.transplant`) sesudah kulit wajah. Varian sekarang berjalan lagi sesudah langkah itu, hanya di kulit yang diubahnya.
+    - v2c (v2b + sesudah rambut, pori 0,85×, belang 0,6×): area itu bertekstur; detail di luar foto 0,98× pipi; 43,6 detik; jenggot sama.
+    - LaMa cincin (v3b) dan LaMa yang hanya melihat kulit foto (v3c): tetap mulus (0,20–0,26× pipi, lebih halus dari sekarang 0,42×), 212–331 detik, dan v3c membuat garis potong di depan telinga. LaMa tidak bisa memperluas pori; v2c yang terbaik. Belum dicek di game.
+  - Putaran 4: pengguna memilih tampilan LaMa v3c ("natural banget"), hanya ada bercak hitam di depan telinga. Penyebabnya sudut ubin LaMa yang mengisi sampai ke tepinya tanpa contoh di seberang. v3d (tiap ubin hanya menyimpan bagian tengah, margin 64 px) menghilangkan patch itu; tidak ada sambungan ubin lain; jenggot sama. Kendala produk: 452,7 detik per wajah di CPU (DirectML gagal di FFT model) dan model 208 MB. Belum dicek di game.
+  - Putaran 5: v3d ditolak pengguna ("nurun lagi kayak v0"); yang diminta hanya bercak itu yang hilang. Penyebab putaran 4 ternyata salah: tahap wajah v3c bersih, bercak datang dari satu ubin putaran LaMa kedua (sesudah langkah rambut). v3f (tanpa putaran kedua) membuka garis terang tahap wajah di pelipis kanan, jadi ditolak. v3g = v3c persis, ditambah penjaga yang mengganti gumpalan gelap/terang 4-16 px di putaran kedua (lebih kuat dari detail tahap wajah; ambang 1,5x sebaran kulit foto, dikunci sebelum build) dengan detail tahap wajah. Hanya 2 tempat berubah (bercak dan satu gumpalan kecil di garis rambut atas), 1.900 texel; sisanya identik dengan v3c. Belum dicek di game; ambang belum diuji di 13 wajah.
+  - Putaran 6: v3g dibuat untuk 12 wajah lain atas permintaan pengguna (cek di game). Waktu build 337-721 detik per wajah (v0 30-47 detik). Pemeriksa bercak tidak menghapus tahi lalat atau garis jenggot; satu bintik terang kecil di wajah 11. Wajah 02, 03 dan 13 punya cacat di depan telinga (sudut ubin, garis tegak, noda) dari LaMa tahap wajah, yang tidak dijaga pemeriksa. 9 wajah lain tanpa cacat jelas.
+  - Putaran 7: cacat 02, 03, 13 diperbaiki atas permintaan pengguna. Penyebabnya: isian LaMa mentah adalah sapuan abu-abu, jadi setiap tangga nada di dalamnya jadi garis lewat detail 16 px (02: dua ubin beda nada; 03: tangga di dalam satu ubin dekat tepi isian; 13: bentuk gelap buatan LaMa). Lima cara gagal atau kurang (isi ulang pita, detail per ubin, rujukan per ubin, geseran per ubin, perataan halus). v3m = v3g + pemeriksa bercak juga di tahap wajah dengan detail tekstur asli sebagai rujukan: 02 bersih, 03 dan 13 tinggal bekas samar, 07 tetap sama. Folder v3m/<nn>/999<nn>; belum dicek di game.
+  - Putaran 8 (2026-12-09): v3m dibangun untuk 9 wajah lain; ke-13 wajah kini seragam di v3m/<nn>/999<nn>. Waktu build 273-382 detik. Tidak ada garis ubin terlihat di 50/90 derajat; jenggot, noda dan kerutan tetap. Sisa kecil: garis tegak samar di leher paling bawah tengah (05, 09), kemungkinan tertutup kerah. Menunggu cek pengguna di game.
+- **Status:** hidung selesai; tekstur wajah: `detail_match` gagal (G7 5/13); uji opsi: pengguna memilih tampilan LaMa v3c, v3g = v3c tanpa bercak depan telinga; v3m menghapus cacat ubin tahap wajah di 02 (03, 13 tinggal bekas samar), dibangun untuk ke-13 wajah uji dan foto Bonomi (ID FL 170827); cek game Bonomi: sisi wajah dan leher menyatu, tetapi bercak terang di tengah dahi (batas dahi terbuka dan bekas poni di dalam area foto, juga ada di v0) terlihat dengan rambut pendek; v3o (pita tepi foto di dahi diisi ulang, terang-gelap dijembatani) menghapus tepi dan helai rambut itu di Bonomi (G1 lulus, G2 77 % dan G3 1,15 % gagal tipis), 13 wajah belum dicek; LaMa kini jalan di GPU lewat DirectML (model diubah bentuknya, matematika sama), build v3o 434 -> 89 detik; v3o di 13 wajah: tidak ada cacat baru dan dahi 09 ikut rata, tetapi gerbang terkunci G1/G2/G3 tidak lulus (ukurannya ikut menghitung cat rambut, peralihan lembut, dan beda CPU/GPU); cek game Bonomi v3o: bercak dan helai dahi hilang di 3 sudut, area pita lebih halus daripada pipi, pengguna menerima v3o sebagai perbaikan dahi; kendala kecepatan (sekitar 5 menit di CPU, di GPU sekitar 1,5 menit); draf rencana port v3o ke GUI ditulis (`G:/Penyimpanan/Okarin_Tahap1/tekstur/rata/RENCANA_PORT_v3o.md`: modul `skinfill.py`, opsi `skin_fill` mati sebagai bawaan, satu model `lama_512_dml.onnx` untuk CPU dan GPU, gerbang G1-G9); model 182 MB di ZIP tidak muat batas 438,5 MB, pengguna memutuskan model ikut paket rilis (M1, ZIP boleh naik, perkiraan ~620 MB) dan rilis memakai GPU (`onnxruntime-directml` 1.24.4, gerbang G10); uji percepatan GPU (di folder `percepat/`): FP16 rusak, lebih sedikit potongan mengubah tampilan, jadi v3o dipakai apa adanya (~70-90 detik per wajah di GPU); menunggu persetujuan rencana.
+
 ## Rencana Tahap C & Tahap D (Untuk Dilanjutkan Setelah Tahap B)
 
 ### Tahap C — Upgrade AI Rambut (Training di RTX 3060 Ti) & Multi-Sudut v2
@@ -601,6 +768,12 @@ Setelah ambang lolos, pengguna menilai Witan dan 2 wajah lain di game. Pekerjaan
    - Pemilih cepat **Non-Rakit vs Rakit** & tombol **`↔ Mirror Rambut`** langsung di *Live 3D QC Inspector* `batch.py`.
    - Bersihkan kunci duplikat historis di `lang.py` (`lang.EN`). Sebelumnya tertulis 23, ternyata 52; **selesai di D1**.
    - Pertimbangkan build `.venv-build` dengan `onnxruntime-directml` saat merilis `v1.2.0` agar user exe rilis juga langsung mendapat akselerasi DirectML (ukur kenaikan ukuran ZIP dulu; saat ini `DirectML.dll` ~18,5 MB uncompressed / ~7 MB ZIP!).
+
+---
+
+## Diparkir: kembali ke v1.1.0 (2026-12-09)
+
+Pengguna memutuskan kembali ke kode rilis `v1.1.0` (tag, commit 677e367) untuk menyusun ulang tahap. Isi dokumen ini, dan semua commit sesudah v1.1.0 (tahap A–D, Poin 2, Tahap 1, rencana port v3o `G:/Penyimpanan/Okarin_Tahap1/tekstur/rata/RENCANA_PORT_v3o.md`), tetap ada di cabang `poin2-kulit-kepala`. Keputusan terakhir yang belum dijalankan: model LaMa ikut paket rilis, dan rilis memakai `onnxruntime-directml`. Rencana port belum disetujui, dan tidak ada kode v3o di aplikasi.
 
 ---
 
